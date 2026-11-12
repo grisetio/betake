@@ -242,7 +242,7 @@ from .registry import (
     command_for_operation,
 )
 from .security_hold import SecurityHold
-from .session import DEFAULT_SESSION_ID, SessionIdentity, session_identity
+from .session import SessionIdentity, session_identity
 from .session_activity import SessionActivity
 from .site_pacing import (
     SiteBlocked,
@@ -255,25 +255,11 @@ from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
 from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
-from .view_passkeys import LINK_SECONDS, LocalGate, PasskeyError, SetupOperation
 from .web_addresses import UnsafeUrl, canonical_url
 from .web_reader import WebReader
-from .webauthn import WebAuthnError, b64url_decode
 
 _READ_CHUNK_BYTES = 64 * 1024
 _HANDOFF_RETURN_SECONDS = 2.0
-_VIEW_SETUP_OPERATIONS = frozenset(operation.value for operation in SetupOperation)
-_VIEW_SETUP_ARGUMENTS: dict[SetupOperation, frozenset[str]] = {
-    SetupOperation.OPEN: frozenset({"verifier"}),
-    SetupOperation.STATUS: frozenset({"verifier"}),
-    SetupOperation.CONFIRM: frozenset({"verifier", "proof", "label"}),
-    SetupOperation.LIST: frozenset(),
-    SetupOperation.REMOVE: frozenset({"id"}),
-}
-_VIEW_SETUP_SESSION_DETAIL = (
-    "view passkeys are managed only by the person running betake setup at a terminal"
-)
-_VIEW_SETUP_ABSENT_DETAIL = "this broker serves no local view"
 _MAX_WORKSPACE_TABS = 8
 _TAB_LOAD_BY_OPERATION = {
     "page.open": TabLoad.BLANK,
@@ -634,10 +620,8 @@ class Broker:
         protected_paths: Iterable[Path] = (),
         security_hold: SecurityHold | None = None,
         machine_setup: MachineSetup | None = None,
-        view_passkeys: LocalGate | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
-        self._view_passkeys = view_passkeys
         self._security_hold = security_hold
         self._machine_setup = machine_setup
         self._machine_notices: list[dict[str, object]] = []
@@ -743,14 +727,9 @@ class Broker:
         self._probe_task: asyncio.Task[bool] | None = None
         self._handed_back_tabs: set[WorkspaceTabKey] = set()
         self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
-        self._local_view: HandoffServer | None = None
-        self._handoff_server: HandoffView
-        if handoff_view is None:
-            self._local_view = self._handoff_server = HandoffServer(
-                driver, view_passkeys
-            )
-        else:
-            self._handoff_server = handoff_view
+        self._handoff_server: HandoffView = (
+            HandoffServer(driver) if handoff_view is None else handoff_view
+        )
         self._handoff_notifier = handoff_notifier
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
@@ -2817,63 +2796,6 @@ class Broker:
         identity = session_identity(handshake.session)
         return self._sessions.setdefault(identity.workspace_id, identity)
 
-    async def _view_setup(
-        self, caller: SessionIdentity, request: Request
-    ) -> TerminalResult:
-        try:
-            result = await self._view_setup_result(
-                caller, SetupOperation(request.operation), request.arguments
-            )
-        except ProtocolError as error:
-            return TerminalResult(request.request_id, error=error)
-        return TerminalResult(request.request_id, result=result)
-
-    async def _view_setup_result(
-        self,
-        caller: SessionIdentity,
-        operation: SetupOperation,
-        arguments: Mapping[str, object],
-    ) -> Mapping[str, object]:
-        gate = self._view_passkeys
-        local_view = self._local_view
-        if caller.workspace_id != DEFAULT_SESSION_ID:
-            raise ProtocolError(UNSUPPORTED_OPERATION, _VIEW_SETUP_SESSION_DETAIL)
-        if gate is None or local_view is None:
-            raise ProtocolError(UNSUPPORTED_OPERATION, _VIEW_SETUP_ABSENT_DETAIL)
-        expected = _VIEW_SETUP_ARGUMENTS[operation]
-        if set(arguments) != expected or not all(
-            isinstance(arguments[name], str)
-            or (name == "proof" and arguments[name] is None)
-            for name in expected
-        ):
-            raise ProtocolError(
-                UNSUPPORTED_OPERATION,
-                f"{operation.value} takes {', '.join(sorted(expected)) or 'no arguments'}",
-            )
-        try:
-            match operation:
-                case SetupOperation.OPEN:
-                    origin, _ = await local_view.open_registration(
-                        cast("str", arguments["verifier"])
-                    )
-                    return {"origin": origin, "expires_seconds": round(LINK_SECONDS)}
-                case SetupOperation.STATUS:
-                    return gate.registration_status(cast("str", arguments["verifier"]))
-                case SetupOperation.CONFIRM:
-                    state = gate.confirm_registration(
-                        cast("str", arguments["verifier"]),
-                        cast("str | None", arguments["proof"]),
-                        cast("str", arguments["label"]),
-                    )
-                    return {"state": state.value}
-                case SetupOperation.LIST:
-                    return {"passkeys": gate.listed()}
-                case SetupOperation.REMOVE:
-                    gate.remove(b64url_decode(arguments["id"]))
-                    return {"removed": True}
-        except (PasskeyError, WebAuthnError) as error:
-            raise ProtocolError(UNSUPPORTED_OPERATION, str(error)) from error
-
     async def _reject(self, writer: asyncio.StreamWriter) -> None:
         error = ProtocolError(AUTHENTICATION_FAILED, "peer was not accepted")
         await _send_message(writer, error.to_message())
@@ -2917,11 +2839,6 @@ class Broker:
             )
 
             request = Request.parse(await messages.receive())
-            if request.operation in _VIEW_SETUP_OPERATIONS:
-                await _send_message(writer, Acceptance(request.request_id).to_message())
-                terminal = await self._view_setup(caller, request)
-                await _send_message(writer, terminal.to_message())
-                return
             counted_session = caller.workspace_id
             self._session_activity.begin(counted_session)
             command = command_for_operation(request.operation)

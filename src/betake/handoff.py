@@ -11,7 +11,7 @@ import math
 import re
 import secrets
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import resources
@@ -32,31 +32,12 @@ from .driver import (
     WheelTurn,
 )
 from .registry import POINTER_COORDINATE_LIMIT
-from .view_passkeys import (
-    LINK_SECONDS,
-    LOCAL_RP_ID,
-    NO_DEVICE_REGISTERED,
-    AssertionRefused,
-    LocalGate,
-    PasskeyError,
-)
-from .webauthn import WebAuthnError
 
 LOOPBACK_HOST: Final = "127.0.0.1"
 TOKEN_BYTES: Final = 32
 HANDOFF_PATH: Final = re.compile(
-    r"/h/(?P<token>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|viewer\.css|ws)"
+    r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|viewer\.css|ws)"
 )
-LOCAL_VIEW_PATH: Final = re.compile(
-    r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/"
-    r"(?P<resource>|viewer\.js|viewer\.css|ws|passkey\.js|passkey\.css"
-    r"|options|assert|release)"
-)
-REGISTER_PATH: Final = re.compile(
-    r"/register/(?P<token>[A-Za-z0-9_-]{1,128})(?:/(?P<action>options|credential|state))?"
-)
-REGISTER_ASSET: Final = re.compile(r"/register/(?P<asset>passkey\.js|passkey\.css)")
-CLAIM_COOKIE: Final = "view"
 NAMED_KEYS: Final[frozenset[str]] = frozenset(
     {
         "Alt",
@@ -91,7 +72,6 @@ PENDING_INPUTS: Final = 256
 _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
-_BODY_BYTES: Final = 65_536
 _VIEWER_CLOSE_SECONDS: Final = 2.0
 _WEBSOCKET_GUID: Final = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _FRAME_HEADER: Final = struct.Struct(">II")
@@ -99,23 +79,12 @@ _CLOSE_NORMAL: Final = 1000
 _CLOSE_PROTOCOL: Final = 1002
 _CLOSE_UNSUPPORTED: Final = 1003
 _CLOSE_TOO_BIG: Final = 1009
+_CLOSE_REPLACED: Final = 4002
 _VIEWER_ASSETS: Final[dict[str, tuple[str, str]]] = {
     "": ("handoff_viewer.html", "text/html; charset=utf-8"),
     "viewer.js": ("handoff_viewer.js", "text/javascript; charset=utf-8"),
     "viewer.css": ("handoff_viewer.css", "text/css; charset=utf-8"),
 }
-_PASSKEY_ASSETS: Final[dict[str, tuple[str, str]]] = {
-    "passkey.js": ("passkey.js", "text/javascript; charset=utf-8"),
-    "passkey.css": ("passkey.css", "text/css; charset=utf-8"),
-}
-_ASSERT_PAGE: Final = ("passkey_assert.html", "text/html; charset=utf-8")
-_REGISTER_PAGE: Final = ("passkey_register.html", "text/html; charset=utf-8")
-_BROWSERS: Final = (
-    ("Edg/", "Edge"),
-    ("Firefox/", "Firefox"),
-    ("Chrome/", "Chrome"),
-    ("Safari/", "Safari"),
-)
 _REASONS: Final[dict[int, str]] = {
     101: "Switching Protocols",
     200: "OK",
@@ -124,11 +93,7 @@ _REASONS: Final[dict[int, str]] = {
     404: "Not Found",
     405: "Method Not Allowed",
     409: "Conflict",
-    411: "Length Required",
-    413: "Content Too Large",
-    415: "Unsupported Media Type",
     421: "Misdirected Request",
-    429: "Too Many Requests",
 }
 
 
@@ -152,7 +117,6 @@ class Handoff:
     tab_id: str
     site: str
     reason: str
-    token: str = field(default_factory=_new_token, repr=False)
     name: str = field(default_factory=_new_token, repr=False)
     view_fallback: str | None = None
     ending: asyncio.Future[HandoffOutcome] = field(
@@ -506,35 +470,14 @@ class ViewEntry(NamedTuple):
     warning: str | None = None
 
 
-def _browser_name(agent: str | None) -> str:
-    for marker, name in _BROWSERS:
-        if agent is not None and marker in agent:
-            return name
-    return "a browser"
-
-
-def _cookie(headers: dict[str, str], name: str) -> str | None:
-    for part in headers.get("cookie", "").split(";"):
-        key, separator, value = part.strip().partition("=")
-        if separator and key == name:
-            return value
-    return None
-
-
 class HandoffServer:
-    def __init__(
-        self, driver: SemanticDriver, passkeys: LocalGate | None = None
-    ) -> None:
+    def __init__(self, driver: SemanticDriver) -> None:
         self._driver = driver
-        self._passkeys = passkeys
         self._server: asyncio.Server | None = None
         self._port = 0
         self._handoffs: list[Handoff] = []
-        self._viewers: dict[Handoff, asyncio.Task[None]] = {}
+        self._viewers: dict[Handoff, tuple[asyncio.Task[None], asyncio.Event]] = {}
         self._connections: set[asyncio.Task[None]] = set()
-        self._idle_checks: set[asyncio.TimerHandle] = set()
-        if passkeys is not None:
-            passkeys.on_revoked = self._revoked
 
     @property
     def serving(self) -> bool:
@@ -547,90 +490,43 @@ class HandoffServer:
         pass
 
     def status(self) -> dict[str, object]:
-        registered = self._passkeys is not None and self._passkeys.has_credentials()
-        result: dict[str, object] = {"mode": "local", "registered": registered}
-        if not registered:
-            result["unavailable"] = NO_DEVICE_REGISTERED
-        return result
+        return {"mode": "local"}
 
-    async def _ensure_serving(self) -> None:
+    async def admit(self, handoff: Handoff) -> str:
         if self._server is None:
             self._server = await asyncio.start_server(
                 self._accept, LOOPBACK_HOST, 0, limit=_REQUEST_HEAD_BYTES
             )
             self._port = self._server.sockets[0].getsockname()[1]
-
-    async def admit(self, handoff: Handoff) -> str:
-        await self._ensure_serving()
         self._handoffs.append(handoff)
-        if self._passkeys is not None:
-            self._passkeys.open(handoff.name)
-        return f"http://{self._authority}/h/{handoff.token}/"
+        return self._link(handoff)
 
     def entry(self, handoff: Handoff) -> ViewEntry:
-        if (
-            self._passkeys is None
-            or handoff not in self._handoffs
-            or not self._passkeys.has_credentials()
-        ):
-            return ViewEntry(None, NO_DEVICE_REGISTERED)
-        return ViewEntry(f"{self._local_origin}/h/{handoff.name}/", None)
-
-    async def open_registration(self, verifier: str) -> tuple[str, float]:
-        if self._passkeys is None:
-            raise PasskeyError("this broker serves no local view")
-        expires = self._passkeys.open_registration(verifier)
-        await self._ensure_serving()
-        loop = asyncio.get_running_loop()
-        check = loop.call_later(LINK_SECONDS + 1, self._idle_check)
-        self._idle_checks.add(check)
-        return self._local_origin, expires
-
-    def _idle_check(self) -> None:
-        if not self._handoffs and not (
-            self._passkeys is not None and self._passkeys.registering
-        ):
-            connection = asyncio.ensure_future(self.close())
-            self._connections.add(connection)
-            connection.add_done_callback(self._connections.discard)
-
-    def _revoked(self, name: str) -> None:
-        for handoff, viewer in tuple(self._viewers.items()):
-            if handoff.name == name:
-                viewer.cancel()
+        if handoff not in self._handoffs:
+            return ViewEntry(None, None)
+        return ViewEntry(self._link(handoff), None)
 
     async def revoke(self, handoff: Handoff) -> None:
         if handoff in self._handoffs:
             self._handoffs.remove(handoff)
-        if self._passkeys is not None:
-            self._passkeys.close(handoff.name)
         viewer = self._viewers.get(handoff)
         if viewer is not None:
-            done, _ = await asyncio.wait({viewer}, timeout=_VIEWER_CLOSE_SECONDS)
+            task = viewer[0]
+            done, _ = await asyncio.wait({task}, timeout=_VIEWER_CLOSE_SECONDS)
             if not done:
-                viewer.cancel()
-                await asyncio.gather(viewer, return_exceptions=True)
-        if not self._handoffs and not (
-            self._passkeys is not None and self._passkeys.registering
-        ):
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        if not self._handoffs:
             await self.close()
 
     async def close(self) -> None:
         for handoff in tuple(self._handoffs):
             handoff.finish(HandoffOutcome.CLOSED)
-            if self._passkeys is not None:
-                self._passkeys.close(handoff.name)
         self._handoffs.clear()
-        for check in self._idle_checks:
-            check.cancel()
-        self._idle_checks.clear()
         server, self._server = self._server, None
         if server is not None:
             server.close()
-        current = asyncio.current_task()
-        connections = tuple(
-            connection for connection in self._connections if connection is not current
-        )
+        connections = tuple(self._connections)
         for connection in connections:
             connection.cancel()
         await asyncio.gather(*connections, return_exceptions=True)
@@ -642,26 +538,17 @@ class HandoffServer:
         return f"{LOOPBACK_HOST}:{self._port}"
 
     @property
-    def _local_authority(self) -> str:
-        return f"{LOCAL_RP_ID}:{self._port}"
+    def _origin(self) -> str:
+        return f"http://{self._authority}"
 
-    @property
-    def _local_origin(self) -> str:
-        return f"http://{self._local_authority}"
+    def _link(self, handoff: Handoff) -> str:
+        return f"{self._origin}/h/{handoff.name}/"
 
     def _handoff_named(self, name: str) -> Handoff | None:
         found: Handoff | None = None
         presented = name.encode("ascii")
         for handoff in self._handoffs:
             if hmac.compare_digest(handoff.name.encode("ascii"), presented):
-                found = handoff
-        return found
-
-    def _handoff_for(self, token: str) -> Handoff | None:
-        found: Handoff | None = None
-        presented = token.encode("ascii")
-        for handoff in self._handoffs:
-            if hmac.compare_digest(handoff.token.encode("ascii"), presented):
                 found = handoff
         return found
 
@@ -694,18 +581,14 @@ class HandoffServer:
         except (asyncio.LimitOverrunError, ValueError, _BadRequest):
             await self._reply(writer, 400)
             return
-        host = request.headers.get("host")
-        if self._passkeys is not None and host == self._local_authority:
-            await self._respond_local(request, reader, writer)
-            return
-        if host != self._authority:
+        if request.headers.get("host") != self._authority:
             await self._reply(writer, 421)
             return
         if request.method != "GET":
             await self._reply(writer, 405)
             return
         match = HANDOFF_PATH.fullmatch(request.target)
-        handoff = None if match is None else self._handoff_for(match["token"])
+        handoff = None if match is None else self._handoff_named(match["name"])
         if match is None or handoff is None:
             await self._reply(writer, 404)
             return
@@ -715,232 +598,7 @@ class HandoffServer:
             body = resources.files(__package__).joinpath(name).read_bytes()
             await self._reply(writer, 200, body, content_type)
             return
-        await self._upgrade(
-            handoff, request, reader, writer, f"http://{self._authority}"
-        )
-
-    async def _local_body(
-        self,
-        request: _Request,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> Mapping[str, object] | None:
-        if request.method != "POST":
-            await self._reply(writer, 405, local=True)
-            return None
-        if request.headers.get("origin") != self._local_origin:
-            await self._reply(writer, 403, local=True)
-            return None
-        media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if media != "application/json":
-            await self._reply(writer, 415, local=True)
-            return None
-        length = request.headers.get("content-length")
-        if length is None or not length.isdigit():
-            await self._reply(writer, 411, local=True)
-            return None
-        if int(length) > _BODY_BYTES:
-            await self._reply(writer, 413, local=True)
-            return None
-        try:
-            raw = await asyncio.wait_for(
-                reader.readexactly(int(length)), _REQUEST_HEAD_SECONDS
-            )
-            body = json.loads(raw) if raw else {}
-        except (asyncio.IncompleteReadError, ValueError):
-            await self._reply(writer, 400, local=True)
-            return None
-        if not isinstance(body, dict):
-            await self._reply(writer, 400, local=True)
-            return None
-        return body
-
-    async def _json(
-        self,
-        writer: asyncio.StreamWriter,
-        status: int,
-        value: object,
-        *,
-        cookie: str | None = None,
-    ) -> None:
-        await self._reply(
-            writer,
-            status,
-            json.dumps(value).encode("utf-8"),
-            "application/json",
-            local=True,
-            cookie=cookie,
-        )
-
-    async def _asset(
-        self, writer: asyncio.StreamWriter, asset: tuple[str, str]
-    ) -> None:
-        name, content_type = asset
-        body = resources.files(__package__).joinpath(name).read_bytes()
-        await self._reply(writer, 200, body, content_type, local=True)
-
-    async def _respond_local(
-        self,
-        request: _Request,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        gate = self._passkeys
-        assert gate is not None
-        asset = REGISTER_ASSET.fullmatch(request.target)
-        if asset is not None:
-            if request.method != "GET":
-                await self._reply(writer, 405, local=True)
-                return
-            await self._asset(writer, _PASSKEY_ASSETS[asset["asset"]])
-            return
-        registration = REGISTER_PATH.fullmatch(request.target)
-        if registration is not None:
-            await self._registration(
-                gate,
-                registration["token"],
-                registration["action"],
-                request,
-                reader,
-                writer,
-            )
-            return
-        view = LOCAL_VIEW_PATH.fullmatch(request.target)
-        handoff = None if view is None else self._handoff_named(view["name"])
-        if view is None or handoff is None:
-            await self._reply(writer, 404, local=True)
-            return
-        await self._local_view(gate, handoff, view["resource"], request, reader, writer)
-
-    async def _registration(
-        self,
-        gate: LocalGate,
-        token: str,
-        action: str | None,
-        request: _Request,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        if action is None:
-            if request.method != "GET":
-                await self._reply(writer, 405, local=True)
-            elif not gate.registration_usable(token):
-                await self._reply(writer, 404, local=True)
-            else:
-                await self._asset(writer, _REGISTER_PAGE)
-            return
-        if action == "state":
-            if request.method != "GET":
-                await self._reply(writer, 405, local=True)
-                return
-            state = gate.registration_state(token)
-            if state is None:
-                await self._json(writer, 404, {"error": "this link has expired"})
-                return
-            await self._json(writer, 200, {"state": state.value})
-            return
-        body = await self._local_body(request, reader, writer)
-        if body is None:
-            return
-        if action == "options":
-            try:
-                options = gate.creation_options(token)
-            except PasskeyError as error:
-                await self._json(writer, 404, {"error": str(error)})
-                return
-            await self._json(writer, 200, options)
-            return
-        device = _browser_name(request.headers.get("user-agent"))
-        try:
-            code = gate.submit_credential(token, body, self._local_origin, device)
-        except PasskeyError as error:
-            await self._json(writer, 404, {"error": str(error)})
-            return
-        except WebAuthnError:
-            await self._json(writer, 403, {"error": "the passkey was not accepted"})
-            return
-        await self._json(writer, 200, {"code": code})
-
-    async def _local_view(
-        self,
-        gate: LocalGate,
-        handoff: Handoff,
-        resource: str,
-        request: _Request,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        cookie = _cookie(request.headers, CLAIM_COOKIE)
-        path = f"/h/{handoff.name}/"
-        if resource in (
-            "",
-            "viewer.js",
-            "viewer.css",
-            "passkey.js",
-            "passkey.css",
-            "ws",
-        ):
-            if request.method != "GET":
-                await self._reply(writer, 405, local=True)
-                return
-            held = gate.holds(handoff.name, cookie)
-            if resource == "ws":
-                if not held:
-                    await self._reply(writer, 403, local=True)
-                    return
-                await self._upgrade(
-                    handoff,
-                    request,
-                    reader,
-                    writer,
-                    self._local_origin,
-                    releasable=True,
-                )
-            elif resource in _PASSKEY_ASSETS:
-                await self._asset(writer, _PASSKEY_ASSETS[resource])
-            elif resource == "":
-                await self._asset(writer, _VIEWER_ASSETS[""] if held else _ASSERT_PAGE)
-            elif held:
-                await self._asset(writer, _VIEWER_ASSETS[resource])
-            else:
-                await self._reply(writer, 404, local=True)
-            return
-        body = await self._local_body(request, reader, writer)
-        if body is None:
-            return
-        if resource == "options":
-            if body.get("purpose") != "view":
-                await self._json(writer, 400, {"error": "unknown purpose"})
-                return
-            try:
-                options = gate.assertion_options(handoff.name)
-            except PasskeyError as error:
-                await self._json(writer, 429, {"error": str(error)})
-                return
-            await self._json(writer, 200, options)
-        elif resource == "assert":
-            try:
-                issued = gate.assert_view(handoff.name, body, self._local_origin)
-            except AssertionRefused:
-                await self._json(writer, 403, {"error": "the passkey was not accepted"})
-                return
-            await self._json(
-                writer,
-                200,
-                {"claimed": True},
-                cookie=f"{CLAIM_COOKIE}={issued}; Path={path}; Secure; HttpOnly; SameSite=Strict",
-            )
-        elif gate.release(handoff.name, cookie):
-            await self._json(
-                writer,
-                200,
-                {"released": True},
-                cookie=f"{CLAIM_COOKIE}=; Path={path}; Max-Age=0; Secure; HttpOnly; SameSite=Strict",
-            )
-        else:
-            await self._json(
-                writer, 403, {"error": "this browser does not hold the view"}
-            )
+        await self._upgrade(handoff, request, reader, writer)
 
     async def _upgrade(
         self,
@@ -948,11 +606,8 @@ class HandoffServer:
         request: _Request,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
-        origin: str,
-        *,
-        releasable: bool = False,
     ) -> None:
-        if request.headers.get("origin") != origin:
+        if request.headers.get("origin") != self._origin:
             await self._reply(writer, 403)
             return
         accept = _accept_key(request.headers.get("sec-websocket-key", ""))
@@ -964,13 +619,17 @@ class HandoffServer:
         ):
             await self._reply(writer, 400)
             return
-        if handoff in self._viewers or handoff.ending.done():
+        if handoff.ending.done():
             await self._reply(writer, 409)
             return
         viewer = asyncio.current_task()
         assert viewer is not None
-        self._viewers[handoff] = viewer
+        replaced = asyncio.Event()
+        earlier = self._viewers.get(handoff)
+        self._viewers[handoff] = (viewer, replaced)
         try:
+            if earlier is not None:
+                await self._replace(*earlier)
             writer.write(
                 (
                     "HTTP/1.1 101 Switching Protocols\r\n"
@@ -980,15 +639,21 @@ class HandoffServer:
                 ).encode("ascii")
             )
             await writer.drain()
-            await self._view(
-                handoff, _ViewerSocket(reader, writer), releasable=releasable
-            )
+            await self._view(handoff, _ViewerSocket(reader, writer), replaced)
         finally:
-            if self._viewers.get(handoff) is viewer:
+            if self._viewers.get(handoff, (None,))[0] is viewer:
                 del self._viewers[handoff]
 
+    @staticmethod
+    async def _replace(task: asyncio.Task[None], replaced: asyncio.Event) -> None:
+        replaced.set()
+        done, _ = await asyncio.wait({task}, timeout=_VIEWER_CLOSE_SECONDS)
+        if not done:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def _view(
-        self, handoff: Handoff, socket: _ViewerSocket, *, releasable: bool = False
+        self, handoff: Handoff, socket: _ViewerSocket, replaced: asyncio.Event
     ) -> None:
         latest: list[DriverFrame] = []
         frame_ready = asyncio.Event()
@@ -1023,7 +688,6 @@ class HandoffServer:
                 "reason": handoff.reason,
                 "named_keys": sorted(NAMED_KEYS),
                 "path_points": MAX_PATH_POINTS,
-                "release": releasable,
             }
         )
         async with self._driver.stream_tab(handoff.tab_id, on_frame):
@@ -1032,20 +696,27 @@ class HandoffServer:
             forwarder = asyncio.ensure_future(
                 forward_viewer_input(self._driver, handoff, pending)
             )
+            superseded = asyncio.ensure_future(replaced.wait())
+            tasks = (sender, reader, forwarder, superseded)
             try:
                 await asyncio.wait(
-                    {sender, forwarder, handoff.ending},
+                    {sender, forwarder, superseded, handoff.ending},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
             finally:
-                for task in (sender, reader, forwarder):
+                for task in tasks:
                     task.cancel()
-                await asyncio.gather(sender, reader, forwarder, return_exceptions=True)
+                await asyncio.gather(*tasks, return_exceptions=True)
         if handoff.ending.done():
             with contextlib.suppress(ConnectionError, RuntimeError):
                 await socket.send_text(
                     {"type": "ended", "outcome": handoff.ending.result().value}
                 )
+        elif replaced.is_set():
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await socket.send_text({"type": "replaced"})
+            await socket.close(_CLOSE_REPLACED)
+            return
         await socket.close()
 
     async def _reply(
@@ -1054,27 +725,18 @@ class HandoffServer:
         status: int,
         body: bytes | None = None,
         content_type: str = "text/plain; charset=utf-8",
-        *,
-        local: bool = False,
-        cookie: str | None = None,
     ) -> None:
         payload = _REASONS[status].encode("ascii") if body is None else body
-        connect = (
-            f"'self' ws://{self._local_authority}"
-            if local
-            else f"ws://{self._authority}"
-        )
         csp = (
             "default-src 'none'; script-src 'self'; style-src 'self'; "
-            f"connect-src {connect}; base-uri 'none'; "
+            f"connect-src ws://{self._authority}; base-uri 'none'; "
             "form-action 'none'; frame-ancestors 'none'"
         )
         headers = (
             f"HTTP/1.1 {status} {_REASONS[status]}\r\n"
             f"Content-Type: {content_type}\r\n"
             f"Content-Length: {len(payload)}\r\n"
-            + ("" if cookie is None else f"Set-Cookie: {cookie}\r\n")
-            + "Cache-Control: no-store\r\n"
+            "Cache-Control: no-store\r\n"
             "Referrer-Policy: no-referrer\r\n"
             f"Content-Security-Policy: {csp}\r\n"
             "X-Content-Type-Options: nosniff\r\n"

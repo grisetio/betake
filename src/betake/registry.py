@@ -1433,17 +1433,16 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _maintenance(
         ("setup",),
         VIEW_SETUP_OPERATION,
-        "Interactive only. Sign in the live view's tailnet node when one is "
-        "configured, and register, list and remove the passkeys that open the "
-        "live view.",
+        "Interactive only. Set up the live view's tailnet node when one is "
+        "configured: its name, the Tailscale sign-in, the MagicDNS and HTTPS "
+        "certificate checks, and its key expiry.",
         ACT,
     ),
     _maintenance(
         ("view", "status"),
         "view.status",
         "Show whether the live view can open: the mode, the tailnet node's state "
-        "and key expiry, whether a device is registered, and why the view is "
-        "unavailable.",
+        "and key expiry, and why the view is unavailable.",
         OBS,
         plain_result=PlainResult.FIELD,
         plain_result_field="report",

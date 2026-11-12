@@ -362,7 +362,7 @@ class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
             "import os, struct, sys\n"
             "fd = int(sys.argv[sys.argv.index('-pipe-fd') + 1])\n"
             "for body in (\n"
-            '    b\'{"type":"node","state":"running","tagged":false,"registered":true}\',\n'
+            '    b\'{"type":"node","state":"running","tagged":false}\',\n'
             '    b\'{"type":"ready","host":"' + HOST + "\"}',\n"
             "):\n"
             "    os.write(fd, struct.pack('!IB', len(body), 1) + body)\n"

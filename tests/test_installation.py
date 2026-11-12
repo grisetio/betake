@@ -353,8 +353,6 @@ class InstallationTests(unittest.TestCase):
                         configured,
                         isinstance(broker._handoff_server, TailnetView),
                     )
-                    self.assertEqual(configured, broker._local_view is None)
-                    self.assertEqual(configured, broker._view_passkeys is None)
             self.assertFalse((root / "betake-tailnet").exists())
 
     def test_setup_rejects_any_missing_or_invalid_addon_path(self) -> None:

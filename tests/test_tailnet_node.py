@@ -40,7 +40,6 @@ from betake.tailnet_view import (
     TailnetView,
     helper_spawner,
 )
-from betake.view_passkeys import NO_DEVICE_REGISTERED, SetupOperation
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -77,7 +76,6 @@ def node(state: str, **fields: object) -> dict[str, object]:
         "type": "node",
         "state": state,
         "tagged": False,
-        "registered": True,
         **fields,
     }
 
@@ -140,11 +138,10 @@ class StateDirectoryTests(unittest.TestCase):
 
 
 class NodeReportTests(unittest.TestCase):
-    def test_a_report_keeps_state_tags_expiry_and_registration_only(self) -> None:
+    def test_a_report_keeps_state_tags_and_expiry_only(self) -> None:
         report = NodeReport.parse(
             node(
                 "needs_login",
-                registered=False,
                 key_expiry="2026-12-01T00:00:00Z",
                 auth_url=LOGIN_URL,
                 url=LOGIN_URL,
@@ -155,7 +152,6 @@ class NodeReportTests(unittest.TestCase):
                 NodeState.NEEDS_LOGIN,
                 tagged=False,
                 key_expiry=datetime(2026, 12, 1, tzinfo=UTC),
-                registered=False,
             ),
             report,
         )
@@ -166,7 +162,6 @@ class NodeReportTests(unittest.TestCase):
             node("unsafe_state"),
             node("lost"),
             node("running", tagged="no"),
-            node("running", registered=None),
             node("running", key_expiry=1_700_000_000),
             node("running", key_expiry="2026-12-01T00:00:00"),
             node("running", key_expiry="soon"),
@@ -177,16 +172,15 @@ class NodeReportTests(unittest.TestCase):
     def test_the_reason_names_the_first_thing_the_person_must_fix(self) -> None:
         past = NOW - timedelta(seconds=1)
         for report, expected in (
-            (NodeReport(NodeState.RUNNING, registered=True), None),
-            (NodeReport(NodeState.RUNNING), NO_DEVICE_REGISTERED),
-            (NodeReport(NodeState.STARTING, registered=True), NODE_OFFLINE),
-            (NodeReport(NodeState.OFFLINE, registered=True), NODE_OFFLINE),
+            (NodeReport(NodeState.RUNNING), None),
+            (NodeReport(NodeState.STARTING), NODE_OFFLINE),
+            (NodeReport(NodeState.OFFLINE), NODE_OFFLINE),
             (NodeReport(NodeState.NEEDS_LOGIN), NODE_NEEDS_LOGIN),
             (NodeReport(NodeState.NEEDS_SETUP), NODE_NEEDS_SETUP),
-            (NodeReport(NodeState.RUNNING, True, None, True), NODE_TAGGED),
-            (NodeReport(NodeState.RUNNING, False, past, True), NODE_KEY_EXPIRED),
+            (NodeReport(NodeState.RUNNING, True, None), NODE_TAGGED),
+            (NodeReport(NodeState.RUNNING, False, past), NODE_KEY_EXPIRED),
             (NodeReport(NodeState.NEEDS_LOGIN, False, past), NODE_KEY_EXPIRED),
-            (NodeReport(NodeState.RUNNING, True, past, True), NODE_TAGGED),
+            (NodeReport(NodeState.RUNNING, True, past), NODE_TAGGED),
             (NodeReport(NodeState.UNSAFE_STATE), STATE_UNSAFE),
         ):
             with self.subTest(report=report):
@@ -206,7 +200,6 @@ class NodeReportTests(unittest.TestCase):
                 report = NodeReport(
                     NodeState.RUNNING,
                     key_expiry=None if left is None else NOW + left,
-                    registered=True,
                 )
                 warning = report.warning(NOW)
                 if expected is None:
@@ -270,7 +263,6 @@ class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
                 "mode": "tailnet",
                 "node": "running",
                 "tagged": False,
-                "registered": True,
                 "host": HOST,
             },
             self.view.status(),
@@ -348,21 +340,10 @@ class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ViewEntry(None, NODE_TAGGED), self.view.entry(handoff))
         self.assertTrue(self.view.status()["tagged"])
 
-    async def test_a_node_without_a_registered_device_gives_the_reason(self) -> None:
-        helper = await self.helper(node("running", registered=False), READY)
-        await serving(self.view)
-        handoff = Handoff("tab-1", "example.com", "Sign in")
-        admitted = asyncio.ensure_future(self.view.admit(handoff))
-        await self.opened(helper, handoff)
-        await admitted
-        self.assertEqual(
-            ViewEntry(None, NO_DEVICE_REGISTERED), self.view.entry(handoff)
-        )
-
     async def test_a_node_that_needs_sign_in_keeps_the_reason_after_the_helper_exits(
         self,
     ) -> None:
-        helper = await self.helper(node("needs_login", registered=False))
+        helper = await self.helper(node("needs_login"))
         await self.reported(NodeState.NEEDS_LOGIN)
         helper.close()
         await self.stopped()
@@ -429,7 +410,6 @@ class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
                         "mode": "tailnet",
                         "node": "unsafe_state",
                         "tagged": False,
-                        "registered": False,
                         "unavailable": STATE_UNSAFE,
                     },
                     view.status(),
@@ -506,7 +486,7 @@ class TailnetBrokerTests(unittest.TestCase):
             stack.callback(helper.close)
             helper.send(node("starting"))
             wait_until(lambda: self.view.report.state is NodeState.STARTING)
-            self.assertIsNone(broker._local_view)
+            self.assertIs(self.view, broker._handoff_server)
             tab_id = open_initial_tab(broker.socket_path, session="agent")
             with ThreadPoolExecutor(1) as pool:
                 unavailable = pool.submit(
@@ -522,18 +502,6 @@ class TailnetBrokerTests(unittest.TestCase):
             self.assertEqual(0, completed.returncode, completed.stderr)
             self.assertTrue(completed.stdout.startswith("outcome: timed_out\n"))
             self.assertEqual([], self.notifier.notices)
-
-            with open_command_request(
-                broker.socket_path,
-                session=None,
-                request_id="setup-open",
-                operation=SetupOperation.OPEN.value,
-                arguments={"verifier": "verifier"},
-            ) as connection:
-                receive_message(connection)
-                answer = receive_message(connection)
-            error = cast("dict[str, object]", answer["error"])
-            self.assertEqual("unsupported_operation", error["code"])
 
             helper.send(RUNNING)
             helper.send(READY)
@@ -574,7 +542,7 @@ class TailnetBrokerTests(unittest.TestCase):
             "print('To authenticate, visit:', url, flush=True)\n"
             "print('To authenticate, visit:', url, file=sys.stderr, flush=True)\n"
             "body = json.dumps({'type': 'node', 'state': 'needs_login', "
-            "'tagged': False, 'registered': False, 'auth_url': url, "
+            "'tagged': False, 'auth_url': url, "
             "'url': url}).encode()\n"
             "os.write(fd, struct.pack('!IB', len(body), 1) + body)\n"
             "with open(sys.argv[1], 'a') as runs:\n"
@@ -644,7 +612,7 @@ class TailnetBrokerTests(unittest.TestCase):
             printed = run_cli(self.root, ("view", "status"))
         self.assertEqual(0, printed.returncode, printed.stderr)
         self.assertIn("node: running\n", printed.stdout)
-        self.assertIn("registered: yes\n", printed.stdout)
+        self.assertNotIn("registered", printed.stdout)
         self.assertIn(f"host: {HOST}\n", printed.stdout)
         self.assertIn(
             "warning: the tailnet node key expires on 2026-11-26, in 14 days;",

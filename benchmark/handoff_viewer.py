@@ -63,20 +63,16 @@ def http_request(
     host: str | None = None,
     headers: Mapping[str, str] | None = None,
     target: str | None = None,
-    body: bytes | None = None,
 ) -> HttpReply:
     parts = urlsplit(url)
     lines = [
         f"{method} {target or parts.path} HTTP/1.1",
         f"Host: {host or parts.netloc}",
         *(f"{name}: {value}" for name, value in (headers or {}).items()),
-        *([] if body is None else [f"Content-Length: {len(body)}"]),
         "Connection: close",
     ]
     with _connect(url) as connection:
-        connection.sendall(
-            ("\r\n".join(lines) + "\r\n\r\n").encode("ascii") + (body or b"")
-        )
+        connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
         status, reply_headers, body = _read_head(connection)
         while chunk := connection.recv(65536):
             body += chunk
@@ -95,7 +91,6 @@ class ScriptedViewer:
         *,
         origin: str | None = "same",
         host: str | None = None,
-        headers: Mapping[str, str] | None = None,
     ) -> Self | int:
         parts = urlsplit(page_url)
         key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -107,7 +102,6 @@ class ScriptedViewer:
             f"Sec-WebSocket-Key: {key}",
             "Sec-WebSocket-Version: 13",
         ]
-        lines.extend(f"{name}: {value}" for name, value in (headers or {}).items())
         if origin == "same":
             lines.append(f"Origin: http://{parts.netloc}")
         elif origin is not None:

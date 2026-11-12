@@ -9,8 +9,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from .view_passkeys import NO_DEVICE_REGISTERED
-
 TAILNET_HELPER_ENV: Final = "BETAKE_TAILNET_HELPER"
 DATA_DIR_ENV: Final = "BETAKE_DATA_DIR"
 TAILNET_STATE_NAME: Final = "tailnet"
@@ -129,7 +127,6 @@ class NodeReport:
     state: NodeState
     tagged: bool = False
     key_expiry: datetime | None = None
-    registered: bool = False
 
     @classmethod
     def parse(cls, message: Mapping[str, object]) -> NodeReport | None:
@@ -138,12 +135,10 @@ class NodeReport:
         except ValueError:
             return None
         tagged = message.get("tagged")
-        registered = message.get("registered")
         expiry = message.get("key_expiry")
         if (
             state not in _REPORTED
             or not isinstance(tagged, bool)
-            or not isinstance(registered, bool)
             or not (expiry is None or isinstance(expiry, str))
         ):
             return None
@@ -155,7 +150,7 @@ class NodeReport:
                 return None
             if key_expiry.tzinfo is None:
                 return None
-        return cls(state, tagged, key_expiry, registered)
+        return cls(state, tagged, key_expiry)
 
     @property
     def needs_person(self) -> bool:
@@ -181,8 +176,6 @@ class NodeReport:
             return NODE_NEEDS_SETUP
         if self.state is not NodeState.RUNNING:
             return NODE_OFFLINE
-        if not self.registered:
-            return NO_DEVICE_REGISTERED
         return None
 
     def warning(self, now: datetime) -> str | None:

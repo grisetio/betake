@@ -34,14 +34,9 @@ from .registry import (
     command_for_operation,
 )
 from .uploads import read_upload
-from .view_passkeys import SetupOperation
 from .view_setup import (
-    Send,
-    SetupCall,
-    SetupFailed,
-    Terminal,
+    LOCAL_ONLY,
     interactive_refusal,
-    run_local_setup,
     run_tailnet_setup,
     tailnet_helper,
 )
@@ -1555,34 +1550,12 @@ def _render_failure(
         _render_debug(error.debug, err)
 
 
-def _view_send(
-    operation: SetupOperation, arguments: Mapping[str, object]
-) -> Mapping[str, object]:
-    try:
-        return dispatch_client(SetupCall(operation.value, arguments)).result
-    except ClientOperationError as error:
-        raise SetupFailed(error.detail) from error
-
-
-def _reader(source: TextIO) -> Callable[[], str]:
-    def read() -> str:
-        line = source.readline()
-        if not line:
-            raise EOFError
-        return line
-
-    return read
-
-
-def _view_setup(environ: Mapping[str, str], terminal: Terminal, send: Send) -> int:
+def _view_setup(environ: Mapping[str, str], out: TextIO) -> int:
     settings = tailnet_helper(environ)
     if settings is not None:
         return run_tailnet_setup(settings)
-    try:
-        return run_local_setup(terminal, send)
-    except (OSError, RuntimeError) as error:
-        terminal.say(f"betake: {error}")
-        return 1
+    out.write(LOCAL_ONLY + "\n")
+    return 0
 
 
 def main(
@@ -1593,7 +1566,6 @@ def main(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     environ: Mapping[str, str] | None = None,
-    view_send: Send | None = None,
 ) -> int:
 
     args = list(sys.argv[1:] if argv is None else argv)
@@ -1622,11 +1594,7 @@ def main(
         if refusal is not None:
             err.write(f"betake: error: {refusal}\n")
             return 2
-        return _view_setup(
-            env,
-            Terminal(_reader(source), out),
-            _view_send if view_send is None else view_send,
-        )
+        return _view_setup(env, out)
 
     try:
         response = send(parsed)

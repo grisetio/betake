@@ -247,7 +247,6 @@ class TailnetView:
             "mode": "tailnet",
             "node": report.state.value,
             "tagged": report.tagged,
-            "registered": report.registered,
         }
         if self._host is not None:
             result["host"] = self._host

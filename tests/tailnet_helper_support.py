@@ -20,7 +20,6 @@ RUNNING: Mapping[str, object] = {
     "type": "node",
     "state": "running",
     "tagged": False,
-    "registered": True,
 }
 READY: Mapping[str, object] = {"type": "ready", "host": HOST}
 

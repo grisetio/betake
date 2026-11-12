@@ -210,11 +210,49 @@ class HandoffBrokerTests(unittest.TestCase):
                 StreamedFrame(1440, 814, self.driver.streamed_frame.jpeg), frame
             )
             self.assertEqual([("start", self.tab_id)], self.driver.stream_events)
-            self.assertEqual(409, ScriptedViewer.connect(url))
         wait_until(lambda: ("stop", self.tab_id) in self.driver.stream_events)
         with self.viewer(url) as second:
             second.receive_frame()
         wait_until(lambda: len(self.driver.stream_events) == 4)
+
+    def test_a_newer_viewer_replaces_the_earlier_one(self) -> None:
+        connection, url = self.begin_handoff()
+        earlier = self.viewer(url)
+        earlier.receive_frame()
+        newer = self.viewer(url)
+        self.assertEqual({"type": "replaced"}, earlier.receive_message("replaced"))
+        while earlier.receive() is not None:
+            pass
+        newer.receive_message("handoff")
+        newer.receive_frame()
+        self.assertEqual(
+            [
+                ("start", self.tab_id),
+                ("stop", self.tab_id),
+                ("start", self.tab_id),
+            ],
+            self.driver.stream_events,
+        )
+        newer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+
+    def test_the_link_opens_the_view_on_loopback_with_no_second_factor(
+        self,
+    ) -> None:
+        _, url = self.begin_handoff()
+        self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
+        page = http_request(url)
+        self.assertEqual(200, page.status)
+        self.assertIn(b'src="viewer.js"', page.body)
+        self.assertNotIn("set-cookie", page.headers)
+        for removed in ("release", "options", "assert", "devices"):
+            with self.subTest(removed=removed):
+                self.assertEqual(404, http_request(url + removed).status)
+        self.assertEqual(404, http_request(f"http://{authority_of(url)}/add").status)
+        opening = self.viewer(url).receive_message("handoff")
+        self.assertNotIn("release", opening)
+        status = result_of(self.command("view.status"))
+        self.assertEqual({"mode": "local", "report": "mode: local"}, status)
 
     def test_viewer_input_reaches_the_handed_over_tab(self) -> None:
         connection, url = self.begin_handoff()

@@ -8,7 +8,6 @@ import re
 import signal
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -54,7 +53,6 @@ from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 from .security_hold import SecurityHold, patched_build_hold
 from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings
 from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
-from .view_passkeys import LocalGate, PasskeyStore
 
 
 class BrokerEngine(StrEnum):
@@ -236,10 +234,6 @@ class InstallationPaths:
     @property
     def download_dir(self) -> Path:
         return self.data_dir / "downloads"
-
-    @property
-    def view_dir(self) -> Path:
-        return self.data_dir / "view"
 
     @property
     def profile_authority_path(self) -> Path:
@@ -494,9 +488,4 @@ def create_production_broker(
         security_hold=security_hold,
         machine_setup=machine,
         handoff_view=tailnet_view,
-        view_passkeys=(
-            None
-            if tailnet_view is not None
-            else LocalGate(PasskeyStore(paths.view_dir), time.monotonic)
-        ),
     )

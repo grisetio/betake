@@ -19,8 +19,6 @@ import (
 	"time"
 
 	"golang.org/x/term"
-	"tailscale.com/client/local"
-	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
 	"tailscale.com/logtail"
@@ -28,15 +26,17 @@ import (
 	"tailscale.com/types/logger"
 
 	"live-web/tailnet/internal/access"
+	"live-web/tailnet/internal/claim"
 	"live-web/tailnet/internal/reach"
 	"live-web/tailnet/internal/rtc"
+	"live-web/tailnet/internal/serve"
 	"live-web/tailnet/internal/statedir"
 )
 
 const (
 	defaultHostname = "view"
 	defaultUDPPort  = 41700
-	statusInterval  = 30 * time.Second
+	defaultPipeFD   = 3
 	shutdownGrace   = 5 * time.Second
 	signInPoll      = 500 * time.Millisecond
 	signInTimeout   = time.Minute
@@ -81,18 +81,91 @@ func awaitSignedIn(ctx context.Context, node *tsnet.Server) error {
 }
 
 func main() {
-	if len(os.Args) < 2 || os.Args[1] != "reach" {
-		fmt.Fprintln(os.Stderr, "usage: live-web-tailnet reach -state DIR [-hostname NAME] [-udp-port PORT]")
-		os.Exit(2)
+	if len(os.Args) < 2 {
+		usage()
 	}
-	flags := flag.NewFlagSet("reach", flag.ExitOnError)
-	state := flags.String("state", "", "owner-only directory for the node's tsnet state")
-	hostname := flags.String("hostname", defaultHostname, "the node's tailnet name")
-	udpPort := flags.Int("udp-port", defaultUDPPort, "UDP port for WebRTC on the node's tailnet address")
-	flags.Parse(os.Args[2:])
-	if err := runReach(*state, *hostname, uint16(*udpPort)); err != nil {
+	var err error
+	switch os.Args[1] {
+	case "reach":
+		flags := flag.NewFlagSet("reach", flag.ExitOnError)
+		state := flags.String("state", "", "owner-only directory for the node's tsnet state")
+		hostname := flags.String("hostname", defaultHostname, "the node's tailnet name")
+		udpPort := flags.Int("udp-port", defaultUDPPort, "UDP port for WebRTC on the node's tailnet address")
+		flags.Parse(os.Args[2:])
+		err = runReach(*state, *hostname, uint16(*udpPort))
+	case "serve":
+		flags := flag.NewFlagSet("serve", flag.ExitOnError)
+		state := flags.String("state", "", "owner-only directory for the node's tsnet state")
+		hostname := flags.String("hostname", defaultHostname, "the node's tailnet name")
+		udpPort := flags.Int("udp-port", defaultUDPPort, "UDP port for WebRTC on the node's tailnet address")
+		pipeFD := flags.Int("pipe-fd", defaultPipeFD, "inherited descriptor carrying the broker's framed messages")
+		flags.Parse(os.Args[2:])
+		err = runServe(*state, *hostname, uint16(*udpPort), *pipeFD)
+	default:
+		usage()
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: live-web-tailnet reach -state DIR [-hostname NAME] [-udp-port PORT]")
+	fmt.Fprintln(os.Stderr, "       live-web-tailnet serve -state DIR [-hostname NAME] [-udp-port PORT] [-pipe-fd FD]")
+	os.Exit(2)
+}
+
+func runServe(state, hostname string, udpPort uint16, pipeFD int) error {
+	if state == "" {
+		return errors.New("-state is required")
+	}
+	if pipeFD < 3 {
+		return errors.New("-pipe-fd must name an inherited descriptor above standard error")
+	}
+	broker := os.NewFile(uintptr(pipeFD), "broker")
+	if broker == nil {
+		return errors.New("-pipe-fd is not an open descriptor")
+	}
+	defer broker.Close()
+	dir, err := statedir.Prepare(state)
+	if err != nil {
+		return err
+	}
+	unlock, err := statedir.Lock(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	envknob.SetNoLogsNoSupport()
+	logtail.Disable()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	node := &tsnet.Server{
+		Dir:      dir,
+		Hostname: hostname,
+		Logf:     logger.Discard,
+		UserLogf: logger.Discard,
+	}
+	defer node.Close()
+	if err := awaitSignedIn(ctx, node); err != nil {
+		return err
+	}
+	status, err := node.Up(ctx)
+	if err != nil {
+		return err
+	}
+	if !status.CurrentTailnet.MagicDNSEnabled || len(status.CertDomains) == 0 {
+		return errors.New("the tailnet needs MagicDNS and HTTPS certificates turned on")
+	}
+	return serve.Run(ctx, serve.Config{
+		Node:    node,
+		Pipe:    broker,
+		Claims:  claim.Refuse{},
+		UDPPort: udpPort,
+		Logf:    log.Printf,
+	})
 }
 
 func runReach(state, hostname string, udpPort uint16) error {
@@ -140,7 +213,7 @@ func runReach(state, hostname string, udpPort uint16) error {
 	var self atomic.Pointer[access.Node]
 	current := access.NodeFromStatus(status.Self)
 	self.Store(&current)
-	go watchNode(ctx, client, &self)
+	go serve.WatchNode(ctx, client, &self, log.Printf)
 
 	ip4, _ := node.TailscaleIPs()
 	packets, err := node.ListenPacket("udp4", netip.AddrPortFrom(ip4, udpPort).String())
@@ -160,7 +233,7 @@ func runReach(state, hostname string, udpPort uint16) error {
 	secure := tls.NewListener(gate, &tls.Config{GetCertificate: client.GetCertificate, MinVersion: tls.VersionTLS12})
 
 	host := strings.TrimSuffix(status.Self.DNSName, ".")
-	probe := reach.New(host, engine, pathFinder(client), os.Stdout, log.Printf)
+	probe := reach.New(host, engine, serve.PathFinder(client), os.Stdout, log.Printf)
 	defer probe.Close()
 	server := &http.Server{
 		Handler:           probe,
@@ -186,35 +259,4 @@ func runReach(state, hostname string, udpPort uint16) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	return server.Shutdown(shutdown)
-}
-
-func watchNode(ctx context.Context, client *local.Client, self *atomic.Pointer[access.Node]) {
-	ticker := time.NewTicker(statusInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		status, err := client.StatusWithoutPeers(ctx)
-		if err != nil || status.Self == nil {
-			continue
-		}
-		next := access.NodeFromStatus(status.Self)
-		if next.Tagged && !self.Load().Tagged {
-			log.Printf("this node is now tagged; refusing every connection")
-		}
-		self.Store(&next)
-	}
-}
-
-func pathFinder(client *local.Client) func(context.Context, *apitype.WhoIsResponse) reach.Path {
-	return func(ctx context.Context, peer *apitype.WhoIsResponse) reach.Path {
-		status, err := client.Status(ctx)
-		if err != nil {
-			return reach.Path{Kind: "unknown"}
-		}
-		return reach.PathOf(status.Peer[peer.Node.Key])
-	}
 }

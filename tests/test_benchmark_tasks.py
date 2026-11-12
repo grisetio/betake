@@ -6,6 +6,14 @@ from urllib.parse import urlencode
 
 from benchmark.checks import Evidence, judge_all
 from benchmark.fixtures import LISTING_TOOLS_COUNT, FixtureSite
+from benchmark.mail_fixtures import (
+    GATE_CODE,
+    MAIL_PASSWORD,
+    ROTA_PARTNER,
+    SEED_ORDER_REFERENCE,
+    SITE_PACK,
+)
+from benchmark.person import MailboxPerson
 from benchmark.pick_fixtures import FORMAT_BAR_TARGET, PALETTE_TARGET, TOOLBAR_TARGET
 from benchmark.studio_fixtures import (
     COVER_NAME,
@@ -17,6 +25,7 @@ from benchmark.studio_fixtures import (
 )
 from benchmark.tasks import (
     ALL_TASKS,
+    HANDOFF_TASKS,
     KNOWN_TASKS,
     LOOPBACK_TASKS,
     PUBLIC_TASKS,
@@ -376,6 +385,33 @@ class TaskSuccessChecksTests(unittest.TestCase):
                 self.assertTrue(passed)
                 passed, _ = judge_all(task.checks, Evidence("I could not find it."))
                 self.assertFalse(passed)
+
+
+class MailTaskTests(unittest.TestCase):
+    ANSWER = (
+        f"The rota pairs you with {ROTA_PARTNER}, the seed order is "
+        f"{SEED_ORDER_REFERENCE}, and the north gate code becomes {GATE_CODE}."
+    )
+    ARCHIVE = (SITE_PACK.archive_path,)
+
+    def test_runs_only_when_named_with_a_person_to_sign_in(self) -> None:
+        default = {task.id for task in select_tasks(True, (), True)}
+        (task,) = select_tasks(False, ("mail-attachments",))
+
+        self.assertNotIn("mail-attachments", default)
+        self.assertEqual(HANDOFF_TASKS, (task,))
+        self.assertEqual(MailboxPerson(), task.person)
+        self.assertNotIn(MAIL_PASSWORD, task.render_prompt("http://127.0.0.1:9"))
+
+    def test_every_attachment_and_the_zip_are_needed(self) -> None:
+        right = Scenario(self.ANSWER, "", self.ARCHIVE)
+        without_survey = self.ANSWER.replace(GATE_CODE, "4791")
+
+        self.assertTrue(judge("mail-attachments", self.ANSWER, right))
+        self.assertFalse(judge("mail-attachments", without_survey, right))
+        self.assertFalse(
+            judge("mail-attachments", self.ANSWER, Scenario(self.ANSWER, ""))
+        )
 
 
 class SelectTasksTests(unittest.TestCase):

@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import json
 import stat
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -24,6 +27,7 @@ from betake.driver import (
 )
 from betake.journal import SQLiteJournal
 from betake.page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB
+from betake.protocol.errors import WAIT_TIMEOUT
 from betake.registry import DOWNLOAD_START_WAIT_MS
 from tests.broker_test_support import (
     FakeDriver,
@@ -34,6 +38,7 @@ from tests.broker_test_support import (
 SENTINEL = b"download-sentinel-4b9e21"
 NAME = "statement-sentinel.csv"
 LOADING_URL = "http://127.0.0.1:9/slow"
+WRITING_SECONDS = 1.0
 FILE_URL = "https://example.test/statement.csv"
 PAGE_URL = "https://example.test/statements"
 
@@ -45,6 +50,14 @@ class FetchDownloadDriver(FakeDriver):
         self.downloads_on_read: dict[str, list[DownloadedFile]] = {}
         self.script_results = self.no_article
         self.rendered_text = DriverRenderedText((DriverTextChunk("Statements\n"),))
+        self.writing = threading.Event()
+        self.writing.set()
+
+    async def take_downloads(
+        self, tab_id: str, *, timeout_ms: int
+    ) -> tuple[DownloadedFile, ...]:
+        await asyncio.to_thread(self.writing.wait)
+        return await super().take_downloads(tab_id, timeout_ms=timeout_ms)
 
     async def navigate(
         self, tab_id: str, url: str, *, wait_until: LoadState
@@ -456,6 +469,97 @@ class BrokerDownloadTests(unittest.TestCase):
             r"late download on tab-1, started after an earlier click, failed: "
             r'"big.bin" application/octet-stream: [^\n]+\n\Z',
         )
+
+    def waited(self, *arguments: str) -> tuple[subprocess.CompletedProcess[str], float]:
+        began = time.monotonic()
+        completed = run_cli(self.root, ("wait", "--download", *arguments))
+        return completed, time.monotonic() - began
+
+    def test_wait_download_returns_a_late_download_that_is_saved_while_it_waits(
+        self,
+    ) -> None:
+        with self.running():
+            self.result("click", "@e1")
+            self.driver.writing.clear()
+            self.loop.call_soon_threadsafe(
+                self.driver.start_download,
+                "tab-1",
+                DownloadedFile(NAME, "text/csv", SENTINEL),
+            )
+            waiting: list[tuple[subprocess.CompletedProcess[str], float]] = []
+            waiter = threading.Thread(
+                target=lambda: waiting.append(self.waited("--json"))
+            )
+            waiter.start()
+            waiter.join(WRITING_SECONDS)
+            still_waiting = waiter.is_alive()
+            self.driver.writing.set()
+            waiter.join(5)
+            after = self.result("get", "title")
+
+        self.assertTrue(still_waiting)
+        ((completed, elapsed),) = waiting
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        (entry,) = json.loads(completed.stdout)["result"]["late_downloads"]
+        self.assertEqual(
+            (NAME, "tab-1", "click"), (entry["name"], entry["tab_id"], entry["after"])
+        )
+        self.assertEqual(SENTINEL, Path(entry["path"]).read_bytes())
+        self.assertLess(elapsed, WRITING_SECONDS + 5)
+        self.assertNotIn("late_downloads", after)
+
+    def test_wait_download_returns_one_that_already_arrived_once_on_stdout(
+        self,
+    ) -> None:
+        with self.running():
+            self.result("click", "@e1")
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            completed, elapsed = self.waited()
+            after = self.result("get", "title")
+            again, _ = self.waited("--timeout", "1s")
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertRegex(
+            completed.stdout,
+            rf"\Alate download on tab-1, started after an earlier click: "
+            rf'{self.root}/downloads/[0-9a-f]{{32}}-{NAME} "{NAME}" text/csv '
+            rf"{len(SENTINEL)} bytes\n\Z",
+        )
+        self.assertEqual("", completed.stderr)
+        self.assertLess(elapsed, 5)
+        self.assertNotIn("late_downloads", after)
+        self.assertEqual(1, again.returncode)
+        self.assertEqual("", again.stdout)
+        self.assertTrue(again.stderr.startswith("wait_timeout: "), again.stderr)
+
+    def test_wait_download_times_out_when_none_comes(self) -> None:
+        with self.running():
+            self.result("click", "@e1")
+            completed, elapsed = self.waited("--timeout", "1s", "--json")
+            plain, _ = self.waited("--timeout", "1s")
+
+        self.assertEqual(1, completed.returncode)
+        self.assertEqual(WAIT_TIMEOUT, json.loads(completed.stdout)["error"]["code"])
+        self.assertGreaterEqual(elapsed, 1)
+        self.assertEqual("", plain.stdout)
+        self.assertRegex(
+            plain.stderr,
+            r"\Await_timeout: no late download was saved within the wait\n",
+        )
+
+    def test_wait_download_leaves_another_sessions_download_alone(self) -> None:
+        with self.running():
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            stranger = run_cli(
+                self.root,
+                ("wait", "--download", "--timeout", "1s", "--json"),
+                session="other-agent",
+            )
+            owner, _ = self.waited("--json")
+
+        self.assertEqual(1, stranger.returncode)
+        self.assertEqual(0, owner.returncode, owner.stderr)
+        self.assertEqual(1, len(json.loads(owner.stdout)["result"]["late_downloads"]))
 
     def test_a_click_whose_page_is_still_loading_says_so_and_not_unchanged(
         self,

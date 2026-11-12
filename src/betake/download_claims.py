@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ class DownloadClaims:
         self._windows: dict[str, _Window] = {}
         self._actions: dict[tuple[str, str], str] = {}
         self._arrivals: dict[str, list[Mapping[str, object]]] = {}
+        self._waiters: dict[str, set[asyncio.Event]] = {}
 
     def acted(self, workspace_id: str, tab_id: str, command: str) -> None:
         self._actions[(workspace_id, tab_id)] = command
@@ -79,15 +81,36 @@ class DownloadClaims:
 
     def arrived(self, workspace_id: str, entry: Mapping[str, object]) -> None:
         self._arrivals.setdefault(workspace_id, []).append(entry)
+        self._wake(workspace_id)
 
     def deliver(self, workspace_id: str) -> tuple[Mapping[str, object], ...]:
         return tuple(self._arrivals.pop(workspace_id, ()))
+
+    async def next_arrivals(
+        self, workspace_id: str
+    ) -> tuple[Mapping[str, object], ...]:
+        while not (held := self.deliver(workspace_id)):
+            woken = asyncio.Event()
+            waiters = self._waiters.setdefault(workspace_id, set())
+            waiters.add(woken)
+            try:
+                await woken.wait()
+            finally:
+                waiters.discard(woken)
+                if not waiters:
+                    self._waiters.pop(workspace_id, None)
+        return held
 
     def undeliver(
         self, workspace_id: str, entries: tuple[Mapping[str, object], ...]
     ) -> None:
         if entries:
             self._arrivals.setdefault(workspace_id, [])[:0] = entries
+            self._wake(workspace_id)
+
+    def _wake(self, workspace_id: str) -> None:
+        for woken in self._waiters.get(workspace_id, ()):
+            woken.set()
 
     def forget_workspace(self, workspace_id: str) -> None:
         self._arrivals.pop(workspace_id, None)

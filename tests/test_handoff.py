@@ -35,6 +35,7 @@ from betake.driver import (
 )
 from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
+from betake.protocol.errors import WAIT_TIMEOUT
 from betake.reference import format_recovery
 from tests.broker_test_support import (
     FakeDriver,
@@ -530,6 +531,14 @@ class HandoffBrokerTests(unittest.TestCase):
         opened = self.command("page.open", {"url": "https://other.example/"})
         self.assertEqual("succeeded", opened["status"], opened)
         self.assertFalse(self.refused_after_handoff("page.press", {"key": "a"}))
+
+    def test_waiting_for_a_download_needs_no_view_after_a_handoff(self) -> None:
+        self.hand_back()
+        waited = error_of(
+            self.command("page.wait_download", {"download": True, "timeout_ms": 200})
+        )
+        self.assertEqual(WAIT_TIMEOUT, waited["code"])
+        self.assertTrue(self.refused_after_handoff("page.press", {"key": "a"}))
 
     def test_the_handed_back_tab_names_read_as_the_next_step(self) -> None:
         returned = self.hand_back()

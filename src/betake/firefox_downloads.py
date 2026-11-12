@@ -147,7 +147,7 @@ class FirefoxDownloads:
                     name, mime_type, failure=DownloadFailure.TOO_LARGE
                 )
             return DownloadedFile(name, mime_type, content)
-        except OSError:
+        except (OSError, ValueError):
             return DownloadedFile(name, mime_type, failure=DownloadFailure.FAILED)
         finally:
             with contextlib.suppress(Exception):

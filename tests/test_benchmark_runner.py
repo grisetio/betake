@@ -11,11 +11,19 @@ from types import TracebackType
 from typing import ClassVar, Self
 from unittest import mock
 
+from benchmark import cli
 from benchmark.person import Attendant
 from benchmark.pi_stream import BashCall, PiRun
 from benchmark.runner import RunConfig, run_pi, run_task
 from benchmark.server import FixtureServer
+from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from benchmark.tasks import select_tasks
+from betake.installation import (
+    ADDON_PATHS_ENV,
+    BROWSER_DIR_ENVS,
+    PHISHING_LIST_ENV,
+    BrokerEngine,
+)
 
 
 class RecordedBroker:
@@ -157,6 +165,66 @@ class RunPiTests(unittest.TestCase):
 
             self.assertEqual("one\ntwo\n", transcript.read_text(encoding="utf-8"))
         self.assertEqual(("one|two", 0, False), (run.final_answer, code, timed_out))
+
+
+class EngineOptionTests(unittest.TestCase):
+    def configured(self, *options: str) -> RunConfig:
+        seen: list[RunConfig] = []
+
+        def suite(config: RunConfig, *_arguments: object) -> None:
+            seen.append(config)
+            raise cli.BrokerStartError("stop")
+
+        environment = {
+            BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
+            BROWSER_DIR_ENVS[BrokerEngine.CAMOUFOX]: "/camoufox",
+            ADDON_PATHS_ENV: "/ublock",
+            PHISHING_LIST_ENV: "/phishing.txt",
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.dict(os.environ, environment),
+            mock.patch("benchmark.cli.run_suite", suite),
+            mock.patch("benchmark.cli.resolve_pi_executable", lambda name: name),
+        ):
+            skill = Path(directory)
+            (skill / "SKILL.md").write_text("skill", encoding="utf-8")
+            arguments = cli.build_parser().parse_args(["run", "--model", "m", *options])
+            cli.run(arguments, skill)
+        return seen[0]
+
+    def test_the_patched_engine_brings_its_add_ons_list_and_identity(self) -> None:
+        chosen = self.configured("--engine", "firefox-patched")
+
+        self.assertEqual(
+            (
+                BrokerEngine.FIREFOX_PATCHED,
+                Path("/patched"),
+                "/ublock",
+                Path("/phishing.txt"),
+                SYNTHETIC_IDENTITY,
+            ),
+            (
+                chosen.engine,
+                chosen.browser_dir,
+                chosen.addon_path,
+                chosen.phishing_list,
+                chosen.machine_identity,
+            ),
+        )
+
+    def test_camoufox_stays_the_default_without_an_identity(self) -> None:
+        chosen = self.configured()
+
+        self.assertEqual(
+            (BrokerEngine.CAMOUFOX, Path("/camoufox"), None, None),
+            (
+                chosen.engine,
+                chosen.browser_dir,
+                chosen.phishing_list,
+                chosen.machine_identity,
+            ),
+        )
 
 
 if __name__ == "__main__":

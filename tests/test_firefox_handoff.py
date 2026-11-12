@@ -7,14 +7,21 @@ from typing import cast
 from unittest import mock
 
 from betake.driver import (
+    NO_FOCUSED_FIELD,
+    DriverBox,
     DriverFrame,
     DriverPoint,
+    FocusedField,
     KeyPress,
+    KeyStroke,
+    PanGesture,
+    PanPhase,
     PathPoint,
     PointerButton,
     PointerMove,
     PointerPath,
     PointerPress,
+    PointerTap,
     TextEntry,
     WheelTurn,
 )
@@ -64,6 +71,7 @@ class Handoff(FirefoxHandoffOperations):
         self.fails = fails or set()
         self.source = source
         self.started = {} if started is None else started
+        self.field: object = None
 
     def _handle(self, tab_id: str) -> str:
         return HANDLE
@@ -83,6 +91,8 @@ class Handoff(FirefoxHandoffOperations):
             return None
         if method == "stream_start":
             return self.started
+        if method == "field_focused":
+            return self.field
         return {}
 
     def methods(self) -> list[str]:
@@ -477,3 +487,145 @@ class TypedPlanTests(unittest.TestCase):
             if step["kind"] == "keydown"
         )
         self.assertEqual("hello world", typed)
+
+
+class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
+    def kinds(self, steps: list[dict[str, object]]) -> list[object]:
+        return [step["kind"] for step in steps]
+
+    async def test_a_tap_glides_to_its_point_then_presses_and_releases(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, PointerTap(DriverPoint(40.5, 30)))
+
+        steps = handoff.steps()
+        kinds = self.kinds(steps)
+        self.assertEqual(["down", "up"], kinds[-2:])
+        self.assertGreater(kinds.count("move"), 1)
+        self.assertEqual(["move"] * (len(kinds) - 2), kinds[:-2])
+        glide_end, down, up = steps[-3:]
+        for step in (glide_end, down, up):
+            self.assertEqual((140.5, 70.0), (step["x"], step["y"]))
+        self.assertEqual([0, 0], [down["button"], up["button"]])
+        self.assertGreater(cast("float", down["at"]), cast("float", glide_end["at"]))
+        self.assertGreater(cast("float", up["at"]), cast("float", down["at"]))
+
+    async def test_a_double_tap_presses_again_where_the_first_tap_left_off(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        point = DriverPoint(40.5, 30)
+
+        await handoff.forward_input(TAB, PointerTap(point))
+        await handoff.forward_input(TAB, PointerTap(point, clicks=2))
+        await handoff.forward_input(
+            TAB, PointerTap(point, PointerButton.RIGHT, clicks=2)
+        )
+
+        runs = [cast("list[dict[str, object]]", run["steps"]) for run in handoff.runs()]
+        self.assertEqual(["down", "up"], self.kinds(runs[1]))
+        self.assertEqual([2, 2], [step["button"] for step in runs[2]])
+
+    async def test_a_pan_reaches_its_point_then_scrolls_as_a_native_trackpad_pan(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        point = DriverPoint(40, 30)
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+        await handoff.forward_input(
+            TAB, PanGesture(point, PanPhase.BEGIN, DriverPoint(0, 0))
+        )
+        await handoff.forward_input(
+            TAB, PanGesture(point, PanPhase.UPDATE, DriverPoint(-4, 120))
+        )
+        await handoff.forward_input(
+            TAB, PanGesture(point, PanPhase.END, DriverPoint(0, 0))
+        )
+
+        begin, update, end = (
+            cast("list[dict[str, object]]", run["steps"]) for run in handoff.runs()[1:]
+        )
+        self.assertEqual("pan", self.kinds(begin)[-1])
+        self.assertGreater(self.kinds(begin).count("move"), 1)
+        self.assertEqual((140.0, 70.0), (begin[-2]["x"], begin[-2]["y"]))
+        self.assertEqual(
+            [
+                {
+                    "kind": "pan",
+                    "phase": "update",
+                    "x": 140.0,
+                    "y": 70.0,
+                    "dx": -4.0,
+                    "dy": 120.0,
+                },
+                {
+                    "kind": "pan",
+                    "phase": "end",
+                    "x": 140.0,
+                    "y": 70.0,
+                    "dx": 0.0,
+                    "dy": 0.0,
+                },
+            ],
+            [
+                {key: value for key, value in step.items() if key != "at"}
+                for step in (*update, *end)
+            ],
+        )
+
+    async def test_a_pan_that_starts_under_the_pointer_does_not_glide(self) -> None:
+        handoff = Handoff()
+        point = DriverPoint(40, 30)
+        await handoff.forward_input(TAB, PointerMove(point))
+
+        await handoff.forward_input(
+            TAB, PanGesture(point, PanPhase.BEGIN, DriverPoint(0, 0))
+        )
+
+        self.assertEqual(
+            ["pan"],
+            self.kinds(cast("list[dict[str, object]]", handoff.runs()[1]["steps"])),
+        )
+
+    async def test_a_key_stroke_presses_and_releases_its_key_count_times(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyStroke("Backspace", 3))
+
+        self.assertEqual(
+            [("keydown", "Backspace"), ("keyup", "Backspace")] * 3,
+            [
+                (step["kind"], step["key"])
+                for step in handoff.steps()
+                if step["kind"] in {"keydown", "keyup"}
+            ],
+        )
+
+    async def test_a_press_away_from_the_pointer_glides_there_first(self) -> None:
+        handoff = Handoff()
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+        await handoff.forward_input(
+            TAB, PointerPress(DriverPoint(40, 30), PointerButton.LEFT, pressed=True)
+        )
+
+        steps = cast("list[dict[str, object]]", handoff.runs()[1]["steps"])
+        self.assertGreater(self.kinds(steps).count("move"), 1)
+        self.assertEqual("down", steps[-1]["kind"])
+
+    async def test_the_focused_field_is_read_from_the_tab(self) -> None:
+        handoff = Handoff()
+        handoff.field = {"password": False, "rect": [1, 2, 3, 4], "caret": None}
+
+        self.assertEqual(
+            FocusedField(True, False, DriverBox(1, 2, 3, 4), None),
+            await handoff.focused_field(TAB),
+        )
+        self.assertIn(("field_focused", {"tab": HANDLE}), handoff.calls)
+        handoff.field = None
+        self.assertEqual(NO_FOCUSED_FIELD, await handoff.focused_field(TAB))

@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import itertools
 import time
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, cast
 
 from .camoufox_driver import STREAM_FRAME_QUALITY
-from .challenge_input import Point
+from .challenge_input import PRESS_DELAY_SECONDS, SETTLE_DELAY_SECONDS, Point
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import SCREEN_HEIGHT, SCREEN_WIDTH
 from .driver import (
@@ -22,17 +30,23 @@ from .driver import (
     EncodedCodec,
     EncodedHandler,
     EncodedProfile,
+    FocusedField,
     ForwardedInput,
     FrameHandler,
     KeyPress,
+    KeyStroke,
+    PanGesture,
+    PanPhase,
     PointerButton,
     PointerMove,
     PointerPath,
     PointerPress,
+    PointerTap,
     TextEntry,
     Unset,
     UnsupportedCodecError,
     WheelTurn,
+    focused_field_of,
 )
 from .encoded_stream import encoded_message, is_jpeg_frame
 from .firefox_channel import BinaryFrame
@@ -46,10 +60,16 @@ from .firefox_input import (
     admitted_ms,
     key_named,
     page_safe,
+    same_point,
 )
 from .protocol.errors import INVALID_TARGET, UNSUPPORTED_OPERATION, ProtocolError
 
 STREAM_EXPERIMENT_FILES: Final = ("stream_schema.json", "stream_parent.js")
+FIELD_EXPERIMENT_FILES: Final = (
+    "field_schema.json",
+    "field_parent.js",
+    "field_actor.sys.mjs",
+)
 STREAM_FRAMES_PER_SECOND: Final = 30
 STREAM_SNAPSHOT_SPACING: Final = 10
 FRAME_CAPTURE_GATE: Final = "MOZ_HEADLESS_FRAME_CAPTURE"
@@ -133,16 +153,33 @@ def browser_shortcut(held: Mapping[str, Key], key: Key) -> bool:
     return not page_safe((*modifiers, key))
 
 
-def typed_plans(text: str, plan: Plan, budget_ms: float) -> Iterator[Plan]:
-    for character in text:
+PlanStep = Callable[[Plan], None]
+
+
+def paced_plans(
+    steps: Iterable[PlanStep], plan: Plan, budget_ms: float
+) -> Iterator[Plan]:
+    for step in steps:
         if plan.steps:
             plan.wait(KEY_GAP.sample(plan.rng))
-        plan.character(character)
+        step(plan)
         if admitted_ms(plan) >= budget_ms:
             yield plan
             plan = Plan(plan.rng)
     if plan.steps:
         yield plan
+
+
+def typed_steps(text: str) -> list[PlanStep]:
+    return [functools.partial(Plan.character, character=each) for each in text]
+
+
+def stroke_steps(key: Key, count: int) -> list[PlanStep]:
+    return [functools.partial(Plan.chord, keys=(key,))] * count
+
+
+def typed_plans(text: str, plan: Plan, budget_ms: float) -> Iterator[Plan]:
+    return paced_plans(typed_steps(text), plan, budget_ms)
 
 
 def clamped(view: View, point: DriverPoint) -> Point:
@@ -333,7 +370,11 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         plan = Plan(self._input.rng)
         held = self._streams.keys.setdefault(tab_id, {})
         if isinstance(event, TextEntry):
-            await self._type(tab_id, event.text, plan, held)
+            await self._type(tab_id, typed_steps(event.text), plan, held)
+            return
+        if isinstance(event, KeyStroke):
+            steps = stroke_steps(handoff_key(event.key), event.count)
+            await self._type(tab_id, steps, plan, held)
             return
         if isinstance(event, KeyPress):
             key = handoff_key(event.key)
@@ -357,25 +398,66 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                 plan.add("move", x=point.x, y=point.y)
         elif isinstance(event, PointerPress):
             point = clamped(await self._stream_view(tab_id), event.point)
+            if event.pressed:
+                self._plan_reach(tab_id, plan, point)
             plan.add(
                 "down" if event.pressed else "up",
                 x=point.x,
                 y=point.y,
                 button=NATIVE_BUTTONS[event.button],
             )
+        elif isinstance(event, PointerTap):
+            view = await self._stream_view(tab_id)
+            point = clamped(view, event.point)
+            if event.clicks == 1:
+                self._plan_glide(tab_id, plan, point, view)
+                plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+            else:
+                self._plan_reach(tab_id, plan, point)
+            button = NATIVE_BUTTONS[event.button]
+            plan.add("down", x=point.x, y=point.y, button=button)
+            plan.wait(plan.rng.uniform(*PRESS_DELAY_SECONDS))
+            plan.add("up", x=point.x, y=point.y, button=button)
+        elif isinstance(event, PanGesture):
+            point = clamped(await self._stream_view(tab_id), event.point)
+            if event.phase is PanPhase.BEGIN:
+                self._plan_reach(tab_id, plan, point)
+            plan.add(
+                "pan",
+                phase=event.phase.value,
+                x=point.x,
+                y=point.y,
+                dx=event.delta.x,
+                dy=event.delta.y,
+            )
         elif isinstance(event, WheelTurn):
             point = clamped(await self._stream_view(tab_id), event.point)
             plan.add("wheel", x=point.x, y=point.y, dx=event.delta.x, dy=event.delta.y)
         await self._forward(tab_id, plan)
 
+    def _plan_reach(self, tab_id: str, plan: Plan, point: Point) -> None:
+        start = self._input.pointers.get(tab_id)
+        if start is not None and not same_point(start, point):
+            plan.glide(start, point)
+            plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+
+    async def focused_field(self, tab_id: str) -> FocusedField:
+        return focused_field_of(
+            await self._call("field_focused", {"tab": self._handle(tab_id)})
+        )
+
     async def _type(
-        self, tab_id: str, text: str, plan: Plan, held: Mapping[str, Key]
+        self,
+        tab_id: str,
+        steps: Sequence[PlanStep],
+        plan: Plan,
+        held: Mapping[str, Key],
     ) -> None:
         modifiers = held_modifiers(held)
         for modifier in reversed(modifiers):
             plan.key("keyup", modifier)
         budget_ms = engine_timeout_ms() * TYPED_BUDGET_SHARE
-        for typed in typed_plans(text, plan, budget_ms):
+        for typed in paced_plans(steps, plan, budget_ms):
             await self._forward(tab_id, typed)
         if modifiers:
             restored = Plan(self._input.rng)

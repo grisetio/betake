@@ -30,7 +30,8 @@ var betakeInput = (() => {
   const PRESS_CHECK_LEAD_MS = 20;
   const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27, location: 0 };
   const KEY_STARTS = new Set(["keydown", "compose"]);
-  const POINTER_STEPS = new Set(["move", "down", "up", "wheel"]);
+  const POINTER_STEPS = new Set(["move", "down", "up", "wheel", "pan"]);
+  const PAN_PHASES = new Set(["begin", "update", "end"]);
   const FRAME_STEPS = new Set(["copy", "clear"]);
   const PLAN_STEP_KINDS = new Set([
     ...POINTER_STEPS,
@@ -137,7 +138,10 @@ var betakeInput = (() => {
         !Number.isFinite(step.at) ||
         step.at < previous ||
         (FRAME_STEPS.has(step.kind) && !Number.isInteger(step.frame)) ||
-        (step.kind === "copy" && typeof step.text !== "string")
+        (step.kind === "copy" && typeof step.text !== "string") ||
+        (step.kind === "pan" &&
+          (!PAN_PHASES.has(step.phase) ||
+            ![step.x, step.y, step.dx, step.dy].every(Number.isFinite)))
       ) {
         return false;
       }
@@ -757,6 +761,25 @@ var betakeInput = (() => {
                 0,
                 0,
                 null,
+                { onCompleteDispatch: resolve }
+              )
+            );
+          } else if (step.kind === "pan") {
+            const [x, y] = devicePoint(scale, step.x, step.y);
+            devicePointers.set(entry.tab, [x, y]);
+            const phase = {
+              begin: utils.PHASE_BEGIN,
+              update: utils.PHASE_UPDATE,
+              end: utils.PHASE_END,
+            }[step.phase];
+            sent = new Promise(resolve =>
+              utils.sendNativeTouchpadPan(
+                phase,
+                x,
+                y,
+                step.dx * scale,
+                step.dy * scale,
+                0,
                 { onCompleteDispatch: resolve }
               )
             );

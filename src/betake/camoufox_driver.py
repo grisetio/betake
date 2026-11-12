@@ -97,10 +97,12 @@ from .driver import (
     EncodedCodec,
     EncodedHandler,
     EncodedProfile,
+    FocusedField,
     ForwardedInput,
     FrameHandler,
     HistoryDirection,
     KeyPress,
+    KeyStroke,
     LaunchConfiguration,
     LoadState,
     MediaKind,
@@ -108,9 +110,11 @@ from .driver import (
     NavigationHandler,
     PageClosedHandler,
     PageOpenedHandler,
+    PanGesture,
     PointerMove,
     PointerPath,
     PointerPress,
+    PointerTap,
     SanitizedCause,
     ScrollDirection,
     ScrollStop,
@@ -120,6 +124,7 @@ from .driver import (
     VisibleInputMarker,
     WheelTurn,
     drop_outside_after_scroll,
+    focused_field_of,
     invalid_target,
     navigation_failure,
     parse_observation_lookup_kind,
@@ -480,6 +485,8 @@ class CamoufoxForwardingKeyboard(Protocol):
     async def down(self, key: str) -> None: ...
 
     async def up(self, key: str) -> None: ...
+
+    async def press(self, key: str) -> None: ...
 
     async def insert_text(self, text: str) -> None: ...
 
@@ -1189,6 +1196,92 @@ _LOAD_MEDIA_SCRIPT = r"""
 })
 """
 _VIEWPORT_SCRIPT = "() => [window.innerWidth, window.innerHeight]"
+_FOCUSED_FIELD_SCRIPT = r"""
+() => {
+  const typed = new Set(["", "text", "search", "email", "url", "tel", "password", "number"]);
+  let doc = document;
+  let left = 0;
+  let top = 0;
+  let element = doc.activeElement;
+  for (;;) {
+    while (element && element.shadowRoot && element.shadowRoot.activeElement) {
+      element = element.shadowRoot.activeElement;
+    }
+    if (!element || element.localName !== "iframe" && element.localName !== "frame") {
+      break;
+    }
+    let inner = null;
+    try {
+      inner = element.contentDocument;
+    } catch (error) {}
+    if (!inner) {
+      return null;
+    }
+    const box = element.getBoundingClientRect();
+    left += box.left + element.clientLeft;
+    top += box.top + element.clientTop;
+    doc = inner;
+    element = doc.activeElement;
+  }
+  if (!element) {
+    return null;
+  }
+  const name = element.localName;
+  const kind = name === "input" ? (element.getAttribute("type") || "").toLowerCase() : "";
+  const editable =
+    (name === "input" && typed.has(kind) && !element.readOnly && !element.disabled) ||
+    (name === "textarea" && !element.readOnly && !element.disabled) ||
+    element.isContentEditable;
+  if (!editable) {
+    return null;
+  }
+  const rect = (box) => [box.left + left, box.top + top, box.width, box.height];
+  let caret = null;
+  if (element.isContentEditable) {
+    const selection = doc.getSelection();
+    if (selection && selection.rangeCount) {
+      const box = selection.getRangeAt(0).getBoundingClientRect();
+      if (box.width || box.height || box.left || box.top) {
+        caret = rect(box);
+      }
+    }
+  } else {
+    const style = getComputedStyle(element);
+    const value = element.value || "";
+    let at = value.length;
+    try {
+      if (typeof element.selectionEnd === "number") {
+        at = Math.min(element.selectionEnd, value.length);
+      }
+    } catch (error) {}
+    const before = kind === "password" ? "\u2022".repeat(at) : value.slice(0, at);
+    const lines = name === "textarea" ? before.split("\n") : [before];
+    const measure = new OffscreenCanvas(1, 1).getContext("2d");
+    measure.font = style.font || `${style.fontSize} ${style.fontFamily}`;
+    const line = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 16) * 1.2;
+    const box = element.getBoundingClientRect();
+    const x =
+      box.left + element.clientLeft + (parseFloat(style.paddingLeft) || 0) +
+      measure.measureText(lines[lines.length - 1]).width - element.scrollLeft;
+    const y =
+      name === "textarea"
+        ? box.top + element.clientTop + (parseFloat(style.paddingTop) || 0) +
+          (lines.length - 1) * line - element.scrollTop
+        : box.top + (box.height - line) / 2;
+    caret = rect({
+      left: Math.min(Math.max(x, box.left), box.right),
+      top: Math.min(Math.max(y, box.top), box.bottom - Math.min(line, box.height)),
+      width: 0,
+      height: line,
+    });
+  }
+  return {
+    password: kind === "password",
+    rect: rect(element.getBoundingClientRect()),
+    caret,
+  };
+}
+"""
 _SCROLL_SCRIPT = "() => [window.scrollX, window.scrollY]"
 _SAME_ELEMENTS_SCRIPT = r"""
 ({ known, found }) => {
@@ -1519,6 +1612,16 @@ _INERTNESS_SCRIPT = r"""
   };
 }
 """
+
+
+def _last_point(event: ForwardedInput) -> DriverPoint | None:
+    if isinstance(event, PointerPath):
+        return event.points[-1].point if event.points else None
+    if isinstance(
+        event, PointerMove | PointerPress | PointerTap | WheelTurn | PanGesture
+    ):
+        return event.point
+    return None
 
 
 def _inertness(value: object, dialogs: int | None) -> DriverInertness:
@@ -4499,9 +4602,31 @@ class CamoufoxDriver:
     ) -> Mapping[str, object]:
         raise UnsupportedCodecError
 
+    async def focused_field(self, tab_id: str) -> FocusedField:
+        page = self._page(tab_id)
+        found = await asyncio.wait_for(
+            page.evaluate(_FOCUSED_FIELD_SCRIPT), engine_timeout_ms() / 1000
+        )
+        return focused_field_of(found)
+
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         page = cast("CamoufoxStreamedPage", self._page(tab_id))
-        if isinstance(event, PointerMove):
+        if isinstance(event, PointerTap):
+            if event.clicks == 1:
+                await self._glide_to(tab_id, page, Point(event.point.x, event.point.y))
+            else:
+                await page.mouse.move(event.point.x, event.point.y)
+            await page.mouse.down(button=event.button.value, click_count=event.clicks)
+            await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
+            await page.mouse.up(button=event.button.value, click_count=event.clicks)
+        elif isinstance(event, PanGesture):
+            await page.mouse.move(event.point.x, event.point.y)
+            if event.delta != PAGE_ORIGIN:
+                await page.mouse.wheel(event.delta.x, event.delta.y)
+        elif isinstance(event, KeyStroke):
+            for _ in range(event.count):
+                await page.keyboard.press(event.key)
+        elif isinstance(event, PointerMove):
             await page.mouse.move(event.point.x, event.point.y)
         elif isinstance(event, PointerPath):
             for sample in event.points:
@@ -4520,6 +4645,9 @@ class CamoufoxDriver:
                 await page.keyboard.up(event.key)
         elif isinstance(event, TextEntry):
             await page.keyboard.insert_text(event.text)
+        last = _last_point(event)
+        if last is not None:
+            self._pointers[tab_id] = Point(last.x, last.y)
 
     async def wait_for_element(
         self,
@@ -5669,7 +5797,9 @@ class CamoufoxDriver:
         self._held.discard(tab_id)
         await page.mouse.up()
 
-    async def _glide_to(self, tab_id: str, page: CamoufoxPage, end: Point) -> None:
+    async def _glide_to(
+        self, tab_id: str, page: CamoufoxPage | CamoufoxStreamedPage, end: Point
+    ) -> None:
         start = self._pointers.get(tab_id)
         if start is None:
             start = approach_start(end, self._pointer_rng)

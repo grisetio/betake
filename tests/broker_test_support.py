@@ -25,6 +25,7 @@ from betake.broker import Broker
 from betake.browser_processes import ShutdownPolicy
 from betake.downloads import DownloadedFile
 from betake.driver import (
+    NO_FOCUSED_FIELD,
     PAGE_ORIGIN,
     UNSET,
     Crop,
@@ -59,6 +60,7 @@ from betake.driver import (
     EncodedHandler,
     EncodedMessage,
     EncodedProfile,
+    FocusedField,
     ForwardedInput,
     FrameHandler,
     HistoryDirection,
@@ -255,6 +257,8 @@ class FakeDriver:
         ] = []
         self.stream_controls: list[tuple[str, int | None, bool]] = []
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
+        self.field_queries: list[str] = []
+        self.focused = NO_FOCUSED_FIELD
         self.forwarding = threading.Event()
         self.forwarding.set()
 
@@ -994,6 +998,10 @@ class FakeDriver:
         self.forwarded_inputs.append((tab_id, event))
         if not self.forwarding.is_set():
             await asyncio.to_thread(self.forwarding.wait)
+
+    async def focused_field(self, tab_id: str) -> FocusedField:
+        self.field_queries.append(tab_id)
+        return self.focused
 
     def _new_tab(self, url: str, title: str, tab_id: str | None = None) -> DriverTab:
         if tab_id is None:

@@ -41,6 +41,7 @@ from .driver import (
     EncodedCodec,
     EncodedHandler,
     EncodedProfile,
+    FocusedField,
     ForwardedInput,
     FrameHandler,
     HistoryDirection,
@@ -330,6 +331,9 @@ class PrivateBrowsing:
         return await self._run(
             tab_id, lambda driver: driver.forward_input(tab_id, event)
         )
+
+    async def focused_field(self, tab_id: str) -> FocusedField:
+        return await self._run(tab_id, lambda driver: driver.focused_field(tab_id))
 
     def _driver(self, tab_id: str) -> SemanticDriver:
         return self._private if tab_id in self._private_ids else self._main

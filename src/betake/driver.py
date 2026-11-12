@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass, field
@@ -279,9 +280,81 @@ class TextEntry:
     text: str = field(repr=False)
 
 
+@dataclass(frozen=True)
+class PointerTap:
+    point: DriverPoint
+    button: PointerButton = PointerButton.LEFT
+    clicks: int = 1
+
+
+class PanPhase(StrEnum):
+    BEGIN = "begin"
+    UPDATE = "update"
+    END = "end"
+
+
+@dataclass(frozen=True)
+class PanGesture:
+    point: DriverPoint
+    phase: PanPhase
+    delta: DriverPoint
+
+
+@dataclass(frozen=True)
+class KeyStroke:
+    key: str = field(repr=False)
+    count: int = 1
+
+
 ForwardedInput = (
-    PointerMove | PointerPath | PointerPress | WheelTurn | KeyPress | TextEntry
+    PointerMove
+    | PointerPath
+    | PointerPress
+    | PointerTap
+    | WheelTurn
+    | PanGesture
+    | KeyPress
+    | KeyStroke
+    | TextEntry
 )
+
+
+@dataclass(frozen=True)
+class FocusedField:
+    editable: bool
+    password: bool
+    box: DriverBox | None
+    caret: DriverBox | None
+
+
+NO_FOCUSED_FIELD: Final = FocusedField(False, False, None, None)
+
+
+def _field_box(value: object) -> DriverBox | None:
+    if not isinstance(value, Sequence) or isinstance(value, str) or len(value) != 4:
+        return None
+    if not all(
+        isinstance(item, (int, float))
+        and not isinstance(item, bool)
+        and math.isfinite(item)
+        for item in value
+    ):
+        return None
+    x, y, width, height = (float(item) for item in value)
+    if width < 0 or height < 0:
+        return None
+    return DriverBox(x, y, width, height)
+
+
+def focused_field_of(value: object) -> FocusedField:
+    if not isinstance(value, Mapping):
+        return NO_FOCUSED_FIELD
+    box = _field_box(value.get("rect"))
+    if box is None:
+        return NO_FOCUSED_FIELD
+    return FocusedField(
+        True, value.get("password") is True, box, _field_box(value.get("caret"))
+    )
 
 
 @dataclass(frozen=True)
@@ -869,3 +942,5 @@ class SemanticDriver(Protocol):
     ) -> Mapping[str, object]: ...
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None: ...
+
+    async def focused_field(self, tab_id: str) -> FocusedField: ...

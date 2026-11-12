@@ -68,6 +68,7 @@ from .firefox_downloads import (
     FirefoxDownloads,
 )
 from .firefox_handoff import (
+    FIELD_EXPERIMENT_FILES,
     FRAME_CAPTURE_GATE,
     STREAM_EXPERIMENT_FILES,
     FirefoxHandoffOperations,
@@ -134,6 +135,7 @@ EXPERIMENT_FILES: Final = (
     "outside_parent.js",
     *DATA_EXPERIMENT_FILES,
     *STREAM_EXPERIMENT_FILES,
+    *FIELD_EXPERIMENT_FILES,
     "input.js",
     "clickable.js",
     "input_content.js",

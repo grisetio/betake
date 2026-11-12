@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+from benchmark.viewbench import load, report, runner
+from benchmark.viewbench.profiles import DEFAULT_SEED, DEVICES, NETWORKS
+from benchmark.viewbench.stack import SCRATCH, build_helper, private_dir
+
+RESULTS: Final = SCRATCH / "results"
+HELPER: Final = SCRATCH / "bin" / "viewbench-helper"
+BASELINE_LABEL: Final = "baseline"
+BASELINE: Final = (
+    ("fold-cover", "full", ("wifi", "mobile", "horrible"), ("wifi", "horrible")),
+    ("desktop", "full", ("wifi", "mobile", "horrible"), ("wifi", "horrible")),
+    ("pixel7", "short", ("wifi",), ()),
+    ("fold-open", "short", ("wifi",), ()),
+    ("tablet", "short", ("wifi",), ()),
+)
+RECOVERY: Final = (
+    ("fold-cover", ("wifi", "mobile", "horrible")),
+    ("desktop", ("wifi", "mobile", "horrible")),
+)
+
+
+def stamp() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+
+
+def policy_of(args: argparse.Namespace) -> load.LoadPolicy:
+    if args.no_load_gate:
+        return load.LoadPolicy(None, None)
+    return load.LoadPolicy(
+        load.Gate(args.load_threshold, args.load_settle, args.load_wait),
+        load.Gate(
+            args.scenario_load_threshold,
+            load.SCENARIO_SETTLE_SECONDS,
+            load.SCENARIO_LIMIT_SECONDS,
+            1.0,
+        ),
+    )
+
+
+def run_dir(label: str, device: str, network: str, scenario_set: str) -> Path:
+    return RESULTS / label / f"{device}--{network}--{scenario_set}"
+
+
+def run_one(
+    args: argparse.Namespace, label: str, network: str, device: str, scenario_set: str
+) -> dict[str, Any]:
+    out = run_dir(label, device, network, scenario_set)
+    policy = policy_of(args)
+    if scenario_set == "recovery":
+        from benchmark.viewbench import recovery
+
+        result = recovery.run_recovery(
+            NETWORKS[network],
+            DEVICES[device],
+            out,
+            args.seed,
+            not args.headless,
+            policy,
+        )
+    else:
+        result = runner.run_set(
+            NETWORKS[network],
+            DEVICES[device],
+            scenario_set,
+            out,
+            args.seed,
+            not args.headless,
+            policy,
+        )
+    runner.write_private(out / "summary.md", report.render_run(result))
+    print(report.run_line(device, network, scenario_set, result), flush=True)
+    return result
+
+
+def complete(path: Path) -> bool:
+    result_path = path / "result.json"
+    if not result_path.exists():
+        return False
+    meta = json.loads(result_path.read_text()).get("meta", {})
+    return bool(meta.get("comparable"))
+
+
+def plan(only: str | None, label: str) -> Iterator[tuple[str, str, str, str]]:
+    if only != "recovery":
+        for device, scenario_set, networks, _ in BASELINE:
+            for network in networks:
+                yield label, network, device, scenario_set
+        for device, scenario_set, _, repeated in BASELINE:
+            for network in repeated:
+                yield f"{label}-repeat", network, device, scenario_set
+    if only != "sets":
+        for device, networks in RECOVERY:
+            for network in networks:
+                yield label, network, device, "recovery"
+
+
+def add_run_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="faster to start, but CDP input and rAF are throttled to a fraction of the target rate",
+    )
+    parser.add_argument(
+        "--load-threshold",
+        type=float,
+        default=load.QUIET_THRESHOLD,
+        help="the 1-minute load average that counts as quiet before a run",
+    )
+    parser.add_argument("--load-settle", type=float, default=load.QUIET_SETTLE_SECONDS)
+    parser.add_argument(
+        "--load-wait",
+        type=float,
+        default=load.QUIET_LIMIT_SECONDS,
+        help="seconds to wait for quiet before running anyway and marking the run loaded",
+    )
+    parser.add_argument(
+        "--scenario-load-threshold",
+        type=float,
+        default=load.SCENARIO_THRESHOLD,
+        help="the 1-minute load allowed before each scenario, with this run's own browsers running",
+    )
+    parser.add_argument("--no-load-gate", action="store_true")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m benchmark.viewbench")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("build", help="build the loopback helper")
+    check = commands.add_parser(
+        "selfcheck", help="check the shaper against every network profile"
+    )
+    check.add_argument("--seconds", type=float, default=3.0)
+    run = commands.add_parser("run", help="run one scenario set")
+    run.add_argument("--network", choices=sorted(NETWORKS), required=True)
+    run.add_argument("--device", choices=sorted(DEVICES), required=True)
+    run.add_argument(
+        "--set", dest="scenario_set", choices=[*runner.SETS, "recovery"], default="full"
+    )
+    run.add_argument("--label", default=None)
+    add_run_options(run)
+    baseline = commands.add_parser(
+        "baseline",
+        help="run the baseline matrix, skipping runs that already have a complete, quiet, unflagged result",
+    )
+    baseline.add_argument("--label", default=BASELINE_LABEL)
+    baseline.add_argument("--only", choices=["sets", "recovery"], default=None)
+    add_run_options(baseline)
+    compare = commands.add_parser(
+        "compare", help="compare two result labels or directories"
+    )
+    compare.add_argument("before")
+    compare.add_argument("after")
+    table = commands.add_parser(
+        "table", help="print a label's results with devices side by side"
+    )
+    table.add_argument("label")
+    again = commands.add_parser(
+        "reanalyse", help="recompute result.json from raw.json.gz"
+    )
+    again.add_argument("label")
+    args = parser.parse_args(argv)
+
+    if args.command == "build":
+        build_helper(HELPER)
+        return 0
+    if args.command == "selfcheck":
+        private_dir(RESULTS)
+        profiles = RESULTS / "selfcheck-profiles.json"
+        profiles.write_text(
+            json.dumps([profile.helper_json() for profile in NETWORKS.values()])
+        )
+        completed = subprocess.run(
+            [
+                str(HELPER),
+                "selfcheck",
+                "-profiles",
+                str(profiles),
+                "-seconds",
+                str(args.seconds),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        out = RESULTS / f"selfcheck-{stamp()}.json"
+        runner.write_private(out, completed.stdout)
+        print(report.render_selfcheck(json.loads(completed.stdout)))
+        return 0
+    if args.command == "run":
+        label = args.label or f"run-{stamp()}"
+        run_one(args, label, args.network, args.device, args.scenario_set)
+        print(report.render_label(RESULTS / label))
+        return 0
+    if args.command == "baseline":
+        for label, network, device, scenario_set in plan(args.only, args.label):
+            if complete(run_dir(label, device, network, scenario_set)):
+                print(
+                    f"{device} {network} {scenario_set} ({label}): kept the quiet result",
+                    flush=True,
+                )
+                continue
+            run_one(args, label, network, device, scenario_set)
+        print(report.render_label(RESULTS / args.label))
+        return 0
+    if args.command == "compare":
+        print(
+            report.render_compare(
+                report.resolve(args.before, RESULTS),
+                report.resolve(args.after, RESULTS),
+            )
+        )
+        return 0
+    if args.command == "table":
+        print(report.render_tables(report.resolve(args.label, RESULTS)))
+        return 0
+    if args.command == "reanalyse":
+        for raw in sorted(report.resolve(args.label, RESULTS).glob("*/raw.json.gz")):
+            result = runner.reanalyse(raw.parent)
+            runner.write_private(raw.parent / "summary.md", report.render_run(result))
+        print(report.render_label(report.resolve(args.label, RESULTS)))
+        return 0
+    return 2

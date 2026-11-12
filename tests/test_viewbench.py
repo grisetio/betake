@@ -1,0 +1,416 @@
+from __future__ import annotations
+
+import base64
+import json
+import math
+import random
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any, ClassVar
+
+from benchmark.viewbench import analysis, load, recovery, report, sanity, strips
+from benchmark.viewbench.metrics import Frame, decode_levels, summary, wrapped_ms
+
+
+def timeline(
+    frames: list[Frame] | None = None,
+    page: list[dict[str, Any]] | None = None,
+    sends: list[dict[str, Any]] | None = None,
+    status: list[dict[str, Any]] | None = None,
+) -> analysis.Timeline:
+    return analysis.Timeline(
+        frames=frames or [],
+        page=page or [],
+        sends=sends or [],
+        events=[],
+        stats=[],
+        status=status or [],
+        stills=[],
+        still_draws=[],
+        sockets=[],
+        controls=[],
+    )
+
+
+def frame(shown: float, clock: int | None) -> Frame:
+    return Frame(shown, None, None, clock, None, None, 0, 0)
+
+
+def send(t: float, message: dict[str, Any]) -> dict[str, Any]:
+    return {"t": t, "m": json.dumps(message)}
+
+
+class StripTests(unittest.TestCase):
+    def test_every_value_survives_a_round_trip_through_black_and_white_cells(
+        self,
+    ) -> None:
+        rng = random.Random(1)
+        for value in [
+            0,
+            1,
+            strips.MODULUS - 1,
+            *(rng.randrange(strips.MODULUS) for _ in range(500)),
+        ]:
+            levels = [255 * bit for bit in strips.encode(value)]
+            self.assertEqual(strips.decode(levels), value)
+
+    def test_gray_code_inverts(self) -> None:
+        for value in range(4096):
+            self.assertEqual(strips.ungray(strips.gray(value)), value)
+
+    def test_low_contrast_and_broken_references_read_as_nothing(self) -> None:
+        levels = [255 * bit for bit in strips.encode(123456)]
+        self.assertIsNone(strips.decode([100 + bit // 10 for bit in levels]))
+        self.assertIsNone(strips.decode([255, *levels[1:]]))
+        self.assertIsNone(strips.decode(levels[:-1]))
+
+    def test_the_check_bits_reject_most_single_cell_errors(self) -> None:
+        rng = random.Random(2)
+        accepted = 0
+        trials = 0
+        for _ in range(300):
+            value = rng.randrange(strips.MODULUS)
+            levels = [255 * bit for bit in strips.encode(value)]
+            cell = rng.randrange(2, 2 + strips.DATA_BITS)
+            levels[cell] = 255 - levels[cell]
+            trials += 1
+            accepted += strips.decode(levels) is not None
+        self.assertLess(accepted / trials, 0.15)
+
+    def test_clock_differences_unwrap_across_the_modulus(self) -> None:
+        self.assertAlmostEqual(
+            wrapped_ms(strips.MODULUS + 5.5, strips.MODULUS - 10), 15.5
+        )
+        self.assertAlmostEqual(wrapped_ms(1000.0, 1010), -10.0)
+
+    def test_three_strips_decode_from_one_base64_record(self) -> None:
+        values = [5, 6000, (7 << 12) | (3 << 7) | 9]
+        levels = bytes(255 * bit for value in values for bit in strips.encode(value))
+        decoded = decode_levels(base64.b64encode(levels).decode(), 3, strips.CELLS)
+        self.assertEqual(decoded, values)
+        self.assertEqual(strips.event_fields(values[2]), (7, 3, 9))
+
+
+class SummaryTests(unittest.TestCase):
+    def test_summaries_skip_missing_and_non_finite_values(self) -> None:
+        result = summary([None, 1.0, 2.0, 3.0, 4.0, math.nan, 5.0])
+        self.assertEqual(result, {"p50": 3.0, "p95": 4.8, "max": 5.0, "n": 5})
+
+    def test_an_empty_summary_has_no_quantiles(self) -> None:
+        self.assertEqual(summary([]), {"p50": None, "p95": None, "max": None, "n": 0})
+
+
+class MotionTests(unittest.TestCase):
+    def test_tracking_lag_finds_a_known_delay(self) -> None:
+        implied = [(float(t), t * 0.5) for t in range(0, 1001, 10)]
+        displayed = [(t + 120.0, v) for t, v in implied]
+        lag = analysis.tracking_lag(displayed, implied, 120.0, 1000.0)
+        self.assertEqual(lag, 120.0)
+
+    def test_settling_waits_for_the_last_change(self) -> None:
+        series = [(0.0, 0.0), (100.0, 10.0), (250.0, 20.0), (900.0, 20.0)]
+        self.assertEqual(analysis.settle_time(series, 50.0), (200.0, 20.0))
+        self.assertEqual(analysis.settle_time(series[:3], 50.0), (None, 20.0))
+
+    def test_message_delay_matches_each_send_to_the_page_wheel_that_completes_it(
+        self,
+    ) -> None:
+        sends = [send(1000.0 + 10 * i, {"type": "pan", "dy": 4}) for i in range(10)]
+        page = [
+            {"t": 1000.0 + 10 * i + 25, "k": "wheel", "dy": 12.0} for i in range(10)
+        ]
+        view = timeline(page=page, sends=sends)
+        messages = view.sent(0, 5000, "pan")
+        delays = analysis.message_delays(view, messages, 0, 5000)
+        self.assertEqual(delays, [25.0] * 10)
+
+    def test_message_delay_counts_merged_page_events(self) -> None:
+        sends = [send(1000.0 + 10 * i, {"type": "pan", "dy": 4}) for i in range(4)]
+        page = [{"t": 1060.0, "k": "wheel", "dy": 16.0}]
+        view = timeline(page=page, sends=sends)
+        delays = analysis.message_delays(view, view.sent(0, 5000, "pan"), 0, 5000)
+        self.assertEqual(delays, [60.0, 50.0, 40.0, 30.0])
+
+    def test_input_rate_uses_the_spacing_between_events(self) -> None:
+        events = [{"t": 1000.0 + 12.5 * i} for i in range(9)]
+        self.assertEqual(analysis.input_rate_hz(events), 80.0)
+        self.assertIsNone(analysis.input_rate_hz(events[:2]))
+
+
+class PrecisionTests(unittest.TestCase):
+    layout: ClassVar[dict[str, Any]] = {
+        "targets": {
+            "big": {"id": 1, "x": 0, "y": 0, "width": 400, "height": 400},
+            "tiny": {"id": 2, "x": 1000, "y": 1000, "width": 4, "height": 4},
+        }
+    }
+
+    def test_hit_rates_follow_target_size_and_repeat_for_a_seed(self) -> None:
+        first = analysis.precision(self.layout, 1.0, [], seed=7)
+        again = analysis.precision(self.layout, 1.0, [], seed=7)
+        self.assertEqual(first, again)
+        self.assertEqual(first["targets"]["big"]["hit_rate"], 1.0)
+        self.assertLess(first["targets"]["tiny"]["hit_rate"], 0.2)
+
+    def test_a_mapping_bias_moves_the_simulated_taps(self) -> None:
+        records = [{"target": "tiny", "mapping_dx": 50.0, "mapping_dy": 0.0}]
+        biased = analysis.precision(self.layout, 1.0, records, seed=7)
+        self.assertEqual(biased["targets"]["tiny"]["hit_rate"], 0.0)
+        self.assertEqual(biased["targets"]["tiny"]["mapping_bias_page_px"], [50.0, 0.0])
+
+    def test_a_smaller_view_scale_shrinks_the_targets_on_glass(self) -> None:
+        scaled = analysis.precision(self.layout, 0.25, [], seed=7)
+        self.assertEqual(scaled["targets"]["big"]["viewer_css_px"], [100.0, 100.0])
+        self.assertEqual(scaled["text_16px_on_viewer_css_px"], 4.0)
+
+
+class RecoveryAnalysisTests(unittest.TestCase):
+    def test_a_new_frame_must_carry_content_drawn_after_the_restore(self) -> None:
+        restored = 10_000.0
+        frames = [
+            frame(restored + 50, int(restored - 500) % strips.MODULUS),
+            frame(restored + 400, int(restored + 300) % strips.MODULUS),
+        ]
+        self.assertEqual(
+            recovery.first_fresh_frame_ms(timeline(frames=frames), restored, math.inf),
+            400.0,
+        )
+
+    def test_status_sequences_drop_repeats_and_keep_times(self) -> None:
+        status = [
+            {"t": 100.0, "text": "Connected"},
+            {"t": 150.0, "text": "Connected"},
+            {"t": 900.0, "text": "Disconnected. Reload to reconnect."},
+        ]
+        self.assertEqual(
+            recovery.status_sequence(timeline(status=status), 50.0, 1000.0),
+            [(50, "Connected"), (850, "Disconnected. Reload to reconnect.")],
+        )
+
+    def test_only_websocket_requests_in_the_window_count_as_reconnects(self) -> None:
+        requests = [
+            {"t": 5.0, "kind": "ws"},
+            {"t": 15.0, "kind": "ws"},
+            {"t": 16.0, "kind": "page"},
+        ]
+        self.assertEqual(recovery.websocket_requests(requests, 10.0, 20.0), 1)
+
+    def test_ended_viewer_texts_stop_the_wait(self) -> None:
+        self.assertTrue(recovery.ended("Disconnected. Reload to reconnect."))
+        self.assertTrue(
+            recovery.ended(
+                "Opened in another tab or device. Reload to take it back here."
+            )
+        )
+        self.assertFalse(recovery.ended("Connected, unknown"))
+
+
+class FakeClock:
+    def __init__(self, loads: list[float]) -> None:
+        self.now = 0.0
+        self.loads = loads
+
+    def sample(self) -> float:
+        return self.loads[min(int(self.now // 5), len(self.loads) - 1)]
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def clock(self) -> float:
+        return self.now
+
+
+class LoadGateTests(unittest.TestCase):
+    gate = load.Gate(
+        threshold=6.0, settle_seconds=10.0, limit_seconds=60.0, poll_seconds=5.0
+    )
+
+    def wait(self, loads: list[float]) -> load.GateResult:
+        fake = FakeClock(loads)
+        return load.wait_until_quiet(self.gate, fake.sample, fake.sleep, fake.clock)
+
+    def test_the_gate_opens_once_the_load_stays_low_for_the_settle_period(self) -> None:
+        result = self.wait([9.0, 8.0, 5.0, 5.0, 5.0])
+        self.assertTrue(result.quiet)
+        self.assertEqual(result.waited_seconds, 20.0)
+
+    def test_a_spike_restarts_the_settle_period(self) -> None:
+        result = self.wait([5.0, 5.0, 7.0, 5.0, 5.0, 5.0])
+        self.assertTrue(result.quiet)
+        self.assertEqual(result.waited_seconds, 25.0)
+
+    def test_the_gate_gives_up_at_its_limit_and_reports_loaded(self) -> None:
+        result = self.wait([12.0])
+        self.assertFalse(result.quiet)
+        self.assertEqual(result.waited_seconds, 60.0)
+        self.assertEqual(result.as_json()["last_1min"], 12.0)
+
+    def test_a_run_is_quiet_only_when_every_gate_passed(self) -> None:
+        passed = load.GateResult(True, 0.0, 6.0, [(0.0, 3.0)]).as_json()
+        failed = load.GateResult(False, 900.0, 9.0, [(0.0, 14.0)]).as_json()
+        self.assertEqual(
+            load.state_of(passed, [{"name": "taps", "gate": passed}]), ("quiet", [])
+        )
+        state, reasons = load.state_of(passed, [{"name": "pans", "gate": failed}])
+        self.assertEqual(state, "loaded")
+        self.assertIn("pans", reasons[0])
+        self.assertEqual(load.state_of(failed, [])[0], "loaded")
+        self.assertEqual(load.state_of(None, [])[0], "loaded")
+
+    def test_the_worst_load_reads_the_one_minute_column(self) -> None:
+        self.assertEqual(
+            load.worst_one_minute([[3.0, 9.0, 9.0], None, [7.5, 1.0, 1.0]]), 7.5
+        )
+
+
+class SanityTests(unittest.TestCase):
+    def test_frame_rates_skip_hidden_and_partial_windows(self) -> None:
+        samples = [
+            {"n": 60, "ms": 500, "visibility": "visible"},
+            {"n": 0, "ms": 500, "visibility": "hidden"},
+            {"n": 3, "ms": 100, "visibility": "visible"},
+        ]
+        self.assertEqual(sanity.raf_rates(samples), [120.0])
+
+    def test_a_page_that_drops_below_the_floor_too_often_is_not_holding_its_rate(
+        self,
+    ) -> None:
+        self.assertTrue(sanity.frame_rate([120.0] * 19 + [30.0])["held"])
+        self.assertFalse(sanity.frame_rate([120.0] * 8 + [30.0] * 2)["held"])
+
+    def test_the_driver_rate_compares_achieved_with_requested(self) -> None:
+        on_time = {
+            "kind": "touchMove",
+            "requested_hz": 90.0,
+            "t": [i * 1000 / 90 for i in range(36)],
+        }
+        late = {
+            "kind": "mouseMoved",
+            "requested_hz": 90.0,
+            "t": [i * 1000 / 60 for i in range(36)],
+        }
+        rates = sanity.driver([on_time, late])
+        self.assertTrue(rates["touchMove"]["held"])
+        self.assertFalse(rates["mouseMoved"]["held"])
+        self.assertEqual(rates["mouseMoved"]["achieved_hz"]["p50"], 60.0)
+
+    def test_a_starved_run_is_flagged_with_reasons(self) -> None:
+        recording = {
+            "raf": [{"n": 10, "ms": 500, "visibility": "visible"}] * 10,
+            "dispatches": [
+                {
+                    "kind": "touchMove",
+                    "requested_hz": 90.0,
+                    "t": [i * 1000 / 90 for i in range(36)],
+                }
+            ],
+        }
+        page = [{"k": "raf", "n": 60, "ms": 500, "visibility": "visible"}] * 10
+        checked = sanity.check(recording, page)
+        self.assertTrue(checked["flagged"])
+        self.assertEqual(len(checked["reasons"]), 1)
+        self.assertIn("viewer page", checked["reasons"][0])
+        self.assertTrue(checked["fixture_raf"]["held"])
+
+    def test_helper_frame_rates_come_from_cumulative_counts(self) -> None:
+        series = [
+            {"t": 1000.0 * i, "media": {"media:frame": 30 * i, "media:still": i}}
+            for i in range(5)
+        ]
+        self.assertEqual(sanity.media_rate(series, 0.0, 4000.0, "frame"), 30.0)
+        self.assertIsNone(sanity.media_rate(series, 5000.0, 9000.0, "frame"))
+
+
+class ReportTests(unittest.TestCase):
+    def write(
+        self, root: Path, label: str, device: str, value: float, state: str = "quiet"
+    ) -> None:
+        directory = root / label / f"{device}--wifi--full"
+        directory.mkdir(parents=True)
+        result = {
+            "meta": {
+                "device": {"name": device},
+                "network": {"name": "wifi"},
+                "set": "full",
+                "load": {
+                    "state": state,
+                    "worst_1min": 3.0 if state == "quiet" else 18.0,
+                },
+                "comparable": state == "quiet",
+            },
+            "metrics": {
+                "B_video": {
+                    "glass_to_glass_ms": {
+                        "p50": value,
+                        "p95": value,
+                        "max": value,
+                        "n": 3,
+                    }
+                }
+            },
+        }
+        (directory / "result.json").write_text(json.dumps(result))
+
+    def test_flatten_keeps_summaries_whole_and_skips_records(self) -> None:
+        flat = dict(
+            report.flatten(
+                {
+                    "a": {"b": {"p50": 1, "p95": 2, "max": 3, "n": 4}, "records": [1]},
+                    "c": 2,
+                }
+            )
+        )
+        self.assertEqual(flat, {"a.b": {"p50": 1, "p95": 2, "max": 3, "n": 4}, "c": 2})
+
+    def test_compare_puts_phone_before_desktop_and_marks_changes_inside_the_noise(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self.write(root, "before", "desktop", 100.0)
+            self.write(root, "before", "fold-cover", 90.0)
+            self.write(root, "before-repeat", "desktop", 110.0)
+            self.write(root, "before-repeat", "fold-cover", 91.0)
+            self.write(root, "after", "desktop", 115.0)
+            self.write(root, "after", "fold-cover", 60.0)
+            rendered = report.render_compare(root / "before", root / "after")
+        header = next(
+            line for line in rendered.splitlines() if line.startswith("| metric")
+        )
+        self.assertLess(header.index("fold-cover"), header.index("desktop"))
+        row = next(
+            line
+            for line in rendered.splitlines()
+            if line.startswith("| B_video.glass_to_glass_ms")
+        )
+        self.assertIn("90 → 60 (-30)", row)
+        self.assertNotIn("(-30)~", row)
+        self.assertIn("100 → 115 (+15)~", row)
+
+    def test_compare_warns_when_either_side_ran_loaded(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self.write(root, "before", "fold-cover", 90.0)
+            self.write(root, "after", "fold-cover", 60.0, state="loaded")
+            rendered = report.render_compare(root / "before", root / "after")
+        self.assertIn("not comparable", rendered)
+        self.assertIn("after fold-cover / wifi / full: loaded", rendered)
+        self.assertIn("| load state | quiet → loaded |", rendered)
+        self.assertIn("| worst 1-minute load | 3.0 → 18.0 |", rendered)
+
+    def test_tables_state_quiet_or_loaded_per_column(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self.write(root, "base", "desktop", 100.0, state="loaded")
+            self.write(root, "base", "fold-cover", 90.0)
+            rendered = report.render_tables(root / "base")
+        self.assertIn("| load state | quiet | loaded |", rendered)
+        self.assertIn(
+            "| B_video.glass_to_glass_ms | 90.0 / 90.0 (n=3) | 100.0 / 100.0 (n=3) |",
+            rendered,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

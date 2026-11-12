@@ -12,28 +12,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log"
 	"math/big"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"tailscale.com/derp/derpserver"
 	"tailscale.com/ipn/store/mem"
-	"tailscale.com/net/netns"
-	"tailscale.com/net/stun/stuntest"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
-	"tailscale.com/tstest/integration/testcontrol"
-	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
-	"tailscale.com/types/nettype"
 
 	"live-web/tailnet/internal/claim/claimtest"
 	"live-web/tailnet/internal/media"
@@ -42,71 +33,18 @@ import (
 	"live-web/tailnet/internal/rtc"
 	"live-web/tailnet/internal/rtc/rtctest"
 	"live-web/tailnet/internal/serve"
+	"live-web/tailnet/internal/serve/servetest"
 	"live-web/tailnet/internal/view"
 	"live-web/tailnet/internal/view/viewtest"
 )
 
 const (
-	domain     = "tail-test.ts.net"
+	domain     = servetest.Domain
 	handoffID  = "h_tailnet"
 	helperPort = 41700
 	viewerPort = 41701
 	otherPort  = 41702
 )
-
-func startControl(t *testing.T) string {
-	t.Helper()
-	netns.SetEnabled(false)
-	t.Cleanup(func() { netns.SetEnabled(true) })
-	control := &testcontrol.Server{
-		DERPMap:          relays(t),
-		DNSConfig:        &tailcfg.DNSConfig{Proxied: true},
-		MagicDNSDomain:   domain,
-		AllNodesSameUser: true,
-		Logf:             logger.Discard,
-	}
-	control.HTTPTestServer = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !controlPath(r.URL.Path) {
-			http.NotFound(w, r)
-			return
-		}
-		control.ServeHTTP(w, r)
-	}))
-	control.HTTPTestServer.Start()
-	t.Cleanup(control.HTTPTestServer.Close)
-	return control.HTTPTestServer.URL
-}
-
-func relays(t *testing.T) *tailcfg.DERPMap {
-	t.Helper()
-	relay := derpserver.New(key.NewNode(), logger.Discard)
-	t.Cleanup(func() { relay.Close() })
-	server := httptest.NewUnstartedServer(derpserver.Handler(relay))
-	server.Config.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){}
-	server.Config.ErrorLog = log.New(io.Discard, "", 0)
-	server.StartTLS()
-	t.Cleanup(server.Close)
-	stun, stopSTUN := stuntest.ServeWithPacketListener(t, nettype.Std{})
-	t.Cleanup(stopSTUN)
-	return &tailcfg.DERPMap{Regions: map[int]*tailcfg.DERPRegion{1: {
-		RegionID: 1, RegionCode: "test",
-		Nodes: []*tailcfg.DERPNode{{
-			Name: "t1", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none",
-			STUNPort: stun.Port, DERPPort: server.Listener.Addr().(*net.TCPAddr).Port,
-			InsecureForTests: true, STUNTestIP: "127.0.0.1",
-		}},
-	}}}
-}
-
-func controlPath(path string) bool {
-	switch {
-	case path == "/key", path == "/ts2021", path == "/generate_204":
-		return true
-	case strings.HasPrefix(path, "/machine/"), strings.HasPrefix(path, "/c2n/"):
-		return true
-	}
-	return false
-}
 
 type node struct {
 	server *tsnet.Server
@@ -235,7 +173,7 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	control := startControl(t)
+	control := servetest.StartControl(t, nil).HTTPTestServer.URL
 	helper := startNode(t, ctx, control, "view")
 	viewer := startNode(t, ctx, control, "phone")
 	other := startNode(t, ctx, control, "laptop")
@@ -246,6 +184,8 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 	claims := claimtest.New()
 	sources := &rtc.Sources{}
 	helperEnd, brokerEnd := net.Pipe()
+	helperConn := pipe.New(helperEnd)
+	fromBroker, _ := serve.Receive(helperConn)
 	b := &broker{conn: pipe.New(brokerEnd), frames: make(chan pipe.Frame, 4096)}
 	go func() {
 		for {
@@ -260,7 +200,8 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 	go func() {
 		served <- serve.Run(ctx, serve.Config{
 			Node:        helper.server,
-			Pipe:        helperEnd,
+			Broker:      helperConn,
+			Frames:      fromBroker,
 			Claims:      claims,
 			Certificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil },
 			UDPPort:     helperPort,

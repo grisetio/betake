@@ -21,9 +21,7 @@ import (
 	"time"
 
 	"golang.org/x/term"
-	"tailscale.com/envknob"
 	"tailscale.com/ipn/ipnstate"
-	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 
 	"live-web/tailnet/internal/access"
@@ -109,8 +107,7 @@ func runSetup(args []string) error {
 		return err
 	}
 	defer release()
-	envknob.SetNoLogsNoSupport()
-	logtail.Disable()
+	isolate()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

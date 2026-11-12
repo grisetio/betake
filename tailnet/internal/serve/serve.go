@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -33,17 +32,29 @@ const (
 
 type Config struct {
 	Node        *tsnet.Server
-	Pipe        io.ReadWriter
+	Broker      *pipe.Conn
+	Frames      <-chan pipe.Frame
 	Claims      claim.Claims
+	Registered  func() bool
 	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	UDPPort     uint16
 	Sources     *rtc.Sources
+	Poll        time.Duration
 	Logf        func(string, ...any)
 }
 
 func Run(ctx context.Context, config Config) error {
 	if config.Claims == nil {
 		return errors.New("serving needs a claim source")
+	}
+	if config.Broker == nil || config.Frames == nil {
+		return errors.New("serving needs the broker's pipe")
+	}
+	if config.Registered == nil {
+		config.Registered = func() bool { return false }
+	}
+	if config.Poll <= 0 {
+		config.Poll = statusInterval
 	}
 	if config.Logf == nil {
 		config.Logf = func(string, ...any) {}
@@ -61,17 +72,28 @@ func Run(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	if status.Self == nil || status.Self.DNSName == "" {
+	report := NodeOf(status, config.Registered())
+	if err := config.Broker.Send(report); err != nil {
+		return err
+	}
+	if !report.Serves() {
+		return nil
+	}
+	host := HostOf(status)
+	if host == "" {
 		return errors.New("the node has no tailnet name")
 	}
 	if config.Certificate == nil {
 		config.Certificate = client.GetCertificate
 	}
-	host := strings.TrimSuffix(status.Self.DNSName, ".")
 	var self atomic.Pointer[access.Node]
 	current := access.NodeFromStatus(status.Self)
 	self.Store(&current)
-	go WatchNode(ctx, client, &self, config.Logf)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		watchServing(ctx, client, &self, report, config)
+	}()
 
 	ip4, _ := config.Node.TailscaleIPs()
 	if !ip4.IsValid() {
@@ -93,9 +115,8 @@ func Run(ctx context.Context, config Config) error {
 		func(verdict access.Verdict) { config.Logf("refused a connection: %v", verdict) })
 	secure := tls.NewListener(gate, &tls.Config{GetCertificate: config.Certificate, MinVersion: tls.VersionTLS12})
 
-	broker := pipe.New(config.Pipe)
 	views := view.New(view.Config{
-		Host: host, Engine: engine, Claims: config.Claims, Broker: broker,
+		Host: host, Engine: engine, Claims: config.Claims, Broker: config.Broker,
 		Path: PathFinder(client), Logf: config.Logf,
 	})
 	go views.Watch(ctx)
@@ -113,38 +134,57 @@ func Run(ctx context.Context, config Config) error {
 		defer stop()
 		server.Shutdown(shutdown)
 	}()
-	if closer, ok := config.Pipe.(io.Closer); ok {
-		go func() {
-			<-ctx.Done()
-			closer.Close()
-		}()
-	}
-	if err := broker.Send(view.Ready{Type: "ready", Host: host}); err != nil {
+	if err := config.Broker.Send(view.Ready{Type: "ready", Host: host}); err != nil {
 		return err
 	}
-	frames := make(chan error, 1)
-	go func() { frames <- handle(broker, views) }()
-	select {
-	case <-ctx.Done():
-		return nil
-	case err := <-served:
-		return err
-	case err := <-frames:
-		if errors.Is(err, io.EOF) {
+	for {
+		select {
+		case <-ctx.Done():
 			return nil
+		case <-stopped:
+			return nil
+		case err := <-served:
+			return err
+		case frame, open := <-config.Frames:
+			if !open {
+				return nil
+			}
+			if err := views.Handle(frame); err != nil {
+				config.Broker.Send(view.Refused{Type: "refused", Detail: err.Error()})
+			}
 		}
-		return err
 	}
 }
 
-func handle(broker *pipe.Conn, views *view.Server) error {
+func watchServing(ctx context.Context, client StatusSource, self *atomic.Pointer[access.Node], last Node, config Config) {
+	ticker := time.NewTicker(config.Poll)
+	defer ticker.Stop()
 	for {
-		frame, err := broker.Read()
-		if err != nil {
-			return err
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
-		if err := views.Handle(frame); err != nil {
-			broker.Send(view.Refused{Type: "refused", Detail: err.Error()})
+		status, err := client.StatusWithoutPeers(ctx)
+		if err != nil {
+			continue
+		}
+		report := NodeOf(status, config.Registered())
+		if status.Self != nil {
+			next := access.NodeFromStatus(status.Self)
+			self.Store(&next)
+		}
+		if !report.Same(last) {
+			if err := config.Broker.Send(report); err != nil {
+				return
+			}
+			last = report
+		}
+		if report.Final() {
+			if report.Tagged {
+				config.Logf("this node is now tagged; it stops serving")
+			}
+			return
 		}
 	}
 }

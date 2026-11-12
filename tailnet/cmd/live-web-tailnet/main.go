@@ -26,7 +26,8 @@ import (
 	"tailscale.com/types/logger"
 
 	"live-web/tailnet/internal/access"
-	"live-web/tailnet/internal/claim"
+	"live-web/tailnet/internal/passkey"
+	"live-web/tailnet/internal/pipe"
 	"live-web/tailnet/internal/reach"
 	"live-web/tailnet/internal/rtc"
 	"live-web/tailnet/internal/serve"
@@ -96,7 +97,7 @@ func main() {
 	case "serve":
 		flags := flag.NewFlagSet("serve", flag.ExitOnError)
 		state := flags.String("state", "", "owner-only directory for the node's tsnet state")
-		hostname := flags.String("hostname", defaultHostname, "the node's tailnet name")
+		hostname := flags.String("hostname", "", "the node's tailnet name; setup's choice when empty")
 		udpPort := flags.Int("udp-port", defaultUDPPort, "UDP port for WebRTC on the node's tailnet address")
 		pipeFD := flags.Int("pipe-fd", defaultPipeFD, "inherited descriptor carrying the broker's framed messages")
 		flags.Parse(os.Args[2:])
@@ -143,36 +144,109 @@ func runServe(state, hostname string, udpPort uint16, pipeFD int) error {
 		return err
 	}
 	defer unlock()
-	envknob.SetNoLogsNoSupport()
-	logtail.Disable()
+	isolate()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	node := &tsnet.Server{
-		Dir:      dir,
-		Hostname: hostname,
-		Logf:     logger.Discard,
-		UserLogf: logger.Discard,
-	}
+	node := quietNode(dir, nodeName(dir, hostname))
 	defer node.Close()
-	if err := awaitSignedIn(ctx, node); err != nil {
+	return serveNode(ctx, node, dir, pipe.New(broker), servePolicy{UDPPort: udpPort, Logf: log.Printf})
+}
+
+type servePolicy struct {
+	UDPPort     uint16
+	Poll        time.Duration
+	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	Logf        func(string, ...any)
+}
+
+func serveNode(ctx context.Context, node *tsnet.Server, dir string, broker *pipe.Conn, policy servePolicy) error {
+	if policy.Poll <= 0 {
+		policy.Poll = signInPoll
+	}
+	frames, closed := serve.Receive(broker)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-closed:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if err := node.Start(); err != nil {
 		return err
 	}
-	status, err := node.Up(ctx)
+	client, err := node.LocalClient()
 	if err != nil {
 		return err
 	}
-	if !status.CurrentTailnet.MagicDNSEnabled || len(status.CertDomains) == 0 {
-		return errors.New("the tailnet needs MagicDNS and HTTPS certificates turned on")
+	report, err := serve.AwaitNode(ctx, client, broker, policy.Poll)
+	if ctx.Err() != nil {
+		return nil
 	}
+	if err != nil || !report.Serves() {
+		return err
+	}
+	status, err := client.StatusWithoutPeers(ctx)
+	if err != nil {
+		return err
+	}
+	host := serve.HostOf(status)
+	store, err := passkey.OpenStore(dir, host)
+	if err != nil {
+		return err
+	}
+	gate, err := passkey.New(passkey.Config{Store: store, RPID: host, Origin: "https://" + host})
+	if err != nil {
+		return err
+	}
+	go gate.Watch(ctx)
 	return serve.Run(ctx, serve.Config{
-		Node:    node,
-		Pipe:    broker,
-		Claims:  claim.Refuse{},
-		UDPPort: udpPort,
-		Logf:    log.Printf,
+		Node:        node,
+		Broker:      broker,
+		Frames:      frames,
+		Claims:      gate,
+		Registered:  func() bool { return registered(store) },
+		Certificate: policy.Certificate,
+		UDPPort:     policy.UDPPort,
+		Poll:        policy.Poll,
+		Logf:        policy.Logf,
 	})
+}
+
+func quietNode(dir, hostname string) *tsnet.Server {
+	return &tsnet.Server{Dir: dir, Hostname: hostname, Logf: logger.Discard, UserLogf: logger.Discard}
+}
+
+func registered(store *passkey.Store) bool {
+	record, err := store.Load()
+	return err == nil && len(record.Credentials) > 0
+}
+
+var signInVariables = []string{
+	"TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID",
+	"TS_ID_TOKEN", "TS_AUDIENCE", "TS_CONTROL_URL", "TSNET_FORCE_LOGIN",
+}
+
+func isolate() {
+	for _, name := range signInVariables {
+		os.Unsetenv(name)
+	}
+	envknob.SetNoLogsNoSupport()
+	logtail.Disable()
+}
+
+func nodeName(dir, flagged string) string {
+	if flagged != "" {
+		return flagged
+	}
+	if rpID, err := passkey.StoredRPID(dir); err == nil && rpID != "" {
+		name, _, _ := strings.Cut(rpID, ".")
+		return name
+	}
+	return defaultHostname
 }
 
 func runReach(state, hostname string, udpPort uint16) error {
@@ -188,8 +262,7 @@ func runReach(state, hostname string, udpPort uint16) error {
 	if err != nil {
 		return err
 	}
-	envknob.SetNoLogsNoSupport()
-	logtail.Disable()
+	isolate()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

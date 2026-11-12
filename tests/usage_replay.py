@@ -13,6 +13,7 @@ from typing import Final, cast
 
 from betake.cli import main as cli_main
 from betake.client import ClientResult
+from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.journal import (
     EventContext,
     EventOutcome,
@@ -68,7 +69,14 @@ def replay_steps(fixture: Path = SESSION_461) -> Iterator[tuple[float, CommandSt
                 site=site,
                 hands_off=command.plain_result is PlainResult.HANDOFF,
                 result=(
-                    dict.fromkeys(keys, True)
+                    {
+                        **dict.fromkeys(keys, True),
+                        **(
+                            {LATE_DOWNLOADS_KEY: step[LATE_DOWNLOADS_KEY]}
+                            if LATE_DOWNLOADS_KEY in step
+                            else {}
+                        ),
+                    }
                     if outcome is EventOutcome.SUCCEEDED
                     else None
                 ),

@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from collections.abc import Mapping
 
+from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
 from betake.journal import (
     Answer,
@@ -22,7 +23,7 @@ from betake.registry import (
     error_recovery_tags,
     warning_recovery_tags,
 )
-from betake.usage import ClientUsage, CommandStep, UsageTracker
+from betake.usage import NO_ACTION, ClientUsage, CommandStep, UsageTracker
 
 BLOCKED = "browser_state_changed"
 CLIENT = ClientUsage("0123456789abcdef", stderr_discarded=True)
@@ -115,26 +116,15 @@ class UsageTrackerTests(unittest.TestCase):
             of(counts, UsageTable.REFS),
         )
 
-    def test_result_flags_come_from_result_keys_including_late_downloads(
-        self,
-    ) -> None:
+    def test_result_flags_come_from_the_requests_own_result_keys(self) -> None:
         usage, counts = self.finish(
             step(
                 "page.click",
-                result={
-                    "changed": True,
-                    "downloads": [{"saved": True}],
-                    "late_downloads": [{"saved": True}],
-                },
+                result={"changed": True, "downloads": [{"saved": True}]},
             )
         )
-        self.assertEqual(
-            frozenset({ResultFlag.DOWNLOADS, ResultFlag.LATE_DOWNLOAD}), usage.flags
-        )
-        self.assertEqual(
-            [("page.click", "downloads"), ("page.click", "late_download")],
-            of(counts, UsageTable.FLAGS),
-        )
+        self.assertEqual(frozenset({ResultFlag.DOWNLOADS}), usage.flags)
+        self.assertEqual([("page.click", "downloads")], of(counts, UsageTable.FLAGS))
         quiet, _ = self.finish(step("page.click", result={"no_effect": True}))
         self.assertEqual(frozenset({ResultFlag.NO_EFFECT}), quiet.flags)
         caught, counts = self.finish(
@@ -143,6 +133,35 @@ class UsageTrackerTests(unittest.TestCase):
         self.assertEqual(frozenset({ResultFlag.LOADING}), caught.flags)
         self.assertEqual([("page.click", "loading")], of(counts, UsageTable.FLAGS))
         self.assertNotIn("slow.example", repr(caught))
+
+    def test_a_late_download_counts_against_the_action_that_started_it(
+        self,
+    ) -> None:
+        carrier, counts = self.finish(
+            step(
+                "page.get_url",
+                tab_id="tab-9",
+                result={
+                    "url": "https://mail.example/",
+                    LATE_DOWNLOADS_KEY: [
+                        {"tab_id": "tab-7", "after": "click"},
+                        {"tab_id": "tab-7", "after": "click"},
+                        {"tab_id": "tab-8"},
+                        {"tab_id": "tab-8", "after": "page.click"},
+                    ],
+                },
+            )
+        )
+        self.assertEqual(frozenset(), carrier.flags)
+        self.assertEqual(
+            [
+                ("page.click", "late_download"),
+                ("page.click", "late_download"),
+                (NO_ACTION, "late_download"),
+                (NO_ACTION, "late_download"),
+            ],
+            of(counts, UsageTable.FLAGS),
+        )
 
     def test_hint_followed_is_decided_by_the_next_command_on_the_tab(self) -> None:
         hinted = hinted_operations(BLOCKED, "page.click")

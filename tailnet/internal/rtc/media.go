@@ -227,7 +227,7 @@ func (s *Session) attachVideo(options SessionOptions, stamps *timestamps, estima
 	m := options.Media
 	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{
 		MimeType: webrtc.MimeTypeH264, ClockRate: videoClockRate, SDPFmtpLine: m.fmtp(),
-	}, "video", "live-web")
+	}, "video", "betake")
 	if err != nil {
 		return err
 	}

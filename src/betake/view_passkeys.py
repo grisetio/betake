@@ -58,7 +58,7 @@ _PROVIDERS: Final[dict[str, str]] = {
 
 NO_DEVICE_REGISTERED: Final = (
     "the live view is unavailable because no device is registered for it; "
-    "the person must run live-web setup at a terminal"
+    "the person must run betake setup at a terminal"
 )
 
 
@@ -95,14 +95,14 @@ def _keyed(secret: str, purpose: bytes, credential_id: bytes) -> bytes:
 
 
 def registration_code(secret: str, credential_id: bytes) -> str:
-    digest = _keyed(secret, b"live-web code\0", credential_id)
+    digest = _keyed(secret, b"betake code\0", credential_id)
     return "".join(
         CODE_ALPHABET[byte % len(CODE_ALPHABET)] for byte in digest[:SETUP_CODE_LENGTH]
     )
 
 
 def confirmation_proof(secret: str, credential_id: bytes) -> str:
-    return _keyed(secret, b"live-web confirm\0", credential_id).hex()
+    return _keyed(secret, b"betake confirm\0", credential_id).hex()
 
 
 @dataclass(frozen=True)

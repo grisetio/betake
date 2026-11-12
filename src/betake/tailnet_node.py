@@ -11,8 +11,8 @@ from typing import Final
 
 from .view_passkeys import NO_DEVICE_REGISTERED
 
-TAILNET_HELPER_ENV: Final = "LIVE_WEB_TAILNET_HELPER"
-DATA_DIR_ENV: Final = "LIVE_WEB_DATA_DIR"
+TAILNET_HELPER_ENV: Final = "BETAKE_TAILNET_HELPER"
+DATA_DIR_ENV: Final = "BETAKE_DATA_DIR"
 TAILNET_STATE_NAME: Final = "tailnet"
 TAILNET_STATE_FILE: Final = "tailscaled.state"
 KEY_EXPIRY_WARNING: Final = timedelta(days=14)
@@ -22,20 +22,20 @@ NODE_OFFLINE: Final = (
 )
 NODE_KEY_EXPIRED: Final = (
     "the live view is unavailable because the tailnet node key expired; "
-    "the person must run live-web setup at a terminal"
+    "the person must run betake setup at a terminal"
 )
 NODE_TAGGED: Final = (
     "the live view is unavailable because the tailnet node was tagged, so it "
     "no longer belongs to the person; they must remove the tag and run "
-    "live-web setup at a terminal"
+    "betake setup at a terminal"
 )
 NODE_NEEDS_LOGIN: Final = (
     "the live view is unavailable because the tailnet node needs sign-in; "
-    "the person must run live-web setup at a terminal"
+    "the person must run betake setup at a terminal"
 )
 NODE_NEEDS_SETUP: Final = (
     "the live view is unavailable because the tailnet needs MagicDNS and HTTPS "
-    "certificates turned on; the person must turn them on and run live-web "
+    "certificates turned on; the person must turn them on and run betake "
     "setup at a terminal"
 )
 STATE_UNSAFE: Final = (
@@ -193,7 +193,7 @@ class NodeReport:
             return None
         return (
             f"the tailnet node key expires on {self.key_expiry.astimezone(UTC):%Y-%m-%d}, "
-            f"in {left.days} days; the person should run live-web setup again or "
+            f"in {left.days} days; the person should run betake setup again or "
             "turn key expiry off for the node in the tailnet's admin console "
             "before then"
         )

@@ -9,8 +9,8 @@ import (
 	"os"
 	"testing"
 
-	"live-web/tailnet/internal/media"
-	"live-web/tailnet/internal/media/mediatest"
+	"betake/tailnet/internal/media"
+	"betake/tailnet/internal/media/mediatest"
 )
 
 func TestFixtureMatchesItsProvenance(t *testing.T) {

@@ -17,10 +17,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.handoff import Handoff, ViewEntry
-from live_web.journal import SQLiteJournal
-from live_web.tailnet_node import (
+from betake.broker import Broker
+from betake.handoff import Handoff, ViewEntry
+from betake.journal import SQLiteJournal
+from betake.tailnet_node import (
     KEY_EXPIRY_WARNING,
     NODE_KEY_EXPIRED,
     NODE_NEEDS_LOGIN,
@@ -33,14 +33,14 @@ from live_web.tailnet_node import (
     UnsafeStateError,
     check_state_directory,
 )
-from live_web.tailnet_view import (
+from betake.tailnet_view import (
     BitrateCaps,
     HelperConnection,
     HelperSpawner,
     TailnetView,
     helper_spawner,
 )
-from live_web.view_passkeys import NO_DEVICE_REGISTERED, SetupOperation
+from betake.view_passkeys import NO_DEVICE_REGISTERED, SetupOperation
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -213,7 +213,7 @@ class NodeReportTests(unittest.TestCase):
                     self.assertIsNone(warning)
                 else:
                     self.assertIn(expected, cast("str", warning))
-                    self.assertIn("live-web setup", cast("str", warning))
+                    self.assertIn("betake setup", cast("str", warning))
 
 
 class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
@@ -295,7 +295,7 @@ class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_helper_that_cannot_start_leaves_the_node_offline(self) -> None:
         async def missing() -> HelperConnection:
-            raise FileNotFoundError("live-web-tailnet")
+            raise FileNotFoundError("betake-tailnet")
 
         view = TailnetView(FakeDriver(), missing, CAPS, clock=lambda: NOW)
         self.addAsyncCleanup(view.close)

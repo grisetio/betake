@@ -11,7 +11,7 @@ from typing import cast
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from live_web.webauthn import Flag, b64url_decode, b64url_encode
+from betake.webauthn import Flag, b64url_decode, b64url_encode
 
 BITWARDEN: bytes = bytes.fromhex("d548826e79b4db40a3d811116f7e8349")
 

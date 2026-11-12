@@ -19,15 +19,15 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"live-web/tailnet/internal/claim"
-	"live-web/tailnet/internal/claim/claimtest"
-	"live-web/tailnet/internal/media"
-	"live-web/tailnet/internal/media/mediatest"
-	"live-web/tailnet/internal/pipe"
-	"live-web/tailnet/internal/rtc"
-	"live-web/tailnet/internal/rtc/rtctest"
-	"live-web/tailnet/internal/view"
-	"live-web/tailnet/internal/view/viewtest"
+	"betake/tailnet/internal/claim"
+	"betake/tailnet/internal/claim/claimtest"
+	"betake/tailnet/internal/media"
+	"betake/tailnet/internal/media/mediatest"
+	"betake/tailnet/internal/pipe"
+	"betake/tailnet/internal/rtc"
+	"betake/tailnet/internal/rtc/rtctest"
+	"betake/tailnet/internal/view"
+	"betake/tailnet/internal/view/viewtest"
 )
 
 const (

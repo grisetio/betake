@@ -12,8 +12,8 @@ import (
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/types/views"
 
-	"live-web/tailnet/internal/pipe"
-	"live-web/tailnet/internal/serve"
+	"betake/tailnet/internal/pipe"
+	"betake/tailnet/internal/serve"
 )
 
 const signInURL = "https://login.example.test/a/0123456789"

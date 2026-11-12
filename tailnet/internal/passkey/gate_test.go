@@ -19,7 +19,7 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"live-web/tailnet/internal/claim"
+	"betake/tailnet/internal/claim"
 )
 
 const (

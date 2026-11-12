@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"live-web/tailnet/internal/media/mediatest"
-	"live-web/tailnet/internal/rtc"
-	"live-web/tailnet/internal/rtc/rtctest"
+	"betake/tailnet/internal/media/mediatest"
+	"betake/tailnet/internal/rtc"
+	"betake/tailnet/internal/rtc/rtctest"
 )
 
 const encoderRate = 30

@@ -16,7 +16,7 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 
-	"live-web/tailnet/internal/rtc"
+	"betake/tailnet/internal/rtc"
 )
 
 //go:embed page

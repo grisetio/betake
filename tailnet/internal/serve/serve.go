@@ -16,12 +16,12 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tsnet"
 
-	"live-web/tailnet/internal/access"
-	"live-web/tailnet/internal/claim"
-	"live-web/tailnet/internal/pipe"
-	"live-web/tailnet/internal/reach"
-	"live-web/tailnet/internal/rtc"
-	"live-web/tailnet/internal/view"
+	"betake/tailnet/internal/access"
+	"betake/tailnet/internal/claim"
+	"betake/tailnet/internal/pipe"
+	"betake/tailnet/internal/reach"
+	"betake/tailnet/internal/rtc"
+	"betake/tailnet/internal/view"
 )
 
 const (

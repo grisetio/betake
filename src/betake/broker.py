@@ -271,7 +271,7 @@ _VIEW_SETUP_ARGUMENTS: dict[SetupOperation, frozenset[str]] = {
     SetupOperation.REMOVE: frozenset({"id"}),
 }
 _VIEW_SETUP_SESSION_DETAIL = (
-    "view passkeys are managed only by the person running live-web setup at a terminal"
+    "view passkeys are managed only by the person running betake setup at a terminal"
 )
 _VIEW_SETUP_ABSENT_DETAIL = "this broker serves no local view"
 _MAX_WORKSPACE_TABS = 8

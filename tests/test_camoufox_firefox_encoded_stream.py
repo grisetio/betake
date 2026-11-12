@@ -7,15 +7,15 @@ import unittest
 from collections.abc import Callable
 from typing import Final, cast
 
-from live_web.driver import (
+from betake.driver import (
     Crop,
     EncodedCodec,
     EncodedMessage,
     UnsupportedCodecError,
 )
-from live_web.firefox_driver import FirefoxDriver
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import INVALID_TARGET
+from betake.firefox_driver import FirefoxDriver
+from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
 from tests.live_engines import Engine, engine_specific
 

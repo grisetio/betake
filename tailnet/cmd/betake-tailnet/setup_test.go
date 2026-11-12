@@ -15,8 +15,8 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"live-web/tailnet/internal/claim"
-	"live-web/tailnet/internal/passkey"
+	"betake/tailnet/internal/claim"
+	"betake/tailnet/internal/passkey"
 )
 
 func TestSetupRefusesWithoutTerminalsOrInsideAHarnessSession(t *testing.T) {
@@ -50,15 +50,15 @@ func TestSetupRefusesWithoutTerminalsOrInsideAHarnessSession(t *testing.T) {
 }
 
 func TestSetupSubcommandRefusesWhenPiped(t *testing.T) {
-	if os.Getenv("LIVE_WEB_TAILNET_SETUP_CHILD") == "1" {
-		os.Args = []string{"live-web-tailnet", "setup", "-state", os.Getenv("LIVE_WEB_TAILNET_SETUP_STATE")}
+	if os.Getenv("BETAKE_TAILNET_SETUP_CHILD") == "1" {
+		os.Args = []string{"betake-tailnet", "setup", "-state", os.Getenv("BETAKE_TAILNET_SETUP_STATE")}
 		main()
 		return
 	}
 	for _, session := range []string{"", "session-agent"} {
 		state := filepath.Join(t.TempDir(), "tailnet")
 		command := exec.Command(os.Args[0], "-test.run=^TestSetupSubcommandRefusesWhenPiped$")
-		command.Env = append(os.Environ(), "LIVE_WEB_TAILNET_SETUP_CHILD=1", "LIVE_WEB_TAILNET_SETUP_STATE="+state, sessionVariable+"="+session)
+		command.Env = append(os.Environ(), "BETAKE_TAILNET_SETUP_CHILD=1", "BETAKE_TAILNET_SETUP_STATE="+state, sessionVariable+"="+session)
 		output, err := command.CombinedOutput()
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {

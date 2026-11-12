@@ -81,9 +81,7 @@ class MachineNoticeTests(_SupervisionTestCase):
 
         (notice,) = warnings_of(first)
         self.assertEqual(MACHINE_IDENTITY_SET_UP, notice["code"])
-        self.assertIn(
-            "betake machine identity shows it", cast("str", notice["detail"])
-        )
+        self.assertIn("betake machine identity shows it", cast("str", notice["detail"]))
         self.assertEqual([], warnings_of(other))
         self.assertEqual([], warnings_of(again))
         self.assertEqual(

@@ -19,14 +19,14 @@ from pathlib import Path
 from typing import TextIO, cast
 from unittest import mock
 
-from live_web import cli, client
-from live_web.broker import Broker
-from live_web.cli import main
-from live_web.client import ClientResult
-from live_web.handoff import NO_DEVICE_REGISTERED, Handoff, ViewEntry
-from live_web.journal import SQLiteJournal
-from live_web.tailnet_node import TailnetSettings
-from live_web.view_passkeys import (
+from betake import cli, client
+from betake.broker import Broker
+from betake.cli import main
+from betake.client import ClientResult
+from betake.handoff import NO_DEVICE_REGISTERED, Handoff, ViewEntry
+from betake.journal import SQLiteJournal
+from betake.tailnet_node import TailnetSettings
+from betake.view_passkeys import (
     LINK_SECONDS,
     AssertionRefused,
     LocalGate,
@@ -39,14 +39,14 @@ from live_web.view_passkeys import (
     registration_code,
     verifier_of,
 )
-from live_web.view_setup import (
+from betake.view_setup import (
     HARNESS_SESSION,
     NOT_INTERACTIVE,
     SetupFailed,
     Terminal,
     register,
 )
-from live_web.webauthn import Flag, WebAuthnError, b64url_decode
+from betake.webauthn import Flag, WebAuthnError, b64url_decode
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -331,7 +331,7 @@ class GateTests(unittest.TestCase):
 class PageCopyTests(unittest.TestCase):
     def test_local_pages_match_the_helper_pages(self) -> None:
         go = REPOSITORY / "tailnet" / "internal" / "passkey" / "page"
-        python = REPOSITORY / "src" / "live_web"
+        python = REPOSITORY / "src" / "betake"
         for helper, local in (
             ("assert.html", "passkey_assert.html"),
             ("register.html", "passkey_register.html"),
@@ -385,7 +385,7 @@ class SetupRefusalTests(unittest.TestCase):
         for stdin, stdout in ((TTY(), TTY()), (io.StringIO(), io.StringIO())):
             with self.subTest(terminal=stdin.isatty()):
                 status, err, dispatched = self.run_setup(
-                    stdin, stdout, {"LIVE_WEB_SESSION": "session-agent"}
+                    stdin, stdout, {"BETAKE_SESSION": "session-agent"}
                 )
                 self.assertEqual(2, status)
                 self.assertIn(HARNESS_SESSION, err)
@@ -415,7 +415,7 @@ class SetupRefusalTests(unittest.TestCase):
             stdin=io.StringIO(),
             stdout=out,
             stderr=io.StringIO(),
-            environ={"LIVE_WEB_SESSION": "session-agent"},
+            environ={"BETAKE_SESSION": "session-agent"},
         )
         self.assertEqual(0, status)
         self.assertEqual(
@@ -429,17 +429,15 @@ class SetupRefusalTests(unittest.TestCase):
                 TTY(),
                 TTY(),
                 {
-                    "LIVE_WEB_TAILNET_HELPER": "/bin/live-web-tailnet",
-                    "LIVE_WEB_DATA_DIR": "/state",
+                    "BETAKE_TAILNET_HELPER": "/bin/betake-tailnet",
+                    "BETAKE_DATA_DIR": "/state",
                 },
             )
         self.assertEqual(0, status, err)
-        settings = TailnetSettings(
-            Path("/bin/live-web-tailnet"), Path("/state/tailnet")
-        )
+        settings = TailnetSettings(Path("/bin/betake-tailnet"), Path("/state/tailnet"))
         helper.assert_called_once_with(settings)
         self.assertEqual(
-            ["/bin/live-web-tailnet", "setup", "-state", "/state/tailnet"],
+            ["/bin/betake-tailnet", "setup", "-state", "/state/tailnet"],
             settings.command("setup"),
         )
 
@@ -567,7 +565,7 @@ class LocalViewTests(unittest.TestCase):
 
         def run() -> None:
             try:
-                with mock.patch.dict(os.environ, {"LIVE_WEB_SOCKET_PATH": socket_path}):
+                with mock.patch.dict(os.environ, {"BETAKE_SOCKET_PATH": socket_path}):
                     register(Terminal(answers, cast("TextIO", out)), cli._view_send)
             except (SetupFailed, OSError, RuntimeError, queue.Empty) as error:
                 failures.append(error)
@@ -631,7 +629,7 @@ class LocalViewTests(unittest.TestCase):
         before = http_request(link)
         self.assertEqual(200, before.status)
         self.assertEqual(
-            (REPOSITORY / "src" / "live_web" / "passkey_assert.html").read_bytes(),
+            (REPOSITORY / "src" / "betake" / "passkey_assert.html").read_bytes(),
             before.body,
         )
         for revealing in (b"accounts.example.com", b"Sign in with your password"):

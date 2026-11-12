@@ -1,4 +1,4 @@
-module live-web/tailnet
+module betake/tailnet
 
 go 1.26.5
 

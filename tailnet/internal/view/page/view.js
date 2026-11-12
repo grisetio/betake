@@ -344,7 +344,7 @@ socket.addEventListener("message", (event) => {
   if (message.type === "handoff") {
     document.getElementById("site").textContent = message.site;
     document.getElementById("reason").textContent = message.reason;
-    document.title = `live-web: ${message.site}`;
+    document.title = `betake: ${message.site}`;
     namedKeys = new Set(message.named_keys);
     pathPoints = message.path_points;
     connectMs = message.connect_ms;

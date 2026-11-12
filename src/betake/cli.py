@@ -1581,7 +1581,7 @@ def _view_setup(environ: Mapping[str, str], terminal: Terminal, send: Send) -> i
     try:
         return run_local_setup(terminal, send)
     except (OSError, RuntimeError) as error:
-        terminal.say(f"live-web: {error}")
+        terminal.say(f"betake: {error}")
         return 1
 
 
@@ -1620,7 +1620,7 @@ def main(
     if parsed.operation == VIEW_SETUP_OPERATION:
         refusal = interactive_refusal(source.isatty(), out.isatty(), env)
         if refusal is not None:
-            err.write(f"live-web: error: {refusal}\n")
+            err.write(f"betake: error: {refusal}\n")
             return 2
         return _view_setup(
             env,

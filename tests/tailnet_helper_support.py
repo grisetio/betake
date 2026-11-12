@@ -6,13 +6,13 @@ import socket
 import time
 from collections.abc import Callable, Mapping
 
-from live_web.firefox_channel import (
+from betake.firefox_channel import (
     BinaryFrame,
     FrameDecoder,
     MessageFrame,
     encode_message,
 )
-from live_web.tailnet_view import HelperConnection, TailnetView
+from betake.tailnet_view import HelperConnection, TailnetView
 
 HOST = "view.example.ts.net"
 HELPER_TIMEOUT = 10.0

@@ -308,14 +308,14 @@ class InstallationTests(unittest.TestCase):
             )
 
     def test_from_environment_reads_an_optional_tailnet_helper(self) -> None:
-        root = Path("/tmp/live-web-installation")
+        root = Path("/tmp/betake-installation")
         for value, expected in (
             (None, None),
             ("", None),
             (
-                "/store/live-web-tailnet",
+                "/store/betake-tailnet",
                 TailnetSettings(
-                    Path("/store/live-web-tailnet"), root / "data" / "tailnet"
+                    Path("/store/betake-tailnet"), root / "data" / "tailnet"
                 ),
             ),
         ):
@@ -336,7 +336,7 @@ class InstallationTests(unittest.TestCase):
                 data_dir=root / "data",
                 runtime_dir=root / "runtime",
                 browser_dir=make_browser_dir(root),
-                tailnet_helper=root / "live-web-tailnet",
+                tailnet_helper=root / "betake-tailnet",
             )
             state = root / "data" / "tailnet"
             for configured in (False, True):
@@ -355,7 +355,7 @@ class InstallationTests(unittest.TestCase):
                     )
                     self.assertEqual(configured, broker._local_view is None)
                     self.assertEqual(configured, broker._view_passkeys is None)
-            self.assertFalse((root / "live-web-tailnet").exists())
+            self.assertFalse((root / "betake-tailnet").exists())
 
     def test_setup_rejects_any_missing_or_invalid_addon_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

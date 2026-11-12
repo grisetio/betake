@@ -13,9 +13,9 @@ import (
 	"github.com/pion/webrtc/v4"
 	"tailscale.com/client/tailscale/apitype"
 
-	"live-web/tailnet/internal/claim"
-	"live-web/tailnet/internal/media"
-	"live-web/tailnet/internal/rtc"
+	"betake/tailnet/internal/claim"
+	"betake/tailnet/internal/media"
+	"betake/tailnet/internal/rtc"
 )
 
 const (

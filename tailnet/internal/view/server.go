@@ -13,10 +13,10 @@ import (
 
 	"tailscale.com/client/tailscale/apitype"
 
-	"live-web/tailnet/internal/claim"
-	"live-web/tailnet/internal/pipe"
-	"live-web/tailnet/internal/reach"
-	"live-web/tailnet/internal/rtc"
+	"betake/tailnet/internal/claim"
+	"betake/tailnet/internal/pipe"
+	"betake/tailnet/internal/reach"
+	"betake/tailnet/internal/rtc"
 )
 
 //go:embed page

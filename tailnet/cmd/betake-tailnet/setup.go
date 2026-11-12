@@ -24,14 +24,14 @@ import (
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 
-	"live-web/tailnet/internal/access"
-	"live-web/tailnet/internal/claim"
-	"live-web/tailnet/internal/passkey"
-	"live-web/tailnet/internal/statedir"
+	"betake/tailnet/internal/access"
+	"betake/tailnet/internal/claim"
+	"betake/tailnet/internal/passkey"
+	"betake/tailnet/internal/statedir"
 )
 
 const (
-	sessionVariable = "LIVE_WEB_SESSION"
+	sessionVariable = "BETAKE_SESSION"
 	expiryWarning   = 14 * 24 * time.Hour
 	tsnetStateFile  = "tailscaled.state"
 	signInMarker    = "go to: "
@@ -173,7 +173,7 @@ func chooseName(tty terminal, dir string) (string, error) {
 	}
 	_, err := os.Stat(filepath.Join(dir, tsnetStateFile))
 	existing := err == nil
-	tty.say("The node's name is published in Certificate Transparency logs once it has a certificate; a neutral name keeps live-web out of them.")
+	tty.say("The node's name is published in Certificate Transparency logs once it has a certificate; a neutral name keeps betake out of them.")
 	name, err := tty.ask("Node name", current)
 	if err != nil {
 		return "", err

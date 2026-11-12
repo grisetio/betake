@@ -20,7 +20,7 @@ const (
 	flagAT = 0x40
 )
 
-var softwareAAGUID = []byte("live-web-test-01")
+var softwareAAGUID = []byte("betake-tests-001")
 
 type authenticator struct {
 	key    *ecdsa.PrivateKey

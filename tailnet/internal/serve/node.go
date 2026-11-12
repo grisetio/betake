@@ -8,7 +8,7 @@ import (
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 
-	"live-web/tailnet/internal/pipe"
+	"betake/tailnet/internal/pipe"
 )
 
 type NodeState string

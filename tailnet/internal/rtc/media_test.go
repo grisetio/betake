@@ -13,10 +13,10 @@ import (
 
 	"github.com/pion/webrtc/v4"
 
-	"live-web/tailnet/internal/media"
-	"live-web/tailnet/internal/media/mediatest"
-	"live-web/tailnet/internal/rtc"
-	"live-web/tailnet/internal/rtc/rtctest"
+	"betake/tailnet/internal/media"
+	"betake/tailnet/internal/media/mediatest"
+	"betake/tailnet/internal/rtc"
+	"betake/tailnet/internal/rtc/rtctest"
 )
 
 var loopback = netip.MustParseAddr("127.0.0.1")

@@ -26,13 +26,13 @@ import (
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
 
-	"live-web/tailnet/internal/access"
-	"live-web/tailnet/internal/passkey"
-	"live-web/tailnet/internal/pipe"
-	"live-web/tailnet/internal/reach"
-	"live-web/tailnet/internal/rtc"
-	"live-web/tailnet/internal/serve"
-	"live-web/tailnet/internal/statedir"
+	"betake/tailnet/internal/access"
+	"betake/tailnet/internal/passkey"
+	"betake/tailnet/internal/pipe"
+	"betake/tailnet/internal/reach"
+	"betake/tailnet/internal/rtc"
+	"betake/tailnet/internal/serve"
+	"betake/tailnet/internal/statedir"
 )
 
 const (
@@ -117,7 +117,7 @@ func main() {
 		err = runServe(*state, *hostname, uint16(*udpPort), *pipeFD)
 	case "setup":
 		if err := runSetup(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "live-web-tailnet setup:", err)
+			fmt.Fprintln(os.Stderr, "betake-tailnet setup:", err)
 			os.Exit(1)
 		}
 		return
@@ -130,9 +130,9 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: live-web-tailnet reach -state DIR [-hostname NAME] [-udp-port PORT]")
-	fmt.Fprintln(os.Stderr, "       live-web-tailnet serve -state DIR [-hostname NAME] [-udp-port PORT] [-pipe-fd FD]")
-	fmt.Fprintln(os.Stderr, "       live-web-tailnet setup -state DIR")
+	fmt.Fprintln(os.Stderr, "usage: betake-tailnet reach -state DIR [-hostname NAME] [-udp-port PORT]")
+	fmt.Fprintln(os.Stderr, "       betake-tailnet serve -state DIR [-hostname NAME] [-udp-port PORT] [-pipe-fd FD]")
+	fmt.Fprintln(os.Stderr, "       betake-tailnet setup -state DIR")
 	os.Exit(2)
 }
 

@@ -27,11 +27,11 @@ import (
 	"tailscale.com/types/logger"
 	"tailscale.com/types/logid"
 
-	"live-web/tailnet/internal/pipe"
-	"live-web/tailnet/internal/serve"
-	"live-web/tailnet/internal/serve/servetest"
-	"live-web/tailnet/internal/statedir"
-	"live-web/tailnet/internal/view"
+	"betake/tailnet/internal/pipe"
+	"betake/tailnet/internal/serve"
+	"betake/tailnet/internal/serve/servetest"
+	"betake/tailnet/internal/statedir"
+	"betake/tailnet/internal/view"
 )
 
 const (
@@ -292,7 +292,7 @@ func TestServingHoldsNoSocketOnAHostInterfaceBesidesWireGuard(t *testing.T) {
 	}
 }
 
-const uploadChild = "LIVE_WEB_TAILNET_UPLOAD_CHILD"
+const uploadChild = "BETAKE_TAILNET_UPLOAD_CHILD"
 
 func TestIsolateTurnsLogUploadOffAndDropsSignInVariables(t *testing.T) {
 	for _, isolated := range []bool{false, true} {
@@ -321,7 +321,7 @@ func TestLogUploadChild(t *testing.T) {
 	var uploads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
-		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/c/live-web.test/") {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/c/betake.test/") {
 			uploads.Add(1)
 		}
 	}))
@@ -334,7 +334,7 @@ func TestLogUploadChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	uploader := logtail.NewLogger(logtail.Config{
-		Collection:   "live-web.test",
+		Collection:   "betake.test",
 		PrivateID:    private,
 		BaseURL:      server.URL,
 		HTTPC:        server.Client(),

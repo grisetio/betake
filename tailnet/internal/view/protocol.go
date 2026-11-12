@@ -3,8 +3,8 @@ package view
 import (
 	"encoding/json"
 
-	"live-web/tailnet/internal/reach"
-	"live-web/tailnet/internal/rtc"
+	"betake/tailnet/internal/reach"
+	"betake/tailnet/internal/rtc"
 )
 
 const (

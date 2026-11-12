@@ -16,7 +16,7 @@ import (
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 
-	"live-web/tailnet/internal/rtc"
+	"betake/tailnet/internal/rtc"
 )
 
 const host = "view.example.ts.net"

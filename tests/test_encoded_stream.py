@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from collections.abc import Mapping
 
-from live_web.driver import (
+from betake.driver import (
     MIN_ENCODED_BITRATE,
     Crop,
     DriverFrame,
@@ -12,11 +12,11 @@ from live_web.driver import (
     EncodedProfile,
     UnsupportedCodecError,
 )
-from live_web.encoded_stream import encoded_message, is_jpeg_frame
-from live_web.firefox_channel import BinaryFrame, driver_error
-from live_web.firefox_handoff import COMPOSITOR_SOURCE, frame_of
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import INVALID_TARGET, UNSUPPORTED_OPERATION
+from betake.encoded_stream import encoded_message, is_jpeg_frame
+from betake.firefox_channel import BinaryFrame, driver_error
+from betake.firefox_handoff import COMPOSITOR_SOURCE, frame_of
+from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET, UNSUPPORTED_OPERATION
 from tests.test_firefox_handoff import HANDLE, TAB, Handoff
 
 UNIT: Mapping[str, object] = {

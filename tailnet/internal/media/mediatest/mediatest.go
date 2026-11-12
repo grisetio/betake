@@ -9,7 +9,7 @@ import (
 	"image/color"
 	"image/png"
 
-	"live-web/tailnet/internal/media"
+	"betake/tailnet/internal/media"
 )
 
 //go:embed units.h264

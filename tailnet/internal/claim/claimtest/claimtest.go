@@ -7,7 +7,7 @@ import (
 
 	"tailscale.com/tailcfg"
 
-	"live-web/tailnet/internal/claim"
+	"betake/tailnet/internal/claim"
 )
 
 const PasskeyPage = "passkey assertion page"

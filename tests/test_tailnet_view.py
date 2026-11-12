@@ -13,19 +13,19 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.driver import MIN_ENCODED_BITRATE, EncodedMessage, KeyPress, TextEntry
-from live_web.firefox_channel import (
+from betake.broker import Broker
+from betake.driver import MIN_ENCODED_BITRATE, EncodedMessage, KeyPress, TextEntry
+from betake.firefox_channel import (
     BinaryFrame,
     FrameDecoder,
     MessageFrame,
     encode_binary,
     encode_message,
 )
-from live_web.handoff import Handoff, ViewEntry
-from live_web.journal import SQLiteJournal
-from live_web.tailnet_node import NodeState
-from live_web.tailnet_view import (
+from betake.handoff import Handoff, ViewEntry
+from betake.journal import SQLiteJournal
+from betake.tailnet_node import NodeState
+from betake.tailnet_view import (
     BitrateCaps,
     HelperRefusedError,
     TailnetView,

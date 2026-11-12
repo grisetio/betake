@@ -18,7 +18,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"live-web/tailnet/internal/claim"
+	"betake/tailnet/internal/claim"
 )
 
 //go:embed page

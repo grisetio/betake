@@ -15,7 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/pion/webrtc/v4"
 
-	"live-web/tailnet/internal/rtc/rtctest"
+	"betake/tailnet/internal/rtc/rtctest"
 )
 
 type Broker struct {

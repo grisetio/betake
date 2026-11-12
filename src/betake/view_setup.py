@@ -181,6 +181,6 @@ def run_local_setup(tty: Terminal, send: Send) -> int:
         try:
             action(tty, send)
         except SetupFailed as error:
-            tty.say(f"live-web: {error}")
+            tty.say(f"betake: {error}")
         except EOFError:
             return 0

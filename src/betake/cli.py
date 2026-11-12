@@ -1077,13 +1077,13 @@ def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
     )
 
 
-def _render_late_downloads(result: Mapping[str, object], err: TextIO) -> None:
+def _render_late_downloads(result: Mapping[str, object], stream: TextIO) -> None:
     for download in _mappings(result, LATE_DOWNLOADS_KEY):
         tab_id, after = download.get("tab_id"), download.get("after", "command")
         if not isinstance(tab_id, str) or not isinstance(after, str):
             raise RuntimeError("broker returned an invalid late download result")  # noqa: TRY004
         arrival = f"late download on {tab_id}, started after an earlier {after}"
-        err.write(_download_line(download, arrival, f"{arrival}, failed"))
+        stream.write(_download_line(download, arrival, f"{arrival}, failed"))
 
 
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
@@ -1355,7 +1355,8 @@ def _render_success(
         out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
     err.writelines(_warning_message(warning) for warning in response.warnings)
-    _render_late_downloads(response.result, err)
+    late_downloads_shown = parsed.command.plain_result is PlainResult.LATE_DOWNLOADS
+    _render_late_downloads(response.result, out if late_downloads_shown else err)
     _render_truncation(response.result, err)
     if parsed.debug and response.debug is not None:
         _render_debug(response.debug, err)
@@ -1378,6 +1379,8 @@ def _render_success(
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
         _render_downloads(response.result, out)
+        return
+    if late_downloads_shown:
         return
     if parsed.command.plain_result is PlainResult.HANDOFF:
         fields = ("outcome", "tab_id", "url", "title")

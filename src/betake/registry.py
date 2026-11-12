@@ -95,6 +95,7 @@ class PlainResult(Enum):
     ROUND_TURNS = "round_turns"
     SAVED = "saved"
     HANDOFF = "handoff"
+    LATE_DOWNLOADS = "late_downloads"
 
 
 class CommonOption(Enum):
@@ -689,6 +690,14 @@ NO_TAB_OPTIONS = frozenset(
 )
 STATUS_OPTIONS = frozenset(
     {CommonOption.QUEUE_TIMEOUT, CommonOption.JSON, CommonOption.DEBUG}
+)
+WAIT_DOWNLOAD_OPTIONS = frozenset(
+    {
+        CommonOption.TIMEOUT,
+        CommonOption.QUEUE_TIMEOUT,
+        CommonOption.JSON,
+        CommonOption.DEBUG,
+    }
 )
 LOG_LIST_OPTIONS = frozenset(
     {CommonOption.FULL, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
@@ -1347,6 +1356,25 @@ REGISTRY: Final[tuple[Command, ...]] = (
         after_handoff=AfterHandoff.UNGUARDED,
         arguments=(OPTION("text", "--text", ArgumentType.TEXT, "TEXT", required=True),),
         timeout_default_ms=30_000,
+    ),
+    _session(
+        ("wait",),
+        "page.wait_download",
+        "Wait until a late download is saved, on any of the session's tabs.",
+        OBS,
+        after_handoff=AfterHandoff.NO_TAB,
+        arguments=(
+            Argument(
+                "download",
+                ArgumentType.BOOLEAN,
+                flags=("--download",),
+                required=True,
+            ),
+        ),
+        declared_common_options=WAIT_DOWNLOAD_OPTIONS,
+        plain_result=PlainResult.LATE_DOWNLOADS,
+        timeout_default_ms=30_000,
+        gates=frozenset(),
     ),
     _session(
         ("get", "url"),

@@ -56,6 +56,7 @@ AGENT_SYNTAXES = {
     "betake wait @REF [--state visible|hidden]",
     "betake wait --url GLOB",
     "betake wait --text TEXT",
+    "betake wait --download",
     "betake get url",
     "betake get title",
     "betake get text @REF [--full]",
@@ -176,6 +177,7 @@ class RegistryContractTests(unittest.TestCase):
                 "page.wait_ref",
                 "page.wait_url",
                 "page.wait_text",
+                "page.wait_download",
                 "page.get_url",
                 "page.get_title",
                 "page.get_text",
@@ -247,6 +249,7 @@ class RegistryContractTests(unittest.TestCase):
                 "logs.list",
                 "logs.export",
                 "request.status",
+                "page.wait_download",
             },
             AfterHandoff.REPLACES_PAGE: {"page.open"},
             AfterHandoff.SHOWS_PAGE: {"page.read", "page.snapshot", "page.look"},
@@ -560,7 +563,12 @@ class RegistryContractTests(unittest.TestCase):
             "page.forward",
             "page.reload",
         }
-        waits = {"page.wait_ref", "page.wait_url", "page.wait_text"}
+        waits = {
+            "page.wait_ref",
+            "page.wait_url",
+            "page.wait_text",
+            "page.wait_download",
+        }
         for command in REGISTRY:
             with self.subTest(operation=command.operation):
                 if command.operation in navigation | waits:
@@ -646,6 +654,7 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.new": (PlainResult.FIELD, "tab_id"),
                 "tab.select": (PlainResult.FIELD, "tab_id"),
                 "tab.handoff": (PlainResult.HANDOFF, None),
+                "page.wait_download": (PlainResult.LATE_DOWNLOADS, None),
                 "logs.list": (PlainResult.LOG_LIST, None),
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "detection.report": (PlainResult.DETECTION_REPORT, None),
@@ -743,6 +752,7 @@ class RegistryContractTests(unittest.TestCase):
     ) -> None:
         browser_independent = {
             "request.status",
+            "page.wait_download",
             "logs.list",
             "logs.export",
             "detection.report",

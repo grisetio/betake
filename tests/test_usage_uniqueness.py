@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import sqlite3
+import stat
 import tempfile
 import unittest
 import uuid
@@ -32,6 +34,7 @@ from betake.registry import CommandKind
 from tests.usage_uniqueness import (
     DOMAINS,
     EXPORTED,
+    JOURNAL_FILE,
     Analysis,
     Released,
     analyse,
@@ -41,6 +44,10 @@ from tests.usage_uniqueness import (
 )
 
 FIRST_MONDAY: Final[date] = date(2026, 10, 19)
+EXPIRED_MONDAY: Final[date] = date(2026, 8, 3)
+SIDECARS: Final[frozenset[str]] = frozenset(
+    {f"{JOURNAL_FILE}-wal", f"{JOURNAL_FILE}-shm"}
+)
 TWO_WEEKS: Final[tuple[date, ...]] = tuple(
     FIRST_MONDAY + timedelta(days=offset) for offset in range(14)
 )
@@ -84,7 +91,7 @@ def every_table() -> list[Tally]:
 
 def write_journal(directory: Path, days: Mapping[date, Sequence[Tally]]) -> Path:
     path = directory / "journal"
-    now = datetime.combine(FIRST_MONDAY, time(12), tzinfo=UTC)
+    now = datetime.combine(min(days), time(12), tzinfo=UTC)
     journal = SQLiteJournal.open(path, clock=lambda: now)
     try:
         for day, tallies in days.items():
@@ -242,6 +249,76 @@ class UsageUniquenessTests(unittest.TestCase):
             ]
             self.assertEqual(0, main(listed, io.StringIO()))
             self.assertEqual(1, main(arguments, io.StringIO()))
+
+    def test_the_command_leaves_the_named_journal_and_no_copy_behind(self) -> None:
+        days = {
+            EXPIRED_MONDAY + timedelta(days=offset): every_table()
+            for offset in range(14)
+        }
+        arguments = ["--first", "2026-08-03", "--last", "2026-08-16"]
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory) / "scratch"
+            scratch.mkdir()
+            path = write_journal(Path(directory), days)
+            database = path / JOURNAL_FILE
+            before = database.read_bytes()
+            events, version = recorded(database)
+            self.assertTrue(events)
+            with mock.patch("tempfile.tempdir", str(scratch)):
+                self.assertEqual(1, main([str(path), *arguments], io.StringIO()))
+                self.assertEqual([], list(scratch.iterdir()))
+                with (
+                    mock.patch(
+                        "tests.usage_uniqueness.read_days",
+                        side_effect=RuntimeError("analysis failed"),
+                    ),
+                    self.assertRaises(RuntimeError),
+                ):
+                    main([str(path), *arguments], io.StringIO())
+                self.assertEqual([], list(scratch.iterdir()))
+            self.assertEqual(before, database.read_bytes())
+            self.assertEqual((events, version), recorded(database))
+            for sidecar in set(path.iterdir()) - {database}:
+                self.assertIn(sidecar.name, SIDECARS)
+                self.assertEqual(0o600, stat.S_IMODE(sidecar.stat().st_mode))
+            wal = path / f"{JOURNAL_FILE}-wal"
+            self.assertFalse(wal.exists() and wal.stat().st_size)
+            journal = SQLiteJournal.open(
+                path,
+                clock=lambda: datetime.combine(EXPIRED_MONDAY, time(12), tzinfo=UTC),
+            )
+            try:
+                self.assertEqual(
+                    len(EXPORTED),
+                    len(
+                        [
+                            row
+                            for rows in journal.exportable_rollups(
+                                EXPIRED_MONDAY
+                            ).values()
+                            for row in rows
+                        ]
+                    ),
+                )
+            finally:
+                journal.close()
+
+
+def recorded(database: Path) -> tuple[list[tuple[object, ...]], object]:
+    connection = sqlite3.connect(f"{database.as_uri()}?immutable=1", uri=True)
+    try:
+        events = [
+            tuple(row)
+            for row in connection.execute(
+                "SELECT * FROM journal_events ORDER BY sequence"
+            )
+        ]
+        version = connection.execute(
+            "SELECT schema_version FROM journal_metadata"
+        ).fetchone()[0]
+    finally:
+        connection.close()
+    return events, version
 
 
 if __name__ == "__main__":

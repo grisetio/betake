@@ -29,6 +29,7 @@ from betake.journal import (
 )
 from betake.page_classifier import ChallengeOutcome, PageClass
 from betake.site_pacing import SiteBreaker
+from tests.journal_schema_support import drop_usage_schema
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
@@ -102,6 +103,7 @@ def write_version_four_journal(directory: Path, clock: Clock) -> CommittedEvent:
     journal.close()
     connection = sqlite3.connect(directory / "operational-journal.sqlite3")
     connection.execute("DROP TRIGGER journal_events_immutable")
+    drop_usage_schema(connection)
     for column in (
         "challenge_outcome",
         "site",
@@ -140,6 +142,7 @@ def write_version_five_journal(directory: Path, clock: Clock) -> CommittedEvent:
     journal.close()
     connection = sqlite3.connect(directory / "operational-journal.sqlite3")
     connection.execute("DROP TRIGGER journal_events_immutable")
+    drop_usage_schema(connection)
     connection.execute("ALTER TABLE journal_events DROP COLUMN challenge_outcome")
     connection.execute(
         "CREATE TRIGGER journal_events_immutable "
@@ -162,6 +165,7 @@ def write_version_six_journal(directory: Path, clock: Clock) -> CommittedEvent:
     journal.close()
     connection = sqlite3.connect(directory / "operational-journal.sqlite3")
     connection.execute("DROP TRIGGER journal_events_immutable")
+    drop_usage_schema(connection)
     connection.execute("ALTER TABLE journal_events DROP COLUMN challenge_outcome")
     connection.execute(
         "CREATE TRIGGER journal_events_immutable "

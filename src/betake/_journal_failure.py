@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from .journal import (
     MAX_EVENT_BYTES,
@@ -17,6 +17,8 @@ from .journal import (
     QueryPage,
     QueryScope,
     RetainedRange,
+    UsageCount,
+    UsageReport,
     _codec_for,
     _event_size,
     _query_plan,
@@ -76,7 +78,9 @@ class _FailureInjectionJournal:
             (lambda: datetime.now(UTC)) if clock is None else clock,
         )
 
-    def append(self, event: JournalEvent) -> CommittedEvent:
+    def append(
+        self, event: JournalEvent, *, usage: Sequence[UsageCount] = ()
+    ) -> CommittedEvent:
         self._require_open()
         _codec_for(event)
         timestamp = self._clock()
@@ -103,6 +107,14 @@ class _FailureInjectionJournal:
     ) -> PageLoadReport:
         self._require_open()
         return PageLoadReport(days, (), ())
+
+    def usage_report(self, days: int) -> UsageReport:
+        self._require_open()
+        return UsageReport(days, {})
+
+    def exportable_rollups(self, day: date) -> dict[str, list[dict[str, object]]]:
+        self._require_open()
+        return {}
 
     def breaker_states(self) -> dict[str, SiteBreaker]:
         self._require_open()

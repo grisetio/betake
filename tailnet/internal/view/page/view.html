@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>live-web handoff</title>
+<link rel="stylesheet" href="view.css">
+<script src="view.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="ask">
+    <strong id="site">Connecting</strong>
+    <span id="reason"></span>
+  </div>
+  <div class="controls">
+    <span id="status" role="status">Connecting to the tab</span>
+    <a id="devices" href="devices">Add a device</a>
+    <button id="release" type="button">Release</button>
+    <button id="cancel" type="button" disabled>Cancel</button>
+    <button id="done" type="button" disabled>Done</button>
+  </div>
+</header>
+<p class="limits">Passkeys cannot complete in this browser: use the site's other sign-in method. Browser pop-ups such as dropdown lists, alerts, date pickers, permission prompts and sign-in prompts do not appear here. Pasting types the text.</p>
+<main id="surface" tabindex="-1">
+  <video id="video" autoplay muted playsinline disablepictureinpicture></video>
+  <canvas id="still" width="2" height="2"></canvas>
+  <canvas id="frames" width="2" height="2" hidden></canvas>
+  <textarea id="keys" aria-label="Keyboard input for the tab" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+</main>
+</body>
+</html>

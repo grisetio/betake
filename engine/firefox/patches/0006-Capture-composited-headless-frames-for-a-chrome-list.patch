@@ -10,39 +10,58 @@ nsIHeadlessFrameCapture lets parent-process chrome start a session on a
 window. While a session is active, the compositor's widget lends
 software WebRender a draw target. After a composite that leaves the
 requested region painted, a background task copies that region as BGRA.
-The parent then scales it, encodes it as JPEG, and hands it to the
-listener on the main thread. Without a session no draw target is kept
-and compositing is unchanged.
+Without a session no draw target is kept and compositing is unchanged.
+
+A JPEG session copies a frame when the listener asks for one; the
+parent scales it, encodes it as JPEG and hands it to the listener on
+the main thread. An encoded session copies every composite that
+changes the region, paced to a maximum rate, and on macOS encodes it
+with a hardware VideoToolbox H.264 session in real time without frame
+reordering, in Constrained Baseline or Constrained High at the level
+the size needs. Each composite becomes one Annex-B access unit, with
+SPS and PPS before every IDR, its composite number, a timestamp and a
+key flag. The listener can change the bitrate, the maximum rate, the
+output size and a crop, and can ask for a key frame, which re-encodes
+the current composite at once. About 200 ms after the last composite
+changed, the session copies the region changed since the previous
+still at full resolution and hands it over as PNG, tagged with its
+composite. A newer composite postpones a pending still. A session that
+asks for stills only gets no video, and a still at least once a
+second while the page keeps changing. Nothing is written to disk.
 
 When the compositor runs in the GPU process, the headless compositor
 widget there holds the draw target. The session's state reaches it over
-PCompositorWidget, and copied regions come back in a pool of two shared
-memory buffers that the parent returns after encoding. Encoding stays in
-the parent, so the GPU process gains no new access.
+PCompositorWidget, and copied regions come back in a pool of three
+shared memory buffers that the parent returns after encoding. Encoding
+stays in the parent, so the GPU process gains no new access.
 
 Live-Web-Gate: MOZ_HEADLESS_FRAME_CAPTURE
 ---
- widget/cocoa/CompositorWidgetChild.cpp        |  31 +
- widget/cocoa/CompositorWidgetChild.h          |  10 +
- widget/cocoa/CompositorWidgetParent.h         |  16 +
- widget/cocoa/PCompositorWidget.ipdl           |  12 +
- .../HeadlessCompositorWidgetParent.cpp        | 215 +++++++
- .../headless/HeadlessCompositorWidgetParent.h |  25 +
- widget/headless/HeadlessFrameCapture.cpp      | 590 ++++++++++++++++++
- widget/headless/HeadlessFrameCapture.h        | 148 +++++
- widget/headless/HeadlessWidget.cpp            |  27 +
- widget/headless/HeadlessWidget.h              |   9 +
- widget/headless/components.conf               |  15 +
- widget/headless/moz.build                     |  11 +
- widget/headless/nsIHeadlessFrameCapture.idl   |  33 +
- 13 files changed, 1142 insertions(+)
+ widget/cocoa/CompositorWidgetChild.cpp        |   37 +
+ widget/cocoa/CompositorWidgetChild.h          |   10 +
+ widget/cocoa/CompositorWidgetParent.h         |   23 +
+ widget/cocoa/PCompositorWidget.ipdl           |   17 +
+ .../HeadlessCompositorWidgetParent.cpp        |  235 ++++
+ .../headless/HeadlessCompositorWidgetParent.h |   29 +
+ widget/headless/HeadlessFrameCapture.cpp      | 1106 +++++++++++++++++
+ widget/headless/HeadlessFrameCapture.h        |  222 ++++
+ widget/headless/HeadlessVideoEncoder.cpp      |  375 ++++++
+ widget/headless/HeadlessVideoEncoder.h        |   65 +
+ widget/headless/HeadlessWidget.cpp            |   27 +
+ widget/headless/HeadlessWidget.h              |    9 +
+ widget/headless/components.conf               |   15 +
+ widget/headless/moz.build                     |   17 +
+ widget/headless/nsIHeadlessFrameCapture.idl   |   55 +
+ 15 files changed, 2242 insertions(+)
  create mode 100644 widget/headless/HeadlessFrameCapture.cpp
  create mode 100644 widget/headless/HeadlessFrameCapture.h
+ create mode 100644 widget/headless/HeadlessVideoEncoder.cpp
+ create mode 100644 widget/headless/HeadlessVideoEncoder.h
  create mode 100644 widget/headless/components.conf
  create mode 100644 widget/headless/nsIHeadlessFrameCapture.idl
 
 diff --git a/widget/cocoa/CompositorWidgetChild.cpp b/widget/cocoa/CompositorWidgetChild.cpp
-index 72cc8bf..615e727 100644
+index 72cc8bf..bfbc141 100644
 --- a/widget/cocoa/CompositorWidgetChild.cpp
 +++ b/widget/cocoa/CompositorWidgetChild.cpp
 @@ -4,6 +4,8 @@
@@ -54,7 +73,7 @@ index 72cc8bf..615e727 100644
  namespace mozilla {
  namespace widget {
  
-@@ -39,5 +41,34 @@ void CompositorWidgetChild::NotifyClientSizeChanged(
+@@ -39,5 +41,40 @@ void CompositorWidgetChild::NotifyClientSizeChanged(
    (void)SendNotifyClientSizeChanged(aClientSize);
  }
  
@@ -63,15 +82,21 @@ index 72cc8bf..615e727 100644
 +}
 +
 +mozilla::ipc::IPCResult CompositorWidgetChild::RecvCapturedFrame(
-+    const uint32_t& aGeneration, const gfx::IntSize& aSize,
-+    const int32_t& aStride, Shmem&& aPixels) {
++    const uint32_t& aGeneration, const uint64_t& aComposite,
++    const TimeStamp& aTime, const LayoutDeviceIntRect& aSource,
++    const bool& aStill, const int32_t& aStride, Shmem&& aPixels) {
 +  if (!mFrameCapture) {
 +    (void)SendReturnFrameBuffer(std::move(aPixels));
 +    return IPC_OK();
 +  }
++  HeadlessFrameInfo info;
++  info.mGeneration = aGeneration;
++  info.mComposite = aComposite;
++  info.mTime = aTime;
++  info.mSource = aSource;
++  info.mStill = aStill;
 +  RefPtr<HeadlessFrameCapture> capture = mFrameCapture;
-+  capture->ReceiveRemoteFrame(this, aGeneration, aSize, aStride,
-+                              std::move(aPixels));
++  capture->ReceiveRemoteFrame(this, info, aStride, std::move(aPixels));
 +  return IPC_OK();
 +}
 +
@@ -90,7 +115,7 @@ index 72cc8bf..615e727 100644
  }  // namespace widget
  }  // namespace mozilla
 diff --git a/widget/cocoa/CompositorWidgetChild.h b/widget/cocoa/CompositorWidgetChild.h
-index d45a9c4..ffeda7a 100644
+index d45a9c4..c012c95 100644
 --- a/widget/cocoa/CompositorWidgetChild.h
 +++ b/widget/cocoa/CompositorWidgetChild.h
 @@ -12,6 +12,8 @@
@@ -106,10 +131,10 @@ index d45a9c4..ffeda7a 100644
  
    mozilla::ipc::IPCResult RecvObserveVsync() override;
    mozilla::ipc::IPCResult RecvUnobserveVsync() override;
-+  mozilla::ipc::IPCResult RecvCapturedFrame(const uint32_t& aGeneration,
-+                                            const gfx::IntSize& aSize,
-+                                            const int32_t& aStride,
-+                                            Shmem&& aPixels) override;
++  mozilla::ipc::IPCResult RecvCapturedFrame(
++      const uint32_t& aGeneration, const uint64_t& aComposite,
++      const TimeStamp& aTime, const LayoutDeviceIntRect& aSource,
++      const bool& aStill, const int32_t& aStride, Shmem&& aPixels) override;
 +  mozilla::ipc::IPCResult RecvFrameCaptureNeedsComposite() override;
 +  void ActorDestroy(ActorDestroyReason aWhy) override;
  
@@ -126,22 +151,29 @@ index d45a9c4..ffeda7a 100644
  
  }  // namespace widget
 diff --git a/widget/cocoa/CompositorWidgetParent.h b/widget/cocoa/CompositorWidgetParent.h
-index 04af526..e1d003d 100644
+index 04af526..6581450 100644
 --- a/widget/cocoa/CompositorWidgetParent.h
 +++ b/widget/cocoa/CompositorWidgetParent.h
-@@ -27,6 +27,22 @@ class CompositorWidgetParent final : public PCompositorWidgetParent,
+@@ -27,6 +27,29 @@ class CompositorWidgetParent final : public PCompositorWidgetParent,
  
    mozilla::ipc::IPCResult RecvNotifyClientSizeChanged(
        const LayoutDeviceIntSize& aClientSize) override;
 +  mozilla::ipc::IPCResult RecvStartFrameCapture(
-+      const uint32_t& aGeneration) override {
++      const uint32_t& aGeneration, const bool& aContinuous, const bool& aVideo,
++      const bool& aStills, const uint32_t& aMaxFps) override {
 +    return IPC_OK();
 +  }
 +  mozilla::ipc::IPCResult RecvSetFrameCaptureRegion(
-+      const LayoutDeviceIntRect& aRegion) override {
++      const LayoutDeviceIntRect& aRegion,
++      const LayoutDeviceIntPoint& aOrigin) override {
 +    return IPC_OK();
 +  }
-+  mozilla::ipc::IPCResult RecvRequestCapturedFrame() override {
++  mozilla::ipc::IPCResult RecvSetFrameCaptureRate(
++      const uint32_t& aMaxFps) override {
++    return IPC_OK();
++  }
++  mozilla::ipc::IPCResult RecvRequestCapturedFrame(
++      const bool& aForce) override {
 +    return IPC_OK();
 +  }
 +  mozilla::ipc::IPCResult RecvStopFrameCapture() override { return IPC_OK(); }
@@ -153,25 +185,29 @@ index 04af526..e1d003d 100644
   private:
    ~CompositorWidgetParent() override;
 diff --git a/widget/cocoa/PCompositorWidget.ipdl b/widget/cocoa/PCompositorWidget.ipdl
-index 6a3b842..b6fa23c 100644
+index 6a3b842..3e971dc 100644
 --- a/widget/cocoa/PCompositorWidget.ipdl
 +++ b/widget/cocoa/PCompositorWidget.ipdl
-@@ -7,6 +7,8 @@ include protocol PCompositorBridge;
+@@ -7,6 +7,9 @@ include protocol PCompositorBridge;
  include "mozilla/GfxMessageUtils.h";
  
  using mozilla::LayoutDeviceIntSize from "Units.h";
 +using mozilla::LayoutDeviceIntRect from "Units.h";
-+using mozilla::gfx::IntSize from "mozilla/gfx/Point.h";
++using mozilla::LayoutDeviceIntPoint from "Units.h";
++using class mozilla::TimeStamp from "mozilla/TimeStamp.h";
  
  namespace mozilla {
  namespace widget {
-@@ -21,9 +23,19 @@ parent:
+@@ -21,9 +24,23 @@ parent:
  
    async NotifyClientSizeChanged(LayoutDeviceIntSize aClientSize);
  
-+  async StartFrameCapture(uint32_t aGeneration);
-+  async SetFrameCaptureRegion(LayoutDeviceIntRect aRegion);
-+  async RequestCapturedFrame();
++  async StartFrameCapture(uint32_t aGeneration, bool aContinuous, bool aVideo,
++                          bool aStills, uint32_t aMaxFps);
++  async SetFrameCaptureRegion(LayoutDeviceIntRect aRegion,
++                              LayoutDeviceIntPoint aOrigin);
++  async SetFrameCaptureRate(uint32_t aMaxFps);
++  async RequestCapturedFrame(bool aForce);
 +  async StopFrameCapture();
 +  async ReturnFrameBuffer(Shmem aPixels);
 +
@@ -179,17 +215,18 @@ index 6a3b842..b6fa23c 100644
    async ObserveVsync();
    async UnobserveVsync();
 +
-+  async CapturedFrame(uint32_t aGeneration, IntSize aSize, int32_t aStride,
-+                      Shmem aPixels);
++  async CapturedFrame(uint32_t aGeneration, uint64_t aComposite,
++                      TimeStamp aTime, LayoutDeviceIntRect aSource,
++                      bool aStill, int32_t aStride, Shmem aPixels);
 +  async FrameCaptureNeedsComposite();
  };
  
  } // namespace widget
 diff --git a/widget/headless/HeadlessCompositorWidgetParent.cpp b/widget/headless/HeadlessCompositorWidgetParent.cpp
-index 831eeeb..c8bc90d 100644
+index 831eeeb..96212f4 100644
 --- a/widget/headless/HeadlessCompositorWidgetParent.cpp
 +++ b/widget/headless/HeadlessCompositorWidgetParent.cpp
-@@ -7,13 +7,159 @@
+@@ -7,13 +7,165 @@
  #include "mozilla/widget/PlatformWidgetTypes.h"
  #include "nsXULAppAPI.h"
  
@@ -202,7 +239,7 @@ index 831eeeb..c8bc90d 100644
  namespace mozilla::widget {
  
 +#ifdef XP_MACOSX
-+static constexpr size_t kFrameBuffers = 2;
++static constexpr size_t kFrameBuffers = 3;
 +
 +class HeadlessCompositorWidgetParent::FrameSink final
 +    : public HeadlessFrameSink {
@@ -216,14 +253,18 @@ index 831eeeb..c8bc90d 100644
 +  void SetStore(HeadlessFrameStore* aStore) { mStore = aStore; }
 +
 +  bool WriteFrame(
-+      uint32_t aGeneration, const gfx::IntSize& aSize,
++      const HeadlessFrameInfo& aInfo, const gfx::IntSize& aPoolSize,
 +      FunctionRef<bool(uint8_t* aData, int32_t aStride)> aWrite) override {
-+    const int32_t stride = aSize.width * 4;
++    const gfx::IntSize size = aInfo.mSource.Size().ToUnknownSize();
++    if (size.width > aPoolSize.width || size.height > aPoolSize.height) {
++      return false;
++    }
++    const int32_t stride = size.width * 4;
 +    mozilla::ipc::Shmem pixels;
 +    {
 +      MutexAutoLock lock(mMutex);
-+      if (aSize != mSize) {
-+        mSize = aSize;
++      if (aPoolSize != mSize) {
++        mSize = aPoolSize;
 +        mOwned = 0;
 +        Dispatch([self = RefPtr{this}, stale = std::move(mFree)]() mutable {
 +          for (auto& buffer : stale) {
@@ -234,7 +275,9 @@ index 831eeeb..c8bc90d 100644
 +      }
 +      if (mFree.IsEmpty()) {
 +        if (mOwned < kFrameBuffers) {
-+          Dispatch([self = RefPtr{this}, aSize]() { self->Allocate(aSize); });
++          Dispatch([self = RefPtr{this}, poolSize = aPoolSize]() {
++            self->Allocate(poolSize);
++          });
 +        }
 +        return false;
 +      }
@@ -245,11 +288,12 @@ index 831eeeb..c8bc90d 100644
 +      mFree.AppendElement(std::move(pixels));
 +      return false;
 +    }
-+    Dispatch([self = RefPtr{this}, aGeneration, aSize, stride,
++    Dispatch([self = RefPtr{this}, info = aInfo, stride,
 +              pixels = std::move(pixels)]() mutable {
 +      if (self->mParent->CanSend()) {
-+        (void)self->mParent->SendCapturedFrame(aGeneration, aSize, stride,
-+                                               std::move(pixels));
++        (void)self->mParent->SendCapturedFrame(
++            info.mGeneration, info.mComposite, info.mTime, info.mSource,
++            info.mStill, stride, std::move(pixels));
 +      }
 +    });
 +    return true;
@@ -267,8 +311,7 @@ index 831eeeb..c8bc90d 100644
 +    MOZ_ASSERT(layers::CompositorThreadHolder::IsInCompositorThread());
 +    {
 +      MutexAutoLock lock(mMutex);
-+      if (aPixels.Size<uint8_t>() != Bytes(mSize) ||
-+          mFree.Length() >= mOwned) {
++      if (aPixels.Size<uint8_t>() != Bytes(mSize) || mFree.Length() >= mOwned) {
 +        mParent->DeallocShmem(aPixels);
 +        return;
 +      }
@@ -349,7 +392,7 @@ index 831eeeb..c8bc90d 100644
  }
  
  HeadlessCompositorWidgetParent::~HeadlessCompositorWidgetParent() = default;
-@@ -39,6 +185,75 @@ HeadlessCompositorWidgetParent::RecvNotifyClientSizeChanged(
+@@ -39,6 +191,89 @@ HeadlessCompositorWidgetParent::RecvNotifyClientSizeChanged(
    return IPC_OK();
  }
  
@@ -371,26 +414,40 @@ index 831eeeb..c8bc90d 100644
 +}
 +
 +mozilla::ipc::IPCResult HeadlessCompositorWidgetParent::RecvStartFrameCapture(
-+    const uint32_t& aGeneration) {
++    const uint32_t& aGeneration, const bool& aContinuous, const bool& aVideo,
++    const bool& aStills, const uint32_t& aMaxFps) {
 +  if (mFrameStore) {
-+    mFrameStore->Start(aGeneration);
++    HeadlessCaptureMode mode;
++    mode.mContinuous = aContinuous;
++    mode.mVideo = aVideo;
++    mode.mStills = aStills;
++    mode.mMaxFps = aMaxFps;
++    mFrameStore->Start(aGeneration, mode);
 +  }
 +  return IPC_OK();
 +}
 +
 +mozilla::ipc::IPCResult
 +HeadlessCompositorWidgetParent::RecvSetFrameCaptureRegion(
-+    const LayoutDeviceIntRect& aRegion) {
++    const LayoutDeviceIntRect& aRegion, const LayoutDeviceIntPoint& aOrigin) {
 +  if (mFrameStore) {
-+    mFrameStore->SetRegion(aRegion);
++    mFrameStore->SetRegion(aRegion, aOrigin);
++  }
++  return IPC_OK();
++}
++
++mozilla::ipc::IPCResult HeadlessCompositorWidgetParent::RecvSetFrameCaptureRate(
++    const uint32_t& aMaxFps) {
++  if (mFrameStore) {
++    mFrameStore->SetMaxFps(aMaxFps);
 +  }
 +  return IPC_OK();
 +}
 +
 +mozilla::ipc::IPCResult
-+HeadlessCompositorWidgetParent::RecvRequestCapturedFrame() {
++HeadlessCompositorWidgetParent::RecvRequestCapturedFrame(const bool& aForce) {
 +  if (mFrameStore) {
-+    mFrameStore->RequestFrame();
++    mFrameStore->RequestFrame(aForce);
 +  }
 +  return IPC_OK();
 +}
@@ -426,7 +483,7 @@ index 831eeeb..c8bc90d 100644
  mozilla::ipc::IPCResult HeadlessCompositorWidgetParent::RecvInitialize(
      const RemoteBackbufferHandles&) {
 diff --git a/widget/headless/HeadlessCompositorWidgetParent.h b/widget/headless/HeadlessCompositorWidgetParent.h
-index 021b162..bac6315 100644
+index 021b162..e8329cf 100644
 --- a/widget/headless/HeadlessCompositorWidgetParent.h
 +++ b/widget/headless/HeadlessCompositorWidgetParent.h
 @@ -13,6 +13,7 @@ namespace mozilla {
@@ -437,7 +494,7 @@ index 021b162..bac6315 100644
  
  class HeadlessCompositorWidgetParent final : public PCompositorWidgetParent,
                                               public HeadlessCompositorWidget {
-@@ -49,10 +50,34 @@ class HeadlessCompositorWidgetParent final : public PCompositorWidgetParent,
+@@ -49,10 +50,38 @@ class HeadlessCompositorWidgetParent final : public PCompositorWidgetParent,
    mozilla::ipc::IPCResult RecvCleanupResources() override { return IPC_OK(); }
  #endif
  
@@ -449,10 +506,14 @@ index 021b162..bac6315 100644
 +      const LayoutDeviceIntRegion& aInvalidRegion) override;
 +
 +  mozilla::ipc::IPCResult RecvStartFrameCapture(
-+      const uint32_t& aGeneration) override;
++      const uint32_t& aGeneration, const bool& aContinuous, const bool& aVideo,
++      const bool& aStills, const uint32_t& aMaxFps) override;
 +  mozilla::ipc::IPCResult RecvSetFrameCaptureRegion(
-+      const LayoutDeviceIntRect& aRegion) override;
-+  mozilla::ipc::IPCResult RecvRequestCapturedFrame() override;
++      const LayoutDeviceIntRect& aRegion,
++      const LayoutDeviceIntPoint& aOrigin) override;
++  mozilla::ipc::IPCResult RecvSetFrameCaptureRate(
++      const uint32_t& aMaxFps) override;
++  mozilla::ipc::IPCResult RecvRequestCapturedFrame(const bool& aForce) override;
 +  mozilla::ipc::IPCResult RecvStopFrameCapture() override;
 +  mozilla::ipc::IPCResult RecvReturnFrameBuffer(Shmem&& aPixels) override;
 +  void ActorDestroy(ActorDestroyReason aWhy) override;
@@ -474,16 +535,18 @@ index 021b162..bac6315 100644
  }  // namespace widget
 diff --git a/widget/headless/HeadlessFrameCapture.cpp b/widget/headless/HeadlessFrameCapture.cpp
 new file mode 100644
-index 0000000..c7b77d7
+index 0000000..d6c602e
 --- /dev/null
 +++ b/widget/headless/HeadlessFrameCapture.cpp
-@@ -0,0 +1,590 @@
+@@ -0,0 +1,1106 @@
 +/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 +
 +#include "HeadlessFrameCapture.h"
++
++#include <cmath>
 +
 +#include "HeadlessWidget.h"
 +#include "WidgetUtils.h"
@@ -502,7 +565,22 @@ index 0000000..c7b77d7
 +
 +#ifdef XP_MACOSX
 +#  include "CompositorWidgetChild.h"
++#  include "HeadlessVideoEncoder.h"
 +#endif
++
++namespace mozilla::widget {
++#ifndef XP_MACOSX
++class HeadlessVideoEncoder final {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(HeadlessVideoEncoder)
++
++  void Shutdown() {}
++
++ private:
++  ~HeadlessVideoEncoder() = default;
++};
++#endif
++}  // namespace mozilla::widget
 +
 +namespace mozilla {
 +namespace widget {
@@ -511,6 +589,13 @@ index 0000000..c7b77d7
 +
 +static constexpr int32_t kMaxFrameSide = 8192;
 +static constexpr uint32_t kDrawingWaitMs = 100;
++static constexpr double kStillSettleMs = 200;
++static constexpr double kStillsOnlyWaitMs = 1000;
++static constexpr double kPaceSlackMs = 1;
++static constexpr double kEarlyFiringMs = 1;
++#ifdef XP_MACOSX
++static constexpr int32_t kMinVideoSide = 16;
++#endif
 +
 +bool HeadlessFrameCaptureEnabled() {
 +  static const bool sEnabled = [] {
@@ -530,6 +615,19 @@ index 0000000..c7b77d7
 +  return NS_CreateBackgroundTaskQueue("HeadlessFrameCapture", aQueue);
 +}
 +
++static uint32_t DelayMs(const TimeDuration& aWait) {
++  return aWait > TimeDuration() ? uint32_t(std::ceil(aWait.ToMilliseconds()))
++                                : 0;
++}
++
++static uint64_t MicrosecondsSince(const TimeStamp& aStart,
++                                  const TimeStamp& aTime) {
++  if (aStart.IsNull() || aTime.IsNull() || aTime <= aStart) {
++    return 0;
++  }
++  return uint64_t(std::llround((aTime - aStart).ToMicroseconds()));
++}
++
 +already_AddRefed<HeadlessFrameStore> HeadlessFrameStore::Create(
 +    HeadlessFrameSink* aSink) {
 +  nsCOMPtr<nsISerialEventTarget> queue;
@@ -547,52 +645,89 @@ index 0000000..c7b77d7
 +      mDrawingDone(mMutex, "HeadlessFrameStore::mDrawingDone"),
 +      mSink(aSink) {}
 +
-+void HeadlessFrameStore::Start(uint32_t aGeneration) {
++void HeadlessFrameStore::Start(uint32_t aGeneration,
++                               const HeadlessCaptureMode& aMode) {
 +  MutexAutoLock lock(mMutex);
 +  mActive = true;
++  mMode = aMode;
 +  mFrameWanted = true;
++  mForced = false;
 +  mGeneration = aGeneration;
++  mComposite = 0;
++  mCompositeTime = TimeStamp();
++  mLastCapture = TimeStamp();
++  mLastChange = TimeStamp();
++  mStillPendingSince = TimeStamp();
 +  mRegion = LayoutDeviceIntRect();
++  mOrigin = LayoutDeviceIntPoint();
 +  mDirty.SetEmpty();
++  mStillDirty.SetEmpty();
 +}
 +
-+void HeadlessFrameStore::SetRegion(const LayoutDeviceIntRect& aRegion) {
++void HeadlessFrameStore::SetRegion(const LayoutDeviceIntRect& aRegion,
++                                   const LayoutDeviceIntPoint& aOrigin) {
 +  MutexAutoLock lock(mMutex);
 +  if (!mActive || !ValidFrameRegion(aRegion)) {
 +    return;
 +  }
++  const bool changed = !aRegion.IsEqualEdges(mRegion) || aOrigin != mOrigin;
 +  mRegion = aRegion;
++  mOrigin = aOrigin;
 +  mDirty = mRegion;
++  const TimeStamp now = TimeStamp::Now();
++  if (changed && mMode.mContinuous) {
++    mComposite++;
++    mCompositeTime = now;
++    mLastChange = now;
++  }
++  if (changed && mMode.mStills) {
++    mStillDirty = mRegion;
++    mStillPendingSince = now;
++  }
 +  MaybeCapture();
++  MaybeStill(now);
 +}
 +
-+void HeadlessFrameStore::RequestFrame() {
++void HeadlessFrameStore::SetMaxFps(uint32_t aMaxFps) {
++  MutexAutoLock lock(mMutex);
++  mMode.mMaxFps = aMaxFps;
++}
++
++void HeadlessFrameStore::RequestFrame(bool aForce) {
 +  MutexAutoLock lock(mMutex);
 +  if (!mActive) {
 +    return;
 +  }
 +  mFrameWanted = true;
++  if (aForce) {
++    mForced = true;
++    mDirty = mRegion;
++  }
 +  MaybeCapture();
 +}
 +
 +void HeadlessFrameStore::Retry() {
 +  MutexAutoLock lock(mMutex);
 +  MaybeCapture();
++  MaybeStill(TimeStamp::Now());
 +}
 +
 +void HeadlessFrameStore::Stop() {
 +  MutexAutoLock lock(mMutex);
 +  mActive = false;
 +  mFrameWanted = false;
++  mForced = false;
 +  mDrawTarget = nullptr;
 +  mUnpainted.SetEmpty();
 +  mDirty.SetEmpty();
++  mStillDirty.SetEmpty();
 +}
 +
 +void HeadlessFrameStore::Detach() {
 +  MutexAutoLock lock(mMutex);
 +  mActive = false;
 +  mFrameWanted = false;
++  mForced = false;
 +  mDrawTarget = nullptr;
 +  mSink = nullptr;
 +}
@@ -629,23 +764,81 @@ index 0000000..c7b77d7
 +  mUnpainted.SubOut(aRegion);
 +  LayoutDeviceIntRegion dirty;
 +  dirty.And(aRegion, mRegion);
++  const TimeStamp now = TimeStamp::Now();
++  if (!dirty.IsEmpty()) {
++    mComposite++;
++    mCompositeTime = now;
++    mLastChange = now;
++    if (mMode.mStills) {
++      if (mStillDirty.IsEmpty()) {
++        mStillPendingSince = now;
++      }
++      mStillDirty.OrWith(dirty);
++    }
++  }
 +  mDirty.OrWith(dirty);
 +  MaybeCapture();
++  MaybeStill(now);
++}
++
++bool HeadlessFrameStore::RegionPainted() const {
++  LayoutDeviceIntRegion unpainted;
++  unpainted.And(mUnpainted, mRegion);
++  return unpainted.IsEmpty();
 +}
 +
 +void HeadlessFrameStore::MaybeCapture() {
-+  if (!mActive || !mFrameWanted || !mDrawTarget || mDirty.IsEmpty() ||
-+      mRegion.IsEmpty()) {
++  if (!mActive || !mMode.mVideo || !mFrameWanted || mCaptureQueued ||
++      !mDrawTarget || mDirty.IsEmpty() || mRegion.IsEmpty() ||
++      !RegionPainted()) {
 +    return;
 +  }
-+  LayoutDeviceIntRegion unpainted;
-+  unpainted.And(mUnpainted, mRegion);
-+  if (!unpainted.IsEmpty()) {
++  TimeDuration wait;
++  if (mMode.mContinuous && mMode.mMaxFps && !mForced &&
++      !mLastCapture.IsNull()) {
++    wait =
++        mLastCapture +
++        TimeDuration::FromMilliseconds(1000.0 / mMode.mMaxFps - kPaceSlackMs) -
++        TimeStamp::Now();
++  }
++  mCaptureQueued = true;
++  if (!mMode.mContinuous) {
++    mFrameWanted = false;
++  }
++  nsCOMPtr<nsIRunnable> capture = NewRunnableMethod(
++      "HeadlessFrameStore::Capture", this, &HeadlessFrameStore::Capture);
++  if (const uint32_t delay = DelayMs(wait)) {
++    mQueue->DelayedDispatch(capture.forget(), delay);
++  } else {
++    mQueue->Dispatch(capture.forget());
++  }
++}
++
++void HeadlessFrameStore::MaybeStill(const TimeStamp& aNow) {
++  if (!mActive || !mMode.mStills || mStillArmed || mStillDirty.IsEmpty()) {
 +    return;
 +  }
-+  mFrameWanted = false;
-+  mQueue->Dispatch(NewRunnableMethod("HeadlessFrameStore::Capture", this,
-+                                     &HeadlessFrameStore::Capture));
++  TimeStamp due = mLastChange + TimeDuration::FromMilliseconds(kStillSettleMs);
++  if (!mMode.mVideo && !mStillPendingSince.IsNull()) {
++    due = std::min(due, mStillPendingSince +
++                            TimeDuration::FromMilliseconds(kStillsOnlyWaitMs));
++  }
++  mStillArmed = true;
++  nsCOMPtr<nsIRunnable> still =
++      NewRunnableMethod("HeadlessFrameStore::CaptureStill", this,
++                        &HeadlessFrameStore::CaptureStill);
++  if (const uint32_t delay = DelayMs(due - aNow)) {
++    mQueue->DelayedDispatch(still.forget(), delay);
++  } else {
++    mQueue->Dispatch(still.forget());
++  }
++}
++
++bool HeadlessFrameStore::WaitForDrawing() {
++  if (mDrawing) {
++    mDrawingDone.Wait(TimeDuration::FromMilliseconds(kDrawingWaitMs));
++  }
++  return !mDrawing;
 +}
 +
 +bool HeadlessFrameStore::CopyRegion(const LayoutDeviceIntRect& aRegion,
@@ -671,28 +864,84 @@ index 0000000..c7b77d7
 +
 +void HeadlessFrameStore::Capture() {
 +  MutexAutoLock lock(mMutex);
-+  if (mDrawing) {
-+    mDrawingDone.Wait(TimeDuration::FromMilliseconds(kDrawingWaitMs));
-+  }
-+  if (!mActive || !mDrawTarget || !mSink) {
++  mCaptureQueued = false;
++  const bool drawn = WaitForDrawing();
++  if (!mActive || !mMode.mVideo || !mDrawTarget || !mSink) {
 +    return;
 +  }
 +  const LayoutDeviceIntRect bounds = mRegion.Intersect(LayoutDeviceIntRect(
 +      LayoutDeviceIntPoint(),
 +      LayoutDeviceIntSize::FromUnknownSize(mDrawTarget->GetSize())));
-+  if (mDrawing || bounds.IsEmpty()) {
++  if (!drawn || bounds.IsEmpty()) {
 +    mFrameWanted = true;
 +    return;
 +  }
-+  const bool written = mSink->WriteFrame(
-+      mGeneration, bounds.Size().ToUnknownSize(),
-+      [&](uint8_t* aData, int32_t aStride) {
-+        return CopyRegion(bounds, aData, aStride);
-+      });
++  if (mDirty.IsEmpty() && !mForced) {
++    return;
++  }
++  const TimeStamp now = TimeStamp::Now();
++  HeadlessFrameInfo info;
++  info.mGeneration = mGeneration;
++  info.mComposite = mComposite;
++  info.mTime = mForced || mCompositeTime.IsNull() ? now : mCompositeTime;
++  info.mSource = bounds - mOrigin;
++  const bool written =
++      mSink->WriteFrame(info, mRegion.Size().ToUnknownSize(),
++                        [&](uint8_t* aData, int32_t aStride) {
++                          return CopyRegion(bounds, aData, aStride);
++                        });
 +  if (written) {
 +    mDirty.SetEmpty();
++    mForced = false;
++    mLastCapture = now;
 +  } else {
 +    mFrameWanted = true;
++  }
++}
++
++void HeadlessFrameStore::CaptureStill() {
++  MutexAutoLock lock(mMutex);
++  mStillArmed = false;
++  if (!mActive || !mMode.mStills || mStillDirty.IsEmpty() || !mSink ||
++      !mDrawTarget || !RegionPainted()) {
++    return;
++  }
++  const TimeStamp now = TimeStamp::Now();
++  TimeStamp due = mLastChange + TimeDuration::FromMilliseconds(kStillSettleMs);
++  if (!mMode.mVideo && !mStillPendingSince.IsNull()) {
++    due = std::min(due, mStillPendingSince +
++                            TimeDuration::FromMilliseconds(kStillsOnlyWaitMs));
++  }
++  if ((due - now).ToMilliseconds() > kEarlyFiringMs) {
++    MaybeStill(now);
++    return;
++  }
++  if (!WaitForDrawing()) {
++    MaybeStill(TimeStamp::Now());
++    return;
++  }
++  const LayoutDeviceIntRect bounds =
++      mStillDirty.GetBounds().Intersect(mRegion).Intersect(LayoutDeviceIntRect(
++          LayoutDeviceIntPoint(),
++          LayoutDeviceIntSize::FromUnknownSize(mDrawTarget->GetSize())));
++  if (bounds.IsEmpty()) {
++    mStillDirty.SetEmpty();
++    return;
++  }
++  HeadlessFrameInfo info;
++  info.mGeneration = mGeneration;
++  info.mComposite = mComposite;
++  info.mTime = mCompositeTime.IsNull() ? now : mCompositeTime;
++  info.mSource = bounds - mOrigin;
++  info.mStill = true;
++  const bool written =
++      mSink->WriteFrame(info, mRegion.Size().ToUnknownSize(),
++                        [&](uint8_t* aData, int32_t aStride) {
++                          return CopyRegion(bounds, aData, aStride);
++                        });
++  if (written) {
++    mStillDirty.SetEmpty();
++    mStillPendingSince = TimeStamp();
 +  }
 +}
 +
@@ -704,10 +953,10 @@ index 0000000..c7b77d7
 +  explicit LocalSink(HeadlessFrameCapture* aCapture) : mCapture(aCapture) {}
 +
 +  bool WriteFrame(
-+      uint32_t aGeneration, const IntSize& aSize,
++      const HeadlessFrameInfo& aInfo, const IntSize& aPoolSize,
 +      FunctionRef<bool(uint8_t* aData, int32_t aStride)> aWrite) override {
-+    RefPtr<DataSourceSurface> frame =
-+        Factory::CreateDataSourceSurface(aSize, SurfaceFormat::B8G8R8A8);
++    RefPtr<DataSourceSurface> frame = Factory::CreateDataSourceSurface(
++        aInfo.mSource.Size().ToUnknownSize(), SurfaceFormat::B8G8R8A8);
 +    if (!frame) {
 +      return false;
 +    }
@@ -717,10 +966,12 @@ index 0000000..c7b77d7
 +        return false;
 +      }
 +    }
-+    mCapture->mQueue->Dispatch(NS_NewRunnableFunction(
++    nsISerialEventTarget* queue =
++        aInfo.mStill ? mCapture->mStillQueue : mCapture->mQueue;
++    queue->Dispatch(NS_NewRunnableFunction(
 +        "HeadlessFrameCapture::ReceiveFrame",
-+        [capture = mCapture, aGeneration, frame = std::move(frame)]() {
-+          capture->ReceiveFrame(aGeneration, frame);
++        [capture = mCapture, aInfo, frame = std::move(frame)]() {
++          capture->ReceiveFrame(aInfo, frame);
 +        }));
 +    return true;
 +  }
@@ -745,11 +996,13 @@ index 0000000..c7b77d7
 +    return nullptr;
 +  }
 +  nsCOMPtr<nsISerialEventTarget> queue;
-+  if (NS_FAILED(NewQueue(getter_AddRefs(queue)))) {
++  nsCOMPtr<nsISerialEventTarget> stillQueue;
++  if (NS_FAILED(NewQueue(getter_AddRefs(queue))) ||
++      NS_FAILED(NewQueue(getter_AddRefs(stillQueue)))) {
 +    return nullptr;
 +  }
 +  RefPtr<HeadlessFrameCapture> capture =
-+      new HeadlessFrameCapture(aWidget, queue);
++      new HeadlessFrameCapture(aWidget, queue, stillQueue);
 +  RefPtr<LocalSink> sink = new LocalSink(capture);
 +  capture->mLocalStore = HeadlessFrameStore::Create(sink);
 +  if (!capture->mLocalStore) {
@@ -759,8 +1012,12 @@ index 0000000..c7b77d7
 +}
 +
 +HeadlessFrameCapture::HeadlessFrameCapture(nsIWidget* aWidget,
-+                                           nsISerialEventTarget* aQueue)
-+    : mWidget(aWidget), mQueue(aQueue), mMutex("HeadlessFrameCapture") {}
++                                           nsISerialEventTarget* aQueue,
++                                           nsISerialEventTarget* aStillQueue)
++    : mWidget(aWidget),
++      mQueue(aQueue),
++      mStillQueue(aStillQueue),
++      mMutex("HeadlessFrameCapture") {}
 +
 +CompositorWidgetChild* HeadlessFrameCapture::RemoteChild() const {
 +#ifdef XP_MACOSX
@@ -773,6 +1030,27 @@ index 0000000..c7b77d7
 +  return nullptr;
 +}
 +
++LayoutDeviceIntRect HeadlessFrameCapture::CaptureRect() const {
++  if (mCrop.IsEmpty()) {
++    return mRegion;
++  }
++  return (mCrop + mRegion.TopLeft()).Intersect(mRegion);
++}
++
++void HeadlessFrameCapture::SendRegion() {
++  const LayoutDeviceIntRect rect = CaptureRect();
++  if (rect.IsEmpty()) {
++    return;
++  }
++#ifdef XP_MACOSX
++  if (CompositorWidgetChild* child = RemoteChild()) {
++    (void)child->SendSetFrameCaptureRegion(rect, mRegion.TopLeft());
++    return;
++  }
++#endif
++  mLocalStore->SetRegion(rect, mRegion.TopLeft());
++}
++
 +void HeadlessFrameCapture::SendState() {
 +#ifdef XP_MACOSX
 +  if (CompositorWidgetChild* child = RemoteChild()) {
@@ -780,9 +1058,11 @@ index 0000000..c7b77d7
 +      (void)child->SendStopFrameCapture();
 +      return;
 +    }
-+    (void)child->SendStartFrameCapture(mGeneration);
++    (void)child->SendStartFrameCapture(mGeneration, mMode.mContinuous,
++                                       mMode.mVideo, mMode.mStills,
++                                       mMode.mMaxFps);
 +    if (!mRegion.IsEmpty()) {
-+      (void)child->SendSetFrameCaptureRegion(mRegion);
++      SendRegion();
 +    }
 +  }
 +#endif
@@ -809,11 +1089,32 @@ index 0000000..c7b77d7
 +  }
 +#endif
 +  if (mActive) {
-+    mLocalStore->Start(mGeneration);
++    mLocalStore->Start(mGeneration, mMode);
 +    if (!mRegion.IsEmpty()) {
-+      mLocalStore->SetRegion(mRegion);
++      SendRegion();
 +    }
 +  }
++}
++
++void HeadlessFrameCapture::Begin(const HeadlessCaptureMode& aMode) {
++  mActive = true;
++  mMode = aMode;
++  mGeneration++;
++  mRegion = LayoutDeviceIntRect();
++  mCrop = LayoutDeviceIntRect();
++  mLastUnitUs = 0;
++  mUnitSent = false;
++  mKeyWanted = false;
++  {
++    MutexAutoLock lock(mMutex);
++    mStartTime = TimeStamp::Now();
++  }
++  if (RemoteChild()) {
++    SendState();
++  } else {
++    mLocalStore->Start(mGeneration, mMode);
++  }
++  ScheduleFullComposite();
 +}
 +
 +nsresult HeadlessFrameCapture::Start(nsIHeadlessFrameListener* aListener,
@@ -830,19 +1131,56 @@ index 0000000..c7b77d7
 +  }
 +  {
 +    MutexAutoLock lock(mMutex);
++    mCodec = HeadlessCodec::Jpeg;
 +    mQuality = aQuality;
 +    mFrameSize = IntSize();
++    mEncoder = nullptr;
 +  }
-+  mActive = true;
-+  mGeneration++;
-+  mRegion = LayoutDeviceIntRect();
 +  mListener = aListener;
-+  if (RemoteChild()) {
-+    SendState();
-+  } else {
-+    mLocalStore->Start(mGeneration);
++  mEncodedListener = nullptr;
++  Begin(HeadlessCaptureMode());
++  return NS_OK;
++}
++
++nsresult HeadlessFrameCapture::StartEncoded(
++    nsIHeadlessEncodedFrameListener* aListener, HeadlessCodec aCodec,
++    bool aStills, const HeadlessEncoderSettings& aSettings) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mWidget) {
++    return NS_ERROR_NOT_AVAILABLE;
 +  }
-+  ScheduleFullComposite();
++  if (aCodec == HeadlessCodec::Jpeg) {
++    return NS_ERROR_INVALID_ARG;
++  }
++  if (mActive) {
++    return NS_ERROR_ALREADY_INITIALIZED;
++  }
++  RefPtr<HeadlessVideoEncoder> encoder;
++  if (aCodec == HeadlessCodec::H264) {
++#ifdef XP_MACOSX
++    if (!HeadlessVideoEncoder::Available(aSettings.mConstrainedHigh)) {
++      return NS_ERROR_DOM_NOT_SUPPORTED_ERR;
++    }
++    encoder = new HeadlessVideoEncoder(this, aSettings.mConstrainedHigh);
++#else
++    return NS_ERROR_DOM_NOT_SUPPORTED_ERR;
++#endif
++  }
++  {
++    MutexAutoLock lock(mMutex);
++    mCodec = aCodec;
++    mSettings = aSettings;
++    mFrameSize = IntSize();
++    mEncoder = encoder;
++  }
++  mListener = nullptr;
++  mEncodedListener = aListener;
++  HeadlessCaptureMode mode;
++  mode.mContinuous = true;
++  mode.mVideo = aCodec == HeadlessCodec::H264;
++  mode.mStills = aCodec == HeadlessCodec::Png || aStills;
++  mode.mMaxFps = aSettings.mMaxFps;
++  Begin(mode);
 +  return NS_OK;
 +}
 +
@@ -865,13 +1203,72 @@ index 0000000..c7b77d7
 +    mFrameSize = IntSize(int32_t(aFrameWidth), int32_t(aFrameHeight));
 +  }
 +  mRegion = region;
++  SendRegion();
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++HeadlessFrameCapture::SetCrop(int32_t aX, int32_t aY, int32_t aWidth,
++                              int32_t aHeight) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mActive) {
++    return NS_ERROR_NOT_INITIALIZED;
++  }
++  if (aWidth == 0 && aHeight == 0) {
++    mCrop = LayoutDeviceIntRect();
++  } else {
++    const LayoutDeviceIntRect crop(aX, aY, aWidth, aHeight);
++    if (!ValidFrameRegion(crop)) {
++      return NS_ERROR_INVALID_ARG;
++    }
++    mCrop = crop;
++  }
++  if (!mRegion.IsEmpty()) {
++    SendRegion();
++  }
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++HeadlessFrameCapture::Configure(uint32_t aBitrate, uint32_t aMaxFps) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mActive) {
++    return NS_ERROR_NOT_INITIALIZED;
++  }
++  {
++    MutexAutoLock lock(mMutex);
++    mSettings.mBitrate = aBitrate;
++    mSettings.mMaxFps = aMaxFps;
++  }
++  mMode.mMaxFps = aMaxFps;
 +#ifdef XP_MACOSX
 +  if (CompositorWidgetChild* child = RemoteChild()) {
-+    (void)child->SendSetFrameCaptureRegion(mRegion);
++    (void)child->SendSetFrameCaptureRate(aMaxFps);
 +    return NS_OK;
 +  }
 +#endif
-+  mLocalStore->SetRegion(mRegion);
++  mLocalStore->SetMaxFps(aMaxFps);
++  return NS_OK;
++}
++
++void HeadlessFrameCapture::RequestCapture(bool aForce) {
++#ifdef XP_MACOSX
++  if (CompositorWidgetChild* child = RemoteChild()) {
++    (void)child->SendRequestCapturedFrame(aForce);
++    return;
++  }
++#endif
++  mLocalStore->RequestFrame(aForce);
++}
++
++NS_IMETHODIMP
++HeadlessFrameCapture::RequestKeyFrame() {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mActive || !mMode.mVideo || !mMode.mContinuous) {
++    return NS_ERROR_NOT_INITIALIZED;
++  }
++  mKeyWanted = true;
++  RequestCapture(true);
 +  return NS_OK;
 +}
 +
@@ -881,13 +1278,7 @@ index 0000000..c7b77d7
 +  if (!mActive) {
 +    return NS_ERROR_NOT_INITIALIZED;
 +  }
-+#ifdef XP_MACOSX
-+  if (CompositorWidgetChild* child = RemoteChild()) {
-+    (void)child->SendRequestCapturedFrame();
-+    return NS_OK;
-+  }
-+#endif
-+  mLocalStore->RequestFrame();
++  RequestCapture(false);
 +  return NS_OK;
 +}
 +
@@ -898,8 +1289,20 @@ index 0000000..c7b77d7
 +  mActive = false;
 +  mGeneration++;
 +  mRegion = LayoutDeviceIntRect();
++  mCrop = LayoutDeviceIntRect();
 +  mListener = nullptr;
++  mEncodedListener = nullptr;
 +  mLocalStore->Stop();
++  RefPtr<HeadlessVideoEncoder> encoder;
++  {
++    MutexAutoLock lock(mMutex);
++    encoder = std::move(mEncoder);
++  }
++  if (encoder) {
++    mQueue->Dispatch(NS_NewRunnableFunction(
++        "HeadlessFrameCapture::StopEncoder",
++        [encoder = std::move(encoder)]() { encoder->Shutdown(); }));
++  }
 +  if (wasActive) {
 +    SendState();
 +  }
@@ -914,8 +1317,8 @@ index 0000000..c7b77d7
 +  mWidget = nullptr;
 +}
 +
-+Maybe<nsTArray<uint8_t>> HeadlessFrameCapture::Encode(
-+    DataSourceSurface* aFrame, IntSize* aEncodedSize) {
++Maybe<nsTArray<uint8_t>> HeadlessFrameCapture::Encode(DataSourceSurface* aFrame,
++                                                      IntSize* aEncodedSize) {
 +  IntSize frameSize;
 +  uint32_t quality;
 +  {
@@ -949,63 +1352,135 @@ index 0000000..c7b77d7
 +  return gfxUtils::EncodeSourceSurfaceAsBytes(frame, ImageType::JPEG, options);
 +}
 +
-+void HeadlessFrameCapture::ReceiveFrame(uint32_t aGeneration,
-+                                        DataSourceSurface* aFrame) {
-+  MOZ_ASSERT(mQueue->IsOnCurrentThread());
-+  IntSize size;
-+  Maybe<nsTArray<uint8_t>> jpeg = Encode(aFrame, &size);
-+  if (!jpeg) {
++#ifdef XP_MACOSX
++static IntSize VideoSize(const IntSize& aRequested, const IntSize& aSource) {
++  const auto side = [](int32_t aWanted, int32_t aLimit) {
++    const int32_t side = std::min(aWanted > 0 ? aWanted : aLimit, aLimit);
++    return std::max(side & ~1, kMinVideoSide);
++  };
++  return IntSize(side(aRequested.width, aSource.width),
++                 side(aRequested.height, aSource.height));
++}
++#endif
++
++void HeadlessFrameCapture::Process(const HeadlessFrameInfo& aInfo,
++                                   DataSourceSurface* aFrame) {
++  const uint32_t generation = aInfo.mGeneration;
++  if (aInfo.mStill) {
++    Maybe<nsTArray<uint8_t>> png = gfxUtils::EncodeSourceSurfaceAsBytes(
++        aFrame, ImageType::PNG, u"transparency=none"_ns);
++    if (!png) {
++      return;
++    }
 +    NS_DispatchToMainThread(NS_NewRunnableFunction(
-+        "HeadlessFrameCapture::RequestFrame",
-+        [self = RefPtr{this}]() { (void)self->RequestFrame(); }));
++        "HeadlessFrameCapture::DeliverStill",
++        [self = RefPtr{this}, generation, aInfo, bytes = std::move(*png),
++         encoded = TimeStamp::Now()]() mutable {
++          self->DeliverStill(generation, std::move(bytes), aInfo, encoded);
++        }));
 +    return;
 +  }
++  HeadlessCodec codec;
++  IntSize frameSize;
++  HeadlessEncoderSettings settings;
++  TimeStamp started;
++  RefPtr<HeadlessVideoEncoder> encoder;
++  {
++    MutexAutoLock lock(mMutex);
++    codec = mCodec;
++    frameSize = mFrameSize;
++    settings = mSettings;
++    started = mStartTime;
++    encoder = mEncoder;
++  }
++  if (codec == HeadlessCodec::Jpeg) {
++    IntSize size;
++    Maybe<nsTArray<uint8_t>> jpeg = Encode(aFrame, &size);
++    if (!jpeg) {
++      Rerequest(generation);
++      return;
++    }
++    NS_DispatchToMainThread(NS_NewRunnableFunction(
++        "HeadlessFrameCapture::Deliver",
++        [self = RefPtr{this}, generation, bytes = std::move(*jpeg),
++         size]() mutable {
++          self->Deliver(generation, std::move(bytes), size);
++        }));
++    return;
++  }
++#ifdef XP_MACOSX
++  if (codec != HeadlessCodec::H264 || !encoder) {
++    return;
++  }
++  DataSourceSurface::ScopedMap map(aFrame, DataSourceSurface::READ);
++  if (!map.IsMapped()) {
++    return;
++  }
++  const bool key = mKeyWanted.exchange(false);
++  if (!encoder->Encode(aInfo, map.GetData(), map.GetStride(),
++                       VideoSize(frameSize, aFrame->GetSize()),
++                       settings.mBitrate, settings.mMaxFps, key,
++                       MicrosecondsSince(started, aInfo.mTime))) {
++    if (key) {
++      mKeyWanted = true;
++    }
++  }
++#endif
++}
++
++void HeadlessFrameCapture::Rerequest(uint32_t aGeneration) {
 +  NS_DispatchToMainThread(NS_NewRunnableFunction(
-+      "HeadlessFrameCapture::Deliver",
-+      [self = RefPtr{this}, aGeneration, bytes = std::move(*jpeg),
-+       size]() mutable { self->Deliver(aGeneration, std::move(bytes), size); }));
++      "HeadlessFrameCapture::RequestFrame",
++      [self = RefPtr{this}, aGeneration]() {
++        if (self->mActive && aGeneration == self->mGeneration) {
++          (void)self->RequestFrame();
++        }
++      }));
++}
++
++void HeadlessFrameCapture::ReceiveFrame(const HeadlessFrameInfo& aInfo,
++                                        DataSourceSurface* aFrame) {
++  MOZ_ASSERT(mQueue->IsOnCurrentThread() || mStillQueue->IsOnCurrentThread());
++  Process(aInfo, aFrame);
 +}
 +
 +void HeadlessFrameCapture::ReceiveRemoteFrame(CompositorWidgetChild* aChild,
-+                                              uint32_t aGeneration,
-+                                              const IntSize& aSize,
++                                              const HeadlessFrameInfo& aInfo,
 +                                              int32_t aStride,
 +                                              mozilla::ipc::Shmem&& aPixels) {
 +#ifdef XP_MACOSX
 +  MOZ_ASSERT(NS_IsMainThread());
++  const IntSize size = aInfo.mSource.Size().ToUnknownSize();
 +  const CheckedInt<size_t> needed =
-+      CheckedInt<size_t>(aStride) * size_t(std::max(aSize.height, 0));
-+  if (!mActive || aGeneration != mGeneration || aSize.width < 1 ||
-+      aSize.height < 1 || aSize.width > kMaxFrameSide ||
-+      aSize.height > kMaxFrameSide ||
-+      aStride < aSize.width * BytesPerPixel(SurfaceFormat::B8G8R8A8) ||
-+      !needed.isValid() || needed.value() > aPixels.Size<uint8_t>()) {
++      CheckedInt<size_t>(aStride) * size_t(std::max(size.height, 0));
++  if (!mActive || aInfo.mGeneration != mGeneration || size.width < 1 ||
++      size.height < 1 || size.width > kMaxFrameSide ||
++      size.height > kMaxFrameSide ||
++      aStride < size.width * BytesPerPixel(SurfaceFormat::B8G8R8A8) ||
++      !needed.isValid() || needed.value() > aPixels.Size<uint8_t>() ||
++      (aInfo.mStill && !mMode.mStills)) {
 +    (void)aChild->SendReturnFrameBuffer(std::move(aPixels));
 +    return;
 +  }
-+  mQueue->Dispatch(NS_NewRunnableFunction(
++  nsISerialEventTarget* queue = aInfo.mStill ? mStillQueue : mQueue;
++  queue->Dispatch(NS_NewRunnableFunction(
 +      "HeadlessFrameCapture::ReceiveRemoteFrame",
-+      [self = RefPtr{this}, child = RefPtr{aChild}, aGeneration, aSize,
-+       aStride, pixels = std::move(aPixels)]() mutable {
++      [self = RefPtr{this}, child = RefPtr{aChild}, aInfo, size, aStride,
++       pixels = std::move(aPixels)]() mutable {
 +        RefPtr<DataSourceSurface> frame =
 +            Factory::CreateWrappingDataSourceSurface(
-+                pixels.get<uint8_t>(), aStride, aSize, SurfaceFormat::B8G8R8A8);
-+        IntSize size;
-+        Maybe<nsTArray<uint8_t>> jpeg =
-+            frame ? self->Encode(frame, &size) : Nothing();
++                pixels.get<uint8_t>(), aStride, size, SurfaceFormat::B8G8R8A8);
++        if (frame) {
++          self->Process(aInfo, frame);
++        } else {
++          self->Rerequest(aInfo.mGeneration);
++        }
 +        frame = nullptr;
 +        NS_DispatchToMainThread(NS_NewRunnableFunction(
-+            "HeadlessFrameCapture::DeliverRemote",
-+            [self = std::move(self), child = std::move(child), aGeneration,
-+             size, jpeg = std::move(jpeg),
-+             pixels = std::move(pixels)]() mutable {
++            "HeadlessFrameCapture::ReturnFrameBuffer",
++            [child = std::move(child), pixels = std::move(pixels)]() mutable {
 +              if (child->CanSend()) {
 +                (void)child->SendReturnFrameBuffer(std::move(pixels));
-+              }
-+              if (jpeg) {
-+                self->Deliver(aGeneration, std::move(*jpeg), size);
-+              } else {
-+                (void)self->RequestFrame();
 +              }
 +            }));
 +      }));
@@ -1028,6 +1503,67 @@ index 0000000..c7b77d7
 +  listener->OnFrame(stream, aSize.width, aSize.height);
 +}
 +
++void HeadlessFrameCapture::DeliverUnit(uint32_t aGeneration,
++                                       nsTArray<uint8_t>&& aUnit,
++                                       const HeadlessFrameInfo& aInfo,
++                                       bool aKey, const IntSize& aSize,
++                                       const nsACString& aProfile,
++                                       const TimeStamp& aEncoded) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mActive || aGeneration != mGeneration) {
++    return;
++  }
++  nsCOMPtr<nsIHeadlessEncodedFrameListener> listener = mEncodedListener;
++  nsCOMPtr<nsIInputStream> stream;
++  if (!listener || NS_FAILED(NS_NewByteInputStream(getter_AddRefs(stream),
++                                                   std::move(aUnit)))) {
++    return;
++  }
++  TimeStamp started;
++  {
++    MutexAutoLock lock(mMutex);
++    started = mStartTime;
++  }
++  uint64_t timestampUs = MicrosecondsSince(started, aInfo.mTime);
++  if (mUnitSent) {
++    timestampUs = std::max(timestampUs, mLastUnitUs + 1);
++  }
++  mLastUnitUs = timestampUs;
++  mUnitSent = true;
++  listener->OnUnit(stream, aInfo.mComposite, timestampUs, aKey,
++                   uint32_t(aSize.width), uint32_t(aSize.height), aProfile,
++                   aInfo.mSource.x, aInfo.mSource.y, aInfo.mSource.width,
++                   aInfo.mSource.height,
++                   (aEncoded - aInfo.mTime).ToMilliseconds());
++}
++
++void HeadlessFrameCapture::UnitDropped(uint32_t aGeneration) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mActive || aGeneration != mGeneration) {
++    return;
++  }
++  RequestCapture(true);
++}
++
++void HeadlessFrameCapture::DeliverStill(uint32_t aGeneration,
++                                        nsTArray<uint8_t>&& aPng,
++                                        const HeadlessFrameInfo& aInfo,
++                                        const TimeStamp& aEncoded) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mActive || aGeneration != mGeneration) {
++    return;
++  }
++  nsCOMPtr<nsIHeadlessEncodedFrameListener> listener = mEncodedListener;
++  nsCOMPtr<nsIInputStream> stream;
++  if (!listener || NS_FAILED(NS_NewByteInputStream(getter_AddRefs(stream),
++                                                   std::move(aPng)))) {
++    return;
++  }
++  listener->OnStill(stream, aInfo.mComposite, aInfo.mSource.x, aInfo.mSource.y,
++                    aInfo.mSource.width, aInfo.mSource.height,
++                    (aEncoded - aInfo.mTime).ToMilliseconds());
++}
++
 +void HeadlessFrameCapture::ScheduleFullComposite() {
 +  MOZ_ASSERT(NS_IsMainThread());
 +  if (!mWidget) {
@@ -1042,6 +1578,19 @@ index 0000000..c7b77d7
 +
 +NS_IMPL_ISUPPORTS(HeadlessFrameCaptureService, nsIHeadlessFrameCapture)
 +
++static already_AddRefed<HeadlessFrameCapture> CaptureFor(
++    mozIDOMWindowProxy* aWindow) {
++  if (!gfxPlatform::IsHeadless()) {
++    return nullptr;
++  }
++  nsCOMPtr<nsIWidget> widget =
++      WidgetUtils::DOMWindowToWidget(nsPIDOMWindowOuter::From(aWindow));
++  RefPtr<HeadlessFrameCapture> capture =
++      widget ? static_cast<HeadlessWidget*>(widget.get())->GetFrameCapture()
++             : nullptr;
++  return capture.forget();
++}
++
 +NS_IMETHODIMP
 +HeadlessFrameCaptureService::Start(mozIDOMWindowProxy* aWindow,
 +                                   nsIHeadlessFrameListener* aListener,
@@ -1049,14 +1598,7 @@ index 0000000..c7b77d7
 +                                   nsIHeadlessFrameCaptureSession** aSession) {
 +  NS_ENSURE_ARG(aWindow);
 +  NS_ENSURE_ARG(aListener);
-+  if (!gfxPlatform::IsHeadless()) {
-+    return NS_ERROR_NOT_AVAILABLE;
-+  }
-+  nsCOMPtr<nsIWidget> widget =
-+      WidgetUtils::DOMWindowToWidget(nsPIDOMWindowOuter::From(aWindow));
-+  RefPtr<HeadlessFrameCapture> capture =
-+      widget ? static_cast<HeadlessWidget*>(widget.get())->GetFrameCapture()
-+             : nullptr;
++  RefPtr<HeadlessFrameCapture> capture = CaptureFor(aWindow);
 +  if (!capture) {
 +    return NS_ERROR_NOT_AVAILABLE;
 +  }
@@ -1066,14 +1608,49 @@ index 0000000..c7b77d7
 +  return NS_OK;
 +}
 +
++NS_IMETHODIMP
++HeadlessFrameCaptureService::StartEncoded(
++    mozIDOMWindowProxy* aWindow, nsIHeadlessEncodedFrameListener* aListener,
++    const nsACString& aCodec, bool aStills, const nsACString& aProfile,
++    uint32_t aBitrate, uint32_t aMaxFps,
++    nsIHeadlessFrameCaptureSession** aSession) {
++  NS_ENSURE_ARG(aWindow);
++  NS_ENSURE_ARG(aListener);
++  HeadlessCodec codec;
++  if (aCodec.EqualsLiteral("h264")) {
++    codec = HeadlessCodec::H264;
++  } else if (aCodec.EqualsLiteral("png")) {
++    codec = HeadlessCodec::Png;
++  } else {
++    return NS_ERROR_INVALID_ARG;
++  }
++  HeadlessEncoderSettings settings;
++  if (aProfile.EqualsLiteral("constrained-high")) {
++    settings.mConstrainedHigh = true;
++  } else if (!aProfile.IsEmpty() &&
++             !aProfile.EqualsLiteral("constrained-baseline")) {
++    return NS_ERROR_INVALID_ARG;
++  }
++  settings.mBitrate = aBitrate;
++  settings.mMaxFps = aMaxFps;
++  RefPtr<HeadlessFrameCapture> capture = CaptureFor(aWindow);
++  if (!capture) {
++    return NS_ERROR_NOT_AVAILABLE;
++  }
++  nsresult rv = capture->StartEncoded(aListener, codec, aStills, settings);
++  NS_ENSURE_SUCCESS(rv, rv);
++  capture.forget(aSession);
++  return NS_OK;
++}
++
 +}  // namespace widget
 +}  // namespace mozilla
 diff --git a/widget/headless/HeadlessFrameCapture.h b/widget/headless/HeadlessFrameCapture.h
 new file mode 100644
-index 0000000..4779fda
+index 0000000..3a06dab
 --- /dev/null
 +++ b/widget/headless/HeadlessFrameCapture.h
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,222 @@
 +/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -1083,16 +1660,19 @@ index 0000000..4779fda
 +#define HEADLESSFRAMECAPTURE_H
 +
 +#include "Units.h"
++#include "mozilla/Atomics.h"
 +#include "mozilla/CondVar.h"
 +#include "mozilla/FunctionRef.h"
 +#include "mozilla/Maybe.h"
 +#include "mozilla/Mutex.h"
 +#include "mozilla/RefPtr.h"
++#include "mozilla/TimeStamp.h"
 +#include "mozilla/gfx/2D.h"
 +#include "mozilla/ipc/Shmem.h"
 +#include "nsCOMPtr.h"
 +#include "nsIHeadlessFrameCapture.h"
 +#include "nsISupportsImpl.h"
++#include "nsString.h"
 +#include "nsTArray.h"
 +
 +class nsISerialEventTarget;
@@ -1103,16 +1683,32 @@ index 0000000..4779fda
 +
 +class CompositorWidgetChild;
 +class CompositorWidgetDelegate;
++class HeadlessVideoEncoder;
 +
 +bool HeadlessFrameCaptureEnabled();
 +bool ValidFrameRegion(const LayoutDeviceIntRect& aRegion);
++
++struct HeadlessCaptureMode {
++  bool mContinuous = false;
++  bool mVideo = true;
++  bool mStills = false;
++  uint32_t mMaxFps = 0;
++};
++
++struct HeadlessFrameInfo {
++  uint32_t mGeneration = 0;
++  uint64_t mComposite = 0;
++  TimeStamp mTime;
++  LayoutDeviceIntRect mSource;
++  bool mStill = false;
++};
 +
 +class HeadlessFrameSink {
 + public:
 +  NS_INLINE_DECL_PURE_VIRTUAL_REFCOUNTING
 +
 +  virtual bool WriteFrame(
-+      uint32_t aGeneration, const gfx::IntSize& aSize,
++      const HeadlessFrameInfo& aInfo, const gfx::IntSize& aPoolSize,
 +      FunctionRef<bool(uint8_t* aData, int32_t aStride)> aWrite) = 0;
 +  virtual void OnNeedsComposite() = 0;
 +
@@ -1126,9 +1722,11 @@ index 0000000..4779fda
 +
 +  static already_AddRefed<HeadlessFrameStore> Create(HeadlessFrameSink* aSink);
 +
-+  void Start(uint32_t aGeneration);
-+  void SetRegion(const LayoutDeviceIntRect& aRegion);
-+  void RequestFrame();
++  void Start(uint32_t aGeneration, const HeadlessCaptureMode& aMode);
++  void SetRegion(const LayoutDeviceIntRect& aRegion,
++                 const LayoutDeviceIntPoint& aOrigin);
++  void SetMaxFps(uint32_t aMaxFps);
++  void RequestFrame(bool aForce);
 +  void Retry();
 +  void Stop();
 +  void Detach();
@@ -1142,7 +1740,11 @@ index 0000000..4779fda
 +  ~HeadlessFrameStore() = default;
 +
 +  void MaybeCapture() MOZ_REQUIRES(mMutex);
++  void MaybeStill(const TimeStamp& aNow) MOZ_REQUIRES(mMutex);
 +  void Capture();
++  void CaptureStill();
++  bool WaitForDrawing() MOZ_REQUIRES(mMutex);
++  bool RegionPainted() const MOZ_REQUIRES(mMutex);
 +  bool CopyRegion(const LayoutDeviceIntRect& aRegion, uint8_t* aData,
 +                  int32_t aStride) MOZ_NO_THREAD_SAFETY_ANALYSIS;
 +
@@ -1154,11 +1756,30 @@ index 0000000..4779fda
 +  bool mActive MOZ_GUARDED_BY(mMutex) = false;
 +  bool mDrawing MOZ_GUARDED_BY(mMutex) = false;
 +  bool mFrameWanted MOZ_GUARDED_BY(mMutex) = false;
++  bool mForced MOZ_GUARDED_BY(mMutex) = false;
++  bool mCaptureQueued MOZ_GUARDED_BY(mMutex) = false;
++  bool mStillArmed MOZ_GUARDED_BY(mMutex) = false;
++  HeadlessCaptureMode mMode MOZ_GUARDED_BY(mMutex);
 +  uint32_t mGeneration MOZ_GUARDED_BY(mMutex) = 0;
++  uint64_t mComposite MOZ_GUARDED_BY(mMutex) = 0;
++  TimeStamp mCompositeTime MOZ_GUARDED_BY(mMutex);
++  TimeStamp mLastCapture MOZ_GUARDED_BY(mMutex);
++  TimeStamp mLastChange MOZ_GUARDED_BY(mMutex);
++  TimeStamp mStillPendingSince MOZ_GUARDED_BY(mMutex);
 +  RefPtr<gfx::DrawTarget> mDrawTarget MOZ_GUARDED_BY(mMutex);
 +  LayoutDeviceIntRegion mUnpainted MOZ_GUARDED_BY(mMutex);
 +  LayoutDeviceIntRegion mDirty MOZ_GUARDED_BY(mMutex);
++  LayoutDeviceIntRegion mStillDirty MOZ_GUARDED_BY(mMutex);
 +  LayoutDeviceIntRect mRegion MOZ_GUARDED_BY(mMutex);
++  LayoutDeviceIntPoint mOrigin MOZ_GUARDED_BY(mMutex);
++};
++
++enum class HeadlessCodec : uint8_t { Jpeg, H264, Png };
++
++struct HeadlessEncoderSettings {
++  bool mConstrainedHigh = false;
++  uint32_t mBitrate = 0;
++  uint32_t mMaxFps = 0;
 +};
 +
 +class HeadlessFrameCapture final : public nsIHeadlessFrameCaptureSession {
@@ -1170,43 +1791,73 @@ index 0000000..4779fda
 +      nsIWidget* aWidget);
 +
 +  nsresult Start(nsIHeadlessFrameListener* aListener, uint32_t aQuality);
++  nsresult StartEncoded(nsIHeadlessEncodedFrameListener* aListener,
++                        HeadlessCodec aCodec, bool aStills,
++                        const HeadlessEncoderSettings& aSettings);
 +  void Detach();
 +  void SetCompositorWidgetDelegate(CompositorWidgetDelegate* aDelegate);
 +
 +  HeadlessFrameStore* LocalStore() const { return mLocalStore; }
 +
-+  void ReceiveFrame(uint32_t aGeneration, gfx::DataSourceSurface* aFrame);
-+  void ReceiveRemoteFrame(CompositorWidgetChild* aChild, uint32_t aGeneration,
-+                          const gfx::IntSize& aSize, int32_t aStride,
++  void ReceiveFrame(const HeadlessFrameInfo& aInfo,
++                    gfx::DataSourceSurface* aFrame);
++  void ReceiveRemoteFrame(CompositorWidgetChild* aChild,
++                          const HeadlessFrameInfo& aInfo, int32_t aStride,
 +                          mozilla::ipc::Shmem&& aPixels);
 +  void ScheduleFullComposite();
++  void DeliverUnit(uint32_t aGeneration, nsTArray<uint8_t>&& aUnit,
++                   const HeadlessFrameInfo& aInfo, bool aKey,
++                   const gfx::IntSize& aSize, const nsACString& aProfile,
++                   const TimeStamp& aEncoded);
++  void UnitDropped(uint32_t aGeneration);
 +
 + private:
 +  class LocalSink;
 +
-+  HeadlessFrameCapture(nsIWidget* aWidget, nsISerialEventTarget* aQueue);
++  HeadlessFrameCapture(nsIWidget* aWidget, nsISerialEventTarget* aQueue,
++                       nsISerialEventTarget* aStillQueue);
 +  ~HeadlessFrameCapture() = default;
 +
++  void Begin(const HeadlessCaptureMode& aMode);
 +  CompositorWidgetChild* RemoteChild() const;
++  HeadlessCaptureMode Mode() const;
 +  void SendState();
++  void SendRegion();
++  LayoutDeviceIntRect CaptureRect() const;
++  void Process(const HeadlessFrameInfo& aInfo, gfx::DataSourceSurface* aFrame);
++  void RequestCapture(bool aForce);
 +  Maybe<nsTArray<uint8_t>> Encode(gfx::DataSourceSurface* aFrame,
 +                                  gfx::IntSize* aEncodedSize);
 +  void Deliver(uint32_t aGeneration, nsTArray<uint8_t>&& aJpeg,
 +               const gfx::IntSize& aSize);
++  void DeliverStill(uint32_t aGeneration, nsTArray<uint8_t>&& aPng,
++                    const HeadlessFrameInfo& aInfo, const TimeStamp& aEncoded);
++  void Rerequest(uint32_t aGeneration);
 +
 +  nsIWidget* mWidget;
 +  CompositorWidgetDelegate* mDelegate = nullptr;
 +  nsCOMPtr<nsIHeadlessFrameListener> mListener;
++  nsCOMPtr<nsIHeadlessEncodedFrameListener> mEncodedListener;
 +  const nsCOMPtr<nsISerialEventTarget> mQueue;
++  const nsCOMPtr<nsISerialEventTarget> mStillQueue;
 +  RefPtr<HeadlessFrameStore> mLocalStore;
 +
 +  bool mActive = false;
++  HeadlessCaptureMode mMode;
 +  uint32_t mGeneration = 0;
 +  LayoutDeviceIntRect mRegion;
++  LayoutDeviceIntRect mCrop;
++  uint64_t mLastUnitUs = 0;
++  bool mUnitSent = false;
++  Atomic<bool> mKeyWanted{false};
 +
 +  Mutex mMutex;
++  HeadlessCodec mCodec MOZ_GUARDED_BY(mMutex) = HeadlessCodec::Jpeg;
 +  uint32_t mQuality MOZ_GUARDED_BY(mMutex) = 0;
 +  gfx::IntSize mFrameSize MOZ_GUARDED_BY(mMutex);
++  HeadlessEncoderSettings mSettings MOZ_GUARDED_BY(mMutex);
++  TimeStamp mStartTime MOZ_GUARDED_BY(mMutex);
++  RefPtr<HeadlessVideoEncoder> mEncoder MOZ_GUARDED_BY(mMutex);
 +};
 +
 +class HeadlessFrameCaptureService final : public nsIHeadlessFrameCapture {
@@ -1216,6 +1867,458 @@ index 0000000..4779fda
 +
 + private:
 +  ~HeadlessFrameCaptureService() = default;
++};
++
++}  // namespace widget
++}  // namespace mozilla
++
++#endif
+diff --git a/widget/headless/HeadlessVideoEncoder.cpp b/widget/headless/HeadlessVideoEncoder.cpp
+new file mode 100644
+index 0000000..e54c470
+--- /dev/null
++++ b/widget/headless/HeadlessVideoEncoder.cpp
+@@ -0,0 +1,375 @@
++/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "HeadlessVideoEncoder.h"
++
++#include <CoreVideo/CoreVideo.h>
++
++#include <algorithm>
++
++#include "CFTypeRefPtr.h"
++#include "nsThreadUtils.h"
++
++namespace mozilla {
++namespace widget {
++
++using namespace mozilla::gfx;
++
++static constexpr uint32_t kExpectedFps = 60;
++static constexpr double kDefaultBitsPerPixel = 0.05;
++static constexpr uint32_t kMinBitrate = 100'000;
++static constexpr uint32_t kMaxBitrate = 80'000'000;
++static constexpr double kPeakShare = 1.5;
++static constexpr uint8_t kStartCode[] = {0, 0, 0, 1};
++static constexpr uint8_t kNalTypeMask = 0x1f;
++static constexpr uint8_t kIdrNal = 5;
++static constexpr int32_t kProbeSide = 64;
++
++static CFTypeRefPtr<CFNumberRef> Number(int64_t aValue) {
++  return CFTypeRefPtr<CFNumberRef>::WrapUnderCreateRule(
++      CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt64Type, &aValue));
++}
++
++static CFTypeRefPtr<CFNumberRef> Number(double aValue) {
++  return CFTypeRefPtr<CFNumberRef>::WrapUnderCreateRule(
++      CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &aValue));
++}
++
++static CFTypeRefPtr<CFDictionaryRef> Dictionary(const void** aKeys,
++                                                const void** aValues,
++                                                size_t aCount) {
++  return CFTypeRefPtr<CFDictionaryRef>::WrapUnderCreateRule(CFDictionaryCreate(
++      kCFAllocatorDefault, aKeys, aValues, CFIndex(aCount),
++      &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
++}
++
++static CFStringRef ProfileLevel(bool aConstrainedHigh) {
++  if (__builtin_available(macOS 12.0, *)) {
++    return aConstrainedHigh
++               ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel
++               : kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel;
++  }
++  return aConstrainedHigh ? kVTProfileLevel_H264_High_AutoLevel
++                          : kVTProfileLevel_H264_Baseline_AutoLevel;
++}
++
++static uint32_t DefaultBitrate(const IntSize& aSize, uint32_t aFps) {
++  const double bits = double(aSize.width) * double(aSize.height) *
++                      double(aFps ? aFps : kExpectedFps) * kDefaultBitsPerPixel;
++  return uint32_t(std::clamp(bits, double(kMinBitrate), double(kMaxBitrate)));
++}
++
++VTCompressionSessionRef HeadlessVideoEncoder::CreateSession(
++    const IntSize& aSize, bool aConstrainedHigh, void* aEncoder) {
++  CFTypeRefPtr<CFDictionaryRef> spec;
++  if (__builtin_available(macOS 11.3, *)) {
++    const void* specKeys[] = {
++        kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
++        kVTVideoEncoderSpecification_EnableLowLatencyRateControl};
++    const void* specValues[] = {kCFBooleanTrue, kCFBooleanTrue};
++    spec = Dictionary(specKeys, specValues, std::size(specKeys));
++  } else {
++    return nullptr;
++  }
++
++  CFTypeRefPtr<CFNumberRef> format =
++      Number(int64_t(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange));
++  CFTypeRefPtr<CFNumberRef> width = Number(int64_t(aSize.width));
++  CFTypeRefPtr<CFNumberRef> height = Number(int64_t(aSize.height));
++  CFTypeRefPtr<CFDictionaryRef> surface = Dictionary(nullptr, nullptr, 0);
++  const void* bufferKeys[] = {kCVPixelBufferPixelFormatTypeKey,
++                              kCVPixelBufferWidthKey, kCVPixelBufferHeightKey,
++                              kCVPixelBufferIOSurfacePropertiesKey};
++  const void* bufferValues[] = {format.get(), width.get(), height.get(),
++                                surface.get()};
++  CFTypeRefPtr<CFDictionaryRef> buffers =
++      Dictionary(bufferKeys, bufferValues, std::size(bufferKeys));
++
++  VTCompressionSessionRef session = nullptr;
++  if (VTCompressionSessionCreate(kCFAllocatorDefault, aSize.width, aSize.height,
++                                 kCMVideoCodecType_H264, spec.get(),
++                                 buffers.get(), kCFAllocatorDefault,
++                                 &HeadlessVideoEncoder::Output, aEncoder,
++                                 &session) != noErr) {
++    return nullptr;
++  }
++  const bool configured =
++      VTSessionSetProperty(session, kVTCompressionPropertyKey_RealTime,
++                           kCFBooleanTrue) == noErr &&
++      VTSessionSetProperty(session,
++                           kVTCompressionPropertyKey_AllowFrameReordering,
++                           kCFBooleanFalse) == noErr &&
++      VTSessionSetProperty(session, kVTCompressionPropertyKey_ProfileLevel,
++                           ProfileLevel(aConstrainedHigh)) == noErr &&
++      VTSessionSetProperty(session, kVTCompressionPropertyKey_ColorPrimaries,
++                           kCVImageBufferColorPrimaries_ITU_R_709_2) == noErr &&
++      VTSessionSetProperty(session, kVTCompressionPropertyKey_TransferFunction,
++                           kCVImageBufferTransferFunction_ITU_R_709_2) ==
++          noErr &&
++      VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix,
++                           kCVImageBufferYCbCrMatrix_ITU_R_709_2) == noErr;
++  if (!configured) {
++    VTCompressionSessionInvalidate(session);
++    CFRelease(session);
++    return nullptr;
++  }
++  return session;
++}
++
++bool HeadlessVideoEncoder::Available(bool aConstrainedHigh) {
++  VTCompressionSessionRef session =
++      CreateSession(IntSize(kProbeSide, kProbeSide), aConstrainedHigh, nullptr);
++  if (!session) {
++    return false;
++  }
++  VTCompressionSessionInvalidate(session);
++  CFRelease(session);
++  return true;
++}
++
++HeadlessVideoEncoder::HeadlessVideoEncoder(HeadlessFrameCapture* aCapture,
++                                           bool aConstrainedHigh)
++    : mCapture(aCapture), mConstrainedHigh(aConstrainedHigh) {}
++
++HeadlessVideoEncoder::~HeadlessVideoEncoder() { Teardown(); }
++
++void HeadlessVideoEncoder::Teardown() {
++  if (mSession) {
++    VTCompressionSessionCompleteFrames(mSession, kCMTimeInvalid);
++    VTCompressionSessionInvalidate(mSession);
++    CFRelease(mSession);
++    mSession = nullptr;
++  }
++  if (mTransfer) {
++    VTPixelTransferSessionInvalidate(mTransfer);
++    CFRelease(mTransfer);
++    mTransfer = nullptr;
++  }
++  mSize = IntSize();
++  mBitrate = 0;
++  mMaxFps = 0;
++}
++
++void HeadlessVideoEncoder::Shutdown() {
++  Teardown();
++  mCapture = nullptr;
++}
++
++bool HeadlessVideoEncoder::Configure(const IntSize& aSize) {
++  if (mSession && aSize == mSize) {
++    return true;
++  }
++  Teardown();
++  mSession = CreateSession(aSize, mConstrainedHigh, this);
++  if (!mSession) {
++    return false;
++  }
++  if (VTPixelTransferSessionCreate(kCFAllocatorDefault, &mTransfer) != noErr) {
++    Teardown();
++    return false;
++  }
++  VTSessionSetProperty(mTransfer, kVTPixelTransferPropertyKey_ScalingMode,
++                       kVTScalingMode_Normal);
++  VTSessionSetProperty(mTransfer,
++                       kVTPixelTransferPropertyKey_DestinationColorPrimaries,
++                       kCVImageBufferColorPrimaries_ITU_R_709_2);
++  VTSessionSetProperty(mTransfer,
++                       kVTPixelTransferPropertyKey_DestinationTransferFunction,
++                       kCVImageBufferTransferFunction_ITU_R_709_2);
++  VTSessionSetProperty(mTransfer,
++                       kVTPixelTransferPropertyKey_DestinationYCbCrMatrix,
++                       kCVImageBufferYCbCrMatrix_ITU_R_709_2);
++  mSize = aSize;
++  return VTCompressionSessionPrepareToEncodeFrames(mSession) == noErr;
++}
++
++void HeadlessVideoEncoder::SetRate(uint32_t aBitrate, uint32_t aMaxFps) {
++  const uint32_t bitrate =
++      std::clamp(aBitrate ? aBitrate : DefaultBitrate(mSize, aMaxFps),
++                 kMinBitrate, kMaxBitrate);
++  if (bitrate != mBitrate) {
++    CFTypeRefPtr<CFNumberRef> average = Number(int64_t(bitrate));
++    CFTypeRefPtr<CFNumberRef> bytes =
++        Number(int64_t(double(bitrate) * kPeakShare / 8));
++    CFTypeRefPtr<CFNumberRef> second = Number(1.0);
++    const void* limits[] = {bytes.get(), second.get()};
++    CFTypeRefPtr<CFArrayRef> window =
++        CFTypeRefPtr<CFArrayRef>::WrapUnderCreateRule(
++            CFArrayCreate(kCFAllocatorDefault, limits, std::size(limits),
++                          &kCFTypeArrayCallBacks));
++    VTSessionSetProperty(mSession, kVTCompressionPropertyKey_AverageBitRate,
++                         average.get());
++    VTSessionSetProperty(mSession, kVTCompressionPropertyKey_DataRateLimits,
++                         window.get());
++    mBitrate = bitrate;
++  }
++  const uint32_t fps = aMaxFps ? aMaxFps : kExpectedFps;
++  if (fps != mMaxFps) {
++    CFTypeRefPtr<CFNumberRef> rate = Number(int64_t(fps));
++    VTSessionSetProperty(mSession, kVTCompressionPropertyKey_ExpectedFrameRate,
++                         rate.get());
++    mMaxFps = fps;
++  }
++}
++
++bool HeadlessVideoEncoder::Encode(const HeadlessFrameInfo& aInfo,
++                                  const uint8_t* aPixels, int32_t aStride,
++                                  const IntSize& aFrameSize, uint32_t aBitrate,
++                                  uint32_t aMaxFps, bool aKey,
++                                  uint64_t aTimestampUs) {
++  if (!mCapture || !Configure(aFrameSize)) {
++    return false;
++  }
++  SetRate(aBitrate, aMaxFps);
++
++  CVPixelBufferRef source = nullptr;
++  if (CVPixelBufferCreateWithBytes(
++          kCFAllocatorDefault, size_t(aInfo.mSource.width),
++          size_t(aInfo.mSource.height), kCVPixelFormatType_32BGRA,
++          const_cast<uint8_t*>(aPixels), size_t(aStride), nullptr, nullptr,
++          nullptr, &source) != kCVReturnSuccess) {
++    return false;
++  }
++  CVBufferSetAttachment(source, kCVImageBufferColorPrimariesKey,
++                        kCVImageBufferColorPrimaries_ITU_R_709_2,
++                        kCVAttachmentMode_ShouldPropagate);
++  CVBufferSetAttachment(source, kCVImageBufferTransferFunctionKey,
++                        kCVImageBufferTransferFunction_ITU_R_709_2,
++                        kCVAttachmentMode_ShouldPropagate);
++  CVPixelBufferRef target = nullptr;
++  const bool transferred =
++      CVPixelBufferPoolCreatePixelBuffer(
++          kCFAllocatorDefault, VTCompressionSessionGetPixelBufferPool(mSession),
++          &target) == kCVReturnSuccess &&
++      VTPixelTransferSessionTransferImage(mTransfer, source, target) == noErr;
++  CFRelease(source);
++  if (!transferred) {
++    if (target) {
++      CFRelease(target);
++    }
++    return false;
++  }
++
++  const uint64_t timestampUs =
++      mEncoded ? std::max(aTimestampUs, mLastTimestampUs + 1) : aTimestampUs;
++  mLastTimestampUs = timestampUs;
++  mEncoded = true;
++  const void* forceKeys[] = {kVTEncodeFrameOptionKey_ForceKeyFrame};
++  const void* forceValues[] = {kCFBooleanTrue};
++  CFTypeRefPtr<CFDictionaryRef> force;
++  if (aKey) {
++    force = Dictionary(forceKeys, forceValues, std::size(forceKeys));
++  }
++  auto* unit = new PendingUnit{aInfo, mSize};
++  const OSStatus status = VTCompressionSessionEncodeFrame(
++      mSession, target, CMTimeMake(int64_t(timestampUs), 1'000'000),
++      kCMTimeInvalid, force.get(), unit, nullptr);
++  CFRelease(target);
++  if (status != noErr) {
++    delete unit;
++    return false;
++  }
++  return true;
++}
++
++void HeadlessVideoEncoder::Output(void* aEncoder, void* aUnit, OSStatus aStatus,
++                                  VTEncodeInfoFlags aFlags,
++                                  CMSampleBufferRef aSample) {
++  auto* unit = static_cast<PendingUnit*>(aUnit);
++  if (!aEncoder || !unit) {
++    delete unit;
++    return;
++  }
++  static_cast<HeadlessVideoEncoder*>(aEncoder)->Emit(unit, aStatus, aSample);
++}
++
++static void AppendNal(nsTArray<uint8_t>& aUnit, const uint8_t* aData,
++                      size_t aLength) {
++  aUnit.AppendElements(kStartCode, std::size(kStartCode));
++  aUnit.AppendElements(aData, aLength);
++}
++
++void HeadlessVideoEncoder::Emit(PendingUnit* aUnit, OSStatus aStatus,
++                                CMSampleBufferRef aSample) {
++  UniquePtr<PendingUnit> unit(aUnit);
++  RefPtr<HeadlessFrameCapture> capture = mCapture;
++  if (!capture) {
++    return;
++  }
++  const uint32_t generation = unit->mInfo.mGeneration;
++  CMBlockBufferRef block = aStatus == noErr && aSample
++                               ? CMSampleBufferGetDataBuffer(aSample)
++                               : nullptr;
++  CMFormatDescriptionRef format =
++      block ? CMSampleBufferGetFormatDescription(aSample) : nullptr;
++  size_t parameterSets = 0;
++  int lengthBytes = 0;
++  const auto dropped = [&]() {
++    NS_DispatchToMainThread(NS_NewRunnableFunction(
++        "HeadlessVideoEncoder::Dropped",
++        [capture, generation]() { capture->UnitDropped(generation); }));
++  };
++  if (!format ||
++      CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
++          format, 0, nullptr, nullptr, &parameterSets, &lengthBytes) != noErr ||
++      lengthBytes < 1 || lengthBytes > 4 || parameterSets < 2) {
++    dropped();
++    return;
++  }
++
++  const size_t length = CMBlockBufferGetDataLength(block);
++  nsTArray<uint8_t> sample;
++  sample.SetLength(length);
++  if (CMBlockBufferCopyDataBytes(block, 0, length, sample.Elements()) !=
++      kCMBlockBufferNoErr) {
++    dropped();
++    return;
++  }
++  nsTArray<uint8_t> slices;
++  slices.SetCapacity(length + 64);
++  bool key = false;
++  for (size_t offset = 0; offset + size_t(lengthBytes) <= length;) {
++    size_t nal = 0;
++    for (int i = 0; i < lengthBytes; i++) {
++      nal = (nal << 8) | sample[offset + i];
++    }
++    offset += size_t(lengthBytes);
++    if (nal == 0 || nal > length - offset) {
++      break;
++    }
++    key = key || (sample[offset] & kNalTypeMask) == kIdrNal;
++    AppendNal(slices, sample.Elements() + offset, nal);
++    offset += nal;
++  }
++
++  nsTArray<uint8_t> annexB;
++  nsAutoCString profile;
++  for (size_t i = 0; i < parameterSets; i++) {
++    const uint8_t* set = nullptr;
++    size_t setLength = 0;
++    if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
++            format, i, &set, &setLength, nullptr, nullptr) != noErr) {
++      continue;
++    }
++    if (i == 0 && setLength >= 4) {
++      profile.AppendPrintf("%02x%02x%02x", set[1], set[2], set[3]);
++    }
++    if (key) {
++      AppendNal(annexB, set, setLength);
++    }
++  }
++  annexB.AppendElements(slices);
++  const TimeStamp encoded = TimeStamp::Now();
++  NS_DispatchToMainThread(NS_NewRunnableFunction(
++      "HeadlessVideoEncoder::Emit",
++      [capture, generation, unit = std::move(unit), key, encoded,
++       profile = nsCString(profile), bytes = std::move(annexB)]() mutable {
++        capture->DeliverUnit(generation, std::move(bytes), unit->mInfo, key,
++                             unit->mSize, profile, encoded);
++      }));
++}
++
++}  // namespace widget
++}  // namespace mozilla
+diff --git a/widget/headless/HeadlessVideoEncoder.h b/widget/headless/HeadlessVideoEncoder.h
+new file mode 100644
+index 0000000..dea09b6
+--- /dev/null
++++ b/widget/headless/HeadlessVideoEncoder.h
+@@ -0,0 +1,65 @@
++/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef HEADLESSVIDEOENCODER_H
++#define HEADLESSVIDEOENCODER_H
++
++#include <CoreMedia/CoreMedia.h>
++#include <VideoToolbox/VideoToolbox.h>
++
++#include "HeadlessFrameCapture.h"
++#include "mozilla/RefPtr.h"
++#include "mozilla/gfx/Point.h"
++
++namespace mozilla {
++namespace widget {
++
++class HeadlessVideoEncoder final {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(HeadlessVideoEncoder)
++
++  static bool Available(bool aConstrainedHigh);
++
++  HeadlessVideoEncoder(HeadlessFrameCapture* aCapture, bool aConstrainedHigh);
++
++  bool Encode(const HeadlessFrameInfo& aInfo, const uint8_t* aPixels,
++              int32_t aStride, const gfx::IntSize& aFrameSize,
++              uint32_t aBitrate, uint32_t aMaxFps, bool aKey,
++              uint64_t aTimestampUs);
++  void Shutdown();
++
++ private:
++  struct PendingUnit {
++    HeadlessFrameInfo mInfo;
++    gfx::IntSize mSize;
++  };
++
++  ~HeadlessVideoEncoder();
++
++  static VTCompressionSessionRef CreateSession(const gfx::IntSize& aSize,
++                                               bool aConstrainedHigh,
++                                               void* aEncoder);
++  static void Output(void* aEncoder, void* aUnit, OSStatus aStatus,
++                     VTEncodeInfoFlags aFlags, CMSampleBufferRef aSample);
++  bool Configure(const gfx::IntSize& aSize);
++  void SetRate(uint32_t aBitrate, uint32_t aMaxFps);
++  void Teardown();
++  void Emit(PendingUnit* aUnit, OSStatus aStatus, CMSampleBufferRef aSample);
++
++  RefPtr<HeadlessFrameCapture> mCapture;
++  const bool mConstrainedHigh;
++  VTCompressionSessionRef mSession = nullptr;
++  VTPixelTransferSessionRef mTransfer = nullptr;
++  gfx::IntSize mSize;
++  uint32_t mBitrate = 0;
++  uint32_t mMaxFps = 0;
++  uint64_t mLastTimestampUs = 0;
++  bool mEncoded = false;
 +};
 +
 +}  // namespace widget
@@ -1340,7 +2443,7 @@ index 0000000..6300f2d
 +    },
 +]
 diff --git a/widget/headless/moz.build b/widget/headless/moz.build
-index 7af6ff9..f38a93a 100644
+index 34f4ee0..3d4ae37 100644
 --- a/widget/headless/moz.build
 +++ b/widget/headless/moz.build
 @@ -7,6 +7,16 @@ with Files("**"):
@@ -1368,12 +2471,25 @@ index 7af6ff9..f38a93a 100644
      "HeadlessScreenHelper.cpp",
      "HeadlessSound.cpp",
      "HeadlessWidget.cpp",
+@@ -50,6 +61,12 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "cocoa":
+     UNIFIED_SOURCES += [
+         "HeadlessKeyBindingsCocoa.mm",
+     ]
++    SOURCES += [
++        "HeadlessVideoEncoder.cpp",
++    ]
++    OS_LIBS += [
++        "-framework VideoToolbox",
++    ]
+ else:
+     UNIFIED_SOURCES += [
+         "HeadlessKeyBindings.cpp",
 diff --git a/widget/headless/nsIHeadlessFrameCapture.idl b/widget/headless/nsIHeadlessFrameCapture.idl
 new file mode 100644
-index 0000000..41eb26a
+index 0000000..4d0a1e9
 --- /dev/null
 +++ b/widget/headless/nsIHeadlessFrameCapture.idl
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,55 @@
 +/* -*- Mode: IDL; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -1391,11 +2507,28 @@ index 0000000..41eb26a
 +               in unsigned long aHeight);
 +};
 +
++[scriptable, uuid(4f0b8a5e-61d2-4c8e-9a43-2f7d6c1e9b05)]
++interface nsIHeadlessEncodedFrameListener : nsISupports
++{
++  void onUnit(in nsIInputStream aUnit, in unsigned long long aComposite,
++              in unsigned long long aTimestampUs, in boolean aKey,
++              in unsigned long aWidth, in unsigned long aHeight,
++              in ACString aProfile, in long aSourceX, in long aSourceY,
++              in long aSourceWidth, in long aSourceHeight,
++              in double aEncodedMs);
++  void onStill(in nsIInputStream aPng, in unsigned long long aComposite,
++               in long aX, in long aY, in long aWidth, in long aHeight,
++               in double aEncodedMs);
++};
++
 +[scriptable, builtinclass, uuid(8b50d72e-b036-497b-a6a8-c526c0ef63b8)]
 +interface nsIHeadlessFrameCaptureSession : nsISupports
 +{
 +  void setRegion(in long aX, in long aY, in long aWidth, in long aHeight,
 +                 in unsigned long aFrameWidth, in unsigned long aFrameHeight);
++  void setCrop(in long aX, in long aY, in long aWidth, in long aHeight);
++  void configure(in unsigned long aBitrate, in unsigned long aMaxFps);
++  void requestKeyFrame();
 +  void requestFrame();
 +  void stop();
 +};
@@ -1406,4 +2539,9 @@ index 0000000..41eb26a
 +  nsIHeadlessFrameCaptureSession start(in mozIDOMWindowProxy aWindow,
 +                                       in nsIHeadlessFrameListener aListener,
 +                                       in unsigned long aQuality);
++  nsIHeadlessFrameCaptureSession startEncoded(
++      in mozIDOMWindowProxy aWindow,
++      in nsIHeadlessEncodedFrameListener aListener, in ACString aCodec,
++      in boolean aStills, in ACString aProfile, in unsigned long aBitrate,
++      in unsigned long aMaxFps);
 +};

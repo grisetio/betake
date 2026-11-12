@@ -283,6 +283,8 @@ class UsageExportTests(unittest.TestCase):
             ("betake_version", "'mail.example'"),
             ("flag", f"'{URL}'"),
             ("commands", "1762938000"),
+            ("operation", "'click'"),
+            ("operation", "'mail.example'"),
         )
         for column, planted in plants:
             with tempfile.TemporaryDirectory() as directory:
@@ -356,6 +358,9 @@ class UsageRollupTests(unittest.TestCase):
             lines,
         )
         self.assertIn("  click: late download: 1", lines)
+        self.assertFalse(
+            [line for line in lines if line.startswith("  get url: late download")]
+        )
         self.assertIn("  click: no effect: 2", lines)
         self.assertIn(
             "  click with a ref from look 2 commands back: "

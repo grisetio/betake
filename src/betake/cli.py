@@ -566,7 +566,8 @@ _USAGE_SECTIONS: Final[
     "flags": (
         "result flags",
         lambda row: (
-            f"{_command_name(row['operation'])}: {str(row['flag']).replace('_', ' ')}"
+            f"{_command_name(row['operation']) if row['operation'] else 'no action'}: "
+            f"{str(row['flag']).replace('_', ' ')}"
         ),
     ),
     "handoff": (

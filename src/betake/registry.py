@@ -1630,6 +1630,13 @@ REGISTRY: Final[tuple[Command, ...]] = (
 _COMMANDS_BY_OPERATION: Final[dict[str, Command]] = {
     command.operation: command for command in REGISTRY
 }
+_COMMANDS_BY_PATH: Final[dict[str, Command]] = {
+    " ".join(command.path): command for command in REGISTRY
+}
+
+
+def command_for_path(path: str) -> Command | None:
+    return _COMMANDS_BY_PATH.get(path)
 
 
 def command_for_operation(operation: str) -> Command | None:

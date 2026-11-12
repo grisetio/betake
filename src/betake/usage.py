@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import re
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
+from .download_claims import LATE_DOWNLOADS_KEY
 from .driver import LOADING_KEY
 from .journal import (
     UNKNOWN_VALUE,
@@ -23,16 +24,17 @@ from .journal import (
 )
 from .registry import (
     CommandKind,
+    command_for_path,
     commands_for_recovery_tags,
     error_recovery_tags,
     warning_recovery_tags,
 )
 
 MINTED_RANGES_KEPT: Final[int] = 512
+NO_ACTION: Final[str] = ""
 RESULT_FLAG_KEYS: Final[Mapping[str, ResultFlag]] = {
     "no_effect": ResultFlag.NO_EFFECT,
     "downloads": ResultFlag.DOWNLOADS,
-    "late_downloads": ResultFlag.LATE_DOWNLOAD,
     LOADING_KEY: ResultFlag.LOADING,
 }
 _PUBLIC_REF = re.compile(r"@e([1-9][0-9]*)")
@@ -135,6 +137,21 @@ def result_flags(result: Mapping[str, object] | None) -> frozenset[ResultFlag]:
     return frozenset(flag for key, flag in RESULT_FLAG_KEYS.items() if result.get(key))
 
 
+def late_download_actions(result: Mapping[str, object] | None) -> tuple[str, ...]:
+    entries = None if result is None else result.get(LATE_DOWNLOADS_KEY)
+    if not isinstance(entries, Sequence) or isinstance(entries, str):
+        return ()
+    return tuple(
+        _late_download_action(entry) for entry in entries if isinstance(entry, Mapping)
+    )
+
+
+def _late_download_action(entry: Mapping[object, object]) -> str:
+    after = entry.get("after")
+    command = command_for_path(after) if isinstance(after, str) else None
+    return NO_ACTION if command is None else command.operation
+
+
 def shown_hint(
     operation: str, error_code: str | None, warning_codes: Iterable[str]
 ) -> tuple[str, ...]:
@@ -186,6 +203,8 @@ class UsageTracker:
         flags = result_flags(step.result)
         for flag in sorted(flags):
             counts.add(UsageTable.FLAGS, step.operation, flag.value)
+        for action in late_download_actions(step.result):
+            counts.add(UsageTable.FLAGS, action, ResultFlag.LATE_DOWNLOAD.value)
         ref_origin, ref_age = self._ref_origin(session, step.ref, index)
         if step.ref is not None:
             counts.add(

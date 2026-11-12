@@ -18,6 +18,7 @@
     {"at": 140, "operation": "page.click", "outcome": "succeeded", "ref": "@e45", "result_keys": ["changed"]},
     {"at": 160, "operation": "page.click", "outcome": "succeeded", "ref": "@e50", "result_keys": ["no_effect"]},
     {"at": 168, "operation": "page.click", "outcome": "succeeded", "ref": "@e50", "result_keys": ["no_effect"]},
-    {"at": 176, "operation": "page.click", "outcome": "succeeded", "ref": "@e51", "result_keys": ["changed", "late_downloads"]}
+    {"at": 176, "operation": "page.click", "outcome": "succeeded", "ref": "@e51", "result_keys": ["changed"]},
+    {"at": 191, "operation": "page.get_url", "outcome": "succeeded", "late_downloads": [{"tab_id": "tab-1", "after": "click"}]}
   ]
 }

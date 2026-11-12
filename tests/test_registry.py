@@ -580,6 +580,16 @@ class RegistryContractTests(unittest.TestCase):
                 elif command.kind is CommandKind.ACTION:
                     self.assertEqual(10_000, command.timeout_default_ms)
 
+    def test_only_the_download_wait_names_what_its_timeout_means(self) -> None:
+        self.assertEqual(
+            {"page.wait_download"},
+            {
+                command.operation
+                for command in REGISTRY
+                if command.wait_timeout_detail is not None
+            },
+        )
+
     def test_session_actions_using_visible_input_are_explicit(self) -> None:
         lane_operations = {
             command.operation

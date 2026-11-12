@@ -294,7 +294,6 @@ _VALUE_REPORTING_OPERATIONS = frozenset({"page.type", "page.fill"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
-_NO_LATE_DOWNLOAD_DETAIL: Final = "no late download was saved within the wait"
 _PAGE_LEFT_KEYS: Final = frozenset({"navigated", "dialog", LOADING_KEY})
 _HANDED_BACK_TAB_DETAIL = (
     f"the tab changed during its handoff; run {command_invocation('page.read')} "
@@ -3505,14 +3504,11 @@ class Broker:
                 execution_deadline,
             )
         warnings = self._drain_warnings(caller.workspace_id)
-        held = self._held_late_downloads(result)
         late_downloads = (
-            held + self._claims.deliver(caller.workspace_id)
+            self._claims.deliver(caller.workspace_id)
             if result is not None and operation_error is None
             else ()
         )
-        if held and not late_downloads:
-            self._claims.undeliver(caller.workspace_id, held)
         if result is not None and late_downloads:
             result = {**result, LATE_DOWNLOADS_KEY: list(late_downloads)}
         terminal = self._normalize_terminal(
@@ -3650,7 +3646,14 @@ class Broker:
             if command is not None and _action_may_have_started(command, visible_input)
             else WAIT_TIMEOUT
         )
-        return ProtocolError(code, _EXECUTION_TIMEOUT_DETAIL)
+        detail = (
+            command.wait_timeout_detail
+            if code == WAIT_TIMEOUT
+            and command is not None
+            and command.wait_timeout_detail is not None
+            else _EXECUTION_TIMEOUT_DETAIL
+        )
+        return ProtocolError(code, detail)
 
     async def _confirm_suspect_failure(
         self,
@@ -4557,16 +4560,6 @@ class Broker:
     ) -> None:
         if progress is not None:
             progress.download_windows.enter_context(self._claims.collecting(tab_id))
-
-    @staticmethod
-    def _held_late_downloads(
-        result: Mapping[str, object] | None,
-    ) -> tuple[Mapping[str, object], ...]:
-        if result is None:
-            return ()
-        return tuple(
-            cast("list[Mapping[str, object]]", result.get(LATE_DOWNLOADS_KEY, ()))
-        )
 
     def _collect_late_downloads(self, unclaimed: Unclaimed) -> None:
         task = asyncio.get_running_loop().create_task(
@@ -5745,14 +5738,8 @@ class Broker:
             )
             return {}
         if operation == "page.wait_download":
-            try:
-                held = await asyncio.wait_for(
-                    self._claims.next_arrivals(caller.workspace_id),
-                    cast("int", arguments["timeout_ms"]) / 1000,
-                )
-            except TimeoutError as error:
-                raise ProtocolError(WAIT_TIMEOUT, _NO_LATE_DOWNLOAD_DETAIL) from error
-            return {LATE_DOWNLOADS_KEY: list(held)}
+            await self._claims.held(caller.workspace_id)
+            return {}
         if operation in {"page.wait_url", "page.wait_text"}:
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

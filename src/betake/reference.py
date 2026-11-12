@@ -40,6 +40,13 @@ def command_invocation(operation: str, optional_arguments: Iterable[str] = ()) -
     return _invocation(command, optional_arguments)
 
 
+def tab_invocation(operation: str, tab_id: str | None) -> str:
+    invocation = command_invocation(operation)
+    if tab_id is None:
+        return invocation
+    return f"{invocation} {COMMON_ARGUMENTS[CommonOption.TAB].flags[0]} {tab_id}"
+
+
 def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...]:
     tags = RECOVERY_RULES.get(
         (error_code, operation), RECOVERY_RULES.get((error_code, None), ())

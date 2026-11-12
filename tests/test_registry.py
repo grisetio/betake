@@ -9,6 +9,7 @@ from betake.protocol import STABLE_WARNING_CODES
 from betake.registry import (
     HANDOFF_DEFAULT_TIMEOUT_MS,
     REGISTRY,
+    AfterHandoff,
     Audience,
     CommandKind,
     CommonOption,
@@ -233,6 +234,122 @@ class RegistryContractTests(unittest.TestCase):
             - {"tab.new"},
             existing_tab_actions,
         )
+
+    def test_every_model_command_declares_what_a_handoff_return_means_for_it(
+        self,
+    ) -> None:
+        declared = {
+            AfterHandoff.NO_TAB: {
+                "web.search",
+                "web.fetch",
+                "tab.list",
+                "tab.new",
+                "logs.list",
+                "logs.export",
+                "request.status",
+            },
+            AfterHandoff.REPLACES_PAGE: {"page.open"},
+            AfterHandoff.SHOWS_PAGE: {"page.read", "page.snapshot", "page.look"},
+            AfterHandoff.UNGUARDED: {
+                "page.match",
+                "page.measure",
+                "page.orient",
+                "page.save",
+                "page.data",
+                "page.find_role",
+                "page.find_label",
+                "page.find_text",
+                "page.wait_ref",
+                "page.wait_url",
+                "page.wait_text",
+                "page.get_url",
+                "page.get_title",
+                "page.get_text",
+                "page.get_value",
+                "page.get_attribute",
+                "tab.select",
+                "tab.close",
+                "tab.handoff",
+            },
+            AfterHandoff.NEEDS_REF_OR_VIEW: {
+                "page.back",
+                "page.forward",
+                "page.reload",
+                "page.click",
+                "page.hover",
+                "page.check",
+                "page.uncheck",
+                "page.fill",
+                "page.type",
+                "page.press",
+                "page.drag",
+                "page.select",
+                "page.scroll",
+                "page.upload",
+                "dialog.accept",
+                "dialog.dismiss",
+            },
+        }
+        for command in REGISTRY:
+            with self.subTest(operation=command.operation):
+                if command.audience is Audience.MAINTENANCE:
+                    self.assertIsNone(command.after_handoff)
+                    continue
+                assert command.after_handoff is not None
+                self.assertIn(command.operation, declared[command.after_handoff])
+        self.assertEqual(
+            {operation for operations in declared.values() for operation in operations},
+            {
+                command.operation
+                for command in REGISTRY
+                if command.audience is Audience.MODEL
+            },
+        )
+
+    def test_only_a_whole_page_view_or_a_new_page_lifts_the_handoff_block(
+        self,
+    ) -> None:
+        def lifts(operation: str, **arguments: object) -> bool:
+            command = registry.command_for_operation(operation)
+            assert command is not None
+            return command.lifts_handoff_block(
+                command.arguments_with_defaults(arguments)
+            )
+
+        self.assertTrue(lifts("page.read"))
+        self.assertTrue(lifts("page.snapshot", interactive=True))
+        self.assertTrue(lifts("page.look"))
+        self.assertTrue(lifts("page.open", url="https://example.test/"))
+        self.assertFalse(lifts("page.read", ref="@e1"))
+        self.assertFalse(lifts("page.snapshot", ref="@e1"))
+        self.assertFalse(lifts("page.look", ref="@e1"))
+        self.assertFalse(lifts("page.look", region=[0, 0, 10, 10]))
+        self.assertFalse(lifts("page.find_label", label="Email"))
+        self.assertFalse(lifts("page.click", ref="@e1"))
+
+    def test_only_an_action_aimed_by_refs_alone_runs_on_a_handed_back_page(
+        self,
+    ) -> None:
+        def blocked(operation: str, **arguments: object) -> bool:
+            command = registry.command_for_operation(operation)
+            assert command is not None
+            return command.blocked_after_handoff(
+                command.arguments_with_defaults(arguments)
+            )
+
+        self.assertFalse(blocked("page.click", ref="@e1"))
+        self.assertFalse(blocked("page.press", ref="@e1", key="Enter"))
+        self.assertFalse(blocked("page.drag", ref="@e1", to_ref="@e2"))
+        self.assertFalse(blocked("page.drag", ref="@e1", by=[5, 0]))
+        self.assertFalse(blocked("page.open", url="https://example.test/"))
+        self.assertFalse(blocked("page.find_label", label="Email"))
+        self.assertTrue(blocked("page.click", at=[1, 1]))
+        self.assertTrue(blocked("page.click", ref="@e1", at=[1, 1]))
+        self.assertTrue(blocked("page.drag", ref="@e1", to_point=[1, 1]))
+        self.assertTrue(blocked("page.press", key="Enter"))
+        self.assertTrue(blocked("page.scroll", direction="down", pixels=100))
+        self.assertTrue(blocked("page.back"))
+        self.assertTrue(blocked("dialog.dismiss"))
 
     def test_find_wire_validation_requires_positive_limits_and_link_urls(self) -> None:
         role = registry.command_for_operation("page.find_role")

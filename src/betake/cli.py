@@ -394,6 +394,16 @@ def _render_truncation(result: Mapping[str, object], err: TextIO) -> None:
         err.writelines(f"  {invocation}\n" for invocation in recovery)
 
 
+def _render_next_steps(result: Mapping[str, object], out: TextIO) -> None:
+    recovery = result.get("recovery")
+    if not isinstance(recovery, list) or not all(
+        isinstance(item, str) and item for item in recovery
+    ):
+        raise RuntimeError("broker returned invalid next steps")
+    out.write("Next:\n")
+    out.writelines(f"  {invocation}\n" for invocation in recovery)
+
+
 def _render_log_continuation(result: Mapping[str, object], err: TextIO) -> None:
     if result.get("cursor_expired") is True:
         retained_range = result.get("retained_range")
@@ -1354,6 +1364,7 @@ def _render_success(
             raise RuntimeError("broker returned an invalid handoff result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
+        _render_next_steps(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)

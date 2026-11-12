@@ -25,6 +25,7 @@ from betake.cli import main
 from betake.client import ClientResult
 from betake.handoff import NO_DEVICE_REGISTERED, Handoff, ViewEntry
 from betake.journal import SQLiteJournal
+from betake.session import SESSION_ENVIRONMENT_VARIABLE
 from betake.tailnet_node import TailnetSettings
 from betake.view_passkeys import (
     LINK_SECONDS,
@@ -566,6 +567,7 @@ class LocalViewTests(unittest.TestCase):
         def run() -> None:
             try:
                 with mock.patch.dict(os.environ, {"BETAKE_SOCKET_PATH": socket_path}):
+                    os.environ.pop(SESSION_ENVIRONMENT_VARIABLE, None)
                     register(Terminal(answers, cast("TextIO", out)), cli._view_send)
             except (SetupFailed, OSError, RuntimeError, queue.Empty) as error:
                 failures.append(error)

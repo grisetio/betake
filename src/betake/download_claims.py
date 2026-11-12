@@ -38,11 +38,11 @@ class DownloadClaims:
         self._owner_of = owner_of
         self._on_unclaimed = on_unclaimed
         self._windows: dict[str, _Window] = {}
-        self._commands: dict[tuple[str, str], str] = {}
+        self._actions: dict[tuple[str, str], str] = {}
         self._arrivals: dict[str, list[Mapping[str, object]]] = {}
 
-    def noted(self, workspace_id: str, tab_id: str, command: str) -> None:
-        self._commands[(workspace_id, tab_id)] = command
+    def acted(self, workspace_id: str, tab_id: str, command: str) -> None:
+        self._actions[(workspace_id, tab_id)] = command
 
     def started(self, tab_id: str) -> None:
         window = self._windows.get(tab_id)
@@ -91,15 +91,15 @@ class DownloadClaims:
 
     def forget_workspace(self, workspace_id: str) -> None:
         self._arrivals.pop(workspace_id, None)
-        for key in [key for key in self._commands if key[0] == workspace_id]:
-            del self._commands[key]
+        for key in [key for key in self._actions if key[0] == workspace_id]:
+            del self._actions[key]
 
-    def forget_commands(self) -> None:
-        self._commands.clear()
+    def forget_actions(self) -> None:
+        self._actions.clear()
 
     def _release(self, tab_id: str) -> None:
         workspace_id = self._owner_of(tab_id)
         after = (
-            None if workspace_id is None else self._commands.get((workspace_id, tab_id))
+            None if workspace_id is None else self._actions.get((workspace_id, tab_id))
         )
         self._on_unclaimed(Unclaimed(tab_id, workspace_id, after))

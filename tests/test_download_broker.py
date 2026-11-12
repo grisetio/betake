@@ -359,8 +359,9 @@ class BrokerDownloadTests(unittest.TestCase):
         self,
     ) -> None:
         with self.running():
-            self.result("get", "title")
+            self.result("click", "@e1")
             other = cast("str", self.result("tab", "new")["tab_id"])
+            self.result("read", "--tab", "tab-1")
             self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
             elsewhere = self.result("get", "url", "--tab", other)
 
@@ -368,7 +369,18 @@ class BrokerDownloadTests(unittest.TestCase):
             (entry["tab_id"], entry.get("after")) for entry in self.late(elsewhere)
         ]
         self.assertEqual("tab-1", tab_id)
-        self.assertEqual("get title", after)
+        self.assertEqual("click", after)
+
+    def test_a_late_download_names_no_earlier_command_when_its_tab_had_no_action(
+        self,
+    ) -> None:
+        with self.running():
+            self.result("read")
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            looked = self.result("get", "title")
+
+        (entry,) = self.late(looked)
+        self.assertNotIn("after", entry)
 
     def test_a_late_download_stays_with_the_session_that_owns_its_tab(self) -> None:
         with self.running():

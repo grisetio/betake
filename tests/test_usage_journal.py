@@ -64,6 +64,7 @@ FIELD_ARGUMENTS: dict[str, Callable[[object], dict[str, object]]] = {
     "ref_origin": lambda value: {"ref_origin": value, "ref_age": 1},
     "ref_age": lambda value: {"ref_origin": "page.read", "ref_age": value},
     "result_flags": lambda value: {"flags": frozenset({value})},
+    "late_download_after": lambda value: {"late_download_after": (value,)},
     "hint_tags": lambda value: {"hint": (value,)},
     "hint_followed": lambda value: {"followed_hint": value},
     "gap_ms": lambda value: {"gap_ms": value},
@@ -75,7 +76,8 @@ FULL_USAGE = RequestUsage(
     site="mail.example",
     ref_origin="page.find_label",
     ref_age=3,
-    flags=frozenset({ResultFlag.NO_EFFECT, ResultFlag.LATE_DOWNLOAD}),
+    flags=frozenset({ResultFlag.NO_EFFECT, ResultFlag.LOADING}),
+    late_download_after=("page.click", "", "page.click"),
     hint=("confirm_url", "fresh_snapshot"),
     followed_hint=False,
     gap_ms=4_250,
@@ -185,6 +187,34 @@ class UsageFieldTests(unittest.TestCase):
     def test_only_terminal_request_events_carry_usage(self) -> None:
         with self.assertRaises(JournalValidationError):
             RequestEvent(CONTEXT, RequestPhase.ACCEPTED, "page.click", usage=FULL_USAGE)
+
+    def test_late_downloads_ride_their_own_field_not_the_result_flags(self) -> None:
+        with self.assertRaises(JournalValidationError):
+            RequestUsage(flags=frozenset({ResultFlag.LATE_DOWNLOAD}))
+        for action in ("click", "mail.example", "page.click,page.read"):
+            with self.subTest(action=action), self.assertRaises(JournalValidationError):
+                RequestUsage(late_download_after=(action,))
+        with tempfile.TemporaryDirectory() as directory:
+            journal = SQLiteJournal.open(Path(directory) / "journal")
+            try:
+                for after in ((), ("",), ("", "page.click")):
+                    journal.append(terminal(RequestUsage(late_download_after=after)))
+                stored = [
+                    record.event.usage  # pyright: ignore[reportAttributeAccessIssue]
+                    for record in journal.query(
+                        QueryScope.workspace("usage-session"), JournalQuery()
+                    ).records
+                ]
+            finally:
+                journal.close()
+        self.assertEqual(
+            [
+                RequestUsage(late_download_after=("", "page.click")),
+                RequestUsage(late_download_after=("",)),
+                None,
+            ],
+            stored,
+        )
 
     def test_usage_round_trips_through_the_journal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

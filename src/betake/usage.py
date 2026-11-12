@@ -203,7 +203,8 @@ class UsageTracker:
         flags = result_flags(step.result)
         for flag in sorted(flags):
             counts.add(UsageTable.FLAGS, step.operation, flag.value)
-        for action in late_download_actions(step.result):
+        late = late_download_actions(step.result)
+        for action in late:
             counts.add(UsageTable.FLAGS, action, ResultFlag.LATE_DOWNLOAD.value)
         ref_origin, ref_age = self._ref_origin(session, step.ref, index)
         if step.ref is not None:
@@ -234,6 +235,7 @@ class UsageTracker:
                 ref_origin=ref_origin,
                 ref_age=ref_age,
                 flags=flags,
+                late_download_after=late,
                 hint=hint,
                 followed_hint=followed,
                 gap_ms=gap_ms,

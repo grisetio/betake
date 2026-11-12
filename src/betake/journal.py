@@ -365,6 +365,11 @@ class ResultFlag(StrEnum):
     LOADING = "loading"
 
 
+REQUEST_RESULT_FLAGS: Final[frozenset[ResultFlag]] = frozenset(ResultFlag) - {
+    ResultFlag.LATE_DOWNLOAD
+}
+
+
 class GapBucket(StrEnum):
     FIRST = "first"
     UNDER_1S = "<1s"
@@ -531,6 +536,12 @@ USAGE_FIELDS: Final[tuple[UsageField, ...]] = (
         Export.EXPORTABLE,
     ),
     UsageField(
+        "late_download_after",
+        "Regression signal for #461: the actions whose downloads arrived late "
+        "and were reported with this request",
+        Export.EXPORTABLE,
+    ),
+    UsageField(
         "hint_tags",
         "Evaluating the skill's prose against the hints agents follow (#462)",
         Export.EXPORTABLE,
@@ -561,6 +572,7 @@ class RequestUsage:
     ref_origin: str | None = None
     ref_age: int | None = None
     flags: frozenset[ResultFlag] = frozenset()
+    late_download_after: tuple[str, ...] = ()
     hint: tuple[str, ...] = ()
     followed_hint: bool | None = None
     gap_ms: int | None = None
@@ -584,9 +596,17 @@ class RequestUsage:
         if self.ref_age is not None:
             _validate_nonnegative_integer(self.ref_age, "ref age")
         if type(self.flags) is not frozenset or not all(
-            type(flag) is ResultFlag for flag in self.flags
+            type(flag) is ResultFlag and flag in REQUEST_RESULT_FLAGS
+            for flag in self.flags
         ):
             raise JournalValidationError("result flags must be declared values")
+        if type(self.late_download_after) is not tuple or not all(
+            VALUE_CHECKS[ValueKind.OPERATION](action)
+            for action in self.late_download_after
+        ):
+            raise JournalValidationError(
+                "late downloads must name declared operations or no action"
+            )
         if (
             type(self.hint) is not tuple
             or len(set(self.hint)) != len(self.hint)
@@ -613,6 +633,9 @@ class RequestUsage:
             "ref_origin": self.ref_origin,
             "ref_age": self.ref_age,
             "result_flags": ",".join(sorted(self.flags)) or None,
+            "late_download_after": (
+                ",".join(self.late_download_after) if self.late_download_after else None
+            ),
             "hint_tags": ",".join(self.hint) or None,
             "hint_followed": _flag_column(self.followed_hint),
             "gap_ms": self.gap_ms,
@@ -634,6 +657,11 @@ class RequestUsage:
                 ResultFlag(flag)
                 for flag in (row["result_flags"] or "").split(",")
                 if flag
+            ),
+            late_download_after=(
+                ()
+                if row["late_download_after"] is None
+                else tuple(row["late_download_after"].split(","))
             ),
             hint=tuple(tag for tag in (row["hint_tags"] or "").split(",") if tag),
             followed_hint=_column_flag(row["hint_followed"]),
@@ -1323,6 +1351,7 @@ _USAGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("ref_origin", "TEXT"),
     ("ref_age", "INTEGER"),
     ("result_flags", "TEXT"),
+    ("late_download_after", "TEXT"),
     ("hint_tags", "TEXT"),
     ("hint_followed", "INTEGER"),
     ("gap_ms", "INTEGER"),

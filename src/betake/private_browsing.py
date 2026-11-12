@@ -55,6 +55,8 @@ from .driver import (
     SemanticDriver,
     Unset,
     VisibleInputMarker,
+    WindowRoom,
+    WindowSize,
 )
 from .firefox_driver import FirefoxDriver, FirefoxDriverConfig, MachineSource
 from .firefox_private import PrivateFirefoxDriver
@@ -334,6 +336,12 @@ class PrivateBrowsing:
 
     async def focused_field(self, tab_id: str) -> FocusedField:
         return await self._run(tab_id, lambda driver: driver.focused_field(tab_id))
+
+    async def window_room(self, tab_id: str) -> WindowRoom | None:
+        return await self._run(tab_id, lambda driver: driver.window_room(tab_id))
+
+    async def size_window(self, tab_id: str, size: WindowSize | None) -> None:
+        return await self._run(tab_id, lambda driver: driver.size_window(tab_id, size))
 
     def _driver(self, tab_id: str) -> SemanticDriver:
         return self._private if tab_id in self._private_ids else self._main

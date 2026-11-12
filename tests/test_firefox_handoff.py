@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import cast
 from unittest import mock
 
+from betake.challenge_input import Point
 from betake.driver import (
     NO_FOCUSED_FIELD,
     DriverBox,
@@ -24,6 +25,8 @@ from betake.driver import (
     PointerTap,
     TextEntry,
     WheelTurn,
+    WindowRoom,
+    WindowSize,
 )
 from betake.firefox_channel import BinaryFrame
 from betake.firefox_driver import PATCH_GATES
@@ -38,8 +41,9 @@ from betake.firefox_handoff import (
     frame_of,
     stream_source,
     typed_plans,
+    window_room_of,
 )
-from betake.firefox_input import InputState, Plan, admitted_ms
+from betake.firefox_input import InputState, Plan, View, admitted_ms
 
 VIEW = {
     "clientWidth": 800,
@@ -72,6 +76,8 @@ class Handoff(FirefoxHandoffOperations):
         self.source = source
         self.started = {} if started is None else started
         self.field: object = None
+        self.viewports: list[dict[str, object]] = []
+        self.window: object = {}
 
     def _handle(self, tab_id: str) -> str:
         return HANDLE
@@ -86,7 +92,11 @@ class Handoff(FirefoxHandoffOperations):
         if method in self.fails:
             raise RuntimeError("engine failed")
         if method == "input_read":
-            return {"value": VIEW}
+            if len(self.viewports) > 1:
+                return {"value": self.viewports.pop(0)}
+            return {"value": self.viewports[0] if self.viewports else VIEW}
+        if method in {"window_room", "window_size"}:
+            return self.window
         if method == "input_pointer":
             return None
         if method == "stream_start":
@@ -473,6 +483,119 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
             await handoff.forward_input(TAB, KeyPress("Enter", pressed=True))
 
         self.assertEqual(["input_run", "input_pointer"], handoff.methods())
+
+
+def viewport(width: int, height: int) -> dict[str, object]:
+    return {
+        **VIEW,
+        "width": width,
+        "height": height,
+        "clientWidth": width,
+        "clientHeight": height,
+    }
+
+
+class WindowTests(unittest.IsolatedAsyncioTestCase):
+    def test_the_room_names_the_normal_window_its_chrome_and_the_screen(
+        self,
+    ) -> None:
+        room = {
+            "normal": {"width": 1440, "height": 824},
+            "chrome": {"width": 0, "height": 85},
+            "available_height": 824,
+        }
+
+        self.assertEqual(
+            WindowRoom(WindowSize(1440, 824), WindowSize(0, 85), 824),
+            window_room_of(room),
+        )
+        for broken in (
+            None,
+            {**room, "normal": {"width": 1440}},
+            {**room, "chrome": {"width": -1, "height": 85}},
+            {**room, "available_height": True},
+        ):
+            self.assertIsNone(window_room_of(broken), broken)
+
+    async def test_the_room_is_read_from_the_tab_window(self) -> None:
+        handoff = Handoff()
+        handoff.window = {
+            "normal": {"width": 1440, "height": 824},
+            "chrome": {"width": 0, "height": 85},
+            "available_height": 824,
+        }
+
+        room = await handoff.window_room(TAB)
+
+        self.assertEqual(WindowSize(1440, 824), room and room.normal)
+        self.assertEqual([("window_room", {"tab": HANDLE})], handoff.calls)
+
+    async def test_sizing_waits_for_the_page_to_show_the_new_viewport(self) -> None:
+        handoff = Handoff()
+        handoff.window = {"width": 600, "height": 795}
+        handoff.viewports = [
+            viewport(1440, 739),
+            viewport(1440, 739),
+            viewport(600, 795),
+        ]
+        handoff._streams.views[TAB] = View.of(viewport(1440, 739))
+
+        await handoff.size_window(TAB, WindowSize(600, 880))
+
+        self.assertEqual(
+            ("window_size", {"tab": HANDLE, "width": 600, "height": 880}),
+            handoff.calls[0],
+        )
+        self.assertEqual(
+            ["window_size", "input_read", "input_read", "input_read"],
+            handoff.methods(),
+        )
+        self.assertNotIn(TAB, handoff._streams.views)
+
+    async def test_restoring_asks_for_the_normal_window(self) -> None:
+        handoff = Handoff()
+        handoff.window = {"width": 1440, "height": 739}
+        handoff.viewports = [viewport(1440, 739)]
+
+        await handoff.size_window(TAB, None)
+
+        self.assertEqual(("window_size", {"tab": HANDLE}), handoff.calls[0])
+
+    async def test_the_next_input_maps_onto_the_resized_viewport(self) -> None:
+        handoff = Handoff()
+        handoff.viewports = [viewport(1440, 739)]
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(1000, 500)))
+        handoff.window = {"width": 600, "height": 795}
+        handoff.viewports = [viewport(600, 795)]
+
+        await handoff.size_window(TAB, WindowSize(600, 880))
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(1000, 500)))
+
+        moves = [step for step in handoff.steps() if step["kind"] == "move"]
+        self.assertEqual((1100.0, 540.0), (moves[0]["x"], moves[0]["y"]))
+        self.assertEqual((699.0, 540.0), (moves[-1]["x"], moves[-1]["y"]))
+
+    async def test_a_pointer_left_outside_the_smaller_viewport_moves_inside(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        handoff._input.pointers[TAB] = Point(1300.0, 700.0)
+        handoff.window = {"width": 600, "height": 795}
+        handoff.viewports = [viewport(600, 795)]
+
+        await handoff.size_window(TAB, WindowSize(600, 880))
+
+        self.assertEqual(Point(699.0, 700.0), handoff._input.pointers[TAB])
+
+    async def test_a_page_that_never_shows_the_size_stops_the_wait(self) -> None:
+        handoff = Handoff()
+        handoff.window = {"width": 600, "height": 795}
+        handoff.viewports = [viewport(1440, 739)]
+
+        with mock.patch("betake.firefox_handoff.WINDOW_SETTLE_SECONDS", 0.05):
+            await handoff.size_window(TAB, WindowSize(600, 880))
+
+        self.assertGreater(handoff.methods().count("input_read"), 1)
 
 
 class TypedPlanTests(unittest.TestCase):

@@ -35,6 +35,8 @@ const betakeStreamModule = (() => {
   });
 
   const streams = new Map();
+  const WINDOW_SETTLE_MS = 2000;
+  const fittedWindows = new WeakMap();
 
   const requirePositive = (DriverError, value) => {
     if (!Number.isFinite(value) || value <= 0) {
@@ -635,7 +637,109 @@ const betakeStreamModule = (() => {
     return null;
   }
 
+  const boxOf = browser => {
+    const box = browser.getBoundingClientRect();
+    return { width: Math.round(box.width), height: Math.round(box.height) };
+  };
+
+  const placementOf = win => ({
+    x: win.screenX,
+    y: win.screenY,
+    width: win.outerWidth,
+    height: win.outerHeight,
+  });
+
+  const availableBottom = (tabs, win) => {
+    if (tabs.placement) {
+      const [, top, , height] = tabs.placement;
+      return Math.floor((top + height) / win.devicePixelRatio);
+    }
+    return win.screen.availTop + win.screen.availHeight;
+  };
+
+  const sizedAs = (win, width, height) =>
+    win.outerWidth === width && win.outerHeight === height;
+
+  async function resizeWindow(win, width, height) {
+    if (sizedAs(win, width, height)) {
+      return;
+    }
+    let check;
+    let timer;
+    const settled = new Promise(resolve => {
+      check = () => {
+        if (sizedAs(win, width, height)) {
+          resolve();
+        }
+      };
+      timer = lazy.setTimeout(resolve, WINDOW_SETTLE_MS);
+      win.addEventListener("resize", check);
+    });
+    win.resizeTo(width, height);
+    check();
+    await settled;
+    lazy.clearTimeout(timer);
+    win.removeEventListener("resize", check);
+  }
+
+  async function restoreWindow(win) {
+    const fitted = fittedWindows.get(win);
+    if (!fitted) {
+      return;
+    }
+    fittedWindows.delete(win);
+    fitted.tab.removeEventListener("TabClose", fitted.closed);
+    if (win.closed) {
+      return;
+    }
+    const { x, y, width, height } = fitted.normal;
+    await resizeWindow(win, width, height);
+    if (win.screenX !== x || win.screenY !== y) {
+      win.moveTo(x, y);
+    }
+  }
+
+  function fitWindow(win, tab) {
+    if (fittedWindows.has(win)) {
+      return;
+    }
+    const closed = () => restoreWindow(win).catch(() => {});
+    fittedWindows.set(win, { normal: placementOf(win), tab, closed });
+    tab.addEventListener("TabClose", closed, { once: true });
+  }
+
+  const windowSide = (DriverError, value) => {
+    if (!Number.isInteger(value) || value < 1 || value > MAX_SIDE) {
+      throw new DriverError("invalid_window");
+    }
+    return value;
+  };
+
   const commandsFor = (tabs, DriverError, channel) => ({
+    async window_room({ tab }) {
+      const { win, tab: nativeTab } = tabs.get(tab);
+      const normal = fittedWindows.get(win)?.normal ?? placementOf(win);
+      const box = boxOf(nativeTab.linkedBrowser);
+      return {
+        normal: { width: normal.width, height: normal.height },
+        chrome: {
+          width: win.outerWidth - box.width,
+          height: win.outerHeight - box.height,
+        },
+        available_height: Math.max(0, availableBottom(tabs, win) - normal.y),
+      };
+    },
+    async window_size({ tab, width = null, height = null }) {
+      const { win, tab: nativeTab } = tabs.get(tab);
+      if (width === null && height === null) {
+        await restoreWindow(win);
+      } else {
+        const wanted = [windowSide(DriverError, width), windowSide(DriverError, height)];
+        fitWindow(win, nativeTab);
+        await resizeWindow(win, ...wanted);
+      }
+      return boxOf(nativeTab.linkedBrowser);
+    },
     async stream_start({
       stream,
       tab,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import functools
@@ -46,6 +47,8 @@ from .driver import (
     Unset,
     UnsupportedCodecError,
     WheelTurn,
+    WindowRoom,
+    WindowSize,
     focused_field_of,
 )
 from .encoded_stream import encoded_message, is_jpeg_frame
@@ -76,6 +79,8 @@ FRAME_CAPTURE_GATE: Final = "MOZ_HEADLESS_FRAME_CAPTURE"
 COMPOSITOR_SOURCE: Final = "compositor"
 SNAPSHOT_SOURCE: Final = "snapshot"
 TYPED_BUDGET_SHARE: Final = 0.5
+WINDOW_SETTLE_SECONDS: Final = 2.0
+WINDOW_POLL_SECONDS: Final = 0.02
 NO_ENCODED_STREAM_DETAIL: Final = "no encoded stream runs on this tab"
 ENCODED_STREAM_RUNNING_DETAIL: Final = "an encoded stream already runs on this tab"
 
@@ -133,6 +138,40 @@ def stream_source(
     ):
         return COMPOSITOR_SOURCE
     return SNAPSHOT_SOURCE
+
+
+def _whole(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _window_size_of(value: object) -> WindowSize | None:
+    if not isinstance(value, Mapping):
+        return None
+    width, height = _whole(value.get("width")), _whole(value.get("height"))
+    if width is None or height is None:
+        return None
+    return WindowSize(width, height)
+
+
+def window_room_of(value: object) -> WindowRoom | None:
+    if not isinstance(value, Mapping):
+        return None
+    normal = _window_size_of(value.get("normal"))
+    chrome = _window_size_of(value.get("chrome"))
+    available = _whole(value.get("available_height"))
+    if normal is None or chrome is None or available is None:
+        return None
+    return WindowRoom(normal, chrome, available)
+
+
+def shows(view: object, box: WindowSize) -> bool:
+    return (
+        isinstance(view, Mapping)
+        and view.get("width") == box.width
+        and view.get("height") == box.height
+    )
 
 
 def handoff_key(name: str) -> Key:
@@ -358,6 +397,41 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             with contextlib.suppress(Exception):
                 async with self._exclusive():
                     await self._call("input_release", {"tab": handle})
+
+    async def window_room(self, tab_id: str) -> WindowRoom | None:
+        return window_room_of(
+            await self._call("window_room", {"tab": self._handle(tab_id)})
+        )
+
+    async def size_window(self, tab_id: str, size: WindowSize | None) -> None:
+        request: dict[str, object] = {"tab": self._handle(tab_id)}
+        if size is not None:
+            request.update(width=size.width, height=size.height)
+        async with self._exclusive():
+            try:
+                box = _window_size_of(await self._call("window_size", request))
+                if box is not None:
+                    await self._shown(tab_id, box)
+            finally:
+                self._streams.views.pop(tab_id, None)
+            await self._keep_pointer_inside(tab_id)
+
+    async def _shown(self, tab_id: str, box: WindowSize) -> None:
+        deadline = asyncio.get_running_loop().time() + WINDOW_SETTLE_SECONDS
+        while not shows(await self._read(tab_id, 0, "viewport"), box):
+            if asyncio.get_running_loop().time() >= deadline:
+                return
+            await asyncio.sleep(WINDOW_POLL_SECONDS)
+
+    async def _keep_pointer_inside(self, tab_id: str) -> None:
+        pointer = self._input.pointers.get(tab_id)
+        if pointer is None:
+            return
+        view = await self._view(tab_id)
+        inside = clamped(
+            view, DriverPoint(pointer.x - view.screen.x, pointer.y - view.screen.y)
+        )
+        self._input.pointers[tab_id] = inside
 
     async def _stream_view(self, tab_id: str) -> View:
         view = self._streams.views.get(tab_id)

@@ -72,6 +72,8 @@ from betake.driver import (
     Unset,
     UnsupportedCodecError,
     VisibleInputMarker,
+    WindowRoom,
+    WindowSize,
     parse_observation_lookup_kind,
 )
 from betake.observation import ObservationAdapterError, ObservationAdapterFailure
@@ -259,6 +261,8 @@ class FakeDriver:
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
         self.field_queries: list[str] = []
         self.focused = NO_FOCUSED_FIELD
+        self.room: WindowRoom | None = None
+        self.window_sizes: list[tuple[str, WindowSize | None]] = []
         self.forwarding = threading.Event()
         self.forwarding.set()
 
@@ -1002,6 +1006,14 @@ class FakeDriver:
     async def focused_field(self, tab_id: str) -> FocusedField:
         self.field_queries.append(tab_id)
         return self.focused
+
+    async def window_room(self, tab_id: str) -> WindowRoom | None:
+        return self.room
+
+    async def size_window(self, tab_id: str, size: WindowSize | None) -> None:
+        self.window_sizes.append((tab_id, size))
+        if tab_id not in self.tabs:
+            raise ProtocolError("not_found", "tab was not found")
 
     def _new_tab(self, url: str, title: str, tab_id: str | None = None) -> DriverTab:
         if tab_id is None:

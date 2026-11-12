@@ -218,6 +218,19 @@ class Crop:
     height: int
 
 
+@dataclass(frozen=True)
+class WindowSize:
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class WindowRoom:
+    normal: WindowSize
+    chrome: WindowSize
+    available_height: int
+
+
 class Unset(StrEnum):
     UNSET = "unset"
 
@@ -226,6 +239,7 @@ UNSET: Final = Unset.UNSET
 UNSUPPORTED_CODEC_DETAIL: Final = "the browser cannot encode this stream"
 MIN_ENCODED_BITRATE: Final = 100_000
 BITRATE_FLOOR_DETAIL: Final = f"the encoder takes at least {MIN_ENCODED_BITRATE} bit/s"
+FIXED_WINDOW_DETAIL: Final = "this browser keeps its window at one size"
 
 
 class UnsupportedCodecError(ProtocolError):
@@ -944,3 +958,7 @@ class SemanticDriver(Protocol):
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None: ...
 
     async def focused_field(self, tab_id: str) -> FocusedField: ...
+
+    async def window_room(self, tab_id: str) -> WindowRoom | None: ...
+
+    async def size_window(self, tab_id: str, size: WindowSize | None) -> None: ...

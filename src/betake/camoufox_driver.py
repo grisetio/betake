@@ -56,6 +56,7 @@ from .device_identity import (
 from .downloads import DownloadedFile
 from .driver import (
     FIXED_OUT_OF_VIEW_DETAIL,
+    FIXED_WINDOW_DETAIL,
     PAGE_ORIGIN,
     UNROUTED_SCROLL_DETAIL,
     UNSET,
@@ -123,6 +124,8 @@ from .driver import (
     UnsupportedCodecError,
     VisibleInputMarker,
     WheelTurn,
+    WindowRoom,
+    WindowSize,
     drop_outside_after_scroll,
     focused_field_of,
     invalid_target,
@@ -190,6 +193,7 @@ from .protocol.errors import (
     OBSERVATION_FAILED,
     PROFILE_IN_USE,
     STALE_REF,
+    UNSUPPORTED_OPERATION,
     WAIT_TIMEOUT,
 )
 from .registry import LOOK_CLICKABLE_LIMIT
@@ -4608,6 +4612,13 @@ class CamoufoxDriver:
             page.evaluate(_FOCUSED_FIELD_SCRIPT), engine_timeout_ms() / 1000
         )
         return focused_field_of(found)
+
+    async def window_room(self, tab_id: str) -> WindowRoom | None:
+        return None
+
+    async def size_window(self, tab_id: str, size: WindowSize | None) -> None:
+        if size is not None:
+            raise ProtocolError(UNSUPPORTED_OPERATION, FIXED_WINDOW_DETAIL)
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         page = cast("CamoufoxStreamedPage", self._page(tab_id))

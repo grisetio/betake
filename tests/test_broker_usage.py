@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import tempfile
@@ -106,6 +107,30 @@ class BrokerUsageTests(unittest.TestCase):
         self.assertNotIn("secret", repr(stored))
         self.assertNotIn("secret", repr(rollups))
         self.assertNotIn("mail.example", repr(rollups))
+
+    def test_a_closed_tab_drops_its_recorded_site(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broker = Broker(
+                root / "broker.sock",
+                driver=driver,
+                journal_factory=lambda: SQLiteJournal.open(root / "journal"),
+                supervision=FIRST_RESTART_ONLY,
+            )
+            with RunningBroker(broker) as running:
+                tab_id = open_initial_tab(root / "broker.sock")
+                driver.queue_page_load(tab_id, "https://mail.example/inbox")
+                opened = run_cli(root, ("open", "https://mail.example/inbox"))
+                recorded = broker._page_loads.recorded_site(tab_id)
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed(tab_id), running.loop
+                ).result(2)
+                forgotten = broker._page_loads.recorded_site(tab_id)
+
+        self.assertEqual(0, opened.returncode, opened.stderr)
+        self.assertEqual("mail.example", recorded)
+        self.assertIsNone(forgotten)
 
 
 if __name__ == "__main__":

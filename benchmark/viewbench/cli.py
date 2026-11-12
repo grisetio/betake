@@ -81,11 +81,13 @@ def run_one(
     return result
 
 
-def complete(path: Path) -> bool:
+def complete(path: Path, keep_loaded: bool) -> bool:
     result_path = path / "result.json"
     if not result_path.exists():
         return False
     meta = json.loads(result_path.read_text()).get("meta", {})
+    if keep_loaded:
+        return not meta.get("error")
     return bool(meta.get("comparable"))
 
 
@@ -160,6 +162,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     baseline.add_argument("--label", default=BASELINE_LABEL)
     baseline.add_argument("--only", choices=["sets", "recovery"], default=None)
+    baseline.add_argument(
+        "--keep-loaded",
+        action="store_true",
+        help="also keep finished runs that were loaded or flagged instead of running them again",
+    )
     add_run_options(baseline)
     compare = commands.add_parser(
         "compare", help="compare two result labels or directories"

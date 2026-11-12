@@ -222,7 +222,7 @@ func (s *Server) offer(w http.ResponseWriter, r *http.Request, peer *apitype.Who
 	session, answer, err := s.engine.Answer(ctx,
 		webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: body.SDP},
 		addresses,
-		func(channel *webrtc.DataChannel) { s.probe(peer, channel) },
+		rtc.SessionOptions{OnChannel: func(channel *webrtc.DataChannel) { s.probe(peer, channel) }},
 	)
 	if err != nil {
 		<-s.sessions

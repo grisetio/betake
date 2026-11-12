@@ -1,0 +1,119 @@
+package rtc_test
+
+import (
+	"bytes"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"live-web/tailnet/internal/media/mediatest"
+	"live-web/tailnet/internal/rtc"
+	"live-web/tailnet/internal/rtc/rtctest"
+)
+
+const encoderRate = 30
+
+func padded(unit []byte, size int) []byte {
+	if size <= len(unit)+5 {
+		return unit
+	}
+	var out bytes.Buffer
+	out.Write(unit)
+	out.Write([]byte{0, 0, 0, 1, 6})
+	out.Write(bytes.Repeat([]byte{0xaa}, size-len(unit)-5))
+	return out.Bytes()
+}
+
+type encoder struct {
+	target atomic.Int64
+	stop   chan struct{}
+	done   chan struct{}
+}
+
+func encode(t *testing.T, m *mediaSession, initial int) *encoder {
+	e := &encoder{stop: make(chan struct{}), done: make(chan struct{})}
+	e.target.Store(int64(initial))
+	units := mediatest.Units(1)
+	go func() {
+		defer close(e.done)
+		ticker := time.NewTicker(time.Second / encoderRate)
+		defer ticker.Stop()
+		start := time.Now()
+		for i := 0; ; i++ {
+			select {
+			case <-e.stop:
+				return
+			case bitrate := <-m.bitrates:
+				e.target.Store(int64(bitrate))
+				continue
+			case now := <-ticker.C:
+				unit := units[1+i%(mediatest.FixtureKeyGap-1)].Payload
+				if i == 0 {
+					unit = units[0].Payload
+				}
+				size := int(e.target.Load()) / encoderRate / 8
+				if _, err := m.session.Video.WriteUnit(now.Sub(start).Microseconds(), mediatest.FixtureProfile, padded(unit, size)); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(e.stop)
+		<-e.done
+	})
+	return e
+}
+
+func (e *encoder) settle(t *testing.T, within time.Duration, done func(int) bool) int {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		if target := int(e.target.Load()); done(target) {
+			return target
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("the encoder's bitrate stayed at %d bit/s", e.target.Load())
+	return 0
+}
+
+func TestEncoderBitrateFollowsTheCongestionEstimate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs an emulated link for tens of seconds")
+	}
+	caps := rtc.Caps{Min: 150_000, Initial: 2_500_000, Max: 6_000_000}
+	link := rtctest.NewLink(700_000, 40*time.Millisecond, 150*time.Millisecond)
+	var lossy atomic.Bool
+	lossy.Store(true)
+	conn := rtctest.Lossy(rtctest.Shaped(listen(t), link), func(sequence uint16) bool {
+		return lossy.Load() && sequence%50 == 0
+	})
+	m := connect(t, conn, rtctest.Options{}, caps)
+	e := encode(t, m, caps.Initial)
+
+	low := e.settle(t, 30*time.Second, func(target int) bool { return target <= 1_000_000 })
+	t.Logf("on a 700 kbit/s link with 2%% loss the encoder fell to %d bit/s; %d datagrams dropped at the queue", low, link.Dropped())
+
+	lossy.Store(false)
+	link.SetRate(20_000_000)
+	high := e.settle(t, 30*time.Second, func(target int) bool { return target >= 2*low })
+	t.Logf("after the link widened to 20 Mbit/s without loss the encoder rose to %d bit/s", high)
+
+	if got := caps.Clamp(high); got != high {
+		t.Fatalf("bitrate %d is outside the caps %+v", high, caps)
+	}
+}
+
+func TestCapsClamp(t *testing.T) {
+	caps := rtc.Caps{Min: 100, Initial: 200, Max: 300}
+	for in, want := range map[int]int{50: 100, 250: 250, 900: 300} {
+		if got := caps.Clamp(in); got != want {
+			t.Fatalf("Clamp(%d) = %d, want %d", in, got, want)
+		}
+	}
+	if (rtc.Caps{Min: 0, Initial: 1, Max: 2}).Valid() || !caps.Valid() {
+		t.Fatal("Valid")
+	}
+}

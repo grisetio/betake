@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/pion/ice/v4"
+	"github.com/pion/interceptor/pkg/cc"
 	"github.com/pion/logging"
 	"github.com/pion/webrtc/v4"
 )
@@ -89,9 +91,11 @@ type Options struct {
 }
 
 type Engine struct {
-	api     *webrtc.API
-	mux     *ice.UDPMuxDefault
-	sources *Sources
+	settings webrtc.SettingEngine
+	quiet    logging.LoggerFactory
+	dataAPI  *webrtc.API
+	mux      *ice.UDPMuxDefault
+	sources  *Sources
 }
 
 func NewEngine(conn net.PacketConn, sources *Sources, options Options) *Engine {
@@ -109,9 +113,11 @@ func NewEngine(conn net.PacketConn, sources *Sources, options Options) *Engine {
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	settings.SetIncludeLoopbackCandidate(options.IncludeLoopback)
 	return &Engine{
-		api:     webrtc.NewAPI(webrtc.WithSettingEngine(settings)),
-		mux:     mux,
-		sources: sources,
+		settings: settings,
+		quiet:    quiet,
+		dataAPI:  webrtc.NewAPI(webrtc.WithSettingEngine(settings)),
+		mux:      mux,
+		sources:  sources,
 	}
 }
 
@@ -124,9 +130,17 @@ func (e *Engine) Close() error {
 }
 
 type Session struct {
-	Peer    *webrtc.PeerConnection
-	release func()
-	once    sync.Once
+	Peer        *webrtc.PeerConnection
+	Video       *Video
+	Fingerprint string
+	media       func() error
+	release     func()
+	once        sync.Once
+}
+
+type SessionOptions struct {
+	OnChannel func(*webrtc.DataChannel)
+	Media     *Media
 }
 
 func (s *Session) Close() error {
@@ -144,8 +158,11 @@ func (e *Engine) Answer(
 	ctx context.Context,
 	offer webrtc.SessionDescription,
 	viewer []netip.Addr,
-	onChannel func(*webrtc.DataChannel),
+	options SessionOptions,
 ) (*Session, webrtc.SessionDescription, error) {
+	if options.Media != nil && !options.Media.valid() {
+		return nil, webrtc.SessionDescription{}, ErrInvalidMedia
+	}
 	var releases []func()
 	for _, addr := range viewer {
 		if addr.Unmap().Is4() {
@@ -160,13 +177,12 @@ func (e *Engine) Answer(
 			r()
 		}
 	}
-	peer, err := e.api.NewPeerConnection(webrtc.Configuration{})
+	session, err := e.newSession(options, release)
 	if err != nil {
 		release()
 		return nil, webrtc.SessionDescription{}, err
 	}
-	session := &Session{Peer: peer, release: release}
-	answer, err := e.answer(ctx, peer, offer, onChannel)
+	answer, err := e.answer(ctx, session, offer, options.OnChannel)
 	if err != nil {
 		session.Close()
 		return nil, webrtc.SessionDescription{}, err
@@ -174,16 +190,60 @@ func (e *Engine) Answer(
 	return session, answer, nil
 }
 
+func (e *Engine) newSession(options SessionOptions, release func()) (*Session, error) {
+	stamps := &timestamps{}
+	estimators := make(chan cc.BandwidthEstimator, 1)
+	api, err := e.api(options, stamps, estimators)
+	if err != nil {
+		return nil, err
+	}
+	certificate, err := freshCertificate()
+	if err != nil {
+		return nil, err
+	}
+	fingerprints, err := certificate.GetFingerprints()
+	if err != nil || len(fingerprints) == 0 {
+		return nil, errors.New("the session certificate has no fingerprint")
+	}
+	peer, err := api.NewPeerConnection(webrtc.Configuration{Certificates: []webrtc.Certificate{certificate}})
+	if err != nil {
+		return nil, err
+	}
+	session := &Session{Peer: peer, Fingerprint: fingerprints[0].Value, release: release}
+	if options.Media != nil {
+		session.media = func() error { return session.attachVideo(options, stamps, estimators) }
+	}
+	return session, nil
+}
+
+func (e *Engine) Restart(ctx context.Context, session *Session, offer webrtc.SessionDescription) (webrtc.SessionDescription, error) {
+	if err := session.Peer.SetRemoteDescription(offer); err != nil {
+		return webrtc.SessionDescription{}, err
+	}
+	return localAnswer(ctx, session.Peer)
+}
+
 func (e *Engine) answer(
 	ctx context.Context,
-	peer *webrtc.PeerConnection,
+	session *Session,
 	offer webrtc.SessionDescription,
 	onChannel func(*webrtc.DataChannel),
 ) (webrtc.SessionDescription, error) {
-	peer.OnDataChannel(onChannel)
-	if err := peer.SetRemoteDescription(offer); err != nil {
+	if onChannel != nil {
+		session.Peer.OnDataChannel(onChannel)
+	}
+	if err := session.Peer.SetRemoteDescription(offer); err != nil {
 		return webrtc.SessionDescription{}, err
 	}
+	if session.media != nil {
+		if err := session.media(); err != nil {
+			return webrtc.SessionDescription{}, err
+		}
+	}
+	return localAnswer(ctx, session.Peer)
+}
+
+func localAnswer(ctx context.Context, peer *webrtc.PeerConnection) (webrtc.SessionDescription, error) {
 	answer, err := peer.CreateAnswer(nil)
 	if err != nil {
 		return webrtc.SessionDescription{}, err
@@ -197,5 +257,19 @@ func (e *Engine) answer(
 	case <-ctx.Done():
 		return webrtc.SessionDescription{}, ctx.Err()
 	}
-	return *peer.LocalDescription(), nil
+	local := *peer.LocalDescription()
+	local.SDP = rtpComponentOnly(local.SDP)
+	return local, nil
+}
+
+func rtpComponentOnly(sdp string) string {
+	lines := strings.SplitAfter(sdp, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if fields := strings.Fields(line); len(fields) > 1 && strings.HasPrefix(fields[0], "a=candidate:") && fields[1] != "1" {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "")
 }

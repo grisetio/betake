@@ -126,7 +126,7 @@ func TestAnswerOffersOneHostCandidateAndCarriesData(t *testing.T) {
 	client, channel := viewer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	session, answer, err := engine.Answer(ctx, offer(t, client), []netip.Addr{loopback}, echo)
+	session, answer, err := engine.Answer(ctx, offer(t, client), []netip.Addr{loopback}, SessionOptions{OnChannel: echo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestAnswerDoesNotConnectToAnotherSource(t *testing.T) {
 	client, _ := viewer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	session, answer, err := engine.Answer(ctx, offer(t, client), []netip.Addr{netip.MustParseAddr("127.0.0.2")}, echo)
+	session, answer, err := engine.Answer(ctx, offer(t, client), []netip.Addr{netip.MustParseAddr("127.0.0.2")}, SessionOptions{OnChannel: echo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestAnswerRefusesViewerWithoutIPv4(t *testing.T) {
 	t.Cleanup(func() { engine.Close() })
 	client, _ := viewer(t)
 	_, _, err := engine.Answer(context.Background(), offer(t, client),
-		[]netip.Addr{netip.MustParseAddr("fd7a:115c:a1e0::1")}, echo)
+		[]netip.Addr{netip.MustParseAddr("fd7a:115c:a1e0::1")}, SessionOptions{OnChannel: echo})
 	if err != ErrNoViewerAddress {
 		t.Fatalf("Answer = %v, want %v", err, ErrNoViewerAddress)
 	}

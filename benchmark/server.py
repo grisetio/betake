@@ -40,6 +40,8 @@ class FixtureServer:
                 self.send_header("Content-Type", response.content_type)
                 if response.disposition is not None:
                     self.send_header("Content-Disposition", response.disposition)
+                if response.location is not None:
+                    self.send_header("Location", response.location)
                 if response.cookie is not None:
                     self.send_header("Set-Cookie", response.cookie)
                 self.send_header("Content-Length", str(len(payload)))

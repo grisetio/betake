@@ -6,8 +6,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Final
 
+from .driver import LOADING_KEY
 from .journal import (
-    RESULT_FLAG_KEYS,
     UNKNOWN_VALUE,
     USAGE_LOOP_LENGTH,
     Answer,
@@ -29,6 +29,12 @@ from .registry import (
 )
 
 MINTED_RANGES_KEPT: Final[int] = 512
+RESULT_FLAG_KEYS: Final[Mapping[str, ResultFlag]] = {
+    "no_effect": ResultFlag.NO_EFFECT,
+    "downloads": ResultFlag.DOWNLOADS,
+    "late_downloads": ResultFlag.LATE_DOWNLOAD,
+    LOADING_KEY: ResultFlag.LOADING,
+}
 _PUBLIC_REF = re.compile(r"@e([1-9][0-9]*)")
 
 

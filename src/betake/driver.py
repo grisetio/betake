@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -13,6 +13,7 @@ from .protocol.errors import (
     BROWSER_CRASHED,
     INVALID_TARGET,
     NAVIGATION_FAILED,
+    UNSUPPORTED_OPERATION,
     ProtocolError,
 )
 from .uploads import UploadFile
@@ -190,6 +191,43 @@ class DriverFrame:
     jpeg: bytes = field(repr=False)
     width: int
     height: int
+
+
+class EncodedCodec(StrEnum):
+    H264 = "h264"
+    PNG = "png"
+
+
+class EncodedProfile(StrEnum):
+    CONSTRAINED_BASELINE = "constrained-baseline"
+    CONSTRAINED_HIGH = "constrained-high"
+
+
+@dataclass(frozen=True)
+class EncodedMessage:
+    header: Mapping[str, object]
+    payload: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Crop:
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class Unset(StrEnum):
+    UNSET = "unset"
+
+
+UNSET: Final = Unset.UNSET
+UNSUPPORTED_CODEC_DETAIL: Final = "the browser cannot encode this stream"
+
+
+class UnsupportedCodecError(ProtocolError):
+    def __init__(self) -> None:
+        super().__init__(UNSUPPORTED_OPERATION, UNSUPPORTED_CODEC_DETAIL)
 
 
 class PointerButton(StrEnum):
@@ -421,6 +459,7 @@ NavigationHandler = Callable[[str, str], None]
 PageClosedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
 FrameHandler = Callable[[DriverFrame], None]
+EncodedHandler = Callable[[EncodedMessage], None]
 
 
 class ObservationLookupKind(StrEnum):
@@ -800,5 +839,31 @@ class SemanticDriver(Protocol):
     def stream_tab(
         self, tab_id: str, on_frame: FrameHandler
     ) -> AbstractAsyncContextManager[None]: ...
+
+    def stream_encoded(
+        self,
+        tab_id: str,
+        on_message: EncodedHandler,
+        *,
+        codec: EncodedCodec,
+        stills: bool = True,
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> AbstractAsyncContextManager[None]: ...
+
+    async def stream_control(
+        self,
+        tab_id: str,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        crop: Crop | Unset | None = UNSET,
+        keyframe: bool = False,
+    ) -> Mapping[str, object]: ...
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None: ...

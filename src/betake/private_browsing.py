@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import dataclasses
 import itertools
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
@@ -18,6 +18,8 @@ from .camoufox_driver import (
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .downloads import DownloadedFile
 from .driver import (
+    UNSET,
+    Crop,
     DocumentChangedHandler,
     DriverBox,
     DriverDialog,
@@ -36,6 +38,9 @@ from .driver import (
     DriverView,
     ElementInspectionKind,
     ElementWaitState,
+    EncodedCodec,
+    EncodedHandler,
+    EncodedProfile,
     ForwardedInput,
     FrameHandler,
     HistoryDirection,
@@ -47,6 +52,7 @@ from .driver import (
     PageOpenedHandler,
     ScrollDirection,
     SemanticDriver,
+    Unset,
     VisibleInputMarker,
 )
 from .firefox_driver import FirefoxDriver, FirefoxDriverConfig, MachineSource
@@ -270,6 +276,55 @@ class PrivateBrowsing:
         self, tab_id: str, on_frame: FrameHandler
     ) -> AbstractAsyncContextManager[None]:
         return self._driver(tab_id).stream_tab(tab_id, on_frame)
+
+    def stream_encoded(
+        self,
+        tab_id: str,
+        on_message: EncodedHandler,
+        *,
+        codec: EncodedCodec,
+        stills: bool = True,
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> AbstractAsyncContextManager[None]:
+        return self._driver(tab_id).stream_encoded(
+            tab_id,
+            on_message,
+            codec=codec,
+            stills=stills,
+            profile=profile,
+            bitrate=bitrate,
+            max_fps=max_fps,
+            width=width,
+            height=height,
+        )
+
+    async def stream_control(
+        self,
+        tab_id: str,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        crop: Crop | Unset | None = UNSET,
+        keyframe: bool = False,
+    ) -> Mapping[str, object]:
+        return await self._run(
+            tab_id,
+            lambda driver: driver.stream_control(
+                tab_id,
+                bitrate=bitrate,
+                max_fps=max_fps,
+                width=width,
+                height=height,
+                crop=crop,
+                keyframe=keyframe,
+            ),
+        )
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         return await self._run(

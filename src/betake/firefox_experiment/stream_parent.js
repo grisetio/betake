@@ -10,6 +10,23 @@ const betakeStreamModule = (() => {
   const CAPTURE_CONTRACT = "@mozilla.org/widget/headless-frame-capture;1";
   const FIRST_FRAME_MS = 1000;
   const DRAIN_POLL_MS = 4;
+  const JPEG = "jpeg";
+  const H264 = "h264";
+  const PNG = "png";
+  const ENCODED_CODECS = [H264, PNG];
+  const PROFILES = ["constrained-baseline", "constrained-high"];
+  const UNIT_TYPE = "frame";
+  const STILL_TYPE = "still";
+  const QUEUED_UNITS = 8;
+  const MIN_BITRATE = 100_000;
+  const MAX_BITRATE = 80_000_000;
+  const MIN_VIDEO_SIDE = 16;
+  const MAX_SIDE = 8192;
+  const KEPT_LATENCIES = 4096;
+  const UNSUPPORTED_RESULTS = [
+    Cr.NS_ERROR_DOM_NOT_SUPPORTED_ERR,
+    Cr.NS_ERROR_NOT_AVAILABLE,
+  ];
 
   const lazy = {};
   ChromeUtils.defineESModuleGetters(lazy, {
@@ -126,6 +143,7 @@ const betakeStreamModule = (() => {
               {
                 type: "frame",
                 stream: this.id,
+                codec: JPEG,
                 width: frame.width,
                 height: frame.height,
               },
@@ -229,6 +247,7 @@ const betakeStreamModule = (() => {
         {
           type: "frame",
           stream: this.id,
+          codec: JPEG,
           width: this.box.width,
           height: this.box.height,
         },
@@ -272,6 +291,331 @@ const betakeStreamModule = (() => {
     }
   }
 
+  const isCount = value => Number.isInteger(value) && value > 0;
+
+  const optionalCount = (DriverError, value, limit = Infinity) => {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (!isCount(value)) {
+      throw new DriverError("invalid_stream");
+    }
+    return Math.min(value, limit);
+  };
+
+  const evenSide = (wanted, limit) =>
+    Math.max(Math.min(wanted ?? limit, limit) & ~1, MIN_VIDEO_SIDE);
+
+  function cropOf(DriverError, crop) {
+    if (crop === null) {
+      return null;
+    }
+    const { x, y, width, height } = crop ?? {};
+    if (
+      ![x, y].every(v => Number.isInteger(v) && v >= 0) ||
+      ![width, height].every(isCount)
+    ) {
+      throw new DriverError("invalid_stream");
+    }
+    return { x, y, width, height };
+  }
+
+  function encodedOptions(DriverError, encoded) {
+    const { codec, stills, profile } = encoded ?? {};
+    if (
+      !ENCODED_CODECS.includes(codec) ||
+      (stills !== undefined && typeof stills !== "boolean") ||
+      (profile !== undefined && !PROFILES.includes(profile))
+    ) {
+      throw new DriverError("invalid_stream");
+    }
+    return {
+      codec,
+      stills: codec === PNG || stills !== false,
+      profile: profile ?? PROFILES[0],
+      bitrate: optionalCount(DriverError, encoded.bitrate),
+      maxFps: optionalCount(DriverError, encoded.max_fps),
+      width: optionalCount(DriverError, encoded.width, MAX_SIDE),
+      height: optionalCount(DriverError, encoded.height, MAX_SIDE),
+    };
+  }
+
+  class EncodedStream {
+    source = COMPOSITOR;
+
+    constructor(id, tabs, tab, channel, options, capture) {
+      const entry = tabs.get(tab);
+      this.id = id;
+      this.tabs = tabs;
+      this.tab = tab;
+      this.channel = channel;
+      this.options = options;
+      this.codec = options.codec;
+      this.win = entry.win;
+      this.browser = entry.tab.linkedBrowser;
+      this.units = 0;
+      this.stills = 0;
+      this.dropped = 0;
+      this.unitMs = [];
+      this.stillMs = [];
+      this.awaitingKey = false;
+      this.stopped = false;
+      this.region = null;
+      this.crop = null;
+      const listener = {
+        QueryInterface: ChromeUtils.generateQI([
+          "nsIHeadlessEncodedFrameListener",
+        ]),
+        onUnit: (...unit) => this.unit(...unit),
+        onStill: (...still) => this.still(...still),
+      };
+      this.session = capture.startEncoded(
+        this.win,
+        listener,
+        options.codec,
+        options.stills,
+        options.profile,
+        options.bitrate ?? 0,
+        options.maxFps ?? 0
+      );
+      try {
+        this.updateRegion();
+        this.observer = new this.win.ResizeObserver(() => this.updateRegion());
+        this.observer.observe(this.browser);
+      } catch (error) {
+        this.session.stop();
+        throw error;
+      }
+    }
+
+    sourceSize() {
+      const crop = this.appliedCrop();
+      return crop ?? { width: this.region.width, height: this.region.height };
+    }
+
+    appliedCrop() {
+      if (!this.crop || !this.region) {
+        return null;
+      }
+      const x = Math.min(this.crop.x, this.region.width - 1);
+      const y = Math.min(this.crop.y, this.region.height - 1);
+      return {
+        x,
+        y,
+        width: Math.min(this.crop.width, this.region.width - x),
+        height: Math.min(this.crop.height, this.region.height - y),
+      };
+    }
+
+    frameSize() {
+      const source = this.sourceSize();
+      return {
+        width: evenSide(this.options.width, source.width),
+        height: evenSide(this.options.height, source.height),
+      };
+    }
+
+    updateRegion() {
+      const box = this.browser.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) {
+        return;
+      }
+      const ratio = this.win.devicePixelRatio;
+      this.region = {
+        x: Math.round(box.left * ratio),
+        y: Math.round(box.top * ratio),
+        width: Math.round(box.width * ratio),
+        height: Math.round(box.height * ratio),
+      };
+      const frame = this.frameSize();
+      this.session.setRegion(
+        this.region.x,
+        this.region.y,
+        this.region.width,
+        this.region.height,
+        frame.width,
+        frame.height
+      );
+    }
+
+    alive() {
+      if (this.stopped) {
+        return false;
+      }
+      try {
+        this.tabs.get(this.tab);
+        return true;
+      } catch (error) {
+        this.stop();
+        return false;
+      }
+    }
+
+    keep(latencies, ms) {
+      if (latencies.length < KEPT_LATENCIES) {
+        latencies.push(ms);
+      }
+    }
+
+    unit(
+      data,
+      composite,
+      timestampUs,
+      key,
+      width,
+      height,
+      profile,
+      x,
+      y,
+      sourceWidth,
+      sourceHeight,
+      encodedMs
+    ) {
+      if (!this.alive()) {
+        return;
+      }
+      if (!key && (this.awaitingKey || this.channel.queue.length >= QUEUED_UNITS)) {
+        this.dropped += 1;
+        if (!this.awaitingKey) {
+          this.awaitingKey = true;
+          this.session.requestKeyFrame();
+        }
+        return;
+      }
+      this.awaitingKey = false;
+      this.channel.sendBinary(
+        {
+          type: UNIT_TYPE,
+          stream: this.id,
+          codec: H264,
+          composite,
+          timestamp_us: timestampUs,
+          key,
+          width,
+          height,
+          profile,
+          source: { x, y, width: sourceWidth, height: sourceHeight },
+          device_pixel_ratio: this.win.devicePixelRatio,
+        },
+        readBytes(data)
+      );
+      this.units += 1;
+      this.keep(this.unitMs, encodedMs);
+    }
+
+    still(data, composite, x, y, width, height, encodedMs) {
+      if (!this.alive()) {
+        return;
+      }
+      this.channel.sendBinary(
+        {
+          type: STILL_TYPE,
+          stream: this.id,
+          codec: PNG,
+          composite,
+          x,
+          y,
+          width,
+          height,
+          device_pixel_ratio: this.win.devicePixelRatio,
+        },
+        readBytes(data)
+      );
+      this.stills += 1;
+      this.keep(this.stillMs, encodedMs);
+    }
+
+    applied() {
+      const frame = this.region ? this.frameSize() : null;
+      return {
+        bitrate: this.options.bitrate,
+        max_fps: this.options.maxFps,
+        width: frame?.width ?? null,
+        height: frame?.height ?? null,
+        crop: this.appliedCrop(),
+      };
+    }
+
+    control(DriverError, request) {
+      if (this.stopped) {
+        throw new DriverError("invalid_stream");
+      }
+      const bitrate = optionalCount(DriverError, request.bitrate);
+      const maxFps = optionalCount(DriverError, request.max_fps);
+      const width = optionalCount(DriverError, request.width, MAX_SIDE);
+      const height = optionalCount(DriverError, request.height, MAX_SIDE);
+      const crop =
+        "crop" in request ? cropOf(DriverError, request.crop) : undefined;
+      if (request.keyframe !== undefined && typeof request.keyframe !== "boolean") {
+        throw new DriverError("invalid_stream");
+      }
+      if (bitrate !== null || maxFps !== null) {
+        this.options.bitrate =
+          bitrate === null
+            ? this.options.bitrate
+            : Math.min(Math.max(bitrate, MIN_BITRATE), MAX_BITRATE);
+        this.options.maxFps = maxFps ?? this.options.maxFps;
+        this.session.configure(this.options.bitrate ?? 0, this.options.maxFps ?? 0);
+      }
+      if (width !== null || height !== null || crop !== undefined) {
+        this.options.width = width ?? this.options.width;
+        this.options.height = height ?? this.options.height;
+        if (crop !== undefined) {
+          this.crop = crop;
+          if (crop) {
+            this.session.setCrop(crop.x, crop.y, crop.width, crop.height);
+          } else {
+            this.session.setCrop(0, 0, 0, 0);
+          }
+        }
+        this.updateRegion();
+      }
+      if (request.keyframe && this.codec === H264) {
+        this.session.requestKeyFrame();
+      }
+      return this.applied();
+    }
+
+    async stop() {
+      if (!this.stopped) {
+        this.stopped = true;
+        this.observer?.disconnect();
+        try {
+          this.session.stop();
+        } catch (error) {}
+      }
+      return {
+        frames: this.units,
+        stills: this.stills,
+        dropped: this.dropped,
+        unitMs: this.unitMs,
+        stillMs: this.stillMs,
+      };
+    }
+  }
+
+  function encodedStream(DriverError, id, tabs, tab, channel, options) {
+    const capture = frameCapture();
+    const entry = tabs.get(tab);
+    if (!capture || !capture.startEncoded) {
+      throw new DriverError("unsupported_codec");
+    }
+    if (entry.win.gBrowser.selectedTab !== entry.tab) {
+      throw new DriverError("invalid_stream");
+    }
+    try {
+      return new EncodedStream(id, tabs, tab, channel, options, capture);
+    } catch (error) {
+      if (UNSUPPORTED_RESULTS.includes(error?.result)) {
+        throw new DriverError("unsupported_codec");
+      }
+      if (error?.result === Cr.NS_ERROR_ALREADY_INITIALIZED) {
+        throw new DriverError("invalid_stream");
+      }
+      throw error;
+    }
+  }
+
   async function compositorStream(id, tabs, tab, channel, options) {
     const capture = frameCapture();
     const entry = tabs.get(tab);
@@ -301,6 +645,7 @@ const betakeStreamModule = (() => {
       intervalMs,
       snapshotSpacing,
       source,
+      encoded,
     }) {
       if (
         !Number.isInteger(stream) ||
@@ -310,6 +655,23 @@ const betakeStreamModule = (() => {
         throw new DriverError("invalid_stream");
       }
       tabs.get(tab);
+      if (encoded !== undefined) {
+        if (
+          [...streams.values()].some(running => running.tab === tab)
+        ) {
+          throw new DriverError("invalid_stream");
+        }
+        const running = encodedStream(
+          DriverError,
+          stream,
+          tabs,
+          tab,
+          channel,
+          encodedOptions(DriverError, encoded)
+        );
+        streams.set(stream, running);
+        return { source: running.source, codec: running.codec };
+      }
       const options = {
         width: requirePositive(DriverError, width),
         height: requirePositive(DriverError, height),
@@ -327,7 +689,14 @@ const betakeStreamModule = (() => {
       }
       running ??= new SnapshotStream(stream, tabs, tab, channel, options);
       streams.set(stream, running);
-      return { source: running.source };
+      return { source: running.source, codec: JPEG };
+    },
+    async stream_control({ stream, ...request }) {
+      const running = streams.get(stream);
+      if (!(running instanceof EncodedStream)) {
+        throw new DriverError("invalid_stream");
+      }
+      return running.control(DriverError, request);
     },
     async stream_stop({ stream }) {
       const running = streams.get(stream);

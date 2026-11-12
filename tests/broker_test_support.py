@@ -26,6 +26,8 @@ from betake.browser_processes import ShutdownPolicy
 from betake.downloads import DownloadedFile
 from betake.driver import (
     PAGE_ORIGIN,
+    UNSET,
+    Crop,
     DriverBox,
     DriverClickable,
     DriverDialog,
@@ -53,6 +55,10 @@ from betake.driver import (
     DriverView,
     ElementInspectionKind,
     ElementWaitState,
+    EncodedCodec,
+    EncodedHandler,
+    EncodedMessage,
+    EncodedProfile,
     ForwardedInput,
     FrameHandler,
     HistoryDirection,
@@ -61,6 +67,7 @@ from betake.driver import (
     ObservationLookupKind,
     PageOpenedHandler,
     ScrollDirection,
+    Unset,
     VisibleInputMarker,
     parse_observation_lookup_kind,
 )
@@ -240,6 +247,8 @@ class FakeDriver:
         self.dismissals: dict[object, DriverPageSnapshot] = {}
         self.stream_events: list[tuple[str, str]] = []
         self.streamed_frame = DriverFrame(b"\xff\xd8frame\xff\xd9", 1440, 814)
+        self.encoded_messages: list[EncodedMessage] = []
+        self.stream_controls: list[tuple[str, int | None, bool]] = []
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
         self.forwarding = threading.Event()
         self.forwarding.set()
@@ -936,6 +945,42 @@ class FakeDriver:
             yield
         finally:
             self.stream_events.append(("stop", tab_id))
+
+    @asynccontextmanager
+    async def stream_encoded(
+        self,
+        tab_id: str,
+        on_message: EncodedHandler,
+        *,
+        codec: EncodedCodec,
+        stills: bool = True,
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> AsyncIterator[None]:
+        self.stream_events.append(("encoded-start", tab_id))
+        for message in self.encoded_messages:
+            on_message(message)
+        try:
+            yield
+        finally:
+            self.stream_events.append(("encoded-stop", tab_id))
+
+    async def stream_control(
+        self,
+        tab_id: str,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        crop: Crop | Unset | None = UNSET,
+        keyframe: bool = False,
+    ) -> Mapping[str, object]:
+        self.stream_controls.append((tab_id, bitrate, keyframe))
+        return {"bitrate": bitrate, "max_fps": max_fps}
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         self.forwarded_inputs.append((tab_id, event))

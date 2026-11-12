@@ -58,7 +58,9 @@ from .driver import (
     FIXED_OUT_OF_VIEW_DETAIL,
     PAGE_ORIGIN,
     UNROUTED_SCROLL_DETAIL,
+    UNSET,
     BrowserMode,
+    Crop,
     DiagnosticStage,
     DocumentChangedHandler,
     DriverBox,
@@ -92,6 +94,9 @@ from .driver import (
     ElementInspectionKind,
     ElementWaitState,
     EmbeddedDataKind,
+    EncodedCodec,
+    EncodedHandler,
+    EncodedProfile,
     ForwardedInput,
     FrameHandler,
     HistoryDirection,
@@ -110,6 +115,8 @@ from .driver import (
     ScrollDirection,
     ScrollStop,
     TextEntry,
+    Unset,
+    UnsupportedCodecError,
     VisibleInputMarker,
     WheelTurn,
     drop_outside_after_scroll,
@@ -4461,6 +4468,36 @@ class CamoufoxDriver:
             if not page.is_closed():
                 with contextlib.suppress(Exception):
                     await page.screencast.stop()
+
+    @asynccontextmanager
+    async def stream_encoded(
+        self,
+        tab_id: str,
+        on_message: EncodedHandler,
+        *,
+        codec: EncodedCodec,
+        stills: bool = True,
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> AsyncIterator[None]:
+        raise UnsupportedCodecError
+        yield
+
+    async def stream_control(
+        self,
+        tab_id: str,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        crop: Crop | Unset | None = UNSET,
+        keyframe: bool = False,
+    ) -> Mapping[str, object]:
+        raise UnsupportedCodecError
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         page = cast("CamoufoxStreamedPage", self._page(tab_id))

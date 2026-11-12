@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import itertools
 import time
 from collections.abc import AsyncIterator, Iterator, Mapping
@@ -12,8 +13,13 @@ from .challenge_input import Point
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import SCREEN_HEIGHT, SCREEN_WIDTH
 from .driver import (
+    UNSET,
+    Crop,
     DriverFrame,
     DriverPoint,
+    EncodedCodec,
+    EncodedHandler,
+    EncodedProfile,
     ForwardedInput,
     FrameHandler,
     KeyPress,
@@ -22,8 +28,11 @@ from .driver import (
     PointerPath,
     PointerPress,
     TextEntry,
+    Unset,
+    UnsupportedCodecError,
     WheelTurn,
 )
+from .encoded_stream import encoded_message, is_jpeg_frame
 from .firefox_channel import BinaryFrame
 from .firefox_input import (
     KEY_GAP,
@@ -36,15 +45,17 @@ from .firefox_input import (
     key_named,
     page_safe,
 )
+from .protocol.errors import INVALID_TARGET, ProtocolError
 
 STREAM_EXPERIMENT_FILES: Final = ("stream_schema.json", "stream_parent.js")
-STREAM_FRAME_TYPE: Final = "frame"
 STREAM_FRAMES_PER_SECOND: Final = 30
 STREAM_SNAPSHOT_SPACING: Final = 10
 FRAME_CAPTURE_GATE: Final = "MOZ_HEADLESS_FRAME_CAPTURE"
 COMPOSITOR_SOURCE: Final = "compositor"
 SNAPSHOT_SOURCE: Final = "snapshot"
 TYPED_BUDGET_SHARE: Final = 0.5
+NO_ENCODED_STREAM_DETAIL: Final = "no encoded stream runs on this tab"
+ENCODED_STREAM_RUNNING_DETAIL: Final = "an encoded stream already runs on this tab"
 NATIVE_BUTTONS: Final[Mapping[PointerButton, int]] = {
     PointerButton.LEFT: 0,
     PointerButton.MIDDLE: 1,
@@ -61,7 +72,7 @@ def frame_of(frame: BinaryFrame) -> tuple[int, DriverFrame] | None:
     header = frame.header
     stream, width, height = (header.get(name) for name in ("stream", "width", "height"))
     if (
-        header.get("type") != STREAM_FRAME_TYPE
+        not is_jpeg_frame(header)
         or not all(
             isinstance(value, int) and not isinstance(value, bool) and value > 0
             for value in (stream, width, height)
@@ -138,12 +149,16 @@ def clamped(view: View, point: DriverPoint) -> Point:
 class StreamState:
     numbers: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     handlers: dict[int, FrameHandler] = field(default_factory=dict)
+    encoded_handlers: dict[int, EncodedHandler] = field(default_factory=dict)
+    encoded: dict[str, int] = field(default_factory=dict)
     views: dict[str, View] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
     keys: dict[str, dict[str, Key]] = field(default_factory=dict)
 
     def reset(self) -> None:
         self.handlers.clear()
+        self.encoded_handlers.clear()
+        self.encoded.clear()
         self.views.clear()
         self.sources.clear()
         self.keys.clear()
@@ -157,12 +172,107 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
 
     def _on_binary(self, frame: BinaryFrame) -> None:
         parsed = frame_of(frame)
-        if parsed is None:
+        if parsed is not None:
+            stream, driver_frame = parsed
+            handler = self._streams.handlers.get(stream)
+            if handler is not None:
+                handler(driver_frame)
             return
-        stream, driver_frame = parsed
-        handler = self._streams.handlers.get(stream)
-        if handler is not None:
-            handler(driver_frame)
+        encoded = encoded_message(frame)
+        if encoded is not None:
+            stream, message = encoded
+            on_message = self._streams.encoded_handlers.get(stream)
+            if on_message is not None:
+                on_message(message)
+
+    @contextlib.asynccontextmanager
+    async def stream_encoded(
+        self,
+        tab_id: str,
+        on_message: EncodedHandler,
+        *,
+        codec: EncodedCodec,
+        stills: bool = True,
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> AsyncIterator[None]:
+        handle = self._handle(tab_id)
+        if self._stream_source() != COMPOSITOR_SOURCE:
+            raise UnsupportedCodecError
+        if tab_id in self._streams.encoded:
+            raise ProtocolError(INVALID_TARGET, ENCODED_STREAM_RUNNING_DETAIL)
+        stream = next(self._streams.numbers)
+        self._streams.encoded_handlers[stream] = on_message
+        self._streams.encoded[tab_id] = stream
+        try:
+            encoded = {
+                name: value
+                for name, value in (
+                    ("codec", EncodedCodec(codec).value),
+                    ("stills", stills),
+                    ("profile", EncodedProfile(profile).value),
+                    ("bitrate", bitrate),
+                    ("max_fps", max_fps),
+                    ("width", width),
+                    ("height", height),
+                )
+                if value is not None
+            }
+            await self._call(
+                "stream_start",
+                {
+                    "stream": stream,
+                    "tab": handle,
+                    "source": COMPOSITOR_SOURCE,
+                    "encoded": encoded,
+                },
+            )
+            self._streams.sources[tab_id] = COMPOSITOR_SOURCE
+            yield
+        finally:
+            self._streams.encoded_handlers.pop(stream, None)
+            self._streams.encoded.pop(tab_id, None)
+            self._streams.views.pop(tab_id, None)
+            self._streams.sources.pop(tab_id, None)
+            with contextlib.suppress(Exception):
+                await self._call("stream_stop", {"stream": stream})
+            with contextlib.suppress(Exception):
+                async with self._exclusive():
+                    await self._call("input_release", {"tab": handle})
+
+    async def stream_control(
+        self,
+        tab_id: str,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        crop: Crop | Unset | None = UNSET,
+        keyframe: bool = False,
+    ) -> Mapping[str, object]:
+        stream = self._streams.encoded.get(tab_id)
+        if stream is None:
+            raise ProtocolError(INVALID_TARGET, NO_ENCODED_STREAM_DETAIL)
+        request: dict[str, object] = {
+            name: value
+            for name, value in (
+                ("bitrate", bitrate),
+                ("max_fps", max_fps),
+                ("width", width),
+                ("height", height),
+            )
+            if value is not None
+        }
+        if not isinstance(crop, Unset):
+            request["crop"] = None if crop is None else dataclasses.asdict(crop)
+        if keyframe:
+            request["keyframe"] = True
+        applied = await self._call("stream_control", {"stream": stream, **request})
+        return applied if isinstance(applied, Mapping) else {}
 
     @contextlib.asynccontextmanager
     async def stream_tab(

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Reachability</title>
+<link rel="stylesheet" href="/reach.css">
+<script src="/reach.js" defer></script>
+</head>
+<body>
+<main>
+<h1>Tailnet WebRTC reachability</h1>
+<label>Network
+<select id="network">
+<option value="">Choose…</option>
+<option value="wifi">Wi-Fi</option>
+<option value="mobile-data">Mobile data</option>
+<option value="wired">Wired</option>
+<option value="same-host">This Mac, through its system Tailscale</option>
+<option value="other">Other</option>
+</select>
+</label>
+<button id="start" type="button" disabled>Run</button>
+<p id="verdict" role="status"></p>
+<ol id="log"></ol>
+<pre id="result"></pre>
+<button id="copy" type="button" hidden>Copy result</button>
+</main>
+</body>
+</html>

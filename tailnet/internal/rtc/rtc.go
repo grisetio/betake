@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/logging"
@@ -13,8 +14,23 @@ import (
 )
 
 type Sources struct {
-	mu      sync.Mutex
-	allowed map[netip.Addr]int
+	mu       sync.Mutex
+	allowed  map[netip.Addr]int
+	accepted atomic.Uint64
+	dropped  atomic.Uint64
+}
+
+type Counts struct {
+	Accepted uint64
+	Dropped  uint64
+}
+
+func (s *Sources) Counts() Counts {
+	return Counts{Accepted: s.accepted.Load(), Dropped: s.dropped.Load()}
+}
+
+func (c Counts) Since(earlier Counts) Counts {
+	return Counts{Accepted: c.Accepted - earlier.Accepted, Dropped: c.Dropped - earlier.Dropped}
 }
 
 func (s *Sources) Allow(addr netip.Addr) func() {
@@ -60,9 +76,11 @@ func (c *filteredConn) ReadFrom(buffer []byte) (int, net.Addr, error) {
 		}
 		if udp, ok := addr.(*net.UDPAddr); ok {
 			if source, ok := netip.AddrFromSlice(udp.IP); ok && c.sources.Allows(source) {
+				c.sources.accepted.Add(1)
 				return n, addr, nil
 			}
 		}
+		c.sources.dropped.Add(1)
 	}
 }
 
@@ -95,6 +113,10 @@ func NewEngine(conn net.PacketConn, sources *Sources, options Options) *Engine {
 		mux:     mux,
 		sources: sources,
 	}
+}
+
+func (e *Engine) Counts() Counts {
+	return e.sources.Counts()
 }
 
 func (e *Engine) Close() error {

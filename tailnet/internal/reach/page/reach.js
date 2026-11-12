@@ -6,6 +6,7 @@ const pingIntervalMs = 200;
 const pingWaitMs = 2000;
 
 const networkField = document.getElementById("network");
+const microphoneField = document.getElementById("microphone");
 const startButton = document.getElementById("start");
 const copyButton = document.getElementById("copy");
 const verdict = document.getElementById("verdict");
@@ -93,10 +94,16 @@ async function selectedPair(peer, nodeAddress) {
   const pairStates = entries
     .filter((entry) => entry.type === "candidate-pair")
     .map((entry) => entry.state);
+  const statsLocalCandidates = entries
+    .filter((entry) => entry.type === "local-candidate")
+    .map((entry) => describeCandidate(entry, nodeAddress));
+  const statsRemoteCandidates = entries.filter((entry) => entry.type === "remote-candidate").length;
   if (!pair) {
-    return { selected: null, pairStates };
+    return { selected: null, pairStates, statsLocalCandidates, statsRemoteCandidates };
   }
   return {
+    statsLocalCandidates,
+    statsRemoteCandidates,
     selected: {
       local: describeCandidate(report.get(pair.localCandidateId), nodeAddress),
       remote: describeCandidate(report.get(pair.remoteCandidateId), nodeAddress),
@@ -147,6 +154,18 @@ async function ping(channel, pending) {
   };
 }
 
+async function askForMicrophone() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    for (const track of stream.getTracks()) {
+      track.stop();
+    }
+    return "granted";
+  } catch (error) {
+    return `refused: ${error.name}`;
+  }
+}
+
 async function run() {
   const started = performance.now();
   const since = () => Math.round(performance.now() - started);
@@ -155,8 +174,29 @@ async function run() {
     userAgent: navigator.userAgent,
     ok: false,
     states: [],
+    localCandidates: [],
   };
+  if (microphoneField.checked) {
+    result.microphone = await askForMicrophone();
+    note(`Microphone ${result.microphone}`);
+  }
   const peer = new RTCPeerConnection({ iceServers: [] });
+  peer.addEventListener("icegatheringstatechange", () => {
+    result.states.push({ atMs: since(), gathering: peer.iceGatheringState });
+  });
+  peer.addEventListener("icecandidate", (event) => {
+    if (event.candidate === null) {
+      return;
+    }
+    const candidate = event.candidate;
+    result.localCandidates.push({
+      atMs: since(),
+      component: candidate.component,
+      type: candidate.type,
+      protocol: candidate.protocol,
+      address: classify(candidate.address, null),
+    });
+  });
   peer.addEventListener("iceconnectionstatechange", () => {
     result.states.push({ atMs: since(), ice: peer.iceConnectionState });
     note(`ICE ${peer.iceConnectionState} at ${since()} ms`);
@@ -218,6 +258,7 @@ async function run() {
 startButton.addEventListener("click", async () => {
   startButton.disabled = true;
   networkField.disabled = true;
+  microphoneField.disabled = true;
   log.replaceChildren();
   resultView.textContent = "";
   copyButton.hidden = true;
@@ -236,4 +277,5 @@ startButton.addEventListener("click", async () => {
   note(sent && sent.ok ? "Result sent to the terminal" : "Result not sent; copy it instead");
   startButton.disabled = false;
   networkField.disabled = false;
+  microphoneField.disabled = false;
 });

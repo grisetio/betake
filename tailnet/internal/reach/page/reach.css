@@ -22,6 +22,12 @@ button {
   padding: 0.5rem 0.75rem;
 }
 
+label.check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 #verdict {
   font-weight: 600;
 }

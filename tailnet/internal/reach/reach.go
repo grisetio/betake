@@ -255,6 +255,11 @@ func (s *Server) supervise(peer *apitype.WhoIsResponse, session *rtc.Session) {
 		return
 	}
 	device := peer.Node.ComputedName
+	before := s.engine.Counts()
+	defer func() {
+		counts := s.engine.Counts().Since(before)
+		s.logf("session from %s: %d datagrams accepted, %d dropped from other sources", device, counts.Accepted, counts.Dropped)
+	}()
 	s.logf("session from %s: answered", device)
 	connect := time.NewTimer(connectTimeout)
 	defer connect.Stop()

@@ -67,6 +67,9 @@ func TestFilterDropsOtherSourcesAndEverythingOutsideASession(t *testing.T) {
 	if got, err := read(); err == nil {
 		t.Fatalf("read %q after the session ended", got)
 	}
+	if counts := sources.Counts(); counts != (Counts{Accepted: 1, Dropped: 3}) {
+		t.Fatalf("counts = %+v", counts)
+	}
 }
 
 func viewer(t *testing.T) (*webrtc.PeerConnection, *webrtc.DataChannel) {

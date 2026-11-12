@@ -47,9 +47,14 @@ const betakeDownloadsModule = (() => {
     }
   };
 
-  const loadBegan = ({ browser, frameId }) => {
+  const loadBegan = ({ browser, frameId, url }) => {
     if (browser?.browserId) {
-      loadsOf(browser.browserId).set(frameId, { at: ChromeUtils.now(), retargeted: false });
+      loadsOf(browser.browserId).set(frameId, {
+        at: ChromeUtils.now(),
+        retargeted: false,
+        top: frameId === 0,
+        url,
+      });
       loadsChanged();
     }
   };
@@ -103,18 +108,19 @@ const betakeDownloadsModule = (() => {
   const awaitDownload = (browserId, since, waitMs) =>
     new Promise(resolve => {
       const pending = () =>
-        [...(state.loads.get(browserId)?.values() ?? [])].some(load => load.at >= since);
+        [...(state.loads.get(browserId)?.values() ?? [])].filter(load => load.at >= since);
       const check = () => {
         if ((state.started.get(browserId) ?? -Infinity) >= since) {
           finish(true);
-        } else if (!pending()) {
+        } else if (!pending().length) {
           finish(false);
         }
       };
       const finish = started => {
         modules.clearTimeout(timer);
         state.changed.delete(check);
-        resolve({ started });
+        const top = started ? undefined : pending().find(load => load.top && !load.retargeted);
+        resolve({ started, loading: top?.url ?? null });
       };
       const timer = modules.setTimeout(() => finish(false), waitMs);
       state.changed.add(check);
@@ -301,7 +307,7 @@ const betakeDownloadsModule = (() => {
         const { tab: nativeTab } = tabs.get(tab);
         const browserId = nativeTab.linkedBrowser.browsingContext?.browserId;
         if (!browserId) {
-          return { started: false };
+          return { started: false, loading: null };
         }
         return awaitDownload(browserId, ChromeUtils.now() - sinceMs, waitMs);
       },

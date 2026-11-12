@@ -62,6 +62,7 @@ from .driver import (
     DiagnosticStage,
     DocumentChangedHandler,
     DownloadStartedHandler,
+    DownloadWait,
     DriverBox,
     DriverChildFrame,
     DriverClickable,
@@ -4131,8 +4132,8 @@ class CamoufoxDriver:
 
     async def await_download(
         self, tab_id: str, *, since_ms: int, timeout_ms: int
-    ) -> bool:
-        return await self._downloads.wait_started(tab_id, 0.0)
+    ) -> DownloadWait:
+        return DownloadWait(await self._downloads.wait_started(tab_id, 0.0))
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         page = self._page(tab_id)

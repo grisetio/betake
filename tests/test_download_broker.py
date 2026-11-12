@@ -13,6 +13,7 @@ from typing import cast
 from betake.broker import Broker
 from betake.downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from betake.driver import (
+    LOADING_KEY,
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverRenderedText,
@@ -32,6 +33,7 @@ from tests.broker_test_support import (
 
 SENTINEL = b"download-sentinel-4b9e21"
 NAME = "statement-sentinel.csv"
+LOADING_URL = "http://127.0.0.1:9/slow"
 FILE_URL = "https://example.test/statement.csv"
 PAGE_URL = "https://example.test/statements"
 
@@ -454,6 +456,36 @@ class BrokerDownloadTests(unittest.TestCase):
             r"late download on tab-1, started after an earlier click, failed: "
             r'"big.bin" application/octet-stream: [^\n]+\n\Z',
         )
+
+    def test_a_click_whose_page_is_still_loading_says_so_and_not_unchanged(
+        self,
+    ) -> None:
+        self.driver.loading_after_action["tab-1"] = LOADING_URL
+        with self.running():
+            clicked = self.result("click", "@e1")
+            plain = run_cli(self.root, ("click", "@e1"))
+
+        self.assertEqual({"url": LOADING_URL}, clicked[LOADING_KEY])
+        self.assertIs(True, clicked["changed"])
+        self.assertNotIn("no_effect", clicked)
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        self.assertIn(
+            f"loading: {LOADING_URL} (the page has not answered yet)\n", plain.stdout
+        )
+        self.assertNotIn("no interactive changes", plain.stdout)
+
+    def test_a_click_that_started_a_download_is_not_reported_as_loading(
+        self,
+    ) -> None:
+        self.driver.loading_after_action["tab-1"] = LOADING_URL
+        self.driver.downloads_starting["tab-1"] = [
+            DownloadedFile(NAME, "text/csv", SENTINEL)
+        ]
+        with self.running():
+            clicked = self.result("click", "@e1")
+
+        self.assertEqual(1, len(cast("list[object]", clicked["downloads"])))
+        self.assertNotIn(LOADING_KEY, clicked)
 
     def test_late_download_names_and_contents_stay_out_of_the_journal(self) -> None:
         with self.running():

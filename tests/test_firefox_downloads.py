@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from betake.downloads import DownloadedFile, DownloadFailure
+from betake.driver import DownloadWait
 from betake.firefox_downloads import (
     DOWNLOAD_AWAIT_COMMAND,
     DOWNLOAD_FOLDER,
@@ -26,6 +27,7 @@ class Downloads(FirefoxDownloads):
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.started: list[str] = []
         self.start_during_wait: tuple[str, str] | None = None
+        self.loading: object = None
 
     @property
     def _profile_dir(self) -> Path:
@@ -41,7 +43,7 @@ class Downloads(FirefoxDownloads):
         if method == DOWNLOAD_AWAIT_COMMAND and self.start_during_wait is not None:
             tab_id, handle = self.start_during_wait
             self.start(tab_id, handle)
-        return {"started": False}
+        return {"started": False, "loading": self.loading}
 
     def start(self, tab_id: str, handle: str) -> None:
         self._on_download_started(
@@ -110,15 +112,18 @@ class FirefoxDownloadTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         self.downloads.start_during_wait = ("tab-1", "1")
-        self.assertTrue(
-            await self.downloads.await_download("tab-1", since_ms=40, timeout_ms=900)
+        self.assertEqual(
+            DownloadWait(started=True),
+            await self.downloads.await_download("tab-1", since_ms=40, timeout_ms=900),
         )
-        self.assertTrue(
-            await self.downloads.await_download("tab-1", since_ms=40, timeout_ms=900)
+        self.assertEqual(
+            DownloadWait(started=True),
+            await self.downloads.await_download("tab-1", since_ms=40, timeout_ms=900),
         )
         self.downloads.start_during_wait = None
-        self.assertFalse(
-            await self.downloads.await_download("tab-2", since_ms=-5, timeout_ms=-1)
+        self.assertEqual(
+            DownloadWait(started=False),
+            await self.downloads.await_download("tab-2", since_ms=-5, timeout_ms=-1),
         )
 
         self.assertEqual(
@@ -134,6 +139,23 @@ class FirefoxDownloadTests(unittest.IsolatedAsyncioTestCase):
             ],
             self.downloads.calls,
         )
+
+    async def test_the_wait_passes_on_a_page_load_still_pending_and_nothing_else(
+        self,
+    ) -> None:
+        for loading, expected in (
+            ("http://127.0.0.1:9/slow", "http://127.0.0.1:9/slow"),
+            (None, None),
+            (7, None),
+        ):
+            with self.subTest(loading=loading):
+                self.downloads.loading = loading
+                self.assertEqual(
+                    DownloadWait(started=False, loading=expected),
+                    await self.downloads.await_download(
+                        "tab-1", since_ms=0, timeout_ms=10
+                    ),
+                )
 
 
 if __name__ == "__main__":

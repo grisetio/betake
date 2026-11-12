@@ -26,6 +26,7 @@ from betake.browser_processes import ShutdownPolicy
 from betake.downloads import DownloadedFile
 from betake.driver import (
     PAGE_ORIGIN,
+    DownloadWait,
     DriverBox,
     DriverClickable,
     DriverDialog,
@@ -224,6 +225,7 @@ class FakeDriver:
         self.download_waits: list[tuple[str, int]] = []
         self.download_start_waits: list[tuple[str, int, int]] = []
         self.downloads_starting: dict[str, list[DownloadedFile]] = {}
+        self.loading_after_action: dict[str, str] = {}
         self.download_started_handler: Callable[[str], None] | None = None
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
@@ -303,12 +305,16 @@ class FakeDriver:
 
     async def await_download(
         self, tab_id: str, *, since_ms: int, timeout_ms: int
-    ) -> bool:
+    ) -> DownloadWait:
         self.download_start_waits.append((tab_id, since_ms, timeout_ms))
         starting = self.downloads_starting.pop(tab_id, ())
         if starting:
             self.start_download(tab_id, *starting)
-        return bool(self.pending_downloads.get(tab_id))
+        if self.pending_downloads.get(tab_id):
+            return DownloadWait(started=True)
+        return DownloadWait(
+            started=False, loading=self.loading_after_action.get(tab_id)
+        )
 
     def set_download_started_handler(self, handler: Callable[[str], None]) -> None:
         self.download_started_handler = handler

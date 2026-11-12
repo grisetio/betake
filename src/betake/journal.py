@@ -4,9 +4,9 @@ import os
 import re
 import sqlite3
 import stat
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Protocol, TypeGuard
@@ -17,16 +17,19 @@ from .driver import BrowserMode, LaunchConfiguration
 from .machine_identity import IdentityField
 from .page_classifier import (
     FLAG_NAMES,
+    LOOPBACK_SITE,
     MAX_SITE_LENGTH,
+    PRIVATE_SITE,
     RULE_NAMES,
     ChallengeOutcome,
     PageClass,
 )
 from .protocol.errors import STABLE_ERROR_CODES
-from .registry import command_for_operation
+from .registry import RECOVERY_ARGUMENTS, CommandKind, command_for_operation
 from .site_pacing import SiteBreaker
 
-SCHEMA_VERSION: Final[int] = 8
+SCHEMA_VERSION: Final[int] = 9
+SELF_MANAGED_SCHEMA_VERSION: Final[int] = 8
 CHALLENGE_SCHEMA_VERSION: Final[int] = 7
 PACING_SCHEMA_VERSION: Final[int] = 6
 DETECTION_SCHEMA_VERSION: Final[int] = 5
@@ -334,6 +337,513 @@ class EventContext:
             _validate_nonnegative_integer(self.browser_generation, "browser generation")
 
 
+class Export(StrEnum):
+    LOCAL_ONLY = "local_only"
+    EXPORTABLE = "exportable"
+
+
+class ValueKind(StrEnum):
+    DAY = "day"
+    VERSION = "version"
+    SKILL = "skill"
+    OPERATION = "operation"
+    ERROR_CODE = "error_code"
+    OUTCOME = "outcome"
+    COMMAND_KIND = "command_kind"
+    RESULT_FLAG = "result_flag"
+    GAP_BUCKET = "gap_bucket"
+    COUNT_BUCKET = "count_bucket"
+    ANSWER = "answer"
+    COUNT = "count"
+    SITE = "site"
+
+
+class ResultFlag(StrEnum):
+    NO_EFFECT = "no_effect"
+    DOWNLOADS = "downloads"
+    LATE_DOWNLOAD = "late_download"
+
+
+RESULT_FLAG_KEYS: Final[Mapping[str, ResultFlag]] = {
+    "no_effect": ResultFlag.NO_EFFECT,
+    "downloads": ResultFlag.DOWNLOADS,
+    "late_downloads": ResultFlag.LATE_DOWNLOAD,
+}
+
+
+class GapBucket(StrEnum):
+    FIRST = "first"
+    UNDER_1S = "<1s"
+    UNDER_5S = "1-5s"
+    UNDER_30S = "5-30s"
+    UNDER_2M = "30s-2m"
+    UNDER_10M = "2-10m"
+    LONGER = "10m+"
+
+
+GAP_BUCKET_LIMITS_MS: Final[tuple[tuple[int, GapBucket], ...]] = (
+    (1_000, GapBucket.UNDER_1S),
+    (5_000, GapBucket.UNDER_5S),
+    (30_000, GapBucket.UNDER_30S),
+    (120_000, GapBucket.UNDER_2M),
+    (600_000, GapBucket.UNDER_10M),
+)
+
+
+def gap_bucket(gap_ms: int | None) -> GapBucket:
+    if gap_ms is None:
+        return GapBucket.FIRST
+    for limit, bucket in GAP_BUCKET_LIMITS_MS:
+        if gap_ms < limit:
+            return bucket
+    return GapBucket.LONGER
+
+
+class CountBucket(StrEnum):
+    UNKNOWN = "unknown"
+    NONE = "0"
+    ONE = "1"
+    TWO = "2"
+    FEW = "3-5"
+    SEVERAL = "6-10"
+    MANY = "11-30"
+    MOST = "31+"
+
+
+COUNT_BUCKET_LIMITS: Final[tuple[tuple[int, CountBucket], ...]] = (
+    (0, CountBucket.NONE),
+    (1, CountBucket.ONE),
+    (2, CountBucket.TWO),
+    (5, CountBucket.FEW),
+    (10, CountBucket.SEVERAL),
+    (30, CountBucket.MANY),
+)
+
+
+def count_bucket(count: int | None) -> CountBucket:
+    if count is None:
+        return CountBucket.UNKNOWN
+    for limit, bucket in COUNT_BUCKET_LIMITS:
+        if count <= limit:
+            return bucket
+    return CountBucket.MOST
+
+
+class Answer(StrEnum):
+    YES = "yes"
+    NO = "no"
+    UNKNOWN = "unknown"
+    NOT_APPLICABLE = "n/a"
+
+
+def answer(value: bool | None) -> Answer:
+    if value is None:
+        return Answer.UNKNOWN
+    return Answer.YES if value else Answer.NO
+
+
+UNKNOWN_VALUE: Final[str] = "unknown"
+MAX_DAILY_COUNT: Final[int] = 100_000_000
+_VERSION_VALUE = re.compile(
+    r"\d+\.\d+\.\d+(?:(?:a|b|rc|\.dev|\.post)\d+)?(?:\+[0-9a-z]{1,16})?"
+)
+_SKILL_HASH = re.compile(r"[0-9a-f]{16}")
+_DAY_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_TAB_PSEUDONYM = re.compile(r"t[1-9][0-9]{0,3}")
+_SITE_NAME = re.compile(
+    r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+"
+)
+_IPV6_SITE = re.compile(r"[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}")
+
+
+def is_skill_hash(value: object) -> bool:
+    return isinstance(value, str) and _SKILL_HASH.fullmatch(value) is not None
+
+
+def is_usage_site(value: object) -> bool:
+    return isinstance(value, str) and (
+        value in {LOOPBACK_SITE, PRIVATE_SITE}
+        or _SITE_NAME.fullmatch(value) is not None
+        or _IPV6_SITE.fullmatch(value) is not None
+    )
+
+
+def _is_day(value: object) -> bool:
+    if not isinstance(value, str) or _DAY_VALUE.fullmatch(value) is None:
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_operation_value(value: object) -> bool:
+    return value == "" or (
+        isinstance(value, str) and command_for_operation(value) is not None
+    )
+
+
+VALUE_CHECKS: Final[Mapping[ValueKind, Callable[[object], bool]]] = {
+    ValueKind.DAY: _is_day,
+    ValueKind.VERSION: lambda value: (
+        value == UNKNOWN_VALUE
+        or (isinstance(value, str) and _VERSION_VALUE.fullmatch(value) is not None)
+    ),
+    ValueKind.SKILL: lambda value: value == UNKNOWN_VALUE or is_skill_hash(value),
+    ValueKind.OPERATION: _is_operation_value,
+    ValueKind.ERROR_CODE: lambda value: value == "" or value in STABLE_ERROR_CODES,
+    ValueKind.OUTCOME: lambda value: value in set(EventOutcome),
+    ValueKind.COMMAND_KIND: lambda value: value in {kind.value for kind in CommandKind},
+    ValueKind.RESULT_FLAG: lambda value: value in set(ResultFlag),
+    ValueKind.GAP_BUCKET: lambda value: value in set(GapBucket),
+    ValueKind.COUNT_BUCKET: lambda value: value in set(CountBucket),
+    ValueKind.ANSWER: lambda value: value in set(Answer),
+    ValueKind.COUNT: lambda value: type(value) is int and 0 < value < MAX_DAILY_COUNT,
+    ValueKind.SITE: is_usage_site,
+}
+EXPORTABLE_KINDS: Final[frozenset[ValueKind]] = frozenset(ValueKind) - {ValueKind.SITE}
+
+
+@dataclass(frozen=True, slots=True)
+class UsageField:
+    column: str
+    consumer: str
+    export: Export
+
+
+USAGE_FIELDS: Final[tuple[UsageField, ...]] = (
+    UsageField(
+        "usage_tab",
+        "Ordering commands on one tab for every usage rollup",
+        Export.LOCAL_ONLY,
+    ),
+    UsageField("site", "Per-site friction in the usage report", Export.LOCAL_ONLY),
+    UsageField(
+        "ref_origin",
+        "Tuning the post-handoff block and stale-ref rules",
+        Export.EXPORTABLE,
+    ),
+    UsageField(
+        "ref_age",
+        "Tuning the post-handoff block and stale-ref rules",
+        Export.EXPORTABLE,
+    ),
+    UsageField(
+        "result_flags",
+        "Regression signal for #461's late downloads and no-effect actions",
+        Export.EXPORTABLE,
+    ),
+    UsageField(
+        "hint_tags",
+        "Evaluating the skill's prose against the hints agents follow (#462)",
+        Export.EXPORTABLE,
+    ),
+    UsageField(
+        "hint_followed",
+        "Evaluating the skill's prose against the hints agents follow (#462)",
+        Export.EXPORTABLE,
+    ),
+    UsageField("gap_ms", "Spotting polling and stalls", Export.LOCAL_ONLY),
+    UsageField(
+        "stderr_discarded",
+        "Evaluating the skill's read-betake's-output prose",
+        Export.EXPORTABLE,
+    ),
+    UsageField(
+        "skill_hash",
+        "Comparing usage before and after a skill prose change",
+        Export.EXPORTABLE,
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RequestUsage:
+    tab: str | None = None
+    site: str | None = None
+    ref_origin: str | None = None
+    ref_age: int | None = None
+    flags: frozenset[ResultFlag] = frozenset()
+    hint: tuple[str, ...] = ()
+    followed_hint: bool | None = None
+    gap_ms: int | None = None
+    stderr_discarded: bool | None = None
+    skill_hash: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.tab is not None and not (
+            isinstance(self.tab, str) and _TAB_PSEUDONYM.fullmatch(self.tab)
+        ):
+            raise JournalValidationError("tab must be a session tab pseudonym")
+        if self.site is not None and not is_usage_site(self.site):
+            raise JournalValidationError("site must be a registrable domain")
+        if self.ref_origin is not None and (
+            not isinstance(self.ref_origin, str)
+            or command_for_operation(self.ref_origin) is None
+        ):
+            raise JournalValidationError("ref origin must be a declared operation")
+        if (self.ref_origin is None) != (self.ref_age is None):
+            raise JournalValidationError("ref origin and age are recorded together")
+        if self.ref_age is not None:
+            _validate_nonnegative_integer(self.ref_age, "ref age")
+        if type(self.flags) is not frozenset or not all(
+            type(flag) is ResultFlag for flag in self.flags
+        ):
+            raise JournalValidationError("result flags must be declared values")
+        if (
+            type(self.hint) is not tuple
+            or len(set(self.hint)) != len(self.hint)
+            or not all(
+                isinstance(tag, str) and tag in RECOVERY_ARGUMENTS for tag in self.hint
+            )
+        ):
+            raise JournalValidationError("hint must name declared recovery tags")
+        for name, flag in (
+            ("hint followed", self.followed_hint),
+            ("stderr discarded", self.stderr_discarded),
+        ):
+            if flag is not None and type(flag) is not bool:
+                raise JournalValidationError(f"{name} must be a boolean")
+        if self.gap_ms is not None:
+            _validate_nonnegative_integer(self.gap_ms, "command gap")
+        if self.skill_hash is not None and not is_skill_hash(self.skill_hash):
+            raise JournalValidationError("skill hash must be a short hex digest")
+
+    def columns(self) -> dict[str, object | None]:
+        return {
+            "usage_tab": self.tab,
+            "site": self.site,
+            "ref_origin": self.ref_origin,
+            "ref_age": self.ref_age,
+            "result_flags": ",".join(sorted(self.flags)) or None,
+            "hint_tags": ",".join(self.hint) or None,
+            "hint_followed": _flag_column(self.followed_hint),
+            "gap_ms": self.gap_ms,
+            "stderr_discarded": _flag_column(self.stderr_discarded),
+            "skill_hash": self.skill_hash,
+        }
+
+    @classmethod
+    def from_columns(cls, row: sqlite3.Row) -> RequestUsage | None:
+        names = tuple(field.column for field in USAGE_FIELDS)
+        if all(row[name] is None for name in names):
+            return None
+        return cls(
+            tab=row["usage_tab"],
+            site=row["site"],
+            ref_origin=row["ref_origin"],
+            ref_age=row["ref_age"],
+            flags=frozenset(
+                ResultFlag(flag)
+                for flag in (row["result_flags"] or "").split(",")
+                if flag
+            ),
+            hint=tuple(tag for tag in (row["hint_tags"] or "").split(",") if tag),
+            followed_hint=_column_flag(row["hint_followed"]),
+            gap_ms=row["gap_ms"],
+            stderr_discarded=_column_flag(row["stderr_discarded"]),
+            skill_hash=row["skill_hash"],
+        )
+
+
+def _flag_column(value: bool | None) -> int | None:
+    return None if value is None else int(value)
+
+
+def _column_flag(value: object) -> bool | None:
+    if value is None:
+        return None
+    if value not in (0, 1) or type(value) is not int:
+        raise JournalError("journal usage flag is malformed")
+    return bool(value)
+
+
+class UsageTable(StrEnum):
+    COMMANDS = "usage_command_daily"
+    FLAGS = "usage_flag_daily"
+    REFS = "usage_ref_daily"
+    AFTER_ERROR = "usage_after_error_daily"
+    RECOVERY = "usage_recovery_daily"
+    LOOPS = "usage_loop_daily"
+    HANDOFF = "usage_handoff_daily"
+    SITES = "usage_site_daily"
+
+
+@dataclass(frozen=True, slots=True)
+class RollupColumn:
+    name: str
+    kind: ValueKind
+
+
+@dataclass(frozen=True, slots=True)
+class RollupTable:
+    name: UsageTable
+    consumer: str
+    export: Export
+    keys: tuple[RollupColumn, ...]
+    count: str
+
+    def __post_init__(self) -> None:
+        if self.export is Export.EXPORTABLE and not all(
+            column.kind in EXPORTABLE_KINDS for column in self.columns
+        ):
+            raise ValueError(f"exportable rollup {self.name} holds a local-only value")
+
+    @property
+    def columns(self) -> tuple[RollupColumn, ...]:
+        return (
+            *ROLLUP_PREFIX,
+            *self.keys,
+            RollupColumn(self.count, ValueKind.COUNT),
+        )
+
+    @property
+    def key_names(self) -> tuple[str, ...]:
+        return tuple(column.name for column in (*ROLLUP_PREFIX, *self.keys))
+
+    def statement(self) -> str:
+        definitions = ", ".join(
+            f"{column.name} TEXT NOT NULL" for column in (*ROLLUP_PREFIX, *self.keys)
+        )
+        return (
+            f"CREATE TABLE {self.name} ({definitions}, "
+            f"{self.count} INTEGER NOT NULL CHECK ({self.count} > 0), "
+            f"PRIMARY KEY ({', '.join(self.key_names)})) WITHOUT ROWID"
+        )
+
+
+ROLLUP_PREFIX: Final[tuple[RollupColumn, ...]] = (
+    RollupColumn("day", ValueKind.DAY),
+    RollupColumn("betake_version", ValueKind.VERSION),
+    RollupColumn("skill_hash", ValueKind.SKILL),
+)
+_OPERATION = RollupColumn("operation", ValueKind.OPERATION)
+_OUTCOME = RollupColumn("outcome", ValueKind.OUTCOME)
+_ERROR_CODE = RollupColumn("error_code", ValueKind.ERROR_CODE)
+_KIND = RollupColumn("kind", ValueKind.COMMAND_KIND)
+
+
+USAGE_TABLES: Final[Mapping[UsageTable, RollupTable]] = {
+    table.name: table
+    for table in (
+        RollupTable(
+            UsageTable.COMMANDS,
+            "Spotting polling and stalls, and evaluating the "
+            "read-betake's-output prose",
+            Export.EXPORTABLE,
+            (
+                _OPERATION,
+                _OUTCOME,
+                _ERROR_CODE,
+                RollupColumn("gap", ValueKind.GAP_BUCKET),
+                RollupColumn("stderr_discarded", ValueKind.ANSWER),
+            ),
+            "commands",
+        ),
+        RollupTable(
+            UsageTable.FLAGS,
+            "Regression signal for #461's late downloads and no-effect actions",
+            Export.EXPORTABLE,
+            (_OPERATION, RollupColumn("flag", ValueKind.RESULT_FLAG)),
+            "commands",
+        ),
+        RollupTable(
+            UsageTable.REFS,
+            "Tuning the post-handoff block and stale-ref rules",
+            Export.EXPORTABLE,
+            (
+                _OPERATION,
+                RollupColumn("ref_origin", ValueKind.OPERATION),
+                RollupColumn("ref_age", ValueKind.COUNT_BUCKET),
+                _OUTCOME,
+                _ERROR_CODE,
+            ),
+            "uses",
+        ),
+        RollupTable(
+            UsageTable.AFTER_ERROR,
+            "What agents run after each error, and whether it follows the hint (#462)",
+            Export.EXPORTABLE,
+            (
+                _OPERATION,
+                _ERROR_CODE,
+                RollupColumn("next_operation", ValueKind.OPERATION),
+                RollupColumn("next_outcome", ValueKind.OUTCOME),
+                RollupColumn("next_error_code", ValueKind.ERROR_CODE),
+                RollupColumn("hint_followed", ValueKind.ANSWER),
+            ),
+            "commands",
+        ),
+        RollupTable(
+            UsageTable.RECOVERY,
+            "How many tries each error costs before a command of its kind "
+            "succeeds on the tab",
+            Export.EXPORTABLE,
+            (
+                _KIND,
+                _ERROR_CODE,
+                RollupColumn("tries", ValueKind.COUNT_BUCKET),
+                RollupColumn("recovered_by", ValueKind.OPERATION),
+                RollupColumn("preceded_by", ValueKind.OPERATION),
+            ),
+            "recoveries",
+        ),
+        RollupTable(
+            UsageTable.LOOPS,
+            "Retry loops: commands of one kind failing the same way in a row",
+            Export.EXPORTABLE,
+            (_KIND, _ERROR_CODE),
+            "loops",
+        ),
+        RollupTable(
+            UsageTable.HANDOFF,
+            "Time from the end of a handoff to the first successful action",
+            Export.EXPORTABLE,
+            (
+                RollupColumn("first_action", ValueKind.OPERATION),
+                RollupColumn("gap", ValueKind.GAP_BUCKET),
+                RollupColumn("refused", ValueKind.COUNT_BUCKET),
+            ),
+            "handoffs",
+        ),
+        RollupTable(
+            UsageTable.SITES,
+            "Per-site friction in the usage report",
+            Export.LOCAL_ONLY,
+            (RollupColumn("site", ValueKind.SITE), _OPERATION, _OUTCOME, _ERROR_CODE),
+            "commands",
+        ),
+    )
+}
+USAGE_LOOP_LENGTH: Final[int] = 3
+
+
+@dataclass(frozen=True, slots=True)
+class UsageCount:
+    table: UsageTable
+    keys: tuple[str, ...]
+    betake_version: str
+    skill_hash: str
+
+    def __post_init__(self) -> None:
+        if type(self.table) is not UsageTable:
+            raise JournalValidationError("usage rollup must be declared")
+        declared = USAGE_TABLES[self.table]
+        if type(self.keys) is not tuple or len(self.keys) != len(declared.keys):
+            raise JournalValidationError("usage rollup keys do not match the table")
+        for column, value in (
+            (ROLLUP_PREFIX[1], self.betake_version),
+            (ROLLUP_PREFIX[2], self.skill_hash),
+            *zip(declared.keys, self.keys, strict=True),
+        ):
+            if not VALUE_CHECKS[column.kind](value):
+                raise JournalValidationError(
+                    f"usage rollup {column.name} is not a {column.kind.value} value"
+                )
+
+
 @dataclass(frozen=True, slots=True)
 class RequestEvent:
     context: EventContext
@@ -343,12 +853,18 @@ class RequestEvent:
     error_code: str | None = None
     queue_duration_us: int | None = None
     execution_duration_us: int | None = None
+    usage: RequestUsage | None = None
 
     def __post_init__(self) -> None:
         if type(self.context) is not EventContext:
             raise JournalValidationError("event context must be typed")
         if self.context.trace_id is None:
             raise JournalValidationError("request events require a trace ID")
+        if self.usage is not None and (
+            type(self.usage) is not RequestUsage
+            or self.phase is not RequestPhase.TERMINAL
+        ):
+            raise JournalValidationError("only terminal request events carry usage")
         if type(self.phase) is not RequestPhase:
             raise JournalValidationError("request phase must be a declared value")
         if not isinstance(self.operation, str) or (
@@ -806,6 +1322,17 @@ _DETECTION_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
 _CHALLENGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("challenge_outcome", "TEXT"),
 )
+_USAGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
+    ("usage_tab", "TEXT"),
+    ("ref_origin", "TEXT"),
+    ("ref_age", "INTEGER"),
+    ("result_flags", "TEXT"),
+    ("hint_tags", "TEXT"),
+    ("hint_followed", "INTEGER"),
+    ("gap_ms", "INTEGER"),
+    ("stderr_discarded", "INTEGER"),
+    ("skill_hash", "TEXT"),
+)
 _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     "sequence",
     "timestamp_us",
@@ -830,8 +1357,10 @@ _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     "artifact_id",
     *(name for name, _ in _DETECTION_COLUMNS),
     *(name for name, _ in _CHALLENGE_COLUMNS),
+    *(name for name, _ in _USAGE_COLUMNS),
 )
-_PRE_CHALLENGE_COLUMNS: Final[tuple[str, ...]] = _JOURNAL_COLUMNS[
+_PRE_USAGE_COLUMNS: Final[tuple[str, ...]] = _JOURNAL_COLUMNS[: -len(_USAGE_COLUMNS)]
+_PRE_CHALLENGE_COLUMNS: Final[tuple[str, ...]] = _PRE_USAGE_COLUMNS[
     : -len(_CHALLENGE_COLUMNS)
 ]
 _PRE_DETECTION_COLUMNS: Final[tuple[str, ...]] = _PRE_CHALLENGE_COLUMNS[
@@ -894,7 +1423,78 @@ _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "artifact_id",
     *(name for name, _ in _DETECTION_COLUMNS),
     *(name for name, _ in _CHALLENGE_COLUMNS),
+    *(name for name, _ in _USAGE_COLUMNS),
 )
+_USAGE_TABLE_STATEMENTS: Final[tuple[str, ...]] = tuple(
+    table.statement() for table in USAGE_TABLES.values()
+)
+_L = Export.LOCAL_ONLY
+_E = Export.EXPORTABLE
+JOURNAL_EXPORT: Final[Mapping[str, Mapping[str, Export]]] = {
+    "journal_metadata": {
+        "singleton": _L,
+        "schema_version": _E,
+        "pruning_occurred": _E,
+    },
+    "sqlite_sequence": {"name": _L, "seq": _L},
+    "journal_events": {
+        "sequence": _L,
+        "timestamp_us": _L,
+        "event_type": _E,
+        "broker_instance_id": _L,
+        "trace_id": _L,
+        "scope_kind": _E,
+        "workspace_id": _L,
+        "operation": _E,
+        "browser_generation": _E,
+        "outcome": _E,
+        "error_code": _E,
+        "queue_duration_us": _L,
+        "execution_duration_us": _L,
+        "state_domain": _E,
+        "state_from": _L,
+        "state_to": _L,
+        "diagnostic_stage": _E,
+        "sanitized_cause": _E,
+        "event_count": _E,
+        "record_bytes": _E,
+        "artifact_id": _L,
+        "page_class": _E,
+        "vendor": _E,
+        "rule": _E,
+        "http_status": _E,
+        "page_flags": _E,
+        "launch_config": _L,
+        "browser_mode": _E,
+        "browser_build": _L,
+        "addons": _L,
+        "identity_digest": _L,
+        "challenge_outcome": _E,
+        **{field.column: field.export for field in USAGE_FIELDS},
+    },
+    "launch_configurations": {
+        "config_id": _L,
+        "browser_mode": _L,
+        "browser_build": _L,
+        "addons": _L,
+        "identity_digest": _L,
+        "first_seen_us": _L,
+    },
+    "page_load_daily": {
+        "day": _L,
+        "site": _L,
+        "page_class": _L,
+        "vendor": _L,
+        "launch_config": _L,
+        "loads": _L,
+    },
+    "site_breaker": {"site": _L, "level": _L, "reopens_at": _L},
+    "pacing_wait_daily": {"day": _L, "site": _L, "waits": _L, "wait_ms": _L},
+    **{
+        table.name: {column.name: table.export for column in table.columns}
+        for table in USAGE_TABLES.values()
+    },
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -925,11 +1525,20 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
             "error_code": event.error_code,
             "queue_duration_us": event.queue_duration_us,
             "execution_duration_us": event.execution_duration_us,
+            **({} if event.usage is None else event.usage.columns()),
         },
         payload=lambda event: (
             event.operation,
             "" if event.outcome is None else event.outcome.value,
             event.error_code or "",
+            *(
+                ()
+                if event.usage is None
+                else (
+                    "" if value is None else str(value)
+                    for value in event.usage.columns().values()
+                )
+            ),
         ),
         decode=lambda context, row, discriminator: RequestEvent(
             context=context,
@@ -939,6 +1548,7 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
             error_code=row["error_code"],
             queue_duration_us=row["queue_duration_us"],
             execution_duration_us=row["execution_duration_us"],
+            usage=RequestUsage.from_columns(row),
         ),
         operation=lambda event: event.operation,
         outcome=lambda event: event.outcome,
@@ -1605,8 +2215,85 @@ def project_report(report: PageLoadReport) -> dict[str, object]:
     }
 
 
+class UsageSection(StrEnum):
+    LOOPS = "loops"
+    AFTER_ERROR = "after_error"
+    RECOVERY = "recovery"
+    FLAGS = "flags"
+    HANDOFF = "handoff"
+    REFS = "refs"
+    SITES = "sites"
+    GAPS = "gaps"
+    SKILLS = "skills"
+
+
+@dataclass(frozen=True, slots=True)
+class _UsageView:
+    table: UsageTable
+    keys: tuple[str, ...]
+    where: str = ""
+    order: str = ""
+
+
+_USAGE_VIEWS: Final[Mapping[UsageSection, _UsageView]] = {
+    UsageSection.LOOPS: _UsageView(UsageTable.LOOPS, ("kind", "error_code")),
+    UsageSection.AFTER_ERROR: _UsageView(
+        UsageTable.AFTER_ERROR,
+        USAGE_TABLES[UsageTable.AFTER_ERROR].key_names[len(ROLLUP_PREFIX) :],
+    ),
+    UsageSection.RECOVERY: _UsageView(
+        UsageTable.RECOVERY,
+        USAGE_TABLES[UsageTable.RECOVERY].key_names[len(ROLLUP_PREFIX) :],
+    ),
+    UsageSection.FLAGS: _UsageView(
+        UsageTable.FLAGS,
+        ("operation", "flag"),
+        order=f"flag = '{ResultFlag.LATE_DOWNLOAD.value}' DESC, ",
+    ),
+    UsageSection.HANDOFF: _UsageView(
+        UsageTable.HANDOFF, ("first_action", "gap", "refused")
+    ),
+    UsageSection.REFS: _UsageView(
+        UsageTable.REFS,
+        USAGE_TABLES[UsageTable.REFS].key_names[len(ROLLUP_PREFIX) :],
+    ),
+    UsageSection.SITES: _UsageView(
+        UsageTable.SITES,
+        USAGE_TABLES[UsageTable.SITES].key_names[len(ROLLUP_PREFIX) :],
+        where=f" AND outcome != '{EventOutcome.SUCCEEDED.value}'",
+    ),
+    UsageSection.GAPS: _UsageView(UsageTable.COMMANDS, ("gap", "stderr_discarded")),
+    UsageSection.SKILLS: _UsageView(
+        UsageTable.COMMANDS, ("betake_version", "skill_hash")
+    ),
+}
+USAGE_REPORT_ROWS: Final[int] = 20
+
+
+@dataclass(frozen=True, slots=True)
+class UsageReport:
+    days: int
+    sections: Mapping[UsageSection, tuple[Mapping[str, object], ...]]
+
+
+def project_usage_report(report: UsageReport) -> dict[str, object]:
+    return {
+        "days": report.days,
+        "sections": [
+            {"name": section.value, "rows": [dict(row) for row in rows]}
+            for section, rows in report.sections.items()
+        ],
+    }
+
+
 class OperationalJournal(Protocol):
-    def append(self, event: JournalEvent) -> CommittedEvent: ...
+    def append(
+        self, event: JournalEvent, *, usage: Sequence[UsageCount] = ()
+    ) -> CommittedEvent: ...
+
+    def usage_report(self, days: int) -> UsageReport: ...
+
+    def exportable_rollups(self, day: date) -> dict[str, list[dict[str, object]]]: ...
 
     def page_load_report(
         self, days: int, *, split_by_launch: bool = False
@@ -1729,7 +2416,11 @@ class SQLiteJournal:
     def _create_schema(connection: sqlite3.Connection) -> None:
         added_columns = ", ".join(
             f"{name} {kind}"
-            for name, kind in (*_DETECTION_COLUMNS, *_CHALLENGE_COLUMNS)
+            for name, kind in (
+                *_DETECTION_COLUMNS,
+                *_CHALLENGE_COLUMNS,
+                *_USAGE_COLUMNS,
+            )
         )
         connection.executescript(
             f"""
@@ -1771,7 +2462,7 @@ class SQLiteJournal:
             CREATE TRIGGER journal_events_immutable
                 BEFORE UPDATE ON journal_events
                 BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END;
-            {";".join(_DETECTION_TABLES + _PACING_TABLES)};
+            {";".join(_DETECTION_TABLES + _PACING_TABLES + _USAGE_TABLE_STATEMENTS)};
             COMMIT;
             """
         )
@@ -1864,6 +2555,33 @@ class SQLiteJournal:
             )
             connection.execute(
                 "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (SELF_MANAGED_SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _migrate_pre_usage_schema(connection: sqlite3.Connection) -> None:
+        columns = tuple(
+            row[1] for row in connection.execute("PRAGMA table_info(journal_events)")
+        )
+        if columns != _PRE_USAGE_COLUMNS:
+            raise JournalError("journal schema columns are missing or malformed")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for name, kind in _USAGE_COLUMNS:
+                connection.execute(
+                    f"ALTER TABLE journal_events ADD COLUMN {name} {kind}"
+                )
+            for statement in _USAGE_TABLE_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
                 (SCHEMA_VERSION,),
             )
             connection.execute("COMMIT")
@@ -1896,6 +2614,9 @@ class SQLiteJournal:
             row = (CHALLENGE_SCHEMA_VERSION,)
         if row is not None and row[0] == CHALLENGE_SCHEMA_VERSION:
             SQLiteJournal._migrate_pre_self_managed_schema(connection)
+            row = (SELF_MANAGED_SCHEMA_VERSION,)
+        if row is not None and row[0] == SELF_MANAGED_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_usage_schema(connection)
             row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
@@ -1916,6 +2637,7 @@ class SQLiteJournal:
                 "launch_configurations",
                 "site_breaker",
                 "pacing_wait_daily",
+                *USAGE_TABLES,
             }
             <= tables
         ):
@@ -1934,8 +2656,12 @@ class SQLiteJournal:
         ):
             raise JournalError("journal schema is missing the immutability guard")
 
-    def append(self, event: JournalEvent) -> CommittedEvent:
+    def append(
+        self, event: JournalEvent, *, usage: Sequence[UsageCount] = ()
+    ) -> CommittedEvent:
         _codec_for(event)
+        if not all(type(count) is UsageCount for count in usage):
+            raise JournalValidationError("usage rollups must be typed")
         record_bytes = _event_size(event)
         if record_bytes > MAX_EVENT_BYTES:
             raise JournalValidationError(
@@ -1946,6 +2672,7 @@ class SQLiteJournal:
         try:
             self._connection.execute("BEGIN IMMEDIATE")
             sequence = self._insert_event(event, timestamp_us)
+            self._count_usage(usage, timestamp.date().isoformat())
             pruned_records = self._prune(in_transaction=True, now=timestamp)
             if pruned_records and not isinstance(event, RetentionEvent):
                 context = event.context
@@ -2051,6 +2778,77 @@ class SQLiteJournal:
                     timestamp_us,
                 ),
             )
+
+    def _count_usage(self, counts: Sequence[UsageCount], day: str) -> None:
+        for count in counts:
+            table = USAGE_TABLES[count.table]
+            names = table.key_names
+            self._connection.execute(
+                f"INSERT INTO {table.name} ({', '.join(names)}, {table.count}) "
+                f"VALUES ({', '.join('?' for _ in names)}, 1) "
+                f"ON CONFLICT ({', '.join(names)}) "
+                f"DO UPDATE SET {table.count} = {table.count} + 1",
+                (day, count.betake_version, count.skill_hash, *count.keys),
+            )
+
+    def exportable_rollups(self, day: date) -> dict[str, list[dict[str, object]]]:
+        if type(day) is not date:
+            raise JournalValidationError("exportable rollups are read by day")
+        rollups: dict[str, list[dict[str, object]]] = {}
+        try:
+            for table in USAGE_TABLES.values():
+                if table.export is not Export.EXPORTABLE:
+                    continue
+                names = tuple(column.name for column in table.columns)
+                rows = [
+                    dict(zip(names, tuple(row), strict=True))
+                    for row in self._connection.execute(
+                        f"SELECT {', '.join(names)} FROM {table.name} "
+                        f"WHERE day = ? ORDER BY {', '.join(table.key_names)}",
+                        (day.isoformat(),),
+                    )
+                ]
+                for row in rows:
+                    for column in table.columns:
+                        if not VALUE_CHECKS[column.kind](row[column.name]):
+                            raise JournalError(
+                                f"rollup {table.name} holds a value that is not "
+                                f"a {column.kind.value}"
+                            )
+                rollups[table.name] = rows
+        except sqlite3.Error as error:
+            self._failed = True
+            raise JournalError("journal rollup query failed") from error
+        return rollups
+
+    def usage_report(self, days: int) -> UsageReport:
+        if type(days) is not int or not 1 <= days <= MAX_REPORT_DAYS:
+            raise JournalValidationError(
+                f"report period must be between 1 and {MAX_REPORT_DAYS} days"
+            )
+        first_day = (self._clock().date() - timedelta(days=days - 1)).isoformat()
+        sections: dict[UsageSection, tuple[Mapping[str, object], ...]] = {}
+        try:
+            for section, view in _USAGE_VIEWS.items():
+                table = USAGE_TABLES[view.table]
+                keys = ", ".join(view.keys)
+                sections[section] = tuple(
+                    {
+                        **dict(zip(view.keys, tuple(row)[:-1], strict=True)),
+                        "count": row[-1],
+                    }
+                    for row in self._connection.execute(
+                        f"SELECT {keys}, SUM({table.count}) FROM {table.name} "
+                        f"WHERE day >= ?{view.where} GROUP BY {keys} "
+                        f"ORDER BY {view.order}SUM({table.count}) DESC, {keys} "
+                        "LIMIT ?",
+                        (first_day, USAGE_REPORT_ROWS),
+                    )
+                )
+        except sqlite3.Error as error:
+            self._failed = True
+            raise JournalError("journal report failed") from error
+        return UsageReport(days, sections)
 
     def breaker_states(self) -> dict[str, SiteBreaker]:
         try:

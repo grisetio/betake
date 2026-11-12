@@ -16,6 +16,7 @@ from betake.journal import (
     _EVENT_CODECS,
     _JOURNAL_COLUMNS,
     MAX_SQLITE_INTEGER,
+    SCHEMA_VERSION,
     BrokerEvent,
     BrokerPhase,
     BrowserEvent,
@@ -58,6 +59,7 @@ from betake.journal import (
 )
 from betake.machine_identity import IdentityField
 from betake.session import session_identity
+from tests.journal_schema_support import drop_usage_schema
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
@@ -683,6 +685,7 @@ class JournalContractTests(unittest.TestCase):
             journal.close()
             connection = sqlite3.connect(database)
             connection.execute("DROP TRIGGER journal_events_immutable")
+            drop_usage_schema(connection)
             for sequence, assignment in retagged.items():
                 connection.execute(
                     f"UPDATE journal_events SET {assignment} WHERE sequence = ?",
@@ -713,7 +716,7 @@ class JournalContractTests(unittest.TestCase):
             connection.close()
 
         kept = tuple(committed[index] for index in (0, 8, 9, 10))
-        self.assertEqual(8, version)
+        self.assertEqual(SCHEMA_VERSION, version)
         self.assertEqual(tuple(reversed(kept)), retained)
         self.assertEqual(
             tuple(reversed((kept[0], kept[2], kept[3]))), workspace_page.records

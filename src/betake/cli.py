@@ -1575,9 +1575,9 @@ def _reader(source: TextIO) -> Callable[[], str]:
 
 
 def _view_setup(environ: Mapping[str, str], terminal: Terminal, send: Send) -> int:
-    helper = tailnet_helper(environ)
-    if helper is not None:
-        return run_tailnet_setup(*helper)
+    settings = tailnet_helper(environ)
+    if settings is not None:
+        return run_tailnet_setup(settings)
     try:
         return run_local_setup(terminal, send)
     except (OSError, RuntimeError) as error:

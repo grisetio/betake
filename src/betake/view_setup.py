@@ -7,9 +7,8 @@ from dataclasses import dataclass, field
 from typing import Final, TextIO, cast
 
 from .session import SESSION_ENVIRONMENT_VARIABLE
+from .tailnet_node import TailnetSettings, tailnet_settings
 from .view_passkeys import (
-    TAILNET_HELPER_ENV,
-    TAILNET_STATE_ENV,
     SetupOperation,
     confirmation_proof,
     new_secret,
@@ -49,18 +48,14 @@ def interactive_refusal(
     return None
 
 
-def tailnet_helper(environ: Mapping[str, str]) -> tuple[str, str] | None:
-    helper = environ.get(TAILNET_HELPER_ENV)
-    state = environ.get(TAILNET_STATE_ENV)
-    if not helper or not state:
-        return None
-    return helper, state
+def tailnet_helper(environ: Mapping[str, str]) -> TailnetSettings | None:
+    return tailnet_settings(environ)
 
 
 def run_tailnet_setup(
-    helper: str, state: str, run: Callable[[list[str]], int] | None = None
+    settings: TailnetSettings, run: Callable[[list[str]], int] | None = None
 ) -> int:
-    command = [helper, "setup", "-state", state]
+    command = settings.command("setup")
     if run is None:
         return subprocess.run(command, check=False).returncode
     return run(command)

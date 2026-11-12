@@ -23,8 +23,9 @@ from live_web import cli, client
 from live_web.broker import Broker
 from live_web.cli import main
 from live_web.client import ClientResult
-from live_web.handoff import NO_DEVICE_REGISTERED, Handoff
+from live_web.handoff import NO_DEVICE_REGISTERED, Handoff, ViewEntry
 from live_web.journal import SQLiteJournal
+from live_web.tailnet_node import TailnetSettings
 from live_web.view_passkeys import (
     LINK_SECONDS,
     AssertionRefused,
@@ -429,11 +430,18 @@ class SetupRefusalTests(unittest.TestCase):
                 TTY(),
                 {
                     "LIVE_WEB_TAILNET_HELPER": "/bin/live-web-tailnet",
-                    "LIVE_WEB_TAILNET_STATE": "/state/tailnet",
+                    "LIVE_WEB_DATA_DIR": "/state",
                 },
             )
         self.assertEqual(0, status, err)
-        helper.assert_called_once_with("/bin/live-web-tailnet", "/state/tailnet")
+        settings = TailnetSettings(
+            Path("/bin/live-web-tailnet"), Path("/state/tailnet")
+        )
+        helper.assert_called_once_with(settings)
+        self.assertEqual(
+            ["/bin/live-web-tailnet", "setup", "-state", "/state/tailnet"],
+            settings.command("setup"),
+        )
 
 
 class Lines:
@@ -787,8 +795,17 @@ class ElsewhereView:
     def viewing(self, handoff: Handoff) -> bool:
         return False
 
+    def start(self) -> None:
+        pass
+
     async def admit(self, handoff: Handoff) -> str:
         raise AssertionError(handoff)
+
+    def entry(self, handoff: Handoff) -> ViewEntry:
+        raise AssertionError(handoff)
+
+    def status(self) -> dict[str, object]:
+        return {"mode": "elsewhere"}
 
     async def revoke(self, handoff: Handoff) -> None:
         pass

@@ -35,6 +35,7 @@ from .registry import POINTER_COORDINATE_LIMIT
 from .view_passkeys import (
     LINK_SECONDS,
     LOCAL_RP_ID,
+    NO_DEVICE_REGISTERED,
     AssertionRefused,
     LocalGate,
     PasskeyError,
@@ -56,10 +57,6 @@ REGISTER_PATH: Final = re.compile(
 )
 REGISTER_ASSET: Final = re.compile(r"/register/(?P<asset>passkey\.js|passkey\.css)")
 CLAIM_COOKIE: Final = "view"
-NO_DEVICE_REGISTERED: Final = (
-    "the live view is unavailable because no device is registered for it; "
-    "the person must run live-web setup at a terminal"
-)
 NAMED_KEYS: Final[frozenset[str]] = frozenset(
     {
         "Alt",
@@ -170,7 +167,13 @@ class Handoff:
 class HandoffView(Protocol):
     def viewing(self, handoff: Handoff) -> bool: ...
 
-    async def admit(self, handoff: Handoff) -> str: ...
+    def start(self) -> None: ...
+
+    async def admit(self, handoff: Handoff) -> str | None: ...
+
+    def entry(self, handoff: Handoff) -> ViewEntry: ...
+
+    def status(self) -> dict[str, object]: ...
 
     async def revoke(self, handoff: Handoff) -> None: ...
 
@@ -500,6 +503,7 @@ class _ViewerSocket:
 class ViewEntry(NamedTuple):
     link: str | None
     unavailable: str | None
+    warning: str | None = None
 
 
 def _browser_name(agent: str | None) -> str:
@@ -538,6 +542,16 @@ class HandoffServer:
 
     def viewing(self, handoff: Handoff) -> bool:
         return handoff in self._viewers
+
+    def start(self) -> None:
+        pass
+
+    def status(self) -> dict[str, object]:
+        registered = self._passkeys is not None and self._passkeys.has_credentials()
+        result: dict[str, object] = {"mode": "local", "registered": registered}
+        if not registered:
+            result["unavailable"] = NO_DEVICE_REGISTERED
+        return result
 
     async def _ensure_serving(self) -> None:
         if self._server is None:

@@ -7,7 +7,9 @@ import subprocess
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Final, Protocol
 
 from .driver import (
@@ -23,7 +25,6 @@ from .firefox_channel import (
     BinaryFrame,
     ChannelClosedError,
     ChannelProtocolError,
-    MessageFrame,
     encode_binary,
     encode_message,
     read_frame,
@@ -34,13 +35,21 @@ from .handoff import (
     PENDING_INPUTS,
     Handoff,
     HandoffOutcome,
+    ViewEntry,
     ViewerEvent,
     forward_viewer_input,
     parse_viewer_message,
 )
 from .protocol.errors import ProtocolError
+from .tailnet_node import (
+    NODE_OFFLINE,
+    NodeReport,
+    NodeState,
+    TailnetSettings,
+    UnsafeStateError,
+    check_state_directory,
+)
 
-HELPER_READY_SECONDS: Final = 90.0
 HELPER_STOP_SECONDS: Final = 5.0
 HELPER_ANSWER_SECONDS: Final = 10.0
 
@@ -76,6 +85,10 @@ class HelperRefusedError(Exception):
     pass
 
 
+class HelperStoppedError(HelperRefusedError):
+    pass
+
+
 class HelperProcess(Protocol):
     @property
     def returncode(self) -> int | None: ...
@@ -95,8 +108,12 @@ class HelperConnection:
 HelperSpawner = Callable[[], Awaitable[HelperConnection]]
 
 
-def helper_spawner(command: Sequence[str]) -> HelperSpawner:
+def helper_spawner(
+    command: Sequence[str], *, state_dir: Path | None = None
+) -> HelperSpawner:
     async def spawn() -> HelperConnection:
+        if state_dir is not None:
+            check_state_directory(state_dir)
         ours, theirs = socket.socketpair()
         try:
             process = await asyncio.create_subprocess_exec(
@@ -119,6 +136,10 @@ def helper_spawner(command: Sequence[str]) -> HelperSpawner:
     return spawn
 
 
+def tailnet_spawner(settings: TailnetSettings) -> HelperSpawner:
+    return helper_spawner(settings.command("serve"), state_dir=settings.state_dir)
+
+
 def jpeg_media(frame: DriverFrame) -> dict[str, object]:
     return {
         "type": "frame",
@@ -128,10 +149,15 @@ def jpeg_media(frame: DriverFrame) -> dict[str, object]:
     }
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
 @dataclass(eq=False)
 class _Viewing:
     handoff: Handoff
-    opened: asyncio.Future[str]
+    link: str | None = None
+    opened: asyncio.Future[str] | None = None
     pending: asyncio.Queue[ViewerEvent] = field(
         default_factory=lambda: asyncio.Queue(PENDING_INPUTS)
     )
@@ -149,101 +175,164 @@ class TailnetView:
         spawn: HelperSpawner,
         caps: BitrateCaps,
         profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        clock: Callable[[], datetime] = _now,
     ) -> None:
         self._driver = driver
         self._spawn = spawn
         self._caps = caps
         self._profile = profile
+        self._clock = clock
         self._helper: HelperConnection | None = None
         self._host: str | None = None
-        self._reading: asyncio.Task[None] | None = None
-        self._starting: asyncio.Lock | None = None
+        self._ready = False
+        self._report = NodeReport(NodeState.OFFLINE)
+        self._supervisor: asyncio.Task[None] | None = None
+        self._closing = False
         self._viewings: dict[str, _Viewing] = {}
+        self._openings: set[asyncio.Task[None]] = set()
         self._controls: set[asyncio.Task[None]] = set()
 
     @property
     def serving(self) -> bool:
-        return self._helper is not None
+        return self._ready
 
     @property
     def host(self) -> str | None:
         return self._host
 
-    def viewing(self, handoff: Handoff) -> bool:
-        return handoff.token in self._viewings
+    @property
+    def report(self) -> NodeReport:
+        return self._report
 
-    async def admit(self, handoff: Handoff) -> str:
-        helper = await self._ensure_helper()
-        viewing = _Viewing(handoff, asyncio.get_running_loop().create_future())
-        self._viewings[handoff.token] = viewing
+    def viewing(self, handoff: Handoff) -> bool:
+        return handoff.name in self._viewings
+
+    def start(self) -> None:
+        if self._closing or (
+            self._supervisor is not None and not self._supervisor.done()
+        ):
+            return
+        self._report = NodeReport(NodeState.STARTING)
+        self._supervisor = asyncio.ensure_future(self._supervise())
+
+    async def admit(self, handoff: Handoff) -> str | None:
+        viewing = _Viewing(handoff)
+        self._viewings[handoff.name] = viewing
+        self.start()
+        if not self._ready:
+            return None
         try:
-            await self._write(
-                helper,
-                encode_message(
-                    {
-                        "type": "open",
-                        "handoff": handoff.token,
-                        "site": handoff.site,
-                        "reason": handoff.reason,
-                        "named_keys": sorted(NAMED_KEYS),
-                        "path_points": MAX_PATH_POINTS,
-                        "profile": self._profile,
-                        "caps": self._caps.message(),
-                    }
-                ),
-            )
-            link = await asyncio.wait_for(
-                asyncio.shield(viewing.opened), HELPER_ANSWER_SECONDS
-            )
+            return await self._open(viewing)
+        except (HelperStoppedError, TimeoutError):
+            viewing.opened = None
+            return None
         except BaseException:
-            del self._viewings[handoff.token]
-            viewing.opened.cancel()
+            self._viewings.pop(handoff.name, None)
             raise
-        viewing.tasks = [
-            asyncio.ensure_future(
-                forward_viewer_input(self._driver, handoff, viewing.pending)
-            ),
-            asyncio.ensure_future(self._stream(viewing)),
-        ]
-        return link
+
+    def entry(self, handoff: Handoff) -> ViewEntry:
+        now = self._clock()
+        warning = self._report.warning(now)
+        reason = self._report.unavailable(now)
+        viewing = self._viewings.get(handoff.name)
+        link = viewing.link if viewing is not None and self._ready else None
+        if reason is None and link is None:
+            reason = NODE_OFFLINE
+        return ViewEntry(None if reason else link, reason, warning)
+
+    def status(self) -> dict[str, object]:
+        now = self._clock()
+        report = self._report
+        result: dict[str, object] = {
+            "mode": "tailnet",
+            "node": report.state.value,
+            "tagged": report.tagged,
+            "registered": report.registered,
+        }
+        if self._host is not None:
+            result["host"] = self._host
+        if report.key_expiry is not None:
+            result["key_expiry"] = report.key_expiry.astimezone(UTC).isoformat()
+        unavailable = report.unavailable(now)
+        if unavailable is None and not self._ready:
+            unavailable = NODE_OFFLINE
+        if unavailable is not None:
+            result["unavailable"] = unavailable
+        warning = report.warning(now)
+        if warning is not None:
+            result["warning"] = warning
+        return result
 
     async def revoke(self, handoff: Handoff) -> None:
-        viewing = self._viewings.pop(handoff.token, None)
-        if viewing is not None:
-            outcome = (
-                handoff.ending.result()
-                if handoff.ending.done()
-                else HandoffOutcome.CLOSED
-            )
-            helper = self._helper
-            if helper is not None:
-                with contextlib.suppress(ConnectionError, RuntimeError):
-                    await self._write(
-                        helper,
-                        encode_message(
-                            {
-                                "type": "close",
-                                "handoff": handoff.token,
-                                "outcome": outcome.value,
-                            }
-                        ),
-                    )
-            await self._stop_viewing(viewing)
+        viewing = self._viewings.pop(handoff.name, None)
+        if viewing is None:
+            return
+        outcome = (
+            handoff.ending.result() if handoff.ending.done() else HandoffOutcome.CLOSED
+        )
+        helper = self._helper
+        if helper is not None and viewing.link is not None:
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await self._write(
+                    helper,
+                    encode_message(
+                        {
+                            "type": "close",
+                            "handoff": handoff.name,
+                            "outcome": outcome.value,
+                        }
+                    ),
+                )
+        await self._stop_viewing(viewing)
 
     async def close(self) -> None:
+        self._closing = True
         for viewing in tuple(self._viewings.values()):
             viewing.handoff.finish(HandoffOutcome.CLOSED)
             await self._stop_viewing(viewing)
         self._viewings.clear()
-        helper, self._helper = self._helper, None
-        self._host = None
-        reading, self._reading = self._reading, None
-        controls = tuple(self._controls)
-        for control in controls:
-            control.cancel()
-        await asyncio.gather(*controls, return_exceptions=True)
-        if helper is None:
+        helper = self._helper
+        if helper is not None:
+            helper.writer.close()
+        supervisor, self._supervisor = self._supervisor, None
+        if supervisor is not None:
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(supervisor), HELPER_STOP_SECONDS * 2
+                )
+            except TimeoutError:
+                supervisor.cancel()
+                await asyncio.gather(supervisor, return_exceptions=True)
+        pending = (*self._openings, *self._controls)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+
+    async def _supervise(self) -> None:
+        try:
+            helper = await self._spawn()
+        except UnsafeStateError:
+            self._report = NodeReport(NodeState.UNSAFE_STATE)
             return
+        except OSError:
+            self._report = NodeReport(NodeState.OFFLINE)
+            return
+        self._helper = helper
+        try:
+            await self._read(helper)
+        finally:
+            self._helper = None
+            self._ready = False
+            self._host = None
+            for viewing in tuple(self._viewings.values()):
+                await self._stop_viewing(viewing)
+                viewing.link = None
+                viewing.transports = asyncio.Queue()
+            if not self._report.needs_person:
+                self._report = NodeReport(NodeState.OFFLINE)
+            await self._stop_helper(helper)
+
+    async def _stop_helper(self, helper: HelperConnection) -> None:
         helper.writer.close()
         with contextlib.suppress(ConnectionError):
             await helper.writer.wait_closed()
@@ -253,45 +342,54 @@ class TailnetView:
             with contextlib.suppress(ProcessLookupError):
                 helper.process.kill()
             await helper.process.wait()
-        if reading is not None:
-            reading.cancel()
-            await asyncio.gather(reading, return_exceptions=True)
 
-    async def _ensure_helper(self) -> HelperConnection:
-        if self._starting is None:
-            self._starting = asyncio.Lock()
-        async with self._starting:
-            if self._helper is not None:
-                return self._helper
-            helper = await self._spawn()
-            try:
-                self._host = await asyncio.wait_for(
-                    self._await_ready(helper), HELPER_READY_SECONDS
-                )
-            except BaseException:
-                helper.writer.close()
-                with contextlib.suppress(ProcessLookupError):
-                    helper.process.kill()
-                await helper.process.wait()
-                raise
-            self._helper = helper
-            self._reading = asyncio.ensure_future(self._read(helper))
-            return helper
+    async def _open(self, viewing: _Viewing) -> str:
+        helper = self._helper
+        if helper is None:
+            raise HelperStoppedError("the tailnet helper stopped")
+        handoff = viewing.handoff
+        viewing.opened = asyncio.get_running_loop().create_future()
+        await self._write(
+            helper,
+            encode_message(
+                {
+                    "type": "open",
+                    "handoff": handoff.name,
+                    "site": handoff.site,
+                    "reason": handoff.reason,
+                    "named_keys": sorted(NAMED_KEYS),
+                    "path_points": MAX_PATH_POINTS,
+                    "profile": self._profile,
+                    "caps": self._caps.message(),
+                }
+            ),
+        )
+        link = await asyncio.wait_for(
+            asyncio.shield(viewing.opened), HELPER_ANSWER_SECONDS
+        )
+        viewing.link = link
+        viewing.tasks = [
+            asyncio.ensure_future(
+                forward_viewer_input(self._driver, handoff, viewing.pending)
+            ),
+            asyncio.ensure_future(self._stream(viewing)),
+        ]
+        return link
 
-    async def _await_ready(self, helper: HelperConnection) -> str:
-        try:
-            frame = await read_frame(helper.reader)
-        except ChannelClosedError as error:
-            code = await helper.process.wait()
-            raise HelperRefusedError(
-                f"the tailnet helper stopped before it was ready (exit {code})"
-            ) from error
-        if not isinstance(frame, MessageFrame) or frame.message.get("type") != "ready":
-            raise ChannelProtocolError("the tailnet helper did not report ready")
-        host = frame.message.get("host")
-        if not isinstance(host, str) or not host:
-            raise ChannelProtocolError("the tailnet helper reported no host")
-        return host
+    def _open_waiting(self) -> None:
+        for viewing in self._viewings.values():
+            if viewing.link is None and viewing.opened is None:
+
+                async def open_one(viewing: _Viewing = viewing) -> None:
+                    try:
+                        await self._open(viewing)
+                    except (HelperRefusedError, TimeoutError, ConnectionError):
+                        if viewing.link is None:
+                            viewing.opened = None
+
+                task = asyncio.ensure_future(open_one())
+                self._openings.add(task)
+                task.add_done_callback(self._openings.discard)
 
     async def _write(self, helper: HelperConnection, frame: bytes) -> None:
         helper.writer.write(frame)
@@ -313,26 +411,46 @@ class TailnetView:
             pass
         finally:
             for viewing in tuple(self._viewings.values()):
-                if not viewing.opened.done():
+                if viewing.opened is not None and not viewing.opened.done():
                     viewing.opened.set_exception(
-                        HelperRefusedError("the tailnet helper stopped")
+                        HelperStoppedError("the tailnet helper stopped")
                     )
-                viewing.handoff.finish(HandoffOutcome.CLOSED)
+                viewing.opened = None
 
     async def _dispatch(self, message: Mapping[str, object]) -> None:
         kind = message.get("type")
-        token = message.get("handoff")
-        viewing = self._viewings.get(token) if isinstance(token, str) else None
+        if kind == "node":
+            report = NodeReport.parse(message)
+            if report is not None:
+                self._report = report
+            return
+        if kind == "ready":
+            host = message.get("host")
+            if isinstance(host, str) and host:
+                self._host = host
+                self._ready = True
+                self._open_waiting()
+            return
+        name = message.get("handoff")
+        viewing = self._viewings.get(name) if isinstance(name, str) else None
         if kind == "refused":
             detail = str(message.get("detail", "the tailnet helper refused"))
-            if viewing is not None and not viewing.opened.done():
+            if (
+                viewing is not None
+                and viewing.opened is not None
+                and not viewing.opened.done()
+            ):
                 viewing.opened.set_exception(HelperRefusedError(detail))
             return
         if viewing is None:
             return
         if kind == "opened":
             link = message.get("link")
-            if isinstance(link, str) and not viewing.opened.done():
+            if (
+                isinstance(link, str)
+                and viewing.opened is not None
+                and not viewing.opened.done()
+            ):
                 viewing.opened.set_result(link)
         elif kind in {"input", "report"}:
             payload = message.get("message")
@@ -376,13 +494,13 @@ class TailnetView:
         task.add_done_callback(self._controls.discard)
 
     async def _stream(self, viewing: _Viewing) -> None:
-        token = viewing.handoff.token
+        name = viewing.handoff.name
         tab_id = viewing.handoff.tab_id
 
         def on_encoded(message: EncodedMessage) -> None:
             self._send(
                 encode_binary(
-                    {"type": "media", "handoff": token, "media": dict(message.header)},
+                    {"type": "media", "handoff": name, "media": dict(message.header)},
                     message.payload,
                 )
             )
@@ -390,7 +508,7 @@ class TailnetView:
         def on_frame(frame: DriverFrame) -> None:
             self._send(
                 encode_binary(
-                    {"type": "media", "handoff": token, "media": jpeg_media(frame)},
+                    {"type": "media", "handoff": name, "media": jpeg_media(frame)},
                     frame.jpeg,
                 )
             )
@@ -434,14 +552,14 @@ class TailnetView:
                 encode_message(
                     {
                         "type": "fallback",
-                        "handoff": viewing.handoff.token,
+                        "handoff": viewing.handoff.name,
                         "reason": ViewFallback.NO_H264.value,
                     }
                 ),
             )
 
     async def _stop_viewing(self, viewing: _Viewing) -> None:
-        if not viewing.opened.done():
+        if viewing.opened is not None and not viewing.opened.done():
             viewing.opened.cancel()
         for task in viewing.tasks:
             task.cancel()

@@ -71,6 +71,7 @@ class HelpContractTests(unittest.TestCase):
             {
                 ("detection", "report"),
                 ("security", "status"),
+                ("view", "status"),
                 ("diagnostics", "capture", "start"),
                 ("diagnostics", "capture", "status"),
                 ("diagnostics", "capture", "stop"),

@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
-import queue
 import socket
 import sys
 import tempfile
@@ -23,11 +22,11 @@ from live_web.firefox_channel import (
     encode_binary,
     encode_message,
 )
-from live_web.handoff import Handoff
+from live_web.handoff import Handoff, ViewEntry
 from live_web.journal import SQLiteJournal
+from live_web.tailnet_node import NodeState
 from live_web.tailnet_view import (
     BitrateCaps,
-    HelperConnection,
     HelperRefusedError,
     TailnetView,
     helper_spawner,
@@ -42,13 +41,18 @@ from tests.broker_test_support import (
     run_cli,
 )
 from tests.handoff_viewer_support import RecordingNotifier
+from tests.tailnet_helper_support import (
+    HOST,
+    FakeHelper,
+    InProcessHelpers,
+    serving,
+    wait_until,
+)
 
 GOLDEN_FRAMES = (
     Path(__file__).resolve().parents[1] / "tailnet/internal/pipe/testdata/frames.json"
 )
-HOST = "view.example.ts.net"
 CAPS = BitrateCaps(150_000, 2_500_000, 8_000_000)
-HELPER_TIMEOUT = 10.0
 SIGN_IN_URL = "https://accounts.example.com/login"
 
 
@@ -68,78 +72,6 @@ class GoldenFrameTests(unittest.TestCase):
                 self.assertEqual([expected], FrameDecoder().feed(encoded))
 
 
-class _Exited:
-    returncode: int | None = 0
-
-    async def wait(self) -> int:
-        return 0
-
-    def kill(self) -> None:
-        pass
-
-
-class FakeHelper:
-    def __init__(self, connection: socket.socket) -> None:
-        self.connection = connection
-        self.connection.settimeout(HELPER_TIMEOUT)
-        self.decoder = FrameDecoder()
-        self.frames: list[MessageFrame | BinaryFrame] = []
-        self.received: list[MessageFrame | BinaryFrame] = []
-
-    def send(self, message: Mapping[str, object]) -> None:
-        self.connection.sendall(encode_message(message))
-
-    def next(self) -> MessageFrame | BinaryFrame | None:
-        while not self.frames:
-            data = self.connection.recv(65536)
-            if not data:
-                return None
-            self.frames.extend(self.decoder.feed(data))
-        frame = self.frames.pop(0)
-        self.received.append(frame)
-        return frame
-
-    def expect(self, kind: str) -> MessageFrame | BinaryFrame:
-        while (frame := self.next()) is not None:
-            header = frame.message if isinstance(frame, MessageFrame) else frame.header
-            if header.get("type") == kind:
-                return frame
-        raise AssertionError(f"the helper got no {kind!r} frame")
-
-    def expect_message(self, kind: str) -> Mapping[str, object]:
-        frame = self.expect(kind)
-        assert isinstance(frame, MessageFrame), frame
-        return frame.message
-
-    def expect_media(self) -> BinaryFrame:
-        frame = self.expect("media")
-        assert isinstance(frame, BinaryFrame), frame
-        return frame
-
-    def drain(self) -> None:
-        while self.next() is not None:
-            pass
-
-    def close(self) -> None:
-        self.connection.close()
-
-
-class InProcessHelpers:
-    def __init__(self) -> None:
-        self.started: queue.Queue[socket.socket] = queue.Queue()
-
-    async def spawn(self) -> HelperConnection:
-        ours, theirs = socket.socketpair()
-        self.started.put(theirs)
-        reader, writer = await asyncio.open_unix_connection(sock=ours)
-        return HelperConnection(reader, writer, _Exited())
-
-    def next(self) -> FakeHelper:
-        helper = FakeHelper(self.started.get(timeout=HELPER_TIMEOUT))
-        helper.send({"type": "ready", "host": HOST})
-        return helper
-
-
 class TailnetHandoffTests(unittest.TestCase):
     request_ids = itertools.count()
 
@@ -155,9 +87,12 @@ class TailnetHandoffTests(unittest.TestCase):
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             handoff_notifier=self.notifier,
-            handoff_view=TailnetView(self.driver, self.helpers.spawn, CAPS),
+            handoff_view=(view := TailnetView(self.driver, self.helpers.spawn, CAPS)),
         )
         self.running = self._stack.enter_context(RunningBroker(self.broker))
+        self.helper = self.helpers.next()
+        self.addCleanup(self.helper.close)
+        wait_until(lambda: view.serving)
         self.tab_id = open_initial_tab(self.broker.socket_path, session="agent")
 
     def tearDown(self) -> None:
@@ -174,8 +109,7 @@ class TailnetHandoffTests(unittest.TestCase):
         )
         self.addCleanup(connection.close)
         self.assertEqual("accepted", receive_message(connection)["type"])
-        helper = self.helpers.next()
-        self.addCleanup(helper.close)
+        helper = self.helper
         opening = helper.expect_message("open")
         link = f"https://{HOST}/h/{opening['handoff']}/"
         helper.send({"type": "opened", "handoff": opening["handoff"], "link": link})
@@ -327,8 +261,7 @@ class TailnetHandoffTests(unittest.TestCase):
                 ("handoff", "Sign in with your password"),
                 session="agent",
             )
-            helper = self.helpers.next()
-            self.addCleanup(helper.close)
+            helper = self.helper
             opening = helper.expect_message("open")
             token = opening["handoff"]
             helper.send(
@@ -374,11 +307,14 @@ class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_helper_outlives_refused_and_ended_handoffs(self) -> None:
         helpers = InProcessHelpers()
         view = TailnetView(FakeDriver(), helpers.spawn, CAPS)
-        refused = Handoff("tab-1", "example.com", "Sign in")
-        admitted = asyncio.ensure_future(view.admit(refused))
+        view.start()
         helper = await asyncio.to_thread(helpers.next)
         self.addCleanup(helper.close)
+        await serving(view)
+        refused = Handoff("tab-1", "example.com", "Sign in")
+        admitted = asyncio.ensure_future(view.admit(refused))
         opening = await asyncio.to_thread(helper.expect_message, "open")
+        self.assertEqual(refused.name, opening["handoff"])
         helper.send(
             {"type": "refused", "handoff": opening["handoff"], "detail": "no profile"}
         )
@@ -394,6 +330,7 @@ class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
         link = f"https://{HOST}/h/{opening['handoff']}/"
         helper.send({"type": "opened", "handoff": opening["handoff"], "link": link})
         self.assertEqual(link, await admitted)
+        self.assertEqual(ViewEntry(link, None), view.entry(ended))
         await view.revoke(ended)
         self.assertEqual(
             "close", (await asyncio.to_thread(helper.expect_message, "close"))["type"]
@@ -424,8 +361,11 @@ class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
         script = (
             "import os, struct, sys\n"
             "fd = int(sys.argv[sys.argv.index('-pipe-fd') + 1])\n"
-            'body = b\'{"type":"ready","host":"' + HOST + "\"}'\n"
-            "os.write(fd, struct.pack('!IB', len(body), 1) + body)\n"
+            "for body in (\n"
+            '    b\'{"type":"node","state":"running","tagged":false,"registered":true}\',\n'
+            '    b\'{"type":"ready","host":"' + HOST + "\"}',\n"
+            "):\n"
+            "    os.write(fd, struct.pack('!IB', len(body), 1) + body)\n"
             "while os.read(fd, 65536):\n"
             "    pass\n"
         )
@@ -434,14 +374,10 @@ class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
             helper_spawner([sys.executable, "-I", "-c", script, "serve"]),
             CAPS,
         )
-        handoff = Handoff("tab-1", "example.com", "Sign in")
-        admitted = asyncio.ensure_future(view.admit(handoff))
-        with self.assertRaises(TimeoutError):
-            await asyncio.wait_for(asyncio.shield(admitted), 0.5)
+        view.start()
+        await serving(view)
         self.assertEqual(HOST, view.host)
-        self.assertTrue(view.serving)
-        admitted.cancel()
-        await asyncio.gather(admitted, return_exceptions=True)
+        self.assertEqual(NodeState.RUNNING, view.report.state)
         await view.close()
         self.assertFalse(view.serving)
 

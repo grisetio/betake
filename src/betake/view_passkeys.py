@@ -56,14 +56,10 @@ _PROVIDERS: Final[dict[str, str]] = {
 }
 
 
-TAILNET_HELPER_ENV: Final = "LIVE_WEB_TAILNET_HELPER"
-TAILNET_STATE_ENV: Final = "LIVE_WEB_TAILNET_STATE"
-TAILNET_STATE_FILE: Final = "tailscaled.state"
-
-
-def tailnet_configured(environ: Mapping[str, str]) -> bool:
-    state = environ.get(TAILNET_STATE_ENV)
-    return bool(state) and (Path(state) / TAILNET_STATE_FILE).is_file()
+NO_DEVICE_REGISTERED: Final = (
+    "the live view is unavailable because no device is registered for it; "
+    "the person must run live-web setup at a terminal"
+)
 
 
 class SetupOperation(StrEnum):

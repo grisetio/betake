@@ -1439,6 +1439,16 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
     ),
     _maintenance(
+        ("view", "status"),
+        "view.status",
+        "Show whether the live view can open: the mode, the tailnet node's state "
+        "and key expiry, whether a device is registered, and why the view is "
+        "unavailable.",
+        OBS,
+        plain_result=PlainResult.FIELD,
+        plain_result_field="report",
+    ),
+    _maintenance(
         ("security", "status"),
         "security.status",
         "Show the patched Firefox version, the newest Firefox release on its "

@@ -16,13 +16,14 @@ import (
 var fixture []byte
 
 const (
-	FixtureWidth   = 128
-	FixtureHeight  = 96
-	FixtureProfile = "42c01f"
-	FixtureUnits   = 12
-	FixtureKeyGap  = 6
-	frameMicros    = 1_000_000 / 30
-	audType        = 9
+	FixtureWidth      = 128
+	FixtureHeight     = 96
+	FixtureProfile    = "42c01f"
+	FixtureUnits      = 12
+	FixtureKeyGap     = 6
+	FixturePixelRatio = 2
+	frameMicros       = 1_000_000 / 30
+	audType           = 9
 )
 
 type Unit struct {
@@ -56,6 +57,7 @@ func Units(stream int64) []Unit {
 			Type: "frame", Stream: stream, Codec: media.CodecH264, Composite: int64(i + 1),
 			TimestampUS: int64(i) * frameMicros, Key: key, Width: FixtureWidth, Height: FixtureHeight,
 			Profile: FixtureProfile, Source: media.Rect{Width: FixtureWidth * 2, Height: FixtureHeight * 2},
+			PixelRatio: FixturePixelRatio,
 		})
 		units[i] = Unit{Header: header, Payload: payload.Bytes(), Key: key}
 	}
@@ -73,6 +75,8 @@ func Still(stream, composite int64, rect media.Rect, seed byte) (json.RawMessage
 	if err := png.Encode(&encoded, picture); err != nil {
 		panic(fmt.Sprint("encode still: ", err))
 	}
-	header, _ := json.Marshal(media.Still{Type: "still", Stream: stream, Codec: media.CodecPNG, Composite: composite, Rect: rect})
+	header, _ := json.Marshal(media.Still{
+		Type: "still", Stream: stream, Codec: media.CodecPNG, Composite: composite, PixelRatio: FixturePixelRatio, Rect: rect,
+	})
 	return header, encoded.Bytes()
 }

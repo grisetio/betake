@@ -29,23 +29,25 @@ func (r Rect) valid() bool {
 }
 
 type Unit struct {
-	Type        string `json:"type"`
-	Stream      int64  `json:"stream"`
-	Codec       string `json:"codec"`
-	Composite   int64  `json:"composite"`
-	TimestampUS int64  `json:"timestamp_us"`
-	Key         bool   `json:"key"`
-	Width       int    `json:"width"`
-	Height      int    `json:"height"`
-	Profile     string `json:"profile"`
-	Source      Rect   `json:"source"`
+	Type        string  `json:"type"`
+	Stream      int64   `json:"stream"`
+	Codec       string  `json:"codec"`
+	Composite   int64   `json:"composite"`
+	TimestampUS int64   `json:"timestamp_us"`
+	Key         bool    `json:"key"`
+	Width       int     `json:"width"`
+	Height      int     `json:"height"`
+	Profile     string  `json:"profile"`
+	Source      Rect    `json:"source"`
+	PixelRatio  float64 `json:"device_pixel_ratio"`
 }
 
 type Still struct {
-	Type      string `json:"type"`
-	Stream    int64  `json:"stream"`
-	Codec     string `json:"codec"`
-	Composite int64  `json:"composite"`
+	Type       string  `json:"type"`
+	Stream     int64   `json:"stream"`
+	Codec      string  `json:"codec"`
+	Composite  int64   `json:"composite"`
+	PixelRatio float64 `json:"device_pixel_ratio"`
 	Rect
 }
 
@@ -73,7 +75,8 @@ func ParseUnit(header json.RawMessage, payload []byte) (Unit, error) {
 		return Unit{}, fmt.Errorf("not an H.264 unit: type %q codec %q", unit.Type, unit.Codec)
 	}
 	if unit.Composite < 1 || unit.TimestampUS < 0 || unit.Width <= 0 || unit.Height <= 0 ||
-		unit.Width%2 != 0 || unit.Height%2 != 0 || len(unit.Profile) != 6 || !unit.Source.valid() {
+		unit.Width%2 != 0 || unit.Height%2 != 0 || len(unit.Profile) != 6 || !unit.Source.valid() ||
+		!validRatio(unit.PixelRatio) {
 		return Unit{}, errors.New("the H.264 unit header is out of range")
 	}
 	types, err := NALTypes(payload)
@@ -88,6 +91,10 @@ func ParseUnit(header json.RawMessage, payload []byte) (Unit, error) {
 		return Unit{}, ErrIDRNotKey
 	}
 	return unit, nil
+}
+
+func validRatio(ratio float64) bool {
+	return ratio > 0 && ratio <= 16
 }
 
 func keyOrder(types []byte) error {
@@ -105,7 +112,8 @@ func ParseStill(header json.RawMessage, payload []byte) (Still, error) {
 	if err := strict(header, &still); err != nil {
 		return Still{}, err
 	}
-	if still.Type != "still" || still.Codec != CodecPNG || still.Composite < 1 || !still.Rect.valid() {
+	if still.Type != "still" || still.Codec != CodecPNG || still.Composite < 1 || !still.Rect.valid() ||
+		!validRatio(still.PixelRatio) {
 		return Still{}, errors.New("the still header is out of range")
 	}
 	if !bytes.HasPrefix(payload, pngSignature) {

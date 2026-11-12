@@ -66,6 +66,7 @@ func TestParseUnitRefusals(t *testing.T) {
 		{"jpeg codec", edit(t, key.Header, func(f map[string]any) { f["codec"] = "jpeg" }), key.Payload, nil},
 		{"unknown field", edit(t, key.Header, func(f map[string]any) { f["extra"] = 1 }), key.Payload, nil},
 		{"odd width", edit(t, key.Header, func(f map[string]any) { f["width"] = 127 }), key.Payload, nil},
+		{"no pixel ratio", edit(t, key.Header, func(f map[string]any) { delete(f, "device_pixel_ratio") }), key.Payload, nil},
 		{"composite zero", edit(t, key.Header, func(f map[string]any) { f["composite"] = 0 }), key.Payload, nil},
 		{"key without IDR", edit(t, delta.Header, func(f map[string]any) { f["key"] = true }), delta.Payload, media.ErrKeyNotIDR},
 		{"IDR not key", edit(t, key.Header, func(f map[string]any) { f["key"] = false }), key.Payload, media.ErrIDRNotKey},

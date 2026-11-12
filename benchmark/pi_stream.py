@@ -28,6 +28,7 @@ class BashCall:
     exit_code: int | None
     output_chars: int
     bypass: str | None
+    output: str = field(default="", repr=False)
 
 
 @dataclass
@@ -75,7 +76,14 @@ class PiRun:
             "reported_model": self.reported_model,
             "thinking_level": self.thinking_level,
             "final_answer": self.final_answer,
-            "commands": [asdict(call) for call in self.calls],
+            "commands": [
+                {
+                    name: value
+                    for name, value in asdict(call).items()
+                    if name != "output"
+                }
+                for call in self.calls
+            ],
         }
 
 
@@ -119,7 +127,7 @@ def parse_events(lines: Iterable[str]) -> PiRun:
     run = PiRun()
     commands: dict[str, str] = {}
     order: list[str] = []
-    results: dict[str, tuple[int | None, int]] = {}
+    results: dict[str, tuple[int | None, str]] = {}
     for line in lines:
         text = line.strip()
         if not text:
@@ -140,10 +148,10 @@ def parse_events(lines: Iterable[str]) -> PiRun:
         elif kind == "agent_settled":
             run.aborted = bool(event.get("aborted"))
     for call_id in order:
-        exit_code, output_chars = results.get(call_id, (None, 0))
+        exit_code, output = results.get(call_id, (None, ""))
         command = commands[call_id]
         run.calls.append(
-            BashCall(command, exit_code, output_chars, classify_bypass(command))
+            BashCall(command, exit_code, len(output), classify_bypass(command), output)
         )
     return run
 
@@ -197,9 +205,9 @@ def _command_text(tool: object, arguments: dict[str, object]) -> str:
     return command if isinstance(command, str) else ""
 
 
-def _result_summary(event: dict[str, object]) -> tuple[int | None, int]:
+def _result_summary(event: dict[str, object]) -> tuple[int | None, str]:
     exit_code: int | None = None
-    output_chars = 0
+    output = ""
     result = event.get("result")
     if isinstance(result, dict):
         structured = result.get("structuredContent")
@@ -209,12 +217,12 @@ def _result_summary(event: dict[str, object]) -> tuple[int | None, int]:
                 exit_code = value
         content = result.get("content")
         if isinstance(content, list):
-            output_chars = sum(
-                len(block["text"])
+            output = "".join(
+                block["text"]
                 for block in content
                 if isinstance(block, dict) and isinstance(block.get("text"), str)
             )
-    return exit_code, output_chars
+    return exit_code, output
 
 
 def _count(value: object) -> int:

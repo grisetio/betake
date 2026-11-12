@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from benchmark.checks import (
     AnswerMentions,
     Check,
+    DownloadServed,
     FieldMatches,
     FieldsWithin,
     FormSubmitted,
@@ -609,7 +610,7 @@ HANDOFF_TASKS = (
                 re.escape(SEED_ORDER_REFERENCE),
                 whole(GATE_CODE),
             ),
-            PagesVisited((f"GET {SITE_PACK.archive_path}",)),
+            DownloadServed(SITE_PACK.archive_path),
         ),
         person=MailboxPerson(),
     ),

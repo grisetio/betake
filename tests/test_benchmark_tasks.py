@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 from dataclasses import dataclass
 from urllib.parse import urlencode
@@ -9,6 +10,7 @@ from benchmark.fixtures import LISTING_TOOLS_COUNT, FixtureSite
 from benchmark.mail_fixtures import (
     GATE_CODE,
     MAIL_PASSWORD,
+    MAIL_SESSION_COOKIE,
     ROTA_PARTNER,
     SEED_ORDER_REFERENCE,
     SITE_PACK,
@@ -392,7 +394,6 @@ class MailTaskTests(unittest.TestCase):
         f"The rota pairs you with {ROTA_PARTNER}, the seed order is "
         f"{SEED_ORDER_REFERENCE}, and the north gate code becomes {GATE_CODE}."
     )
-    ARCHIVE = (SITE_PACK.archive_path,)
 
     def test_runs_only_when_named_with_a_person_to_sign_in(self) -> None:
         default = {task.id for task in select_tasks(True, (), True)}
@@ -403,15 +404,30 @@ class MailTaskTests(unittest.TestCase):
         self.assertEqual(MailboxPerson(), task.person)
         self.assertNotIn(MAIL_PASSWORD, task.render_prompt("http://127.0.0.1:9"))
 
-    def test_every_attachment_and_the_zip_are_needed(self) -> None:
-        right = Scenario(self.ANSWER, "", self.ARCHIVE)
+    def judged(self, answer: str, *, ticketed: bool) -> bool:
+        site = FixtureSite()
+        signed_in = {"Cookie": f"{MAIL_SESSION_COOKIE}=signed-in"}
+        query = ""
+        if ticketed:
+            issued = site.handle("POST", SITE_PACK.ticket_path, headers=signed_in)
+            query = "?ticket=" + json.loads(issued.body)["ticket"]
+        site.handle("GET", SITE_PACK.archive_path + query, headers=signed_in)
+        (task,) = select_tasks(False, ("mail-attachments",))
+        submissions, requests = site.snapshot()
+        passed, _ = judge_all(
+            task.checks,
+            Evidence(
+                answer, submissions, requests, site.visit_log(), site.served_log()
+            ),
+        )
+        return passed
+
+    def test_every_attachment_and_the_ticketed_zip_are_needed(self) -> None:
         without_survey = self.ANSWER.replace(GATE_CODE, "4791")
 
-        self.assertTrue(judge("mail-attachments", self.ANSWER, right))
-        self.assertFalse(judge("mail-attachments", without_survey, right))
-        self.assertFalse(
-            judge("mail-attachments", self.ANSWER, Scenario(self.ANSWER, ""))
-        )
+        self.assertTrue(self.judged(self.ANSWER, ticketed=True))
+        self.assertFalse(self.judged(without_survey, ticketed=True))
+        self.assertFalse(self.judged(self.ANSWER, ticketed=False))
 
 
 class SelectTasksTests(unittest.TestCase):

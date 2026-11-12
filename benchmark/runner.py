@@ -233,7 +233,13 @@ def run_task(
     submissions, requests = server.site.snapshot()
     passed, failures = judge_all(
         task.checks,
-        Evidence(run.final_answer, submissions, requests, server.site.visit_log()),
+        Evidence(
+            run.final_answer,
+            submissions,
+            requests,
+            server.site.visit_log(),
+            server.site.served_log(),
+        ),
     )
     if timed_out:
         passed, failures = False, [*failures, "timed out"]

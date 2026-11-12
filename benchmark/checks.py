@@ -13,6 +13,7 @@ class Evidence:
     submissions: tuple[Submission, ...] = ()
     requests: tuple[str, ...] = ()
     visits: tuple[Visit, ...] = ()
+    served: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,16 @@ class PagesVisited:
         if missing:
             return Verdict(False, "never requested " + ", ".join(missing))
         return Verdict(True, "required pages were requested")
+
+
+@dataclass(frozen=True)
+class DownloadServed:
+    path: str
+
+    def judge(self, evidence: Evidence) -> Verdict:
+        if self.path not in evidence.served:
+            return Verdict(False, f"{self.path} was never served")
+        return Verdict(True, f"{self.path} was served")
 
 
 @dataclass(frozen=True)

@@ -91,9 +91,24 @@ type serving struct {
 }
 
 type countsLine struct {
-	At   float64      `json:"t"`
-	Down shape.Counts `json:"down"`
-	Up   shape.Counts `json:"up"`
+	At    float64        `json:"t"`
+	Down  shape.Counts   `json:"down"`
+	Up    shape.Counts   `json:"up"`
+	Media map[string]int `json:"media"`
+}
+
+func mediaKind(frame pipe.Frame) string {
+	var header struct {
+		Type  string `json:"type"`
+		Media struct {
+			Type string `json:"type"`
+		} `json:"media"`
+	}
+	json.Unmarshal(frame.Header, &header)
+	if header.Media.Type != "" {
+		return header.Type + ":" + header.Media.Type
+	}
+	return header.Type
 }
 
 func writeOwnerOnly(path string, data []byte) error {
@@ -162,7 +177,13 @@ func runServe(pipeFD int) error {
 	relay := shape.NewRelay(front, listener.Addr().String())
 	defer relay.Close()
 	secure := tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
-	views := view.New(view.Config{Host: host, Engine: engine, Broker: broker, Logf: logger.Printf})
+	messages, err := os.OpenFile(filepath.Join(control, "broker-messages.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer messages.Close()
+	traced := &tracedBroker{next: broker, into: json.NewEncoder(messages)}
+	views := view.New(view.Config{Host: host, Engine: engine, Broker: traced, Logf: logger.Printf})
 	viewer := loopbackPeer()
 	requests, err := os.OpenFile(filepath.Join(control, "requests.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -210,9 +231,10 @@ func runServe(pipeFD int) error {
 	encoder := json.NewEncoder(counts)
 	ticker := time.NewTicker(countsInterval)
 	defer ticker.Stop()
+	received := map[string]int{}
 	record := func() {
 		down, up := shaped.Counts()
-		encoder.Encode(countsLine{At: float64(time.Now().UnixMicro()) / 1000, Down: down, Up: up})
+		encoder.Encode(countsLine{At: float64(time.Now().UnixMicro()) / 1000, Down: down, Up: up, Media: received})
 	}
 	defer record()
 
@@ -237,11 +259,40 @@ func runServe(pipeFD int) error {
 			if !open {
 				return nil
 			}
+			received[mediaKind(frame)]++
 			if err := views.Handle(frame); err != nil {
 				broker.Send(view.Refused{Type: "refused", Detail: err.Error()})
 			}
 		}
 	}
+}
+
+type tracedBroker struct {
+	next view.Broker
+	mu   sync.Mutex
+	into *json.Encoder
+}
+
+type messageLine struct {
+	At   float64 `json:"t"`
+	Type string  `json:"type"`
+	Kind string  `json:"kind,omitempty"`
+}
+
+func (b *tracedBroker) Send(message any) error {
+	var shape struct {
+		Type    string `json:"type"`
+		Message struct {
+			Type string `json:"type"`
+		} `json:"message"`
+	}
+	if encoded, err := json.Marshal(message); err == nil {
+		json.Unmarshal(encoded, &shape)
+	}
+	b.mu.Lock()
+	b.into.Encode(messageLine{At: float64(time.Now().UnixMicro()) / 1000, Type: shape.Type, Kind: shape.Message.Type})
+	b.mu.Unlock()
+	return b.next.Send(message)
 }
 
 func loopbackPeer() *apitype.WhoIsResponse {

@@ -216,9 +216,11 @@ from .protocol.warning_codes import (
 from .read_refs import read_text
 from .reference import (
     bounded_output_recovery,
+    command_invocation,
     dismissed_holder_notice,
     modal_notice,
     no_matches_notice,
+    tab_invocation,
     unanswered_dialog_notice,
 )
 from .registry import (
@@ -286,7 +288,10 @@ _VALUE_REPORTING_OPERATIONS = frozenset({"page.type", "page.fill"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
-_HANDED_BACK_TAB_DETAIL = "the tab changed during its handoff; re-observe before acting"
+_HANDED_BACK_TAB_DETAIL = (
+    f"the tab changed during its handoff; run {command_invocation('page.read')} "
+    "on it first, or act on a ref from that tab's latest read, find, or look"
+)
 _PAGE_CHANGED_DURING_OBSERVATION_DETAIL = (
     "the page changed while it was observed; re-observe before acting"
 )
@@ -493,6 +498,7 @@ class _RequestProgress:
     session_turn: _SessionTurn | None = None
     browser_generation: int | None = None
     dialogs_dismissed: tuple[Mapping[str, object], ...] = ()
+    page_seen: WorkspaceTabKey | None = None
 
 
 @dataclass
@@ -3540,13 +3546,6 @@ class Broker:
                 if operation_error is None:
                     try:
                         self._observations.publish(prepared_observation)
-                        if isinstance(prepared_observation, PreparedSnapshot):
-                            self._handed_back_tabs.discard(
-                                WorkspaceTabKey(
-                                    prepared_observation.workspace_id,
-                                    prepared_observation.tab_id,
-                                )
-                            )
                     except ObservationEngineError as error:
                         operation_error = self._protocol_error_for_observation(error)
                         debug_frame_ready = False
@@ -3588,6 +3587,8 @@ class Broker:
                             journal_finished = True
         if not journal_finished:
             self._finish_request_journal(journal_request, terminal.terminal)
+        if progress.page_seen is not None and terminal.terminal.succeeded:
+            self._handed_back_tabs.discard(progress.page_seen)
         if browser_unhealthy:
             self._mark_browser_unhealthy(
                 event_context,
@@ -3770,11 +3771,13 @@ class Broker:
             await self._driver.get_title(key.tab_id),
         )
         await self._tabs.record_navigation(key.workspace_id, returned)
+        current = self._tabs.current_tab_id(key.workspace_id) == key.tab_id
         return {
             "tab_id": key.tab_id,
             "outcome": outcome.value,
             "url": returned.url,
             "title": returned.title,
+            "recovery": [tab_invocation("page.read", None if current else key.tab_id)],
         }
 
     def _return_handed_over_tab(self, key: WorkspaceTabKey) -> None:
@@ -3793,6 +3796,16 @@ class Broker:
                 self._event_context_for_scope(base, workspace_id=workspace_id), phase
             )
         )
+
+    @staticmethod
+    def _note_page_seen(
+        progress: _RequestProgress | None,
+        command: Command,
+        arguments: Mapping[str, object],
+        key: WorkspaceTabKey,
+    ) -> None:
+        if progress is not None and command.lifts_handoff_block(arguments):
+            progress.page_seen = key
 
     def _require_observation_after_handoff(self, key: WorkspaceTabKey) -> None:
         if key in self._handed_back_tabs:
@@ -4278,19 +4291,15 @@ class Broker:
         drive: Callable[[object | None], Awaitable[None]],
         visible_input: _VisibleInputState,
     ) -> Mapping[str, object]:
-        async def drive_after_gate(target: object | None) -> None:
-            self._require_observation_after_handoff(action_target.key)
-            await drive(target)
-
         try:
             if public_ref is None:
-                await drive_after_gate(None)
+                await drive(None)
             else:
                 await self._run_scoped_ref(
                     action_target.key.workspace_id,
                     action_target.key.tab_id,
                     public_ref,
-                    drive_after_gate,
+                    drive,
                     replace_stale_before=visible_input,
                 )
         except (ProtocolError, DeadlineExpired):
@@ -5010,11 +5019,11 @@ class Broker:
                 arguments.get("tab_id"),
                 _TAB_LOAD_BY_OPERATION.get(operation, TabLoad.RESTORED),
             )
-            if (
-                command.input_lane is not InputLane.REQUIRED
-                and operation != "tab.handoff"
-            ):
+            if command.blocked_after_handoff(arguments):
                 self._require_observation_after_handoff(workspace_action_target.key)
+            self._note_page_seen(
+                progress, command, arguments, workspace_action_target.key
+            )
         if operation == "diagnostics.capture.start":
             selected = cast("str", arguments["operation"])
             duration = cast("int", arguments["duration_ms"])
@@ -5122,6 +5131,9 @@ class Broker:
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
             )
+            self._note_page_seen(
+                progress, command, arguments, WorkspaceTabKey(workspace_id, tab.tab_id)
+            )
             modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
             if public_ref is None:
@@ -5183,6 +5195,9 @@ class Broker:
         if operation == "page.look":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
+            )
+            self._note_page_seen(
+                progress, command, arguments, WorkspaceTabKey(workspace_id, tab.tab_id)
             )
             modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
@@ -5361,6 +5376,9 @@ class Broker:
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
+            )
+            self._note_page_seen(
+                progress, command, arguments, WorkspaceTabKey(workspace_id, tab.tab_id)
             )
             interactive_only = arguments.get("interactive") is True
             full = arguments.get("full") is True

@@ -158,8 +158,12 @@ func TestUnitsArriveUnchanged(t *testing.T) {
 
 func TestLostPacketsAreRetransmitted(t *testing.T) {
 	var dropped atomic.Int32
+	var first atomic.Int32
+	first.Store(-1)
 	m := connect(t, rtctest.Lossy(listen(t), func(sequence uint16) bool {
-		return sequence%7 == 3 && dropped.Add(1) <= 4
+		first.CompareAndSwap(-1, int32(sequence))
+		offset := sequence - uint16(first.Load())
+		return offset%5 == 2 && dropped.Add(1) <= 4
 	}), rtctest.Options{}, defaultCaps())
 	units := mediatest.Units(1)
 	m.send(t, units)

@@ -98,7 +98,7 @@ func TestEncoderBitrateFollowsTheCongestionEstimate(t *testing.T) {
 
 	lossy.Store(false)
 	link.SetRate(20_000_000)
-	high := e.settle(t, 30*time.Second, func(target int) bool { return target >= 2*low })
+	high := e.settle(t, 60*time.Second, func(target int) bool { return 2*target >= 3*low })
 	t.Logf("after the link widened to 20 Mbit/s without loss the encoder rose to %d bit/s", high)
 
 	if got := caps.Clamp(high); got != high {

@@ -101,6 +101,12 @@ func main() {
 		pipeFD := flags.Int("pipe-fd", defaultPipeFD, "inherited descriptor carrying the broker's framed messages")
 		flags.Parse(os.Args[2:])
 		err = runServe(*state, *hostname, uint16(*udpPort), *pipeFD)
+	case "setup":
+		if err := runSetup(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "live-web-tailnet setup:", err)
+			os.Exit(1)
+		}
+		return
 	default:
 		usage()
 	}
@@ -112,6 +118,7 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: live-web-tailnet reach -state DIR [-hostname NAME] [-udp-port PORT]")
 	fmt.Fprintln(os.Stderr, "       live-web-tailnet serve -state DIR [-hostname NAME] [-udp-port PORT] [-pipe-fd FD]")
+	fmt.Fprintln(os.Stderr, "       live-web-tailnet setup -state DIR")
 	os.Exit(2)
 }
 

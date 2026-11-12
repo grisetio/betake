@@ -10,13 +10,7 @@ const keys = document.getElementById("keys");
 const statusLine = document.getElementById("status");
 const doneButton = document.getElementById("done");
 const cancelButton = document.getElementById("cancel");
-const buttonNames = ["left", "middle", "right"];
-const wheelLinePixels = 16;
 const placeholderAddresses = new Set(["0.0.0.0", "::", "[::]"]);
-const heldKeys = new Set();
-const heldButtons = new Set();
-let namedKeys = new Set();
-let pathPoints = 1;
 let connectMs = 10000;
 let restartMs = 2000;
 let open = false;
@@ -109,6 +103,7 @@ function useFrames() {
   video.hidden = true;
   stillCanvas.hidden = true;
   framesCanvas.hidden = false;
+  input.refit();
   ready();
   return true;
 }
@@ -194,7 +189,10 @@ function control(message) {
     }
     if (current === null) {
       current = message;
+      input.refit();
     }
+  } else if (message.type === "control" && message.message && message.message.type === "field") {
+    input.report(message.message);
   } else if (message.type === "ended") {
     end(message.outcome);
   } else if (message.type === "replaced") {
@@ -255,6 +253,7 @@ function onVideoFrame(now, metadata) {
   shownRtp = metadata.rtpTimestamp;
   if (shownRtp !== undefined) {
     current = geometryFor(shownRtp);
+    input.refit();
     if (drawnStillRtp !== null && drawnStillRtp !== shownRtp) {
       stillDrawing.clearRect(0, 0, stillCanvas.width, stillCanvas.height);
       drawnStillRtp = null;
@@ -316,6 +315,7 @@ async function paintJpeg() {
     }
     jpegWidth = frame.width;
     jpegHeight = frame.height;
+    input.refit();
     framesDrawing.drawImage(bitmap, 0, 0, frame.width, frame.height);
     bitmap.close();
   }
@@ -343,8 +343,7 @@ socket.addEventListener("message", (event) => {
     document.getElementById("site").textContent = message.site;
     document.getElementById("reason").textContent = message.reason;
     document.title = `betake: ${message.site}`;
-    namedKeys = new Set(message.named_keys);
-    pathPoints = message.path_points;
+    input.configure(message);
     connectMs = message.connect_ms;
     restartMs = message.restart_ms;
     if (message.frames) {
@@ -379,18 +378,8 @@ function shownSize() {
   return current.frame;
 }
 
-function pagePoint(event) {
-  const size = shownSize();
-  if (size.width === 0 || size.height === 0) {
-    return null;
-  }
-  const box = surface.getBoundingClientRect();
-  const scale = Math.min(box.width / size.width, box.height / size.height);
-  const left = box.left + (box.width - size.width * scale) / 2;
-  const top = box.top + (box.height - size.height * scale) / 2;
-  const x = Math.min(Math.max((event.clientX - left) / scale, 0), size.width);
-  const y = Math.min(Math.max((event.clientY - top) / scale, 0), size.height);
-  if (mode === "websocket") {
+function toPage(x, y) {
+  if (mode === "websocket" || current === null) {
     return { x, y };
   }
   const { source, frame, device_pixel_ratio: ratio } = current;
@@ -400,132 +389,31 @@ function pagePoint(event) {
   };
 }
 
-function pageHeight() {
+function toFrame(x, y) {
   if (mode === "websocket" || current === null) {
-    return jpegHeight;
+    return { x, y };
   }
-  return current.source.height / current.device_pixel_ratio;
+  const { source, frame, device_pixel_ratio: ratio } = current;
+  return {
+    x: ((x * ratio - source.x) * frame.width) / source.width,
+    y: ((y * ratio - source.y) * frame.height) / source.height,
+  };
 }
 
-surface.addEventListener("pointermove", (event) => {
-  if (event.pointerType === "touch") {
-    return;
-  }
-  const samples = event.getCoalescedEvents();
-  const points = [];
-  for (const sample of samples.length ? samples : [event]) {
-    const point = pagePoint(sample);
-    if (point !== null) {
-      points.push({ ...point, t: sample.timeStamp });
-    }
-  }
-  for (let start = 0; start < points.length; start += pathPoints) {
-    send({ type: "moves", points: points.slice(start, start + pathPoints) });
-  }
-});
-
-function press(kind, event) {
-  const point = pagePoint(event);
-  const button = buttonNames[event.button];
-  if (point === null || button === undefined) {
-    return;
-  }
-  if (kind === "down") {
-    heldButtons.add(button);
-  } else if (!heldButtons.delete(button)) {
-    return;
-  }
-  event.preventDefault();
-  send({
-    type: kind,
-    ...point,
-    button,
-    clicks: Math.min(Math.max(event.detail, 1), 3),
-  });
-}
-
-surface.addEventListener("mousedown", (event) => {
-  keys.focus({ preventScroll: true });
-  press("down", event);
-});
-window.addEventListener("mouseup", (event) => press("up", event));
-surface.addEventListener("contextmenu", (event) => event.preventDefault());
-surface.addEventListener(
-  "wheel",
-  (event) => {
-    const point = pagePoint(event);
-    if (point === null) {
-      return;
-    }
-    event.preventDefault();
-    const unit =
-      event.deltaMode === 1
-        ? wheelLinePixels
-        : event.deltaMode === 2
-          ? pageHeight()
-          : 1;
-    send({ type: "wheel", ...point, dx: event.deltaX * unit, dy: event.deltaY * unit });
+const input = handoffInput({
+  surface,
+  stage: document.getElementById("stage"),
+  keys,
+  controls: {
+    keyboard: document.getElementById("keyboard"),
+    right: document.getElementById("right"),
+    fit: document.getElementById("fit"),
+    dismiss: document.getElementById("dismiss"),
   },
-  { passive: false },
-);
-
-function forwardable(key) {
-  return namedKeys.has(key) || (key.length === 1 && key >= " " && key <= "~");
-}
-
-function typedText(text) {
-  return text.replace(/[\u0000-\u001f\u007f]+/g, " ");
-}
-
-keys.addEventListener("keydown", (event) => {
-  if (event.isComposing || event.key === "Process" || event.key === "Dead") {
-    return;
-  }
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
-    return;
-  }
-  event.preventDefault();
-  if (forwardable(event.key)) {
-    heldKeys.add(event.key);
-    send({ type: "keydown", key: event.key });
-  } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
-    send({ type: "text", text: event.key });
-  }
-});
-
-keys.addEventListener("keyup", (event) => {
-  if (heldKeys.delete(event.key)) {
-    event.preventDefault();
-    send({ type: "keyup", key: event.key });
-  }
-});
-
-keys.addEventListener("compositionend", (event) => {
-  if (event.data) {
-    send({ type: "text", text: typedText(event.data) });
-  }
-  keys.value = "";
-});
-
-keys.addEventListener("paste", (event) => {
-  event.preventDefault();
-  const text = typedText(event.clipboardData.getData("text/plain")).trim();
-  if (text) {
-    send({ type: "text", text });
-  }
-});
-
-keys.addEventListener("input", (event) => {
-  if (!event.isComposing) {
-    keys.value = "";
-  }
-});
-
-window.addEventListener("blur", () => {
-  for (const key of heldKeys) {
-    send({ type: "keyup", key });
-  }
-  heldKeys.clear();
+  send,
+  shown: shownSize,
+  toPage,
+  toFrame,
 });
 
 doneButton.addEventListener("click", () => send({ type: "done" }));

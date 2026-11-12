@@ -42,7 +42,7 @@ from .registry import POINTER_COORDINATE_LIMIT
 LOOPBACK_HOST: Final = "127.0.0.1"
 TOKEN_BYTES: Final = 32
 HANDOFF_PATH: Final = re.compile(
-    r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|viewer\.css|ws)"
+    r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|input\.js|viewer\.css|ws)"
 )
 NAMED_KEYS: Final[frozenset[str]] = frozenset(
     {
@@ -90,6 +90,7 @@ _CLOSE_REPLACED: Final = 4002
 _VIEWER_ASSETS: Final[dict[str, tuple[str, str]]] = {
     "": ("handoff_viewer.html", "text/html; charset=utf-8"),
     "viewer.js": ("handoff_viewer.js", "text/javascript; charset=utf-8"),
+    "input.js": ("handoff_input.js", "text/javascript; charset=utf-8"),
     "viewer.css": ("handoff_viewer.css", "text/css; charset=utf-8"),
 }
 _REASONS: Final[dict[int, str]] = {

@@ -162,7 +162,8 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertIn("script-src 'self'", policy)
         self.assertIn(f"connect-src ws://{authority_of(url)}", policy)
         self.assertIn("frame-ancestors 'none'", policy)
-        for asset in ("viewer.js", "viewer.css"):
+        self.assertIn(b'src="input.js"', page.body)
+        for asset in ("viewer.js", "input.js", "viewer.css"):
             self.assertEqual(200, http_request(url + asset).status)
         token = url.split("/")[-2]
         for wrong in (

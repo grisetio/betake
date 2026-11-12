@@ -162,6 +162,7 @@ func TestTheLinkOpensTheViewForACheckedPeerWithNoSecondFactor(t *testing.T) {
 		{path: "/h/" + handoffID, code: 404},
 		{path: "/h/" + handoffID + "/", code: 200, kind: "text/html; charset=utf-8"},
 		{path: "/h/" + handoffID + "/view.js", code: 200, kind: "text/javascript; charset=utf-8"},
+		{path: "/h/" + handoffID + "/input.js", code: 200, kind: "text/javascript; charset=utf-8"},
 		{path: "/h/" + handoffID + "/view.css", code: 200, kind: "text/css; charset=utf-8"},
 		{path: "/h/" + handoffID + "/offer", code: 404},
 		{path: "/h/" + handoffID + "/release", code: 404},
@@ -189,7 +190,7 @@ func TestTheLinkOpensTheViewForACheckedPeerWithNoSecondFactor(t *testing.T) {
 		}
 	}
 	page := f.request(http.MethodGet, "/h/"+handoffID+"/", nil).Body.String()
-	if !strings.Contains(page, `src="view.js"`) || strings.Contains(page, "devices") || strings.Contains(page, "release") {
+	if !strings.Contains(page, `src="view.js"`) || !strings.Contains(page, `src="input.js"`) || strings.Contains(page, "devices") || strings.Contains(page, "release") {
 		t.Fatalf("view page = %s", page)
 	}
 	client := watchedWebRTC(t, f)

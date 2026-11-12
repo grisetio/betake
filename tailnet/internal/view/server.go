@@ -37,10 +37,11 @@ var handoffPath = regexp.MustCompile(`^/h/([A-Za-z0-9_-]{1,128})/(.*)$`)
 var assets = map[string]struct{ file, kind string }{
 	"":         {"page/view.html", "text/html; charset=utf-8"},
 	"view.js":  {"page/view.js", "text/javascript; charset=utf-8"},
+	"input.js": {"page/input.js", "text/javascript; charset=utf-8"},
 	"view.css": {"page/view.css", "text/css; charset=utf-8"},
 }
 
-var reserved = map[string]bool{"": true, "view.js": true, "view.css": true, "ws": true, "offer": true}
+var reserved = map[string]bool{"": true, "view.js": true, "input.js": true, "view.css": true, "ws": true, "offer": true}
 
 type Broker interface {
 	Send(message any) error

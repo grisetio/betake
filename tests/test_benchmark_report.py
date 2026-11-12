@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 from benchmark.cli import write_generated_skill
-from benchmark.report import markdown_table, render_summary
+from benchmark.friction import Friction
+from benchmark.report import friction_table, markdown_table, render_summary
 from benchmark.runner import pi_command, skill_revision
 from betake.skill import render_skill
 
@@ -72,6 +73,35 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Model: provider/model", summary)
         self.assertIn("/skills/betake (abc123)", summary)
         self.assertIn("| Task | Success |", summary)
+
+
+class FrictionTableTests(unittest.TestCase):
+    def test_friction_shows_beside_the_broker_count_of_each_refusal(self) -> None:
+        measured = {
+            **RESULTS[0],
+            "friction": Friction(
+                betake_calls=40,
+                refused_browser_state_changed=2,
+                refused_stale_ref=1,
+                stderr_discarded=3,
+                output_cut=4,
+                sleeps_between=5,
+                download_listings_between=6,
+                point_clicks=7,
+                snapshots=8,
+            ).to_json(),
+            "trace": {"error_codes": {"browser_state_changed": 6, "stale_ref": 1}},
+        }
+
+        lines = friction_table([measured, RESULTS[1]]).splitlines()
+
+        self.assertEqual(3, len(lines))
+        self.assertEqual(
+            "| alpha | yes | 40 | 2/6 | 1/1 | 3 | 4 | 5 | 6 | 7 | 8 | 12.3 |", lines[2]
+        )
+
+    def test_a_document_without_friction_has_no_friction_table(self) -> None:
+        self.assertEqual("", friction_table(RESULTS))
 
 
 class PiCommandTests(unittest.TestCase):

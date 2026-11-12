@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from collections.abc import Mapping
 
+from betake.driver import LOADING_KEY
 from betake.journal import (
     Answer,
     CountBucket,
@@ -136,6 +137,12 @@ class UsageTrackerTests(unittest.TestCase):
         )
         quiet, _ = self.finish(step("page.click", result={"no_effect": True}))
         self.assertEqual(frozenset({ResultFlag.NO_EFFECT}), quiet.flags)
+        caught, counts = self.finish(
+            step("page.click", result={LOADING_KEY: {"url": "https://slow.example/"}})
+        )
+        self.assertEqual(frozenset({ResultFlag.LOADING}), caught.flags)
+        self.assertEqual([("page.click", "loading")], of(counts, UsageTable.FLAGS))
+        self.assertNotIn("slow.example", repr(caught))
 
     def test_hint_followed_is_decided_by_the_next_command_on_the_tab(self) -> None:
         hinted = hinted_operations(BLOCKED, "page.click")

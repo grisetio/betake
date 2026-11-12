@@ -362,13 +362,7 @@ class ResultFlag(StrEnum):
     NO_EFFECT = "no_effect"
     DOWNLOADS = "downloads"
     LATE_DOWNLOAD = "late_download"
-
-
-RESULT_FLAG_KEYS: Final[Mapping[str, ResultFlag]] = {
-    "no_effect": ResultFlag.NO_EFFECT,
-    "downloads": ResultFlag.DOWNLOADS,
-    "late_downloads": ResultFlag.LATE_DOWNLOAD,
-}
+    LOADING = "loading"
 
 
 class GapBucket(StrEnum):
@@ -532,7 +526,8 @@ USAGE_FIELDS: Final[tuple[UsageField, ...]] = (
     ),
     UsageField(
         "result_flags",
-        "Regression signal for #461's late downloads and no-effect actions",
+        "Regression signal for #461's late downloads and no-effect actions, "
+        "and how often an action is caught by a slow page",
         Export.EXPORTABLE,
     ),
     UsageField(
@@ -744,7 +739,8 @@ USAGE_TABLES: Final[Mapping[UsageTable, RollupTable]] = {
         ),
         RollupTable(
             UsageTable.FLAGS,
-            "Regression signal for #461's late downloads and no-effect actions",
+            "Regression signal for #461's late downloads and no-effect actions, "
+            "and how often an action is caught by a slow page",
             Export.EXPORTABLE,
             (_OPERATION, RollupColumn("flag", ValueKind.RESULT_FLAG)),
             "commands",

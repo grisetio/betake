@@ -567,7 +567,9 @@ class LocalViewTests(unittest.TestCase):
         return next(iter(self.broker._handoffs.values()))
 
     def view_link(self, handoff: Handoff) -> str:
-        entry = self.broker._handoff_server.entry(handoff)
+        local_view = self.broker._local_view
+        assert local_view is not None
+        entry = local_view.entry(handoff)
         assert entry.link is not None, entry
         return entry.link
 
@@ -685,7 +687,9 @@ class LocalViewTests(unittest.TestCase):
 
     def test_the_entry_names_no_link_without_a_registered_device(self) -> None:
         handoff = self.begin_handoff()
-        entry = self.broker._handoff_server.entry(handoff)
+        local_view = self.broker._local_view
+        assert local_view is not None
+        entry = local_view.entry(handoff)
         self.assertIsNone(entry.link)
         self.assertEqual(NO_DEVICE_REGISTERED, entry.unavailable)
 
@@ -752,6 +756,48 @@ class LocalViewTests(unittest.TestCase):
         self.assertEqual(404, http_request(link).status)
         status, _, _ = self.post(f"{link}/options", {})
         self.assertEqual(404, status)
+
+
+class ElsewhereView:
+    def viewing(self, handoff: Handoff) -> bool:
+        return False
+
+    async def admit(self, handoff: Handoff) -> str:
+        raise AssertionError(handoff)
+
+    async def revoke(self, handoff: Handoff) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
+
+
+class ElsewhereViewSetupTests(unittest.TestCase):
+    def test_local_registration_is_refused_while_another_view_serves(self) -> None:
+        with ExitStack() as stack:
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+            gate = LocalGate(PasskeyStore(root / "view"), time.monotonic)
+            broker = Broker(
+                root / "broker.sock",
+                driver=FakeDriver(),
+                journal_factory=lambda: SQLiteJournal.open(root / "journal"),
+                handoff_notifier=RecordingNotifier(),
+                handoff_view=ElsewhereView(),
+                view_passkeys=gate,
+            )
+            stack.enter_context(RunningBroker(broker))
+            with open_command_request(
+                broker.socket_path,
+                session=None,
+                request_id="open",
+                operation=SetupOperation.OPEN.value,
+                arguments={"verifier": "verifier"},
+            ) as connection:
+                receive_message(connection)
+                answer = receive_message(connection)
+        error = cast("dict[str, object]", answer["error"])
+        self.assertEqual("unsupported_operation", error["code"], answer)
+        self.assertEqual({"state": "expired"}, gate.registration_status("verifier"))
 
 
 def result_passkeys(answer: dict[str, object]) -> list[dict[str, str]]:

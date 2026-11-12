@@ -743,11 +743,14 @@ class Broker:
         self._probe_task: asyncio.Task[bool] | None = None
         self._handed_back_tabs: set[WorkspaceTabKey] = set()
         self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
-        self._handoff_server: HandoffView = (
-            HandoffServer(driver, view_passkeys)
-            if handoff_view is None
-            else handoff_view
-        )
+        self._local_view: HandoffServer | None = None
+        self._handoff_server: HandoffView
+        if handoff_view is None:
+            self._local_view = self._handoff_server = HandoffServer(
+                driver, view_passkeys
+            )
+        else:
+            self._handoff_server = handoff_view
         self._handoff_notifier = handoff_notifier
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
@@ -2831,9 +2834,10 @@ class Broker:
         arguments: Mapping[str, object],
     ) -> Mapping[str, object]:
         gate = self._view_passkeys
+        local_view = self._local_view
         if caller.workspace_id != DEFAULT_SESSION_ID:
             raise ProtocolError(UNSUPPORTED_OPERATION, _VIEW_SETUP_SESSION_DETAIL)
-        if gate is None:
+        if gate is None or local_view is None:
             raise ProtocolError(UNSUPPORTED_OPERATION, _VIEW_SETUP_ABSENT_DETAIL)
         expected = _VIEW_SETUP_ARGUMENTS[operation]
         if set(arguments) != expected or not all(
@@ -2848,7 +2852,7 @@ class Broker:
         try:
             match operation:
                 case SetupOperation.OPEN:
-                    origin, _ = await self._handoff_server.open_registration(
+                    origin, _ = await local_view.open_registration(
                         cast("str", arguments["verifier"])
                     )
                     return {"origin": origin, "expires_seconds": round(LINK_SECONDS)}

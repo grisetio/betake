@@ -77,7 +77,7 @@ from .driver import (
     SemanticDriver,
     VisibleInputMarker,
 )
-from .handoff import Handoff, HandoffOutcome, HandoffServer
+from .handoff import Handoff, HandoffOutcome, HandoffServer, HandoffView
 from .handoff_notice import HandoffNotice, HandoffNotifier
 from .journal import (
     MAX_QUERY_RECORDS,
@@ -613,6 +613,7 @@ class Broker:
         download_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
         handoff_notifier: HandoffNotifier | None = None,
+        handoff_view: HandoffView | None = None,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
         search_engines: Sequence[SearchEngine] = SEARCH_ENGINES,
@@ -726,7 +727,9 @@ class Broker:
         self._probe_task: asyncio.Task[bool] | None = None
         self._handed_back_tabs: set[WorkspaceTabKey] = set()
         self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
-        self._handoff_server = HandoffServer(driver)
+        self._handoff_server: HandoffView = (
+            HandoffServer(driver) if handoff_view is None else handoff_view
+        )
         self._handoff_notifier = handoff_notifier
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
@@ -3770,12 +3773,15 @@ class Broker:
             await self._driver.get_title(key.tab_id),
         )
         await self._tabs.record_navigation(key.workspace_id, returned)
-        return {
+        result: dict[str, object] = {
             "tab_id": key.tab_id,
             "outcome": outcome.value,
             "url": returned.url,
             "title": returned.title,
         }
+        if handoff.view_fallback is not None:
+            result["view_fallback"] = handoff.view_fallback
+        return result
 
     def _return_handed_over_tab(self, key: WorkspaceTabKey) -> None:
         self._observations.invalidate_tab(key.workspace_id, key.tab_id)

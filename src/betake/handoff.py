@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import resources
-from typing import Final, cast
+from typing import Final, Protocol, cast
 
 from .driver import (
     DriverFrame,
@@ -68,7 +68,7 @@ MAX_PATH_POINTS: Final = 128
 MAX_PATH_SPAN_MS: Final = 1000 / 30
 FAST_POINTER_GAP_MS: Final = 1000 / 1000
 _TIMESTAMP_LIMIT_MS: Final = 1e12
-_PENDING_INPUTS: Final = 256
+PENDING_INPUTS: Final = 256
 _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
@@ -117,6 +117,7 @@ class Handoff:
     site: str
     reason: str
     token: str = field(default_factory=_new_token, repr=False)
+    view_fallback: str | None = None
     ending: asyncio.Future[HandoffOutcome] = field(
         default_factory=_new_ending, repr=False
     )
@@ -124,6 +125,16 @@ class Handoff:
     def finish(self, outcome: HandoffOutcome) -> None:
         if not self.ending.done():
             self.ending.set_result(outcome)
+
+
+class HandoffView(Protocol):
+    def viewing(self, handoff: Handoff) -> bool: ...
+
+    async def admit(self, handoff: Handoff) -> str: ...
+
+    async def revoke(self, handoff: Handoff) -> None: ...
+
+    async def close(self) -> None: ...
 
 
 def _finite(value: object, limit: float) -> float | None:
@@ -293,6 +304,36 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
             return None
         return PointerPress(point, button, kind == "down", clicks)
     return None
+
+
+ViewerEvent = ForwardedInput | HandoffOutcome | None
+
+
+async def forward_viewer_input(
+    driver: SemanticDriver, handoff: Handoff, pending: asyncio.Queue[ViewerEvent]
+) -> None:
+    held: list[ViewerEvent] = []
+    while True:
+        event = held.pop() if held else await pending.get()
+        if event is None:
+            return
+        if isinstance(event, HandoffOutcome):
+            handoff.finish(event)
+            return
+        run: list[ForwardedInput] = [event]
+        while not pending.empty():
+            queued = pending.get_nowait()
+            if (
+                queued is None
+                or isinstance(queued, HandoffOutcome)
+                or not joins_run(run, queued)
+            ):
+                held.append(queued)
+                break
+            run.append(queued)
+        event = merged_run(run)
+        with contextlib.suppress(Exception):
+            await driver.forward_input(handoff.tab_id, event)
 
 
 @dataclass(frozen=True)
@@ -582,9 +623,7 @@ class HandoffServer:
                 if latest:
                     await socket.send_frame(latest.pop())
 
-        pending: asyncio.Queue[ForwardedInput | HandoffOutcome | None] = asyncio.Queue(
-            _PENDING_INPUTS
-        )
+        pending: asyncio.Queue[ViewerEvent] = asyncio.Queue(PENDING_INPUTS)
 
         async def read_input() -> None:
             with contextlib.suppress(OSError, EOFError):
@@ -595,30 +634,6 @@ class HandoffServer:
                     if isinstance(parsed, HandoffOutcome):
                         return
             await pending.put(None)
-
-        async def forward_input() -> None:
-            held: list[ForwardedInput | HandoffOutcome | None] = []
-            while True:
-                event = held.pop() if held else await pending.get()
-                if event is None:
-                    return
-                if isinstance(event, HandoffOutcome):
-                    handoff.finish(event)
-                    return
-                run: list[ForwardedInput] = [event]
-                while not pending.empty():
-                    queued = pending.get_nowait()
-                    if (
-                        queued is None
-                        or isinstance(queued, HandoffOutcome)
-                        or not joins_run(run, queued)
-                    ):
-                        held.append(queued)
-                        break
-                    run.append(queued)
-                event = merged_run(run)
-                with contextlib.suppress(Exception):
-                    await self._driver.forward_input(handoff.tab_id, event)
 
         await socket.send_text(
             {
@@ -632,7 +647,9 @@ class HandoffServer:
         async with self._driver.stream_tab(handoff.tab_id, on_frame):
             sender = asyncio.ensure_future(send_frames())
             reader = asyncio.ensure_future(read_input())
-            forwarder = asyncio.ensure_future(forward_input())
+            forwarder = asyncio.ensure_future(
+                forward_viewer_input(self._driver, handoff, pending)
+            )
             try:
                 await asyncio.wait(
                     {sender, forwarder, handoff.ending},

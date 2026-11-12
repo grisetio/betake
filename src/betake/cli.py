@@ -1354,6 +1354,9 @@ def _render_success(
             raise RuntimeError("broker returned an invalid handoff result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
+        fallback = response.result.get("view_fallback")
+        if isinstance(fallback, str):
+            out.write(f"view_fallback: {fallback}\n")
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)

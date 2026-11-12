@@ -28,6 +28,8 @@ FRICTION_COLUMNS = (
     "download listings between",
     "point clicks",
     "snapshots",
+    "betake wait",
+    "betake logs",
     "Time (s)",
 )
 
@@ -119,6 +121,8 @@ def friction_rows(results: Sequence[Mapping[str, object]]) -> list[list[str]]:
                 str(friction["download_listings_between"]),
                 str(friction["point_clicks"]),
                 str(friction["snapshots"]),
+                str(friction["waits"]),
+                str(friction["log_reads"]),
                 f"{float(str(result['wall_seconds'])):.1f}",
             ]
         )

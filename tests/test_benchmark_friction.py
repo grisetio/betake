@@ -182,6 +182,25 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(2, measured.snapshots)
         self.assertEqual(6, measured.betake_calls)
 
+    def test_counts_betake_wait_calls(self) -> None:
+        measured = friction(
+            ('betake wait --text "attachments.zip" --timeout 60s', "wait_timeout: x"),
+            ("betake wait 2>&1; sleep 3; betake read", ""),
+            ("echo betake wait", ""),
+        )
+
+        self.assertEqual(2, measured.waits)
+
+    def test_counts_betake_logs_calls(self) -> None:
+        measured = friction(
+            ("betake logs --since 2m | head -20", ""),
+            ("betake logs export --failed > out.jsonl", ""),
+            ("betake --json logs --full; betake read", ""),
+            ("grep logs notes.txt", ""),
+        )
+
+        self.assertEqual(3, measured.log_reads)
+
     def test_a_run_without_betake_has_no_friction(self) -> None:
         self.assertEqual(Friction(), friction(("ls", "")))
 

@@ -52,10 +52,11 @@ var (
 )
 
 type Config struct {
-	Store  *Store
-	RPID   string
-	Origin string
-	Now    func() time.Time
+	Store     *Store
+	RPID      string
+	Origin    string
+	Now       func() time.Time
+	AfterFunc func(time.Duration, func())
 }
 
 type installation struct{ record Record }
@@ -166,6 +167,9 @@ func New(cfg Config) (*Gate, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.AfterFunc == nil {
+		cfg.AfterFunc = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
+	}
 	web, err := webauthn.New(&webauthn.Config{
 		RPID:          cfg.RPID,
 		RPDisplayName: cfg.RPID,
@@ -265,6 +269,12 @@ func (g *Gate) sweep() {
 	}
 }
 
+func (g *Gate) expire() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.sweep()
+}
+
 func (g *Gate) dropRegistration(key [32]byte) {
 	reg := g.registrations[key]
 	if reg == nil {
@@ -333,6 +343,7 @@ func (g *Gate) OfferSetup() (Offer, error) {
 		state:     Waiting,
 		submitted: submitted,
 	}
+	g.cfg.AfterFunc(LinkLifetime, g.expire)
 	return Offer{Link: g.cfg.Origin + "/register/" + token, Expires: expires, Submitted: submitted}, nil
 }
 

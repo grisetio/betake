@@ -28,8 +28,14 @@ const (
 )
 
 type clock struct {
-	mu  sync.Mutex
-	now time.Time
+	mu     sync.Mutex
+	now    time.Time
+	timers []timer
+}
+
+type timer struct {
+	due time.Time
+	f   func()
 }
 
 func (c *clock) Now() time.Time {
@@ -38,10 +44,29 @@ func (c *clock) Now() time.Time {
 	return c.now
 }
 
+func (c *clock) AfterFunc(d time.Duration, f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.timers = append(c.timers, timer{due: c.now.Add(d), f: f})
+}
+
 func (c *clock) advance(d time.Duration) {
 	c.mu.Lock()
 	c.now = c.now.Add(d)
+	var due []func()
+	pending := c.timers[:0]
+	for _, t := range c.timers {
+		if c.now.Before(t.due) {
+			pending = append(pending, t)
+		} else {
+			due = append(due, t.f)
+		}
+	}
+	c.timers = pending
 	c.mu.Unlock()
+	for _, f := range due {
+		f()
+	}
 }
 
 type fixture struct {
@@ -62,7 +87,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	c := &clock{now: time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)}
-	gate, err := New(Config{Store: store, RPID: rpID, Origin: origin, Now: c.Now})
+	gate, err := New(Config{Store: store, RPID: rpID, Origin: origin, Now: c.Now, AfterFunc: c.AfterFunc})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,6 +312,26 @@ func TestRegistrationLinkExpiresAfterTenMinutes(t *testing.T) {
 	}
 	if _, open := <-offer.Submitted; open {
 		t.Fatal("an expired offer delivered a submission")
+	}
+}
+
+func TestAnUnopenedRegistrationLinkEndsSetupsWaitAtExpiry(t *testing.T) {
+	f := newFixture(t)
+	offer, _ := f.gate.OfferSetup()
+	f.clock.advance(LinkLifetime - time.Second)
+	select {
+	case <-offer.Submitted:
+		t.Fatal("the offer ended before its link expired")
+	default:
+	}
+	f.clock.advance(time.Second)
+	select {
+	case _, open := <-offer.Submitted:
+		if open {
+			t.Fatal("an expired offer delivered a submission")
+		}
+	default:
+		t.Fatal("an unopened link kept setup waiting past its expiry")
 	}
 }
 

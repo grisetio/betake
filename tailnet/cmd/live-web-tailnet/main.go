@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/term"
 	"tailscale.com/envknob"
+	"tailscale.com/feature/buildfeatures"
 	"tailscale.com/ipn"
 	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
@@ -42,6 +43,15 @@ const (
 	signInPoll      = 500 * time.Millisecond
 	signInTimeout   = time.Minute
 )
+
+var errListensOnTheHost = errors.New("this helper was built with Tailscale's peerAPI server or port mapper, which hold sockets on the host's interfaces; build it with -tags ts_omit_peerapiserver,ts_omit_portmapper")
+
+func requireQuietBuild() error {
+	if buildfeatures.HasPeerAPIServer || buildfeatures.HasPortMapper {
+		return errListensOnTheHost
+	}
+	return nil
+}
 
 var errNeedsSignIn = errors.New("this node needs sign-in: run reach from your own terminal, where the sign-in link is shown only to you")
 
@@ -84,6 +94,9 @@ func awaitSignedIn(ctx context.Context, node *tsnet.Server) error {
 func main() {
 	if len(os.Args) < 2 {
 		usage()
+	}
+	if err := requireQuietBuild(); err != nil {
+		log.Fatal(err)
 	}
 	var err error
 	switch os.Args[1] {

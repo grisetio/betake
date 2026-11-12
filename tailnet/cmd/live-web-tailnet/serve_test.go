@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -30,6 +31,7 @@ import (
 	"live-web/tailnet/internal/serve"
 	"live-web/tailnet/internal/serve/servetest"
 	"live-web/tailnet/internal/statedir"
+	"live-web/tailnet/internal/view"
 )
 
 const (
@@ -191,6 +193,103 @@ func TestServeStopsServingWhenTheNodeIsTagged(t *testing.T) {
 	control.UpdateNode(tagged)
 	s.await(t, "node", func(message map[string]any) bool { return message["tagged"] == true })
 	s.exited(t)
+}
+
+type hostSocket struct {
+	protocol string
+	name     string
+	listen   bool
+}
+
+func hostSockets(t *testing.T) map[string]hostSocket {
+	t.Helper()
+	lsof, err := exec.LookPath("lsof")
+	if err != nil {
+		lsof = "/usr/sbin/lsof"
+	}
+	out, err := exec.Command(lsof, "-n", "-P", "-a", "-p", strconv.Itoa(os.Getpid()), "-i", "-F", "fPnT").Output()
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && len(out) == 0) {
+		t.Fatalf("lsof: %v", err)
+	}
+	sockets := map[string]hostSocket{}
+	var fd string
+	var current hostSocket
+	flush := func() {
+		if fd != "" && current.name != "" {
+			sockets[fd+" "+current.protocol+" "+current.name] = current
+		}
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case 'f':
+			flush()
+			fd, current = line[1:], hostSocket{}
+		case 'P':
+			current.protocol = line[1:]
+		case 'n':
+			current.name = line[1:]
+		case 'T':
+			if line[1:] == "ST=LISTEN" {
+				current.listen = true
+			}
+		}
+	}
+	flush()
+	return sockets
+}
+
+func freeUDPPort(t *testing.T) uint16 {
+	t.Helper()
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	return uint16(conn.LocalAddr().(*net.UDPAddr).Port)
+}
+
+func TestServingHoldsNoSocketOnAHostInterfaceBesidesWireGuard(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a tsnet node")
+	}
+	control := servetest.StartControl(t, nil)
+	wireGuard := freeUDPPort(t)
+	before := hostSockets(t)
+	s := startServing(t, control, wireGuard, true)
+	s.await(t, "ready", nil)
+	if err := s.broker.Send(view.Open{
+		Type: "open", Handoff: "h_sockets", Site: "bank.example", Reason: "Sign in",
+		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.await(t, "opened", nil)
+	added := 0
+	for key, socket := range hostSockets(t) {
+		if _, existed := before[key]; existed {
+			continue
+		}
+		added++
+		local, _, _ := strings.Cut(socket.name, "->")
+		port := local[strings.LastIndex(local, ":")+1:]
+		switch {
+		case socket.listen:
+			t.Errorf("the helper listens on a host interface: %s %s", socket.protocol, socket.name)
+		case port == "443" || port == strconv.Itoa(viewUDPPort):
+			t.Errorf("the view's port is on a host interface: %s %s", socket.protocol, socket.name)
+		case socket.protocol == "UDP" && !strings.Contains(socket.name, "->") && port != strconv.Itoa(int(wireGuard)):
+			t.Errorf("the helper holds a UDP socket besides WireGuard's: %s", socket.name)
+		case socket.protocol == "TCP" && !strings.Contains(socket.name, "->"):
+			t.Errorf("the helper holds an unconnected TCP socket: %s", socket.name)
+		}
+	}
+	if added == 0 {
+		t.Fatal("lsof saw none of the node's sockets, so it proves nothing")
+	}
 }
 
 const uploadChild = "LIVE_WEB_TAILNET_UPLOAD_CHILD"

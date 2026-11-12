@@ -26,3 +26,9 @@ func TestSignInState(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBuildHoldsNoTailscaleListenerOnTheHost(t *testing.T) {
+	if err := requireQuietBuild(); err != nil {
+		t.Fatal(err)
+	}
+}

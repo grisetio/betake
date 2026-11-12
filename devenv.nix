@@ -23,6 +23,8 @@
 
   languages.go.enable = true;
 
+  env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
+
   env.UV_PYTHON_DOWNLOADS = "never";
 
   scripts.lint.exec = ''

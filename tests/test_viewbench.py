@@ -4,6 +4,7 @@ import base64
 import json
 import math
 import random
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -473,6 +474,11 @@ class CleanTests(unittest.TestCase):
             locked.mkdir(parents=True)
             (locked / "cookies.sqlite").write_text("x")
             locked.chmod(0o500)
+            subprocess.run(
+                ["/bin/chmod", "+a", "group:everyone deny delete", str(locked)],
+                check=False,
+                capture_output=True,
+            )
             (data / "profile").chmod(0o500)
             (state / "runtime").mkdir(parents=True)
             results.mkdir()

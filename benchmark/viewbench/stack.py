@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final
 
+from benchmark.broker import remove_root
 from benchmark.viewbench.fixture_server import FixtureServer
 from benchmark.viewbench.profiles import DEFAULT_SEED, NetworkProfile
 
@@ -49,7 +50,7 @@ def remove_tree(path: Path) -> bool:
                 if not child.is_symlink():
                     child.chmod(0o700)
         path.chmod(0o700)
-        shutil.rmtree(path)
+        remove_root(path)
     else:
         path.unlink()
     return True

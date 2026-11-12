@@ -74,6 +74,7 @@ AGENT_SYNTAXES = {
 
 MAINTENANCE_SYNTAXES = {
     "betake detection report [--since DURATION] [--by-launch] [--full]",
+    "betake report usage [--since DURATION]",
     "betake security status",
     "betake setup",
     "betake diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
@@ -84,6 +85,7 @@ MAINTENANCE_SYNTAXES = {
 
 MAINTENANCE_PATHS = {
     ("detection", "report"),
+    ("report", "usage"),
     ("security", "status"),
     ("diagnostics", "capture", "start"),
     ("diagnostics", "capture", "status"),
@@ -134,6 +136,7 @@ class RegistryContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "detection.report",
+                "usage.report",
                 "machine.setup",
                 "security.status",
                 "diagnostics.capture.start",
@@ -668,6 +671,7 @@ class RegistryContractTests(unittest.TestCase):
                 "logs.list": (PlainResult.LOG_LIST, None),
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "detection.report": (PlainResult.DETECTION_REPORT, None),
+                "usage.report": (PlainResult.USAGE_REPORT, None),
                 "security.status": (PlainResult.SECURITY_STATUS, None),
                 "machine.setup": (PlainResult.FIELD, "report"),
                 "diagnostics.capture.start": (PlainResult.FIELD, "warning"),
@@ -729,6 +733,7 @@ class RegistryContractTests(unittest.TestCase):
             "logs.list",
             "logs.export",
             "detection.report",
+            "usage.report",
         }
         self.assertEqual(
             {command.operation for command in REGISTRY} - excluded,
@@ -766,6 +771,7 @@ class RegistryContractTests(unittest.TestCase):
             "logs.list",
             "logs.export",
             "detection.report",
+            "usage.report",
             "machine.setup",
             "security.status",
             "diagnostics.capture.start",

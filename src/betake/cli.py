@@ -510,6 +510,132 @@ def _render_detection_report(result: Mapping[str, object], out: TextIO) -> None:
     )
 
 
+def _command_name(operation: object) -> str:
+    command = command_for_operation(operation) if isinstance(operation, str) else None
+    return "-" if command is None else " ".join(command.path)
+
+
+def _counted(bucket: object, noun: str) -> str:
+    return f"{bucket} {noun}" if bucket == "1" else f"{bucket} {noun}s"
+
+
+def _outcome_phrase(outcome: object, error_code: object) -> str:
+    if outcome == "succeeded":
+        return "succeeded"
+    return f"{outcome} {error_code}" if error_code else str(outcome)
+
+
+_HINT_PHRASES: Final[Mapping[object, str]] = {
+    "yes": "followed the hint",
+    "no": "did not follow the hint",
+    "n/a": "no hint shown",
+    "unknown": "hint unknown",
+}
+_STDERR_PHRASES: Final[Mapping[object, str]] = {
+    "yes": "stderr discarded",
+    "no": "stderr kept",
+    "unknown": "stderr unknown",
+}
+_USAGE_SECTIONS: Final[
+    Mapping[str, tuple[str, Callable[[Mapping[str, object]], str]]]
+] = {
+    "loops": (
+        "retry loops",
+        lambda row: (
+            f"{row['kind']} commands failed {row['error_code'] or 'without a code'} "
+            f"3+ times in a row"
+        ),
+    ),
+    "after_error": (
+        "after an error, the next command on the tab",
+        lambda row: (
+            f"{_command_name(row['operation'])} failed {row['error_code'] or '-'}, "
+            f"then {_command_name(row['next_operation'])} "
+            f"{_outcome_phrase(row['next_outcome'], row['next_error_code'])}, "
+            f"{_HINT_PHRASES.get(row['hint_followed'], '-')}"
+        ),
+    ),
+    "recovery": (
+        "tries until a command of the same kind succeeded",
+        lambda row: (
+            f"{row['kind']} after {row['error_code'] or '-'}: {row['tries']} tries, "
+            f"then {_command_name(row['recovered_by'])} succeeded after "
+            f"{_command_name(row['preceded_by'])}"
+        ),
+    ),
+    "flags": (
+        "result flags",
+        lambda row: (
+            f"{_command_name(row['operation'])}: {str(row['flag']).replace('_', ' ')}"
+        ),
+    ),
+    "handoff": (
+        "first successful action after a handoff",
+        lambda row: (
+            f"{_command_name(row['first_action'])} after {row['gap']}, "
+            f"{_counted(row['refused'], 'action')} refused before it"
+        ),
+    ),
+    "refs": (
+        "refs used, by the command that minted them",
+        lambda row: (
+            f"{_command_name(row['operation'])} with a ref from "
+            f"{_command_name(row['ref_origin'])} "
+            f"{_counted(row['ref_age'], 'command')} back: "
+            f"{_outcome_phrase(row['outcome'], row['error_code'])}"
+        ),
+    ),
+    "sites": (
+        "failures by site (local only)",
+        lambda row: (
+            f"{row['site']}: {_command_name(row['operation'])} "
+            f"{_outcome_phrase(row['outcome'], row['error_code'])}"
+        ),
+    ),
+    "gaps": (
+        "time since the previous command",
+        lambda row: (
+            f"{row['gap']}, {_STDERR_PHRASES.get(row['stderr_discarded'], '-')}"
+        ),
+    ),
+    "skills": (
+        "commands by betake version and skill",
+        lambda row: f"betake {row['betake_version']}, skill {row['skill_hash']}",
+    ),
+}
+
+
+def _render_usage_report(result: Mapping[str, object], out: TextIO) -> None:
+    sections = result.get("sections")
+    days = result.get("days")
+    if not isinstance(sections, list) or not isinstance(days, int):
+        raise RuntimeError("broker returned an invalid usage report result")  # noqa: TRY004
+    shown = False
+    for section in sections:
+        rows = section.get("rows") if isinstance(section, Mapping) else None
+        if not isinstance(section, Mapping) or not isinstance(rows, list):
+            raise RuntimeError("broker returned an invalid usage report result")  # noqa: TRY004
+        name = section.get("name")
+        known = _USAGE_SECTIONS.get(name) if isinstance(name, str) else None
+        if known is None or not rows:
+            continue
+        title, describe = known
+        out.write(f"{title}\n")
+        for row in rows:
+            if not isinstance(row, Mapping) or not isinstance(row.get("count"), int):
+                raise RuntimeError("broker returned an invalid usage report result")  # noqa: TRY004
+            try:
+                line = describe(row)
+            except KeyError as error:
+                raise RuntimeError(
+                    "broker returned an invalid usage report result"
+                ) from error
+            out.write(f"  {line}: {row['count']}\n")
+        shown = True
+    if not shown:
+        out.write(f"no commands recorded in the last {days} days\n")
+
+
 def _quoted(value: object) -> str:
     return "" if value is None else " " + json.dumps(value, ensure_ascii=False)
 
@@ -1551,6 +1677,9 @@ def _render_success(
             unloaded = "" if loaded else "\t(not loaded)"
             privacy = "\t(private)" if private else ""
             out.write(f"{marker}{tab_id}\t{url}{suffix}{privacy}{unloaded}\n")
+        return
+    if parsed.command.plain_result is PlainResult.USAGE_REPORT:
+        _render_usage_report(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.DETECTION_REPORT:
         _render_detection_report(response.result, out)

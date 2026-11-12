@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+
+from betake.broker import Broker
+from betake.driver import (
+    DriverAccessibilityNode,
+    DriverPageSnapshot,
+    DriverSnapshotDocument,
+)
+from betake.journal import RequestEvent, RequestPhase, SQLiteJournal
+from betake.skill import skill_hash
+from tests.broker_test_support import (
+    FIRST_RESTART_ONLY,
+    FakeDriver,
+    RunningBroker,
+    open_initial_tab,
+    project_cli,
+    run_cli,
+)
+from tests.test_broker_journal import stored_events
+
+
+def run_cli_discarding_stderr(root: Path, arguments: tuple[str, ...]) -> int:
+    environment = os.environ.copy()
+    environment["BETAKE_SOCKET_PATH"] = str(root / "broker.sock")
+    environment.pop("BETAKE_SESSION", None)
+    return subprocess.run(
+        [project_cli(), *arguments],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=environment,
+        check=False,
+        timeout=10,
+    ).returncode
+
+
+class BrokerUsageTests(unittest.TestCase):
+    def test_terminal_records_carry_usage_from_the_cli_and_the_session(self) -> None:
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://mail.example/inbox?q=secret",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Archive", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = Broker(
+                root / "broker.sock",
+                driver=driver,
+                journal_factory=lambda: SQLiteJournal.open(journal_directory),
+                supervision=FIRST_RESTART_ONLY,
+            )
+            with RunningBroker(broker):
+                tab_id = open_initial_tab(root / "broker.sock")
+                driver.queue_page_load(tab_id, "https://mail.example/inbox?q=secret")
+                opened = run_cli(root, ("open", "https://mail.example/inbox?q=secret"))
+                snapshot = run_cli(root, ("snapshot",))
+                clicked = run_cli_discarding_stderr(root, ("click", "@e1"))
+                report = run_cli(root, ("report", "usage"))
+            stored = stored_events(journal_directory)
+            journal = SQLiteJournal.open(journal_directory)
+            try:
+                rollups = journal.exportable_rollups(datetime.now(UTC).date())
+            finally:
+                journal.close()
+
+        self.assertEqual(0, opened.returncode, opened.stderr)
+        self.assertEqual(0, snapshot.returncode, snapshot.stderr)
+        self.assertEqual(0, clicked)
+        self.assertEqual(0, report.returncode, report.stderr)
+        terminals = {
+            record.event.operation: record.event.usage
+            for record in stored
+            if isinstance(record.event, RequestEvent)
+            and record.event.phase is RequestPhase.TERMINAL
+        }
+        click = terminals["page.click"]
+        assert click is not None
+        self.assertEqual("t1", click.tab)
+        self.assertEqual("mail.example", click.site)
+        self.assertEqual(("page.snapshot", 1), (click.ref_origin, click.ref_age))
+        self.assertEqual(skill_hash(), click.skill_hash)
+        self.assertIs(True, click.stderr_discarded)
+        self.assertIsNotNone(click.gap_ms)
+        snapshot_usage = terminals["page.snapshot"]
+        assert snapshot_usage is not None
+        self.assertIs(False, snapshot_usage.stderr_discarded)
+        self.assertEqual("t1", snapshot_usage.tab)
+        report_usage = terminals["usage.report"]
+        assert report_usage is not None
+        self.assertIsNone(report_usage.tab)
+        self.assertIn("commands by betake version and skill", report.stdout)
+        self.assertIn(f"skill {skill_hash()}", report.stdout)
+        self.assertNotIn("secret", repr(stored))
+        self.assertNotIn("secret", repr(rollups))
+        self.assertNotIn("mail.example", repr(rollups))
+
+
+if __name__ == "__main__":
+    unittest.main()

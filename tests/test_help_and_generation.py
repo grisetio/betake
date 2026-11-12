@@ -70,6 +70,7 @@ class HelpContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 ("detection", "report"),
+                ("report", "usage"),
                 ("security", "status"),
                 ("diagnostics", "capture", "start"),
                 ("diagnostics", "capture", "status"),

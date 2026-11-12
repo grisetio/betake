@@ -35,6 +35,7 @@ type handoff struct {
 	caps    Caps
 	viewer  *session
 	ended   bool
+	frames  string
 }
 
 func (h *handoff) id() string { return h.open.Handoff }
@@ -49,6 +50,23 @@ func (h *handoff) current() *session {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.viewer
+}
+
+func (h *handoff) useFrames(reason string) {
+	h.mu.Lock()
+	h.frames = reason
+	viewer := h.viewer
+	h.mu.Unlock()
+	if viewer != nil {
+		viewer.write(framesMessage{Type: "frames"})
+		viewer.fallBack(reason)
+	}
+}
+
+func (h *handoff) framesOnly() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.frames
 }
 
 func (h *handoff) control(message json.RawMessage) {
@@ -190,11 +208,15 @@ func (s *session) run() {
 	defer s.cancel()
 	defer s.teardown()
 	open := s.handoff.open
+	frames := s.handoff.framesOnly()
 	s.write(handoffMessage{
 		Type: "handoff", Site: open.Site, Reason: open.Reason, NamedKeys: open.NamedKeys,
 		PathPoints: open.PathPoints, ConnectMS: ConnectBound.Milliseconds(),
-		RestartMS: RestartAfter.Milliseconds(), StillBytes: StillChunkBytes,
+		RestartMS: RestartAfter.Milliseconds(), StillBytes: StillChunkBytes, Frames: frames != "",
 	})
+	if frames != "" {
+		s.fallBack(frames)
+	}
 	go s.deliver()
 	go s.reportPath()
 	for {

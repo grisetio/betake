@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -62,6 +63,7 @@ type Client struct {
 	Received   chan map[string]any
 	Frames     chan Frame
 	Fallback   string
+	framed     atomic.Bool
 	mu         sync.Mutex
 	seen       []map[string]any
 	done       chan struct{}
@@ -141,6 +143,9 @@ func (c *Client) read() {
 			continue
 		}
 		c.record(message)
+		if message["type"] == "frames" || message["frames"] == true {
+			c.framed.Store(true)
+		}
 		if message["type"] == "answer" {
 			c.answered <- message["sdp"].(string)
 			continue
@@ -225,7 +230,7 @@ func (c *Client) FallBack(reason string) string {
 }
 
 func (c *Client) Send(message string) error {
-	if c.Fallback != "" {
+	if c.Fallback != "" || c.framed.Load() {
 		c.Signal(map[string]any{"type": "input", "message": json.RawMessage(message)})
 		return nil
 	}

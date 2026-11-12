@@ -422,6 +422,69 @@ func TestICETimeoutIsAFallbackReason(t *testing.T) {
 	}
 }
 
+func TestABrowserWithoutH264MovesItsViewersToFramesAndTellsOnlyTheBroker(t *testing.T) {
+	f := start(t, claimtest.New())
+	f.open(handoffID)
+	client := watchedWebRTC(t, f)
+	f.handle(view.Fallback{Type: "fallback", Handoff: handoffID, Reason: view.FallbackNoH264}, nil)
+	client.Await("frames")
+	if fallback := f.broker.Await(t, "fallback"); fallback["reason"] != view.FallbackNoH264 {
+		t.Fatalf("fallback = %v", fallback)
+	}
+	if viewer := f.broker.Await(t, "viewer"); viewer["transport"] != view.TransportWebSocket {
+		t.Fatalf("viewer = %v", viewer)
+	}
+	jpeg := append([]byte{0xff, 0xd8, 0xff, 0xe0}, bytes.Repeat([]byte{1}, 64)...)
+	f.media(handoffID, json.RawMessage(`{"type":"frame","codec":"jpeg","width":640,"height":480}`), jpeg)
+	select {
+	case frame := <-client.Frames:
+		if !bytes.Equal(frame.JPEG, jpeg) {
+			t.Fatalf("frame %dx%d", frame.Width, frame.Height)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no frame after the switch")
+	}
+	sendInputs(t, client, 5)
+	awaitInputs(t, f.broker, 5)
+
+	f.claims.Revoke(handoffID)
+	client.Await("released")
+	f.broker.Await(t, "viewer_gone")
+	f.claims.Grant(handoffID, viewerNode, loopback)
+	again := f.connect(handoffID, rtctest.Options{})
+	if again.Handoff["frames"] != true {
+		t.Fatalf("handoff = %v", again.Handoff)
+	}
+	if viewer := f.broker.Await(t, "viewer"); viewer["transport"] != view.TransportWebSocket {
+		t.Fatalf("viewer = %v", viewer)
+	}
+	for _, seen := range [][]map[string]any{client.Seen(), again.Seen()} {
+		for _, message := range seen {
+			if viewtest.Mentions(message, "fallback", view.FallbackNoH264, "websocket") {
+				t.Fatalf("the view was told %v", message)
+			}
+		}
+	}
+}
+
+func TestOnlyTheMissingEncoderComesFromTheBroker(t *testing.T) {
+	f := start(t, claimtest.New())
+	f.open(handoffID)
+	client := watchedWebRTC(t, f)
+	f.handle(view.Fallback{Type: "fallback", Handoff: handoffID, Reason: view.FallbackICETimeout}, nil)
+	f.handle(view.Fallback{Type: "fallback", Handoff: "other", Reason: view.FallbackNoH264}, nil)
+	select {
+	case message := <-f.broker.Messages:
+		t.Fatalf("the broker got %v", message)
+	case <-time.After(300 * time.Millisecond):
+	}
+	for _, message := range client.Seen() {
+		if message["type"] == "frames" {
+			t.Fatalf("the view was switched: %v", message)
+		}
+	}
+}
+
 func TestRevokedClaimReleasesTheViewerAndKeepsTheHandoff(t *testing.T) {
 	f := start(t, claimtest.New())
 	f.open(handoffID)

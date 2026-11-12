@@ -13,6 +13,7 @@ const (
 
 	FallbackNoCandidates = "no_candidates"
 	FallbackICETimeout   = "ice_timeout"
+	FallbackNoH264       = "no_h264"
 )
 
 var profiles = map[string]string{
@@ -125,6 +126,11 @@ type handoffMessage struct {
 	ConnectMS  int64    `json:"connect_ms"`
 	RestartMS  int64    `json:"restart_ms"`
 	StillBytes int      `json:"still_chunk_bytes"`
+	Frames     bool     `json:"frames,omitempty"`
+}
+
+type framesMessage struct {
+	Type string `json:"type"`
 }
 
 type answerMessage struct {

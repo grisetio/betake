@@ -151,6 +151,14 @@ func (s *Server) Handle(frame pipe.Frame) error {
 		if h := s.handoff(message.Handoff); h != nil && json.Valid(message.Message) {
 			h.control(message.Message)
 		}
+	case "fallback":
+		var message Fallback
+		if err := decode(frame.Header, &message); err != nil {
+			return err
+		}
+		if h := s.handoff(message.Handoff); h != nil && message.Reason == FallbackNoH264 {
+			h.useFrames(message.Reason)
+		}
 	case "media":
 		var message Media
 		if err := decode(frame.Header, &message); err != nil || !frame.Binary {

@@ -95,9 +95,9 @@ function placeholder(candidate) {
   return fields.length > 5 && placeholderAddresses.has(fields[4]) && fields[5] === "9";
 }
 
-function fallBack(reason) {
+function useFrames() {
   if (mode === "websocket" || ended) {
-    return;
+    return false;
   }
   mode = "websocket";
   clearTimeout(connectTimer);
@@ -111,8 +111,14 @@ function fallBack(reason) {
   video.hidden = true;
   stillCanvas.hidden = true;
   framesCanvas.hidden = false;
-  signal({ type: "fallback", reason });
   ready();
+  return true;
+}
+
+function fallBack(reason) {
+  if (useFrames()) {
+    signal({ type: "fallback", reason });
+  }
 }
 
 async function offer(restart) {
@@ -343,7 +349,13 @@ socket.addEventListener("message", (event) => {
     pathPoints = message.path_points;
     connectMs = message.connect_ms;
     restartMs = message.restart_ms;
-    startWebRTC();
+    if (message.frames) {
+      useFrames();
+    } else {
+      startWebRTC();
+    }
+  } else if (message.type === "frames") {
+    useFrames();
   } else if (message.type === "answer") {
     if (peer !== null) {
       peer.setRemoteDescription({ type: "answer", sdp: message.sdp }).catch(() => fallBack("ice_timeout"));

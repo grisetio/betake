@@ -190,6 +190,13 @@ class UsageTrackerTests(unittest.TestCase):
         after_success, _ = self.finish(step("page.read"))
         self.assertIsNone(after_success.followed_hint)
 
+    def test_a_read_after_a_blocked_or_stale_action_follows_the_hint(self) -> None:
+        for code in (BLOCKED, "stale_ref"):
+            self.finish(failed("page.click", code))
+            usage, _ = self.finish(step("page.read"))
+            with self.subTest(code=code):
+                self.assertIs(True, usage.followed_hint)
+
     def test_warnings_show_their_hint_too(self) -> None:
         usage, _ = self.finish(step("page.read", warning_codes=("browser_restarted",)))
         self.assertEqual(warning_recovery_tags("browser_restarted"), usage.hint)

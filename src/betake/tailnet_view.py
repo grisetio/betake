@@ -227,8 +227,6 @@ class TailnetView:
                         ),
                     )
             await self._stop_viewing(viewing)
-        if not self._viewings:
-            await self.close()
 
     async def close(self) -> None:
         for viewing in tuple(self._viewings.values()):

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from live_web.broker import Broker
-from live_web.driver import EncodedMessage, KeyPress, TextEntry
+from live_web.driver import MIN_ENCODED_BITRATE, EncodedMessage, KeyPress, TextEntry
 from live_web.firefox_channel import (
     BinaryFrame,
     FrameDecoder,
@@ -251,6 +251,7 @@ class TailnetHandoffTests(unittest.TestCase):
             self.driver.forwarded_inputs,
         )
         self.assertEqual("done", helper.expect_message("close")["outcome"])
+        self._stack.close()
         helper.drain()
         self.assertEqual(
             [("start", self.tab_id), ("stop", self.tab_id)], self.driver.stream_events
@@ -347,11 +348,11 @@ def input_message(
 
 
 class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
-    async def test_refused_open_raises_and_stops_the_helper(self) -> None:
+    async def test_the_helper_outlives_refused_and_ended_handoffs(self) -> None:
         helpers = InProcessHelpers()
         view = TailnetView(FakeDriver(), helpers.spawn, CAPS)
-        handoff = Handoff("tab-1", "example.com", "Sign in")
-        admitted = asyncio.ensure_future(view.admit(handoff))
+        refused = Handoff("tab-1", "example.com", "Sign in")
+        admitted = asyncio.ensure_future(view.admit(refused))
         helper = await asyncio.to_thread(helpers.next)
         self.addCleanup(helper.close)
         opening = await asyncio.to_thread(helper.expect_message, "open")
@@ -360,13 +361,34 @@ class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaisesRegex(HelperRefusedError, "no profile"):
             await admitted
-        self.assertFalse(view.viewing(handoff))
-        await view.revoke(handoff)
+        self.assertFalse(view.viewing(refused))
+        await view.revoke(refused)
+        self.assertTrue(view.serving)
+
+        ended = Handoff("tab-1", "example.com", "Sign in")
+        admitted = asyncio.ensure_future(view.admit(ended))
+        opening = await asyncio.to_thread(helper.expect_message, "open")
+        link = f"https://{HOST}/h/{opening['handoff']}/"
+        helper.send({"type": "opened", "handoff": opening["handoff"], "link": link})
+        self.assertEqual(link, await admitted)
+        await view.revoke(ended)
+        self.assertEqual(
+            "close", (await asyncio.to_thread(helper.expect_message, "close"))["type"]
+        )
+        self.assertTrue(view.serving)
+        self.assertTrue(helpers.started.empty())
+
+        await view.close()
         self.assertFalse(view.serving)
         self.assertIsNone(await asyncio.to_thread(helper.next))
 
     async def test_caps_must_be_ordered(self) -> None:
-        for minimum, initial, maximum in ((0, 1, 2), (3, 2, 4), (1, 5, 4)):
+        for minimum, initial, maximum in (
+            (0, 1, 2),
+            (MIN_ENCODED_BITRATE - 1, 200_000, 300_000),
+            (300_000, 200_000, 400_000),
+            (150_000, 500_000, 400_000),
+        ):
             with (
                 self.subTest(caps=(minimum, initial, maximum)),
                 self.assertRaises(ValueError),

@@ -13,16 +13,23 @@ from typing import cast
 
 from betake.broker import Broker
 from betake.driver import (
+    NO_FOCUSED_FIELD,
     DriverAccessibilityNode,
+    DriverBox,
     DriverPageSnapshot,
     DriverPoint,
     DriverSnapshotDocument,
+    FocusedField,
     KeyPress,
+    KeyStroke,
+    PanGesture,
+    PanPhase,
     PathPoint,
     PointerButton,
     PointerMove,
     PointerPath,
     PointerPress,
+    PointerTap,
     TextEntry,
     WheelTurn,
 )
@@ -286,6 +293,54 @@ class HandoffBrokerTests(unittest.TestCase):
             ],
             self.driver.forwarded_inputs,
         )
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+
+    def test_touch_input_reaches_the_tab_and_the_focused_field_is_reported(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.focused = FocusedField(
+            True, True, DriverBox(10, 20, 300, 40), DriverBox(12, 30, 0, 18)
+        )
+        viewer.send({"type": "tap", "x": 50, "y": 40})
+        self.assertEqual(
+            {
+                "type": "field",
+                "editable": True,
+                "password": True,
+                "rect": {"x": 10, "y": 20, "width": 300, "height": 40},
+                "caret": {"x": 12, "y": 30, "width": 0, "height": 18},
+            },
+            viewer.receive_message("field"),
+        )
+        for message in (
+            {"type": "pan", "phase": "begin", "x": 5, "y": 6, "dx": 0, "dy": 0},
+            {"type": "pan", "phase": "update", "x": 5, "y": 6, "dx": 0, "dy": 30},
+            {"type": "pan", "phase": "end", "x": 5, "y": 6, "dx": 0, "dy": 0},
+            {"type": "key", "key": "Backspace", "count": 2},
+        ):
+            viewer.send(message)
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 5)
+        self.driver.focused = NO_FOCUSED_FIELD
+        viewer.send({"type": "tap", "x": 500, "y": 40, "clicks": 2})
+        self.assertFalse(viewer.receive_message("field")["editable"])
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 6)
+        point = DriverPoint(5, 6)
+        self.assertEqual(
+            [
+                PointerTap(DriverPoint(50, 40)),
+                PanGesture(point, PanPhase.BEGIN, DriverPoint(0, 0)),
+                PanGesture(point, PanPhase.UPDATE, DriverPoint(0, 30)),
+                PanGesture(point, PanPhase.END, DriverPoint(0, 0)),
+                KeyStroke("Backspace", 2),
+                PointerTap(DriverPoint(500, 40), clicks=2),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertTrue(set(self.driver.field_queries) <= {self.tab_id})
         viewer.send({"type": "done"})
         self.assertEqual("succeeded", receive_message(connection)["status"])
 

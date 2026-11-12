@@ -367,9 +367,18 @@ class TailnetView:
             asyncio.shield(viewing.opened), HELPER_ANSWER_SECONDS
         )
         viewing.link = link
+
+        async def report(message: dict[str, object]) -> None:
+            await self._write(
+                helper,
+                encode_message(
+                    {"type": "control", "handoff": handoff.name, "message": message}
+                ),
+            )
+
         viewing.tasks = [
             asyncio.ensure_future(
-                forward_viewer_input(self._driver, handoff, viewing.pending)
+                forward_viewer_input(self._driver, handoff, viewing.pending, report)
             ),
             asyncio.ensure_future(self._stream(viewing)),
         ]

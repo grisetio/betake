@@ -6,6 +6,7 @@ const keys = document.getElementById("keys");
 const statusLine = document.getElementById("status");
 const doneButton = document.getElementById("done");
 const cancelButton = document.getElementById("cancel");
+const releaseButton = document.getElementById("release");
 const buttonNames = ["left", "middle", "right"];
 const wheelLinePixels = 16;
 const heldKeys = new Set();
@@ -33,6 +34,7 @@ function finish(text) {
   open = false;
   doneButton.disabled = true;
   cancelButton.disabled = true;
+  releaseButton.hidden = true;
   statusLine.textContent = text;
 }
 
@@ -70,6 +72,7 @@ socket.addEventListener("message", (event) => {
       document.title = `betake: ${message.site}`;
       namedKeys = new Set(message.named_keys);
       pathPoints = message.path_points;
+      releaseButton.hidden = !message.release;
     } else if (message.type === "ended") {
       const endings = {
         done: "Handed back. You can close this tab.",
@@ -90,6 +93,17 @@ socket.addEventListener("message", (event) => {
   if (!painting) {
     paint();
   }
+});
+
+releaseButton.addEventListener("click", async () => {
+  releaseButton.disabled = true;
+  await fetch("release", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  }).catch(() => null);
+  location.reload();
 });
 
 socket.addEventListener("close", () => {

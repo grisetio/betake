@@ -1423,8 +1423,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _maintenance(
         ("setup",),
         "machine.setup",
-        "Show the machine identity the browser presents, measured from this "
-        "machine, and apply a change while the browser is stopped.",
+        "Interactive only. Show the machine identity the browser presents, "
+        "measured from this machine, and apply a change while the browser is "
+        "stopped; then register, list and remove the passkeys that open the "
+        "live view.",
         ACT,
         plain_result=PlainResult.FIELD,
         plain_result_field="report",

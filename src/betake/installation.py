@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -51,6 +52,7 @@ from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 from .security_hold import SecurityHold, patched_build_hold
+from .view_passkeys import LocalGate, PasskeyStore, tailnet_configured
 
 
 class BrokerEngine(StrEnum):
@@ -225,6 +227,10 @@ class InstallationPaths:
     @property
     def download_dir(self) -> Path:
         return self.data_dir / "downloads"
+
+    @property
+    def view_dir(self) -> Path:
+        return self.data_dir / "view"
 
     @property
     def profile_authority_path(self) -> Path:
@@ -466,4 +472,9 @@ def create_production_broker(
         handoff_notifier=desktop_handoff_notifier(),
         security_hold=security_hold,
         machine_setup=machine,
+        view_passkeys=(
+            None
+            if tailnet_configured(os.environ)
+            else LocalGate(PasskeyStore(paths.view_dir), time.monotonic)
+        ),
     )

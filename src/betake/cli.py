@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,6 +33,17 @@ from .registry import (
     command_for_operation,
 )
 from .uploads import read_upload
+from .view_passkeys import SetupOperation
+from .view_setup import (
+    Send,
+    SetupCall,
+    SetupFailed,
+    Terminal,
+    interactive_refusal,
+    run_local_setup,
+    run_tailnet_setup,
+    tailnet_helper,
+)
 
 FORMER_NAME: Final = "live-web"
 FORMER_NAME_ENDS: Final = date(2026, 11, 25)
@@ -1542,17 +1554,52 @@ def _render_failure(
         _render_debug(error.debug, err)
 
 
+def _view_send(
+    operation: SetupOperation, arguments: Mapping[str, object]
+) -> Mapping[str, object]:
+    try:
+        return dispatch_client(SetupCall(operation.value, arguments)).result
+    except ClientOperationError as error:
+        raise SetupFailed(error.detail) from error
+
+
+def _reader(source: TextIO) -> Callable[[], str]:
+    def read() -> str:
+        line = source.readline()
+        if not line:
+            raise EOFError
+        return line
+
+    return read
+
+
+def _view_setup(environ: Mapping[str, str], terminal: Terminal, send: Send) -> int:
+    helper = tailnet_helper(environ)
+    if helper is not None:
+        return run_tailnet_setup(*helper)
+    try:
+        return run_local_setup(terminal, send)
+    except (OSError, RuntimeError) as error:
+        terminal.say(f"live-web: {error}")
+        return 1
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
     dispatch: Callable[[ParsedCommand], int | ClientResult | None] | None = None,
+    stdin: TextIO | None = None,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
+    environ: Mapping[str, str] | None = None,
+    view_send: Send | None = None,
 ) -> int:
 
     args = list(sys.argv[1:] if argv is None else argv)
+    source = sys.stdin if stdin is None else stdin
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
+    env = os.environ if environ is None else environ
     send = _default_dispatch if dispatch is None else dispatch
 
     help_topic = _help_topic(args)
@@ -1569,6 +1616,12 @@ def main(
     except ValueError as error:
         err.write(f"betake: error: {error}\n")
         return 2
+    setup = parsed.operation == "machine.setup"
+    if setup:
+        refusal = interactive_refusal(source.isatty(), out.isatty(), env)
+        if refusal is not None:
+            err.write(f"live-web: error: {refusal}\n")
+            return 2
 
     try:
         response = send(parsed)
@@ -1584,6 +1637,12 @@ def main(
         except RuntimeError as error:
             err.write(f"betake: {error}\n")
             return 1
+        if setup:
+            return _view_setup(
+                env,
+                Terminal(_reader(source), out),
+                _view_send if view_send is None else view_send,
+            )
         return 0
     return 0 if response is None else response
 

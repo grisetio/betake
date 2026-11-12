@@ -7,14 +7,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from .registry import (
     COMMON_ARGUMENTS,
     RECOVERY_ARGUMENTS,
-    RECOVERY_RULES,
-    REGISTRY,
-    WARNING_RECOVERY_RULES,
     ArgumentType,
-    Audience,
     Command,
     CommonOption,
     command_for_operation,
+    commands_for_recovery_tags,
+    error_recovery_tags,
+    warning_recovery_tags,
 )
 
 
@@ -48,20 +47,16 @@ def tab_invocation(operation: str, tab_id: str | None) -> str:
 
 
 def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...]:
-    tags = RECOVERY_RULES.get(
-        (error_code, operation), RECOVERY_RULES.get((error_code, None), ())
-    )
-    return _commands_for_tags(tags)
+    return _commands_for_tags(error_recovery_tags(error_code, operation))
 
 
 def _commands_for_tags(tags: Iterable[str]) -> tuple[str, ...]:
     invocations: list[str] = []
     for tag in tags:
-        for command in REGISTRY:
-            if command.audience is Audience.MODEL and tag in command.recovery_tags:
-                invocation = _invocation(command, RECOVERY_ARGUMENTS[tag])
-                if invocation not in invocations:
-                    invocations.append(invocation)
+        for command in commands_for_recovery_tags((tag,)):
+            invocation = _invocation(command, RECOVERY_ARGUMENTS[tag])
+            if invocation not in invocations:
+                invocations.append(invocation)
     return tuple(invocations)
 
 
@@ -114,7 +109,7 @@ def format_recovery(error_code: str, failure: str, operation: str | None = None)
 
 def format_warning(code: str, detail: str) -> str:
     lines = [f"{code}: {' '.join(detail.split())}"]
-    commands = _commands_for_tags(WARNING_RECOVERY_RULES.get(code, ()))
+    commands = _commands_for_tags(warning_recovery_tags(code))
     if commands:
         lines.append("Try:")
         lines.extend(f"  {command}" for command in commands)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final, cast
@@ -1659,6 +1659,26 @@ WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {
     "browser_restarted": ("confirm_url", "fresh_snapshot"),
     "tabs_reclaimed": ("confirm_url", "fresh_snapshot"),
 }
+
+
+def error_recovery_tags(error_code: str, operation: str | None) -> tuple[str, ...]:
+    return RECOVERY_RULES.get(
+        (error_code, operation), RECOVERY_RULES.get((error_code, None), ())
+    )
+
+
+def warning_recovery_tags(code: str) -> tuple[str, ...]:
+    return WARNING_RECOVERY_RULES.get(code, ())
+
+
+def commands_for_recovery_tags(tags: Iterable[str]) -> tuple[Command, ...]:
+    selected = tuple(dict.fromkeys(tags))
+    return tuple(
+        command
+        for tag in selected
+        for command in REGISTRY
+        if command.audience is Audience.MODEL and tag in command.recovery_tags
+    )
 
 
 @dataclass(frozen=True)

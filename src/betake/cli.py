@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -330,9 +331,28 @@ def _help_prefix(tokens: Sequence[str]) -> tuple[str, ...]:
     return tuple(tokens)
 
 
+def stderr_discarded(descriptor: int = 2) -> bool | None:
+    try:
+        stderr = os.fstat(descriptor)
+        null = os.stat(os.devnull)
+    except OSError:
+        return None
+    return (stderr.st_dev, stderr.st_ino) == (null.st_dev, null.st_ino)
+
+
+def usage_context() -> dict[str, object]:
+    from .skill import skill_hash
+
+    discarded = stderr_discarded()
+    return {
+        "skill_hash": skill_hash(),
+        **({} if discarded is None else {"stderr_discarded": discarded}),
+    }
+
+
 def _default_dispatch(command: ParsedCommand) -> ClientResult:
     try:
-        return dispatch_client(command)
+        return dispatch_client(command, usage_context())
     except ClientOperationError as error:
         raise OperationError(
             error.code,

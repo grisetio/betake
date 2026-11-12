@@ -100,7 +100,9 @@ def _identity() -> dict[str, str]:
     return {"session": session} if session else {}
 
 
-def dispatch(command: SemanticCommand) -> ClientResult:
+def dispatch(
+    command: SemanticCommand, usage: Mapping[str, object] | None = None
+) -> ClientResult:
 
     socket_value = os.environ.get("BETAKE_SOCKET_PATH")
     if not socket_value:
@@ -121,6 +123,7 @@ def dispatch(command: SemanticCommand) -> ClientResult:
                     "role": "command",
                     **identity,
                     "client": "betake",
+                    **(usage or {}),
                 },
             )
             welcome = receiver.receive()

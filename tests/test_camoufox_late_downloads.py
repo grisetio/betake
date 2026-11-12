@@ -25,6 +25,7 @@ PAST_WAIT_S: Final = 5.0
 ACTION_TIMEOUT: Final = "6s"
 STORED_TIMEOUT_S: Final = 30.0
 ARRIVED: Final = "Arrived"
+TIMER_S: Final = 3.0
 
 
 class SlowDownloads:
@@ -66,6 +67,10 @@ class SlowDownloads:
                     f'<a href="/slow-page?delay={WITHIN_WAIT_S}">Page soon</a> '
                     f'<a href="/slow-page?delay={PAST_WAIT_S}">Page later</a> '
                     '<button type="button">Nothing</button>'
+                    '<button type="button" id="prepare">Prepare</button>'
+                    "<script>document.getElementById('prepare').addEventListener("
+                    "'click',()=>setTimeout(()=>location.assign("
+                    f"'/slow.csv?delay=0'),{int(TIMER_S * 1000)}));</script>"
                     "</body></html>"
                 ).encode()
                 self.send_response(200)
@@ -187,6 +192,34 @@ class DelayedDownloadTests(CamoufoxLiveHarness, unittest.TestCase):
             loading = cast("dict[str, object]", clicked[LOADING_KEY])
             self.assertIn(f"/slow-page?delay={PAST_WAIT_S}", str(loading["url"]))
             wait_until(lambda: "/slow-page" in self.url(session), STORED_TIMEOUT_S)
+
+    def test_wait_download_reports_a_download_a_timer_starts_after_the_click_once(
+        self,
+    ) -> None:
+        with self.exports() as session:
+            prepare = self.ref_of(session, "button", "Prepare")
+
+            clicked = self.click(session, prepare)
+            began = time.monotonic()
+            waited = self.cli(session, "wait", "--download")
+            elapsed = time.monotonic() - began
+            following = self.session_result(session, "get", "title")
+
+        self.assertNotIn("downloads", clicked)
+        self.assertNotIn(LATE_DOWNLOADS_KEY, clicked)
+        self.assertEqual(0, waited.returncode, waited.stderr)
+        self.assertEqual("", waited.stderr)
+        (line,) = waited.stdout.splitlines()
+        self.assertRegex(
+            line,
+            r"\Alate download on \S+, started after an earlier click: "
+            rf'(\S+-slow\.csv) "slow\.csv" text/csv {len(CONTENT)} bytes\Z',
+        )
+        (path,) = self.stored()
+        self.assertIn(str(path), line)
+        self.assertEqual(CONTENT, path.read_bytes())
+        self.assertLess(elapsed, TIMER_S + 5)
+        self.assertNotIn(LATE_DOWNLOADS_KEY, following)
 
 
 if __name__ == "__main__":

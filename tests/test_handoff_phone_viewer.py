@@ -1,0 +1,198 @@
+from __future__ import annotations
+
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from typing import cast
+
+from PIL import Image
+
+from betake.broker import Broker
+from betake.driver import (
+    DriverBox,
+    DriverFrame,
+    FocusedField,
+    KeyPress,
+    KeyStroke,
+    PanGesture,
+    PanPhase,
+    PointerButton,
+    PointerTap,
+    TextEntry,
+)
+from betake.journal import SQLiteJournal
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
+    open_command_request,
+    open_initial_tab,
+    receive_message,
+)
+from tests.handoff_viewer_support import RecordingNotifier, wait_until
+from tests.phone_viewer_support import INPUT_TIMEOUT, PhoneBrowser
+
+FRAME_WIDTH = 1280
+FRAME_HEIGHT = 720
+
+
+def _jpeg() -> bytes:
+    output = io.BytesIO()
+    Image.new("RGB", (FRAME_WIDTH, FRAME_HEIGHT), (40, 90, 160)).save(output, "JPEG")
+    return output.getvalue()
+
+
+@unittest.skipUnless(
+    os.environ.get("BETAKE_CHROME_PHONE") == "1",
+    "set BETAKE_CHROME_PHONE=1 to drive the viewer in Chrome as a Pixel 7",
+)
+@unittest.skipUnless(
+    importlib.util.find_spec("playwright"), "playwright is not installed"
+)
+class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
+    def setUp(self) -> None:
+        self._stack = ExitStack()
+        self.addCleanup(self._stack.close)
+        root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
+        self.driver = FakeDriver(url="https://accounts.example.com/login")
+        self.driver.streamed_frame = DriverFrame(_jpeg(), FRAME_WIDTH, FRAME_HEIGHT)
+        notifier = RecordingNotifier()
+        broker = Broker(
+            root / "broker.sock",
+            driver=self.driver,
+            journal_factory=lambda: SQLiteJournal.open(root / "journal"),
+            handoff_notifier=notifier,
+        )
+        self._stack.enter_context(RunningBroker(broker))
+        open_initial_tab(broker.socket_path, session="agent")
+        connection = open_command_request(
+            broker.socket_path,
+            session="agent",
+            request_id="phone-handoff",
+            operation="tab.handoff",
+            arguments={"reason": "Sign in with your password"},
+            timeout=30,
+        )
+        self._stack.callback(connection.close)
+        self.assertEqual("accepted", receive_message(connection)["type"])
+        url = notifier.wait_for_url()
+
+        self.open_phone(self._stack, url)
+
+    def forwarded(self) -> list[object]:
+        return [event for _, event in self.driver.forwarded_inputs]
+
+    def wait_for(self, kind: type, count: int = 1) -> list[object]:
+        wait_until(
+            lambda: sum(isinstance(event, kind) for event in self.forwarded()) >= count,
+            INPUT_TIMEOUT,
+        )
+        return [event for event in self.forwarded() if isinstance(event, kind)]
+
+    def test_the_picture_fills_the_phone_width_under_a_compact_toolbar(self) -> None:
+        surface = self.surface()
+        stage = self.stage()
+        width = self.page.evaluate("innerWidth")
+        self.assertAlmostEqual(width, stage["width"], delta=1)
+        self.assertAlmostEqual(surface["y"], stage["y"], delta=1)
+        self.assertLess(surface["y"], 120)
+        for control in ("keyboard", "right", "fit", "dismiss"):
+            self.assertTrue(self.page.is_visible(f"#{control}"), control)
+        self.page.click("#dismiss")
+        self.assertFalse(self.page.is_visible(".limits"))
+
+    def test_a_tap_clicks_without_raising_the_keyboard(self) -> None:
+        self.tap_at(self.surface_point(0.5, 0.5))
+        tap = cast("PointerTap", self.wait_for(PointerTap)[0])
+        self.assertEqual(PointerButton.LEFT, tap.button)
+        self.assertEqual(1, tap.clicks)
+        self.assertAlmostEqual(FRAME_WIDTH / 2, tap.point.x, delta=4)
+        self.assertAlmostEqual(FRAME_HEIGHT / 2, tap.point.y, delta=4)
+        self.assertFalse(
+            self.keyboard_focused(),
+        )
+
+    def test_a_double_tap_double_clicks_and_the_toggle_right_clicks(self) -> None:
+        point = self.surface_point(0.25, 0.25)
+        self.tap_at(point)
+        self.tap_at(point)
+        taps = cast("list[PointerTap]", self.wait_for(PointerTap, 2))
+        self.assertEqual([1, 2], [tap.clicks for tap in taps])
+        self.assertEqual(taps[0].point, taps[1].point)
+        self.page.click("#right")
+        self.page.wait_for_timeout(400)
+        self.tap_at(self.surface_point(0.75, 0.75))
+        right = cast("PointerTap", self.wait_for(PointerTap, 3)[2])
+        self.assertEqual(PointerButton.RIGHT, right.button)
+
+    def test_a_one_finger_drag_pans_the_page_with_momentum(self) -> None:
+        dragged = self.drag_up(self.surface_point(0.5, 0.8))
+        wait_until(
+            lambda: any(
+                isinstance(event, PanGesture) and event.phase is PanPhase.END
+                for event in self.forwarded()
+            ),
+            INPUT_TIMEOUT,
+        )
+        pans = [event for event in self.forwarded() if isinstance(event, PanGesture)]
+        self.assertIs(PanPhase.BEGIN, pans[0].phase)
+        self.assertIs(PanPhase.END, pans[-1].phase)
+        dragged *= FRAME_WIDTH / self.stage()["width"]
+        travelled = sum(pan.delta.y for pan in pans)
+        self.assertGreater(travelled, dragged)
+        self.assertTrue(all(pan.point == pans[0].point for pan in pans))
+        self.assertFalse(
+            any(isinstance(event, PointerTap) for event in self.forwarded())
+        )
+
+    def test_android_typing_reaches_the_broker_as_text_and_keys(self) -> None:
+        self.page.click("#keyboard")
+        self.assertTrue(self.keyboard_focused())
+        self.android_type("hello")
+        text = cast("TextEntry", self.wait_for(TextEntry)[0])
+        self.assertEqual("hello", text.text)
+        self.input_event("deleteContentBackward")
+        self.input_event("insertLineBreak")
+        strokes = cast("list[KeyStroke]", self.wait_for(KeyStroke, 2))
+        self.assertEqual(["Backspace", "Enter"], [stroke.key for stroke in strokes])
+        self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
+        self.assertEqual(
+            "", self.page.evaluate("document.getElementById('keys').value")
+        )
+
+    def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:
+        self.driver.focused = FocusedField(
+            editable=True,
+            password=True,
+            box=DriverBox(400, 300, 300, 40),
+            caret=DriverBox(410, 310, 0, 20),
+        )
+        self.page.click("#keyboard")
+        self.tap_at(self.surface_point(0.4, 0.45))
+        self.until("document.getElementById('keys').type === 'password'")
+        self.until(
+            "document.getElementById('stage').getBoundingClientRect().width"
+            " > innerWidth + 1"
+        )
+        stage = self.stage()
+        surface = self.surface()
+        scale = stage["width"] / FRAME_WIDTH
+        self.assertAlmostEqual(28 / 20, scale, delta=0.01)
+        top = stage["y"] + 300 * scale
+        left = stage["x"] + 400 * scale
+        self.assertGreaterEqual(top, surface["y"])
+        self.assertLessEqual(top + 40 * scale, surface["y"] + surface["height"])
+        self.assertGreaterEqual(left, surface["x"])
+        self.page.click("#fit")
+        self.assertAlmostEqual(
+            self.page.evaluate("innerWidth"),
+            self.stage()["width"],
+            delta=1,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

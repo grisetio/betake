@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import queue
+import subprocess
+import tempfile
+import threading
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from typing import IO, cast
+
+from tests.handoff_viewer_support import wait_until
+from tests.phone_viewer_support import INPUT_TIMEOUT, PhoneBrowser
+
+VIEW_PACKAGE = Path(__file__).resolve().parent.parent / "tailnet/internal/view"
+FRAME_WIDTH = 1280
+VIEW_HOST = "view.example.ts.net"
+BUILD_TIMEOUT = 600
+
+
+def _lines(stream: IO[str], into: queue.Queue[dict[str, object]]) -> None:
+    for line in stream:
+        if line.startswith("{"):
+            into.put(json.loads(line))
+
+
+@unittest.skipUnless(
+    os.environ.get("BETAKE_CHROME_PHONE") == "1",
+    "set BETAKE_CHROME_PHONE=1 to drive the tailnet view in Chrome as a Pixel 7",
+)
+@unittest.skipUnless(
+    importlib.util.find_spec("playwright"), "playwright is not installed"
+)
+class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
+    def setUp(self) -> None:
+        self._stack = ExitStack()
+        self.addCleanup(self._stack.close)
+        build = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
+        binary = build / "view.test"
+        subprocess.run(
+            ["go", "test", "-c", "-o", str(binary), "."],
+            cwd=VIEW_PACKAGE,
+            check=True,
+            timeout=BUILD_TIMEOUT,
+        )
+        self.server = subprocess.Popen(
+            [str(binary), "-test.run", "^TestServeTheFramesViewToAPhoneBrowser$"],
+            cwd=VIEW_PACKAGE,
+            env={**os.environ, "BETAKE_VIEW_PHONE": "1"},
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert self.server.stdin is not None and self.server.stdout is not None
+        self._stack.callback(self.server.stdout.close)
+        self._stack.callback(self.server.wait, timeout=INPUT_TIMEOUT)
+        self._stack.callback(self.server.stdin.close)
+        self.lines: queue.Queue[dict[str, object]] = queue.Queue()
+        threading.Thread(
+            target=_lines, args=(self.server.stdout, self.lines), daemon=True
+        ).start()
+        serving = self.lines.get(timeout=INPUT_TIMEOUT)
+        self.assertEqual("serving", serving["type"])
+        self.inputs: list[dict[str, object]] = []
+        self.open_phone(
+            self._stack,
+            str(serving["url"]),
+            arguments=(
+                f"--host-resolver-rules=MAP {VIEW_HOST}:443 127.0.0.1:{serving['port']}",
+            ),
+            ignore_https_errors=True,
+        )
+
+    def received(self) -> list[dict[str, object]]:
+        while True:
+            try:
+                line = self.lines.get_nowait()
+            except queue.Empty:
+                return self.inputs
+            message = line["message"]
+            assert isinstance(message, dict)
+            self.inputs.append(message)
+
+    def wait_for(self, kind: str, count: int = 1) -> list[dict[str, object]]:
+        wait_until(
+            lambda: sum(entry["type"] == kind for entry in self.received()) >= count,
+            INPUT_TIMEOUT,
+        )
+        return [entry for entry in self.received() if entry["type"] == kind]
+
+    def report(self, **field: object) -> None:
+        assert self.server.stdin is not None
+        self.server.stdin.write(json.dumps({"type": "field", **field}) + "\n")
+        self.server.stdin.flush()
+
+    def test_gestures_reach_the_broker_through_the_frames_view(self) -> None:
+        self.assertAlmostEqual(
+            self.page.evaluate("innerWidth"), self.stage()["width"], delta=1
+        )
+        self.tap_at(self.surface_point(0.5, 0.5))
+        tap = self.wait_for("tap")[0]
+        self.assertEqual(["left", 1], [tap["button"], tap["clicks"]])
+        self.assertAlmostEqual(FRAME_WIDTH / 2, cast("float", tap["x"]), delta=4)
+        self.assertFalse(self.keyboard_focused())
+
+        dragged = self.drag_up(self.surface_point(0.5, 0.8))
+        wait_until(
+            lambda: any(
+                entry["type"] == "pan" and entry["phase"] == "end"
+                for entry in self.received()
+            ),
+            INPUT_TIMEOUT,
+        )
+        pans = self.wait_for("pan")
+        self.assertEqual(["begin", "end"], [pans[0]["phase"], pans[-1]["phase"]])
+        travelled = sum(cast("float", pan["dy"]) for pan in pans)
+        self.assertGreater(travelled, dragged * FRAME_WIDTH / self.stage()["width"])
+
+    def test_typing_and_field_reports_work_through_the_frames_view(self) -> None:
+        self.page.click("#keyboard")
+        self.assertTrue(self.keyboard_focused())
+        self.android_type("hello")
+        self.assertEqual("hello", self.wait_for("text")[0]["text"])
+        self.input_event("deleteContentBackward")
+        self.input_event("insertLineBreak")
+        keys = self.wait_for("key", 2)
+        self.assertEqual(["Backspace", "Enter"], [key["key"] for key in keys])
+
+        self.report(
+            editable=True,
+            password=True,
+            rect={"x": 400, "y": 300, "width": 300, "height": 40},
+            caret={"x": 410, "y": 310, "width": 0, "height": 20},
+        )
+        self.until("document.getElementById('keys').type === 'password'")
+        self.until(
+            "document.getElementById('stage').getBoundingClientRect().width"
+            " > innerWidth + 1"
+        )
+        self.report(editable=False, password=False, rect=None, caret=None)
+        self.until("document.activeElement.id !== 'keys'")
+        self.until("document.getElementById('keys').type === 'text'")
+
+
+if __name__ == "__main__":
+    unittest.main()

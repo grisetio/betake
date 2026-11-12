@@ -55,8 +55,10 @@ from .diagnostics import (
 from .download_claims import LATE_DOWNLOADS_KEY, DownloadClaims, Unclaimed
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from .driver import (
+    LOADING_KEY,
     PAGE_ORIGIN,
     RELEASE_WATCH_SECONDS,
+    DownloadWait,
     DriverBox,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -291,6 +293,7 @@ _VALUE_REPORTING_OPERATIONS = frozenset({"page.type", "page.fill"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
+_PAGE_LEFT_KEYS: Final = frozenset({"navigated", "dialog", LOADING_KEY})
 _HANDED_BACK_TAB_DETAIL = (
     f"the tab changed during its handoff; run {command_invocation('page.read')} "
     "on it first, or act on a ref from that tab's latest read, find, or look"
@@ -4476,9 +4479,11 @@ class Broker:
         began = self._clock.time()
         with self._driver.holding_dialogs(action_target.tab.tab_id):
             await act()
+            waited = await self._await_download(action_target.tab.tab_id, began)
             baseline = measured()
             report = await self._action_changes.finish(baseline)
-        await self._await_download(action_target.tab.tab_id, began)
+        if waited is not None and waited.loading is not None:
+            report = self._with_loading(report, waited.loading)
         report = await self._with_downloads(
             action_target.tab.tab_id, report, action=True
         )
@@ -4509,17 +4514,24 @@ class Broker:
         shown["scroll"] = entry
         return shown
 
-    async def _await_download(self, tab_id: str, began: float) -> None:
+    @staticmethod
+    def _with_loading(report: Mapping[str, object], url: str) -> Mapping[str, object]:
+        if not _PAGE_LEFT_KEYS.isdisjoint(report):
+            return report
+        shown = {name: value for name, value in report.items() if name != "no_effect"}
+        return {**shown, "changed": True, LOADING_KEY: {"url": url}}
+
+    async def _await_download(self, tab_id: str, began: float) -> DownloadWait | None:
         try:
-            await self._driver.await_download(
+            return await self._driver.await_download(
                 tab_id,
                 since_ms=math.ceil((self._clock.time() - began) * 1000),
                 timeout_ms=min(DOWNLOAD_START_WAIT_MS, engine_timeout_ms() // 3),
             )
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception:  # noqa: BLE001
+            return None
 
     def _note_tab_action(
         self, workspace_id: str, command: Command, arguments: Mapping[str, object]
@@ -5615,11 +5627,11 @@ class Broker:
                 report = self._with_unchecked_release(
                     (workspace_id, tab_id), report, releasing=releasing
                 )
-            if measuring is not None and not {"navigated", "dialog"} & report.keys():
+            if measuring is not None and not _PAGE_LEFT_KEYS & report.keys():
                 measured = await self._measured(tab_id, arguments, *measuring)
                 if measured is not None:
                     report = {**report, "measured": measured}
-            if watched is not None and not {"navigated", "dialog"} & report.keys():
+            if watched is not None and not _PAGE_LEFT_KEYS & report.keys():
                 changed = await self._pixels_changed(
                     tab_id,
                     *watched,

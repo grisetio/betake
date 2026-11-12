@@ -11,6 +11,7 @@ from typing import Final, cast
 from urllib.parse import parse_qs, urlparse
 
 from betake.download_claims import LATE_DOWNLOADS_KEY
+from betake.driver import LOADING_KEY
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.firefox_live_support import FIREFOX_ENGINES
@@ -23,6 +24,7 @@ WITHIN_WAIT_S: Final = 0.8
 PAST_WAIT_S: Final = 5.0
 ACTION_TIMEOUT: Final = "6s"
 STORED_TIMEOUT_S: Final = 30.0
+ARRIVED: Final = "Arrived"
 
 
 class SlowDownloads:
@@ -33,6 +35,19 @@ class SlowDownloads:
 
             def do_GET(self) -> None:
                 parsed = urlparse(self.path)
+                if parsed.path == "/slow-page":
+                    delay = float(parse_qs(parsed.query)["delay"][0])
+                    time.sleep(delay)
+                    arrived = (
+                        f"<html><head><title>{ARRIVED}</title></head>"
+                        f"<body><p>{ARRIVED}</p></body></html>"
+                    ).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(arrived)))
+                    self.end_headers()
+                    self.wfile.write(arrived)
+                    return
                 if parsed.path == "/slow.csv":
                     time.sleep(float(parse_qs(parsed.query)["delay"][0]))
                     self.send_response(200)
@@ -48,6 +63,8 @@ class SlowDownloads:
                     "<html><head><title>Exports</title></head><body>"
                     f'<a href="/slow.csv?delay={WITHIN_WAIT_S}">Soon</a> '
                     f'<a href="/slow.csv?delay={PAST_WAIT_S}">Later</a> '
+                    f'<a href="/slow-page?delay={WITHIN_WAIT_S}">Page soon</a> '
+                    f'<a href="/slow-page?delay={PAST_WAIT_S}">Page later</a> '
                     '<button type="button">Nothing</button>'
                     "</body></html>"
                 ).encode()
@@ -93,6 +110,9 @@ class DelayedDownloadTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def click(self, session: str, ref: str) -> dict[str, object]:
         return self.session_result(session, "click", ref, "--timeout", ACTION_TIMEOUT)
+
+    def url(self, session: str) -> str:
+        return str(self.session_result(session, "get", "url")["url"])
 
     def stored(self) -> list[Path]:
         return sorted((self.root / "downloads").glob("*-slow.csv"))
@@ -143,6 +163,30 @@ class DelayedDownloadTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("click", late["after"])
             self.assertEqual(self.stored(), [Path(cast("str", late["path"]))])
             self.assertNotIn(LATE_DOWNLOADS_KEY, after)
+
+    def test_a_click_reports_the_page_it_waited_for_or_that_it_is_still_loading(
+        self,
+    ) -> None:
+        with self.exports() as session:
+            exports = self.url(session)
+            soon = self.ref_of(session, "link", "Page soon")
+
+            clicked = self.click(session, soon)
+
+            navigated = cast("dict[str, object]", clicked["navigated"])
+            self.assertEqual(ARRIVED, navigated["title"])
+            self.assertIn("/slow-page", str(navigated["url"]))
+            self.assertNotIn(LOADING_KEY, clicked)
+
+            self.session_result(session, "open", exports)
+            later = self.ref_of(session, "link", "Page later")
+            clicked = self.click(session, later)
+
+            self.assertIs(True, clicked["changed"])
+            self.assertNotIn("navigated", clicked)
+            loading = cast("dict[str, object]", clicked[LOADING_KEY])
+            self.assertIn(f"/slow-page?delay={PAST_WAIT_S}", str(loading["url"]))
+            wait_until(lambda: "/slow-page" in self.url(session), STORED_TIMEOUT_S)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .download_claims import LATE_DOWNLOADS_KEY
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
-from .driver import RELEASE_WATCH_SECONDS, ScrollStop
+from .driver import LOADING_KEY, RELEASE_WATCH_SECONDS, ScrollStop
 from .reference import (
     dismissed_notice,
     format_recovery,
@@ -1114,6 +1114,12 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         if not isinstance(url, str) or not isinstance(title, str):
             raise RuntimeError("broker returned an invalid action result")
         out.write(f"navigated: {url}{_quoted(title or None)}\n")
+    loading = result.get(LOADING_KEY)
+    if loading is not None:
+        url = loading.get("url") if isinstance(loading, Mapping) else None
+        if not isinstance(url, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"loading: {url} (the page has not answered yet)\n")
     for dialog in _mappings(result, "dialogs"):
         kind, message = dialog.get("kind"), dialog.get("message")
         if not isinstance(kind, str) or not isinstance(message, str):

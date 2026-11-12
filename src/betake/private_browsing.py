@@ -20,6 +20,7 @@ from .downloads import DownloadedFile
 from .driver import (
     DocumentChangedHandler,
     DownloadStartedHandler,
+    DownloadWait,
     DriverBox,
     DriverDialog,
     DriverElementInspection,
@@ -485,7 +486,7 @@ class PrivateBrowsing:
 
     async def await_download(
         self, tab_id: str, *, since_ms: int, timeout_ms: int
-    ) -> bool:
+    ) -> DownloadWait:
         return await self._run(
             tab_id,
             lambda driver: driver.await_download(

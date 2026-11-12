@@ -122,6 +122,15 @@ class LaunchConfiguration:
         return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 
+LOADING_KEY: Final = "loading"
+
+
+@dataclass(frozen=True)
+class DownloadWait:
+    started: bool
+    loading: str | None = None
+
+
 @dataclass(frozen=True)
 class DriverTab:
     tab_id: str
@@ -537,7 +546,7 @@ class SemanticDriver(Protocol):
 
     async def await_download(
         self, tab_id: str, *, since_ms: int, timeout_ms: int
-    ) -> bool: ...
+    ) -> DownloadWait: ...
 
     def set_download_started_handler(self, handler: DownloadStartedHandler) -> None: ...
 

@@ -36,6 +36,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const touches = new Map();
   let namedKeys = new Set();
   let pathPoints = 1;
+  let mouseAt = null;
   let view = { scale: 1, x: 0, y: 0 };
   let fitted = true;
   let size = { width: 0, height: 0 };
@@ -166,8 +167,16 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     }
   }
 
+  function pressPoint(event) {
+    const rounded =
+      mouseAt !== null &&
+      Math.abs(mouseAt.clientX - event.clientX) < 1 &&
+      Math.abs(mouseAt.clientY - event.clientY) < 1;
+    return pagePoint(rounded ? mouseAt : event);
+  }
+
   function press(kind, event) {
-    const point = pagePoint(event);
+    const point = pressPoint(event);
     const button = buttonNames[event.button];
     if (point === null || button === undefined) {
       return;
@@ -188,6 +197,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   surface.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "touch") {
+      mouseAt = { clientX: event.clientX, clientY: event.clientY };
       pathOf(event);
     }
   });

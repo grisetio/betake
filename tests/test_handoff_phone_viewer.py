@@ -22,6 +22,8 @@ from betake.driver import (
     PanGesture,
     PanPhase,
     PointerButton,
+    PointerPath,
+    PointerPress,
     PointerTap,
     TextEntry,
     WindowRoom,
@@ -223,6 +225,32 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertFalse(
             any(isinstance(event, PointerTap) for event in self.forwarded())
         )
+
+    def mouse(self, kind: str, point: tuple[float, float], buttons: int) -> None:
+        self.cdp.send(
+            "Input.dispatchMouseEvent",
+            {
+                "type": kind,
+                "x": point[0],
+                "y": point[1],
+                "button": "left",
+                "buttons": buttons,
+                "clickCount": 1,
+            },
+        )
+
+    def test_a_mouse_presses_where_its_path_ends_between_whole_pixels(self) -> None:
+        x, y = self.surface_point(0.4, 0.4)
+        self.mouse("mouseMoved", (x + 0.3, y + 0.3), 0)
+        self.mouse("mouseMoved", (x + 2.7, y + 2.6), 0)
+        self.mouse("mousePressed", (x + 2.7, y + 2.6), 1)
+        self.mouse("mouseReleased", (x + 2.7, y + 2.6), 0)
+        presses = cast("list[PointerPress]", self.wait_for(PointerPress, 2))
+        paths = [event for event in self.forwarded() if isinstance(event, PointerPath)]
+        end = paths[-1].points[-1].point
+        self.assertNotEqual(round(end.x), end.x)
+        self.assertEqual([True, False], [press.pressed for press in presses])
+        self.assertEqual([end, end], [press.point for press in presses])
 
     def test_android_typing_reaches_the_broker_as_text_and_keys(self) -> None:
         self.page.click("#keyboard")

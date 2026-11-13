@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import IO, cast
 
 from tests.handoff_viewer_support import wait_until
-from tests.phone_viewer_support import INPUT_TIMEOUT, PhoneBrowser
+from tests.phone_viewer_support import (
+    CONNECTED,
+    CONTROLS_ENABLED,
+    FITTED,
+    INPUT_TIMEOUT,
+    PhoneBrowser,
+)
 
 VIEW_PACKAGE = Path(__file__).resolve().parent.parent / "tailnet/internal/view"
 FRAME_WIDTH = 1280
@@ -65,9 +71,10 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         serving = self.lines.get(timeout=INPUT_TIMEOUT)
         self.assertEqual("serving", serving["type"])
         self.inputs: list[dict[str, object]] = []
+        self.url = str(serving["url"])
         self.open_phone(
             self._stack,
-            str(serving["url"]),
+            self.url,
             arguments=(
                 f"--host-resolver-rules=MAP {VIEW_HOST}:443 127.0.0.1:{serving['port']}",
             ),
@@ -95,6 +102,33 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         assert self.server.stdin is not None
         self.server.stdin.write(json.dumps({"type": "field", **field}) + "\n")
         self.server.stdin.flush()
+
+    def test_the_view_reconnects_by_itself_after_its_socket_drops(self) -> None:
+        self.assertIn("Reconnecting…", self.drop_socket_and_reconnect())
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.wait_for("tap")
+
+    def test_a_replaced_view_stops_until_it_is_reloaded(self) -> None:
+        self.until(CONNECTED)
+        second = self.new_page(self.url)
+        self.until(CONNECTED, second)
+        self.until(
+            "document.getElementById('status').textContent.startsWith('Opened in another')"
+        )
+        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+        sockets = self.page.evaluate("window.__sockets.length")
+        self.page.wait_for_timeout(3000)
+        self.assertEqual(sockets, self.page.evaluate("window.__sockets.length"))
+        self.until(CONNECTED, second)
+        self.page.reload()
+        self.until(CONNECTED)
+        self.until(FITTED)
+        self.until(
+            "document.getElementById('status').textContent.startsWith('Opened in another')",
+            second,
+        )
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.wait_for("tap")
 
     def test_gestures_reach_the_broker_through_the_frames_view(self) -> None:
         self.assertAlmostEqual(

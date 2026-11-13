@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import time
 from contextlib import ExitStack
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tests.handoff_viewer_support import wait_until
 
 if TYPE_CHECKING:
-    from playwright.sync_api import CDPSession, Page, ViewportSize
+    from playwright.sync_api import Browser, CDPSession, Page, ViewportSize
 
 PHONE = "Pixel 7"
 INPUT_TIMEOUT = 10.0
@@ -33,6 +33,33 @@ AREA_QUIET_MS = 800
 VISUAL_VIEWPORT_RESIZE_SCRIPT = """
 () => window.visualViewport.dispatchEvent(new Event("resize"))
 """
+RECORD_SCRIPT = """
+(() => {
+  const Native = window.WebSocket;
+  window.__sockets = [];
+  window.__statuses = [];
+  function Recorded(...args) {
+    const socket = new Native(...args);
+    window.__sockets.push(socket);
+    return socket;
+  }
+  Recorded.prototype = Native.prototype;
+  Object.assign(Recorded, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  window.WebSocket = Recorded;
+  addEventListener("DOMContentLoaded", () => {
+    const status = document.getElementById("status");
+    new MutationObserver(() => window.__statuses.push(status.textContent)).observe(
+      status, { childList: true, characterData: true, subtree: true }
+    );
+  });
+})();
+"""
+CONNECTED = "document.getElementById('status').textContent.startsWith('Connected')"
+CONTROLS_ENABLED = "!document.getElementById('done').disabled"
+FITTED = (
+    "Math.abs(document.getElementById('stage').getBoundingClientRect().width"
+    " - innerWidth) < 2"
+)
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
@@ -41,6 +68,8 @@ DRAG_STEP_SECONDS = 0.016
 class PhoneBrowser:
     page: Page
     cdp: CDPSession
+    browser: Browser
+    context_options: dict[str, Any]
 
     def open_phone(
         self,
@@ -57,16 +86,36 @@ class PhoneBrowser:
             channel="chrome", headless=True, args=list(arguments)
         )
         stack.callback(browser.close)
-        context = browser.new_context(
-            **playwright.devices[PHONE], ignore_https_errors=ignore_https_errors
-        )
-        self.page = context.new_page()
-        self.page.goto(url)
+        self.browser = browser
+        self.context_options = {
+            **playwright.devices[PHONE],
+            "ignore_https_errors": ignore_https_errors,
+        }
+        self.page = self.new_page(url)
+        context = self.page.context
         self.until("document.getElementById('stage').getBoundingClientRect().width > 0")
         self.cdp = context.new_cdp_session(self.page)
 
-    def until(self, expression: str) -> None:
-        wait_until(lambda: self.page.evaluate(expression), INPUT_TIMEOUT)
+    def new_page(self, url: str) -> Page:
+        context = self.browser.new_context(**self.context_options)
+        context.add_init_script(RECORD_SCRIPT)
+        page = context.new_page()
+        page.goto(url)
+        return page
+
+    def until(self, expression: str, page: Page | None = None) -> None:
+        shown = page or self.page
+        wait_until(lambda: shown.evaluate(expression), INPUT_TIMEOUT)
+
+    def drop_socket_and_reconnect(self) -> list[str]:
+        self.until(CONNECTED)
+        sockets = self.page.evaluate("window.__sockets.length")
+        self.page.evaluate("window.__statuses.length = 0")
+        self.page.evaluate("window.__sockets.at(-1).close()")
+        self.until(f"window.__sockets.length > {sockets}")
+        self.until(CONNECTED)
+        self.until(CONTROLS_ENABLED)
+        return self.page.evaluate("window.__statuses")
 
     def stage(self) -> dict[str, float]:
         return self.page.evaluate(STAGE_SCRIPT)

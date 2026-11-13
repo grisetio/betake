@@ -110,6 +110,10 @@ main {
   transform-origin: 0 0;
 }
 
+.reconnecting #stage {
+  opacity: 0.6;
+}
+
 #stage video,
 #stage canvas {
   position: absolute;

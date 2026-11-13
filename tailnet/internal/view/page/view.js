@@ -11,11 +11,25 @@ const statusLine = document.getElementById("status");
 const doneButton = document.getElementById("done");
 const cancelButton = document.getElementById("cancel");
 const placeholderAddresses = new Set(["0.0.0.0", "::", "[::]"]);
+const closeReplaced = 4002;
+const reconnectStepMs = 500;
+const reconnectCapMs = 4000;
+const handshakeMs = 6000;
+const probeMs = 5000;
+const pingEveryMs = 5000;
+const pongWithinMs = 4000;
+const resumePongWithinMs = 1500;
+const lateMs = 3000;
+const replacedText = "Opened in another tab or device. Reload to take it back here.";
+const viewerId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+  byte.toString(16).padStart(2, "0"),
+).join("");
 let connectMs = 10000;
 let restartMs = 2000;
 let open = false;
 let ended = false;
 let mode = "webrtc";
+let shown = "video";
 let peer = null;
 let inputChannel = null;
 let controlChannel = null;
@@ -32,14 +46,17 @@ let jpegHeight = 0;
 let pendingJpeg = null;
 let painting = false;
 let pathText = "";
-
-const address = new URL("ws", location.href);
-address.protocol = "wss:";
-const socket = new WebSocket(address);
-socket.binaryType = "arraybuffer";
+let socket = null;
+let attempt = 0;
+let probing = false;
+let reconnectTimer = 0;
+let handshakeTimer = 0;
+let pongTimer = 0;
+let pongDue = 0;
+let lastBeat = Date.now();
 
 function signal(message) {
-  if (socket.readyState === WebSocket.OPEN) {
+  if (socket !== null && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(message));
   }
 }
@@ -68,13 +85,29 @@ function showStatus() {
 }
 
 function ready() {
-  if (open || ended) {
+  if (open || ended || socket === null || socket.readyState !== WebSocket.OPEN) {
     return;
   }
   open = true;
+  document.body.classList.remove("reconnecting");
+  if (mode === "webrtc" && shown === "frames") {
+    shown = "video";
+    framesCanvas.hidden = true;
+    video.hidden = false;
+    stillCanvas.hidden = false;
+    input.refit();
+  }
   doneButton.disabled = false;
   cancelButton.disabled = false;
   showStatus();
+}
+
+function recovering() {
+  open = false;
+  doneButton.disabled = true;
+  cancelButton.disabled = true;
+  statusLine.textContent = "Reconnecting…";
+  document.body.classList.add("reconnecting");
 }
 
 function finish(text) {
@@ -83,10 +116,19 @@ function finish(text) {
   doneButton.disabled = true;
   cancelButton.disabled = true;
   statusLine.textContent = text;
+  document.body.classList.remove("reconnecting");
   clearTimeout(connectTimer);
   clearTimeout(restartTimer);
+  clearTimeout(reconnectTimer);
+  clearTimeout(handshakeTimer);
+  clearTimeout(pongTimer);
   if (peer !== null) {
     peer.close();
+  }
+  const last = socket;
+  socket = null;
+  if (last !== null) {
+    last.close();
   }
 }
 
@@ -100,6 +142,17 @@ function useFrames() {
     return false;
   }
   mode = "websocket";
+  shown = "frames";
+  dropPeer();
+  video.hidden = true;
+  stillCanvas.hidden = true;
+  framesCanvas.hidden = false;
+  input.refit();
+  ready();
+  return true;
+}
+
+function dropPeer() {
   clearTimeout(connectTimer);
   clearTimeout(restartTimer);
   if (peer !== null) {
@@ -108,12 +161,7 @@ function useFrames() {
   }
   inputChannel = null;
   controlChannel = null;
-  video.hidden = true;
-  stillCanvas.hidden = true;
-  framesCanvas.hidden = false;
-  input.refit();
-  ready();
-  return true;
+  geometries = [];
 }
 
 function fallBack(reason) {
@@ -129,10 +177,20 @@ function framesFromServer() {
   }
 }
 
-async function offer(restart) {
-  const description = await peer.createOffer(restart ? { iceRestart: true } : {});
-  await peer.setLocalDescription(description);
-  signal({ type: "offer", sdp: peer.localDescription.sdp });
+function offer(restart, reason) {
+  const pc = peer;
+  pc.createOffer(restart ? { iceRestart: true } : {})
+    .then((description) => pc.setLocalDescription(description))
+    .then(() => {
+      if (peer === pc) {
+        signal({ type: "offer", sdp: pc.localDescription.sdp });
+      }
+    })
+    .catch(() => {
+      if (peer === pc) {
+        fallBack(reason);
+      }
+    });
 }
 
 function fingerprintOf(description) {
@@ -145,24 +203,37 @@ function ours(message) {
 }
 
 function renewPeer() {
-  clearTimeout(connectTimer);
-  clearTimeout(restartTimer);
-  peer.close();
-  peer = null;
-  inputChannel = null;
-  controlChannel = null;
-  geometries = [];
+  recovering();
+  dropPeer();
   startWebRTC();
+}
+
+function restart() {
+  if (peer === null || ended) {
+    return;
+  }
+  if (!iceUp(peer)) {
+    recovering();
+  }
+  clearTimeout(restartTimer);
+  clearTimeout(connectTimer);
+  peer.restartIce();
+  offer(true, "ice_timeout");
+  const pc = peer;
+  connectTimer = after(connectMs, () => {
+    if (peer === pc && !iceUp(pc)) {
+      renewPeer();
+    }
+  });
 }
 
 function scheduleRestart() {
   clearTimeout(restartTimer);
-  restartTimer = setTimeout(() => {
+  restartTimer = after(restartMs, () => {
     if (peer !== null && peer.iceConnectionState === "disconnected") {
-      peer.restartIce();
-      offer(true).catch(() => fallBack("ice_timeout"));
+      restart();
     }
-  }, restartMs);
+  });
 }
 
 function startWebRTC() {
@@ -170,7 +241,9 @@ function startWebRTC() {
     fallBack("no_candidates");
     return;
   }
-  peer = new RTCPeerConnection({ iceServers: [] });
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  peer = pc;
+  gatheredUsable = false;
   peer.addTransceiver("video", { direction: "recvonly" });
   inputChannel = peer.createDataChannel("input", { ordered: true });
   controlChannel = peer.createDataChannel("control", { ordered: true });
@@ -184,6 +257,9 @@ function startWebRTC() {
     video.srcObject = event.streams[0] || new MediaStream([event.track]);
   });
   peer.addEventListener("icecandidate", (event) => {
+    if (peer !== pc) {
+      return;
+    }
     if (event.candidate === null) {
       if (!gatheredUsable) {
         fallBack("no_candidates");
@@ -193,23 +269,30 @@ function startWebRTC() {
     }
   });
   peer.addEventListener("iceconnectionstatechange", () => {
+    if (peer !== pc) {
+      return;
+    }
     const state = peer.iceConnectionState;
     if (state === "connected" || state === "completed") {
       clearTimeout(connectTimer);
       clearTimeout(restartTimer);
+      if (inputChannel !== null && inputChannel.readyState === "open") {
+        ready();
+      }
     } else if (state === "disconnected") {
+      recovering();
+      checkLiveness(pongWithinMs);
       scheduleRestart();
     } else if (state === "failed") {
-      peer.restartIce();
-      offer(true).catch(() => fallBack("ice_timeout"));
+      restart();
     }
   });
-  connectTimer = setTimeout(() => {
-    if (peer === null || peer.connectionState !== "connected") {
+  connectTimer = after(connectMs, () => {
+    if (peer === pc && peer.connectionState !== "connected") {
       fallBack("ice_timeout");
     }
-  }, connectMs);
-  offer(false).catch(() => fallBack("no_candidates"));
+  });
+  offer(false, "no_candidates");
 }
 
 function control(message) {
@@ -232,7 +315,7 @@ function control(message) {
   } else if (message.type === "ended") {
     end(message.outcome);
   } else if (message.type === "replaced") {
-    finish("Opened in another tab or device. Reload to take it back here.");
+    finish(replacedText);
   }
 }
 
@@ -358,7 +441,9 @@ async function paintJpeg() {
   painting = false;
 }
 
-socket.addEventListener("message", (event) => {
+function receive(event) {
+  clearTimeout(pongTimer);
+  pongTimer = 0;
   if (typeof event.data !== "string") {
     if (mode !== "websocket") {
       return;
@@ -382,6 +467,8 @@ socket.addEventListener("message", (event) => {
     input.configure(message);
     connectMs = message.connect_ms;
     restartMs = message.restart_ms;
+    attempt = 0;
+    clearTimeout(handshakeTimer);
     if (message.frames) {
       framesFromServer();
     } else {
@@ -400,16 +487,157 @@ socket.addEventListener("message", (event) => {
   } else {
     control(message);
   }
-});
+}
 
-socket.addEventListener("close", () => {
-  if (!ended) {
-    finish("Disconnected. Reload to reconnect.");
+function after(ms, action) {
+  const due = Date.now() + ms;
+  return setTimeout(() => {
+    if (Date.now() - due > lateMs) {
+      resume();
+    } else {
+      action();
+    }
+  }, ms);
+}
+
+function connect() {
+  clearTimeout(reconnectTimer);
+  const address = new URL("ws", location.href);
+  address.protocol = "wss:";
+  address.searchParams.set("viewer", viewerId);
+  const current = new WebSocket(address);
+  current.binaryType = "arraybuffer";
+  socket = current;
+  clearTimeout(handshakeTimer);
+  handshakeTimer = after(handshakeMs, () => {
+    if (socket === current) {
+      abandon();
+    }
+  });
+  current.addEventListener("message", (event) => {
+    if (socket === current) {
+      receive(event);
+    }
+  });
+  current.addEventListener("close", (event) => {
+    if (socket !== current) {
+      return;
+    }
+    if (event.code === closeReplaced) {
+      finish(replacedText);
+    } else {
+      abandon();
+    }
+  });
+}
+
+function abandon(immediately = false) {
+  const dead = socket;
+  socket = null;
+  clearTimeout(handshakeTimer);
+  clearTimeout(pongTimer);
+  pongTimer = 0;
+  if (dead !== null) {
+    dead.close();
   }
-});
+  if (ended) {
+    return;
+  }
+  recovering();
+  dropPeer();
+  mode = "webrtc";
+  clearTimeout(reconnectTimer);
+  const wait = immediately || attempt === 0 ? 0 : Math.min(reconnectStepMs * 2 ** (attempt - 1), reconnectCapMs);
+  reconnectTimer = setTimeout(reconnect, wait);
+}
+
+async function handoffGone() {
+  try {
+    const response = await fetch(location.href, { cache: "no-store", signal: AbortSignal.timeout(probeMs) });
+    return response.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+async function reconnect() {
+  if (ended || socket !== null || probing) {
+    return;
+  }
+  if (attempt > 0) {
+    probing = true;
+    const gone = await handoffGone();
+    probing = false;
+    if (gone) {
+      finish("Ended. You can close this tab.");
+      return;
+    }
+    if (ended || socket !== null) {
+      return;
+    }
+  }
+  attempt += 1;
+  connect();
+}
+
+function checkLiveness(within) {
+  if (ended || socket === null || socket.readyState !== WebSocket.OPEN) {
+    return;
+  }
+  if (pongTimer !== 0 && pongDue <= Date.now() + within) {
+    return;
+  }
+  clearTimeout(pongTimer);
+  pongDue = Date.now() + within;
+  signal({ type: "ping" });
+  pongTimer = setTimeout(() => {
+    pongTimer = 0;
+    if (Date.now() - pongDue > lateMs) {
+      checkLiveness(resumePongWithinMs);
+    } else {
+      abandon();
+    }
+  }, within);
+}
+
+function iceUp(pc) {
+  return pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed";
+}
+
+function resume() {
+  lastBeat = Date.now();
+  if (ended) {
+    return;
+  }
+  if (socket === null) {
+    clearTimeout(reconnectTimer);
+    reconnect();
+    return;
+  }
+  checkLiveness(resumePongWithinMs);
+  if (mode !== "webrtc" || peer === null || iceUp(peer)) {
+    return;
+  }
+  if (peer.remoteDescription !== null && peer.iceConnectionState !== "checking" && peer.iceConnectionState !== "new") {
+    restart();
+  } else {
+    renewPeer();
+  }
+}
+
+function beat() {
+  const now = Date.now();
+  const frozen = now - lastBeat > pingEveryMs + lateMs;
+  lastBeat = now;
+  if (frozen) {
+    resume();
+  } else {
+    checkLiveness(pongWithinMs);
+  }
+}
 
 function shownSize() {
-  if (mode === "websocket") {
+  if (shown === "frames") {
     return { width: jpegWidth, height: jpegHeight };
   }
   if (current === null) {
@@ -419,7 +647,7 @@ function shownSize() {
 }
 
 function toPage(x, y) {
-  if (mode === "websocket" || current === null) {
+  if (shown === "frames" || current === null) {
     return { x, y };
   }
   const { source, frame, device_pixel_ratio: ratio } = current;
@@ -430,7 +658,7 @@ function toPage(x, y) {
 }
 
 function toFrame(x, y) {
-  if (mode === "websocket" || current === null) {
+  if (shown === "frames" || current === null) {
     return { x, y };
   }
   const { source, frame, device_pixel_ratio: ratio } = current;
@@ -459,3 +687,26 @@ const input = handoffInput({
 
 doneButton.addEventListener("click", () => send({ type: "done" }));
 cancelButton.addEventListener("click", () => send({ type: "cancel" }));
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    resume();
+  }
+});
+addEventListener("pageshow", (event) => {
+  if (event.persisted && socket !== null) {
+    abandon();
+  }
+  resume();
+});
+addEventListener("online", () => {
+  if (socket !== null && socket.readyState === WebSocket.CONNECTING) {
+    abandon(true);
+  }
+  resume();
+  if (mode === "webrtc" && peer !== null && peer.remoteDescription !== null && iceUp(peer)) {
+    restart();
+  }
+});
+setInterval(beat, pingEveryMs);
+connect();

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import io
 import os
@@ -38,6 +39,8 @@ from tests.handoff_viewer_support import RecordingNotifier, wait_until
 from tests.phone_viewer_support import (
     CONNECTED,
     CONTROLS_ENABLED,
+    ENDED,
+    ENDED_SECONDS,
     FITTED,
     INPUT_TIMEOUT,
     PhoneBrowser,
@@ -76,8 +79,8 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             journal_factory=lambda: SQLiteJournal.open(root / "journal"),
             handoff_notifier=notifier,
         )
-        self._stack.enter_context(RunningBroker(broker))
-        open_initial_tab(broker.socket_path, session="agent")
+        self.running = self._stack.enter_context(RunningBroker(broker))
+        self.tab = open_initial_tab(broker.socket_path, session="agent")
         connection = open_command_request(
             broker.socket_path,
             session="agent",
@@ -91,6 +94,11 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.url = notifier.wait_for_url()
 
         self.open_phone(self._stack, self.url)
+
+    def close_tab(self) -> None:
+        asyncio.run_coroutine_threadsafe(
+            self.driver.emit_page_closed(self.tab), self.running.loop
+        ).result(INPUT_TIMEOUT)
 
     def forwarded(self) -> list[object]:
         return [event for _, event in self.driver.forwarded_inputs]
@@ -106,6 +114,12 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertIn("Reconnecting…", self.drop_socket_and_reconnect())
         self.tap_at(self.surface_point(0.5, 0.5))
         self.wait_for(PointerTap)
+
+    def test_a_view_away_when_the_handoff_ends_says_it_ended(self) -> None:
+        self.assertEqual(("Reconnecting…", False), self.lose_socket_and_stay_away())
+        self.close_tab()
+        wait_until(lambda: self.page.evaluate(ENDED), ENDED_SECONDS)
+        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
 
     def test_a_replaced_view_stops_until_it_is_reloaded(self) -> None:
         self.until(CONNECTED)

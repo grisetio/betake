@@ -175,7 +175,7 @@ class HandoffBrokerTests(unittest.TestCase):
         policy = page.headers["content-security-policy"]
         self.assertIn("default-src 'none'", policy)
         self.assertIn("script-src 'self'", policy)
-        self.assertIn(f"connect-src ws://{authority_of(url)}", policy)
+        self.assertIn(f"connect-src 'self' ws://{authority_of(url)}", policy)
         self.assertIn("frame-ancestors 'none'", policy)
         self.assertIn(b'src="input.js"', page.body)
         for asset in ("viewer.js", "input.js", "viewer.css"):

@@ -915,7 +915,7 @@ class HandoffServer:
         payload = _REASONS[status].encode("ascii") if body is None else body
         csp = (
             "default-src 'none'; script-src 'self'; style-src 'self'; "
-            f"connect-src ws://{self._authority}; base-uri 'none'; "
+            f"connect-src 'self' ws://{self._authority}; base-uri 'none'; "
             "form-action 'none'; frame-ancestors 'none'"
         )
         headers = (

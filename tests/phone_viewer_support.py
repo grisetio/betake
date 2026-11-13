@@ -38,8 +38,10 @@ RECORD_SCRIPT = """
   const Native = window.WebSocket;
   window.__sockets = [];
   window.__statuses = [];
-  function Recorded(...args) {
-    const socket = new Native(...args);
+  window.__away = false;
+  function Recorded(url, ...args) {
+    const target = window.__away ? String(url).replace("/ws?", "/away?") : url;
+    const socket = new Native(target, ...args);
     window.__sockets.push(socket);
     return socket;
   }
@@ -56,10 +58,12 @@ RECORD_SCRIPT = """
 """
 CONNECTED = "document.getElementById('status').textContent.startsWith('Connected')"
 CONTROLS_ENABLED = "!document.getElementById('done').disabled"
+ENDED = "document.getElementById('status').textContent.startsWith('Ended')"
 FITTED = (
     "Math.abs(document.getElementById('stage').getBoundingClientRect().width"
     " - innerWidth) < 2"
 )
+ENDED_SECONDS = 20.0
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
@@ -116,6 +120,17 @@ class PhoneBrowser:
         self.until(CONNECTED)
         self.until(CONTROLS_ENABLED)
         return self.page.evaluate("window.__statuses")
+
+    def lose_socket_and_stay_away(self) -> tuple[str, bool]:
+        self.until(CONNECTED)
+        sockets = self.page.evaluate("window.__sockets.length")
+        self.page.evaluate("window.__away = true")
+        self.page.evaluate("window.__sockets.at(-1).close()")
+        self.until(f"window.__sockets.length > {sockets + 2}")
+        return (
+            str(self.page.evaluate("document.getElementById('status').textContent")),
+            bool(self.page.evaluate(CONTROLS_ENABLED)),
+        )
 
     def stage(self) -> dict[str, float]:
         return self.page.evaluate(STAGE_SCRIPT)

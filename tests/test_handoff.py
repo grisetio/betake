@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import itertools
 import socket
 import sqlite3
@@ -61,6 +62,15 @@ SIGN_IN_URL = "https://accounts.example.com/login"
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 FOLDED = {"type": "area", "width": 475, "height": 605}
 FOLDED_WINDOW = WindowSize(600, 880)
+VIEWER_A = "0123456789abcdef0123456789abcdef"
+VIEWER_B = "fedcba9876543210fedcba9876543210"
+
+
+def _gone(url: str) -> bool:
+    try:
+        return http_request(url).status == 404
+    except OSError:
+        return True
 
 
 class HandoffBrokerTests(unittest.TestCase):
@@ -126,8 +136,8 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertEqual("accepted", receive_message(connection)["type"])
         return connection, self.notifier.wait_for_url(len(self.notifier.notices) + 1)
 
-    def viewer(self, url: str) -> ScriptedViewer:
-        viewer = ScriptedViewer.connect(url)
+    def viewer(self, url: str, identity: str | None = None) -> ScriptedViewer:
+        viewer = ScriptedViewer.connect(url, viewer=identity)
         assert isinstance(viewer, ScriptedViewer), viewer
         self.addCleanup(viewer.close)
         return viewer
@@ -248,6 +258,55 @@ class HandoffBrokerTests(unittest.TestCase):
         )
         newer.send({"type": "done"})
         self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+
+    def test_the_same_viewer_resumes_without_being_replaced(self) -> None:
+        connection, url = self.begin_handoff()
+        earlier = self.viewer(url, VIEWER_A)
+        earlier.receive_frame()
+        resumed = self.viewer(url, VIEWER_A)
+        resumed.receive_message("handoff")
+        resumed.receive_frame()
+        while (received := earlier.receive()) is not None:
+            self.assertNotEqual({"type": "replaced"}, received)
+        self.assertNotEqual(4002, earlier.close_code)
+        resumed.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+
+    def test_a_superseded_viewer_is_refused_without_disturbing_the_current_one(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        earlier = self.viewer(url, VIEWER_A)
+        earlier.receive_frame()
+        newer = self.viewer(url, VIEWER_B)
+        self.assertEqual({"type": "replaced"}, earlier.receive_message("replaced"))
+        newer.receive_frame()
+        streams = len(self.driver.stream_events)
+        stale = self.viewer(url, VIEWER_A)
+        self.assertEqual({"type": "replaced"}, stale.receive_message("replaced"))
+        self.assertIsNone(stale.receive())
+        self.assertEqual(4002, stale.close_code)
+        self.assertEqual(streams, len(self.driver.stream_events))
+        newer.send({"type": "ping"})
+        newer.receive_message("pong")
+        newer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+
+    def test_a_malformed_viewer_identity_is_refused(self) -> None:
+        _, url = self.begin_handoff()
+        for viewer in ("short", "A" * 32, "0" * 33, VIEWER_A + "&viewer=" + VIEWER_B):
+            with self.subTest(viewer=viewer):
+                self.assertEqual(400, ScriptedViewer.connect(url, viewer=viewer))
+
+    def test_a_viewer_returning_after_the_end_finds_the_link_gone(self) -> None:
+        _, url = self.begin_handoff()
+        viewer = self.viewer(url, VIEWER_A)
+        viewer.receive_frame()
+        viewer.send({"type": "cancel"})
+        self.assertEqual("cancelled", viewer.receive_message("ended")["outcome"])
+        wait_until(lambda: _gone(url))
+        with contextlib.suppress(OSError):
+            self.assertEqual(404, ScriptedViewer.connect(url, viewer=VIEWER_A))
 
     def test_the_link_opens_the_view_on_loopback_with_no_second_factor(
         self,

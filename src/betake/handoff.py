@@ -11,6 +11,7 @@ import math
 import re
 import secrets
 import struct
+from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -44,7 +45,10 @@ LOOPBACK_HOST: Final = "127.0.0.1"
 TOKEN_BYTES: Final = 32
 HANDOFF_PATH: Final = re.compile(
     r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|input\.js|viewer\.css|ws)"
+    r"(?:\?(?P<query>[^#]*))?"
 )
+VIEWER_QUERY: Final = re.compile(r"viewer=(?P<viewer>[0-9a-f]{32})")
+MAX_SUPERSEDED: Final = 32
 NAMED_KEYS: Final[frozenset[str]] = frozenset(
     {
         "Alt",
@@ -453,6 +457,13 @@ async def forward_viewer_input(
         unreported = unreported or moves_focus(event)
 
 
+def _is_ping(payload: str) -> bool:
+    try:
+        return json.loads(payload) == {"type": "ping"}
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class _Request:
     method: str
@@ -574,6 +585,14 @@ class _ViewerSocket:
                 return None
 
 
+@dataclass(eq=False)
+class _Viewer:
+    task: asyncio.Task[None]
+    replaced: asyncio.Event
+    identity: str | None
+    resumed: bool = False
+
+
 class ViewEntry(NamedTuple):
     link: str | None
     unavailable: str | None
@@ -590,7 +609,8 @@ class HandoffServer:
         self._port = 0
         self._handoffs: list[Handoff] = []
         self._fits: dict[Handoff, WindowFit] = {}
-        self._viewers: dict[Handoff, tuple[asyncio.Task[None], asyncio.Event]] = {}
+        self._viewers: dict[Handoff, _Viewer] = {}
+        self._superseded: dict[Handoff, deque[str]] = {}
         self._connections: set[asyncio.Task[None]] = set()
 
     @property
@@ -626,9 +646,10 @@ class HandoffServer:
     async def revoke(self, handoff: Handoff) -> None:
         if handoff in self._handoffs:
             self._handoffs.remove(handoff)
+        self._superseded.pop(handoff, None)
         viewer = self._viewers.get(handoff)
         if viewer is not None:
-            task = viewer[0]
+            task = viewer.task
             done, _ = await asyncio.wait({task}, timeout=_VIEWER_CLOSE_SECONDS)
             if not done:
                 task.cancel()
@@ -643,6 +664,7 @@ class HandoffServer:
         for handoff in tuple(self._handoffs):
             handoff.finish(HandoffOutcome.CLOSED)
         self._handoffs.clear()
+        self._superseded.clear()
         server, self._server = self._server, None
         if server is not None:
             server.close()
@@ -722,18 +744,24 @@ class HandoffServer:
             body = resources.files(__package__).joinpath(name).read_bytes()
             await self._reply(writer, 200, body, content_type)
             return
-        await self._upgrade(handoff, request, reader, writer)
+        await self._upgrade(handoff, request, match["query"], reader, writer)
 
     async def _upgrade(
         self,
         handoff: Handoff,
         request: _Request,
+        query: str | None,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
         if request.headers.get("origin") != self._origin:
             await self._reply(writer, 403)
             return
+        presented = None if query is None else VIEWER_QUERY.fullmatch(query)
+        if query is not None and presented is None:
+            await self._reply(writer, 400)
+            return
+        identity = None if presented is None else presented["viewer"]
         accept = _accept_key(request.headers.get("sec-websocket-key", ""))
         if (
             accept is None
@@ -746,39 +774,56 @@ class HandoffServer:
         if handoff.ending.done():
             await self._reply(writer, 409)
             return
-        viewer = asyncio.current_task()
-        assert viewer is not None
-        replaced = asyncio.Event()
+        superseded = self._superseded.setdefault(handoff, deque(maxlen=MAX_SUPERSEDED))
+        if identity is not None and identity in superseded:
+            await self._switch(writer, accept)
+            refused = _ViewerSocket(reader, writer)
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await refused.send_text({"type": "replaced"})
+            await refused.close(_CLOSE_REPLACED)
+            return
+        task = asyncio.current_task()
+        assert task is not None
+        viewer = _Viewer(task, asyncio.Event(), identity)
         earlier = self._viewers.get(handoff)
-        self._viewers[handoff] = (viewer, replaced)
+        self._viewers[handoff] = viewer
         try:
             if earlier is not None:
-                await self._replace(*earlier)
-            writer.write(
-                (
-                    "HTTP/1.1 101 Switching Protocols\r\n"
-                    "Upgrade: websocket\r\n"
-                    "Connection: Upgrade\r\n"
-                    f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
-                ).encode("ascii")
-            )
-            await writer.drain()
-            await self._view(handoff, _ViewerSocket(reader, writer), replaced)
+                earlier.resumed = identity is not None and earlier.identity == identity
+                if not earlier.resumed and earlier.identity is not None:
+                    superseded.append(earlier.identity)
+                await self._replace(earlier)
+            await self._switch(writer, accept)
+            await self._view(handoff, _ViewerSocket(reader, writer), viewer)
         finally:
-            if self._viewers.get(handoff, (None,))[0] is viewer:
+            current = self._viewers.get(handoff)
+            if current is not None and current.task is task:
                 del self._viewers[handoff]
 
     @staticmethod
-    async def _replace(task: asyncio.Task[None], replaced: asyncio.Event) -> None:
-        replaced.set()
-        done, _ = await asyncio.wait({task}, timeout=_VIEWER_CLOSE_SECONDS)
+    async def _switch(writer: asyncio.StreamWriter, accept: str) -> None:
+        writer.write(
+            (
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            ).encode("ascii")
+        )
+        await writer.drain()
+
+    @staticmethod
+    async def _replace(earlier: _Viewer) -> None:
+        earlier.replaced.set()
+        done, _ = await asyncio.wait({earlier.task}, timeout=_VIEWER_CLOSE_SECONDS)
         if not done:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            earlier.task.cancel()
+            await asyncio.gather(earlier.task, return_exceptions=True)
 
     async def _view(
-        self, handoff: Handoff, socket: _ViewerSocket, replaced: asyncio.Event
+        self, handoff: Handoff, socket: _ViewerSocket, viewer: _Viewer
     ) -> None:
+        replaced = viewer.replaced
         latest: list[DriverFrame] = []
         frame_ready = asyncio.Event()
 
@@ -799,6 +844,9 @@ class HandoffServer:
         async def read_input() -> None:
             with contextlib.suppress(OSError, EOFError):
                 while (payload := await socket.receive()) is not None:
+                    if _is_ping(payload):
+                        await socket.send_text({"type": "pong"})
+                        continue
                     area = parse_viewer_report(payload)
                     if area is not None:
                         if fit is not None:
@@ -850,7 +898,7 @@ class HandoffServer:
                 await socket.send_text(
                     {"type": "ended", "outcome": handoff.ending.result().value}
                 )
-        elif replaced.is_set():
+        elif replaced.is_set() and not viewer.resumed:
             with contextlib.suppress(ConnectionError, RuntimeError):
                 await socket.send_text({"type": "replaced"})
             await socket.close(_CLOSE_REPLACED)

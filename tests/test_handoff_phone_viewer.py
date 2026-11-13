@@ -35,7 +35,13 @@ from tests.broker_test_support import (
     receive_message,
 )
 from tests.handoff_viewer_support import RecordingNotifier, wait_until
-from tests.phone_viewer_support import INPUT_TIMEOUT, PhoneBrowser
+from tests.phone_viewer_support import (
+    CONNECTED,
+    CONTROLS_ENABLED,
+    FITTED,
+    INPUT_TIMEOUT,
+    PhoneBrowser,
+)
 
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
@@ -82,9 +88,9 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         )
         self._stack.callback(connection.close)
         self.assertEqual("accepted", receive_message(connection)["type"])
-        url = notifier.wait_for_url()
+        self.url = notifier.wait_for_url()
 
-        self.open_phone(self._stack, url)
+        self.open_phone(self._stack, self.url)
 
     def forwarded(self) -> list[object]:
         return [event for _, event in self.driver.forwarded_inputs]
@@ -95,6 +101,33 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             INPUT_TIMEOUT,
         )
         return [event for event in self.forwarded() if isinstance(event, kind)]
+
+    def test_the_view_reconnects_by_itself_after_its_socket_drops(self) -> None:
+        self.assertIn("Reconnecting…", self.drop_socket_and_reconnect())
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.wait_for(PointerTap)
+
+    def test_a_replaced_view_stops_until_it_is_reloaded(self) -> None:
+        self.until(CONNECTED)
+        second = self.new_page(self.url)
+        self.until(CONNECTED, second)
+        self.until(
+            "document.getElementById('status').textContent.startsWith('Opened in another')"
+        )
+        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+        sockets = self.page.evaluate("window.__sockets.length")
+        self.page.wait_for_timeout(3000)
+        self.assertEqual(sockets, self.page.evaluate("window.__sockets.length"))
+        self.until(CONNECTED, second)
+        self.page.reload()
+        self.until(CONNECTED)
+        self.until(FITTED)
+        self.until(
+            "document.getElementById('status').textContent.startsWith('Opened in another')",
+            second,
+        )
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.wait_for(PointerTap)
 
     def test_the_picture_fills_the_phone_width_under_a_compact_toolbar(self) -> None:
         surface = self.surface()

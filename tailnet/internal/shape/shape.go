@@ -149,9 +149,18 @@ type packet struct {
 	err    error
 }
 
+type Datagram struct {
+	At      time.Time
+	Arrive  time.Time
+	Inbound bool
+	Verdict Verdict
+	Data    []byte
+}
+
 type Conn struct {
 	net.PacketConn
 	epoch    time.Time
+	trace    atomic.Pointer[func(Datagram)]
 	mu       sync.Mutex
 	down     *Schedule
 	up       *Schedule
@@ -185,6 +194,16 @@ func Wrap(conn net.PacketConn, profile Profile) (*Conn, error) {
 	go c.send()
 	go c.receive()
 	return c, nil
+}
+
+func (c *Conn) Trace(observe func(Datagram)) {
+	c.trace.Store(&observe)
+}
+
+func (c *Conn) observe(at, arrive time.Time, inbound bool, verdict Verdict, data []byte) {
+	if observe := c.trace.Load(); observe != nil {
+		(*observe)(Datagram{At: at, Arrive: arrive, Inbound: inbound, Verdict: verdict, Data: data})
+	}
 }
 
 func (c *Conn) Counts() (down, up Counts) {
@@ -234,8 +253,10 @@ func (c *Conn) WriteTo(data []byte, addr net.Addr) (int, error) {
 		return 0, net.ErrClosed
 	default:
 	}
+	at := time.Now()
 	arrive, verdict := c.admit(c.down, len(data), addrPort(addr), false)
 	c.downSeen.count(len(data), verdict)
+	c.observe(at, arrive, false, verdict, data)
 	if verdict != Delivered {
 		return len(data), nil
 	}
@@ -279,8 +300,10 @@ func (c *Conn) receive() {
 			}
 			return
 		}
+		at := time.Now()
 		arrive, verdict := c.admit(c.up, n, addrPort(addr), true)
 		c.upSeen.count(n, verdict)
+		c.observe(at, arrive, true, verdict, buffer[:n])
 		if verdict != Delivered {
 			continue
 		}

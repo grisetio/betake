@@ -56,8 +56,31 @@
     for (const name of ["connectionstatechange", "iceconnectionstatechange"]) {
       peer.addEventListener(name, () => P.sockets.push({ t: epoch(), k: name, state: name === "connectionstatechange" ? peer.connectionState : peer.iceConnectionState }));
     }
+    peer.addEventListener("icegatheringstatechange", () => P.sockets.push({ t: epoch(), k: "icegathering", state: peer.iceGatheringState }));
+    peer.addEventListener("track", () => P.sockets.push({ t: epoch(), k: "track" }));
     return peer;
   }
+  const watchTransports = (peer) => {
+    const sctp = peer.sctp;
+    if (!sctp || sctp.__vbWatched) {
+      return;
+    }
+    sctp.__vbWatched = true;
+    sctp.addEventListener("statechange", () => P.sockets.push({ t: epoch(), k: "sctp", state: sctp.state }));
+    const dtls = sctp.transport;
+    dtls.addEventListener("statechange", () => P.sockets.push({ t: epoch(), k: "dtls", state: dtls.state }));
+    P.sockets.push({ t: epoch(), k: "dtls", state: dtls.state });
+  };
+  const setRemoteDescription = NativePeer.prototype.setRemoteDescription;
+  NativePeer.prototype.setRemoteDescription = function (...args) {
+    const peer = this;
+    P.sockets.push({ t: epoch(), k: "set_remote" });
+    return setRemoteDescription.apply(peer, args).then((value) => {
+      P.sockets.push({ t: epoch(), k: "remote_set" });
+      watchTransports(peer);
+      return value;
+    });
+  };
   Peer.prototype = NativePeer.prototype;
   Object.setPrototypeOf(Peer, NativePeer);
   window.RTCPeerConnection = Peer;
@@ -138,7 +161,9 @@
           if (message.type === "geometry") {
             keepGeometry(message);
             P.controls.push({ t: epoch(), type: "geometry", via: "ws", geometry: message });
-          } else if (message.type !== "answer") {
+          } else if (message.type === "answer" || message.type === "handoff") {
+            P.sockets.push({ t: epoch(), k: `ws_${message.type}` });
+          } else {
             P.controls.push({ t: epoch(), type: message.type, via: "ws", outcome: message.outcome });
           }
         } catch (error) {
@@ -152,7 +177,9 @@
     socket.send = (data) => {
       try {
         const message = JSON.parse(data);
-        if (message.type === "input") {
+        if (message.type === "offer") {
+          P.sockets.push({ t: epoch(), k: "ws_offer" });
+        } else if (message.type === "input") {
           P.sends.push({ t: epoch(), m: JSON.stringify(message.message), buffered: socket.bufferedAmount, via: "ws" });
         } else if (message.type === "report" && areaReport(message.message, "ws")) {
           return undefined;
@@ -364,6 +391,20 @@
       watchVideo(video);
     }
     P.sockets.push({ t: epoch(), k: "dom_ready", visibility: document.visibilityState });
+  });
+  addEventListener("load", () => {
+    const origin = performance.timeOrigin;
+    const [navigation] = performance.getEntriesByType("navigation");
+    if (navigation) {
+      P.sockets.push({ t: origin + navigation.requestStart, k: "page_request" });
+      P.sockets.push({ t: origin + navigation.responseEnd, k: "page_loaded" });
+    }
+    for (const entry of performance.getEntriesByType("resource")) {
+      const name = entry.name.split("?")[0].split("/").pop();
+      if (["view.js", "input.js", "view.css"].includes(name)) {
+        P.sockets.push({ t: origin + entry.responseEnd, k: "asset_loaded", label: name });
+      }
+    }
   });
   let rafCount = 0;
   let rafSince = epoch();

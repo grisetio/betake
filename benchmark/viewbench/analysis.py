@@ -203,6 +203,148 @@ def connect(
     }
 
 
+CONNECT_PHASES: Final = (
+    "page_loaded",
+    "scripts_loaded",
+    "ws_open",
+    "offer_sent",
+    "answer_received",
+    "ice_connected",
+    "nominated",
+    "client_hello_sent",
+    "dtls_connected",
+    "first_rtp_sent",
+    "sctp_connected",
+    "input_open",
+    "connected",
+    "first_frame",
+)
+
+
+def _first_between(
+    entries: Sequence[Entry], start: float, end: float, test: Callable[[Entry], bool]
+) -> Entry | None:
+    return next((e for e in entries if start <= e["t"] < end and test(e)), None)
+
+
+def _socket_at(
+    sockets: Sequence[Entry],
+    start: float,
+    end: float,
+    kind: str,
+    state: str | None = None,
+    label: str | None = None,
+) -> float | None:
+    entry = _first_between(
+        sockets,
+        start,
+        end,
+        lambda e: (
+            e.get("k") == kind
+            and (state is None or e.get("state") == state)
+            and (label is None or e.get("label") == label)
+        ),
+    )
+    return entry["t"] if entry else None
+
+
+def _navigation_phases(
+    timeline: Timeline,
+    sockets: Sequence[Entry],
+    handshake: Sequence[Entry],
+    media: Sequence[Entry],
+    navigation: float,
+    end: float,
+) -> dict[str, Any]:
+    found: dict[str, float | None] = {}
+    assets = [
+        e["t"]
+        for e in sockets
+        if navigation <= e["t"] < end and e.get("k") == "asset_loaded"
+    ]
+    found["page_loaded"] = _socket_at(sockets, navigation, end, "page_loaded")
+    found["scripts_loaded"] = max(assets) if assets else None
+    found["ws_open"] = _socket_at(sockets, navigation, end, "ws_open")
+    found["offer_sent"] = _socket_at(sockets, navigation, end, "ws_offer")
+    found["answer_received"] = _socket_at(sockets, navigation, end, "ws_answer")
+    ice = _first_between(
+        sockets,
+        navigation,
+        end,
+        lambda e: (
+            e.get("k") == "iceconnectionstatechange"
+            and e.get("state") in ("connected", "completed")
+        ),
+    )
+    found["ice_connected"] = ice["t"] if ice else None
+    nominated = _first_between(
+        handshake,
+        navigation,
+        end,
+        lambda d: d["up"] and d["kind"] == "stun:request+use" and "arrive" in d,
+    )
+    found["nominated"] = nominated["arrive"] if nominated else None
+    hello = _first_between(
+        handshake, navigation, end, lambda d: "client_hello" in d["kind"]
+    )
+    found["client_hello_sent"] = hello["t"] if hello else None
+    found["dtls_connected"] = _socket_at(sockets, navigation, end, "dtls", "connected")
+    rtp = _first_between(
+        media, hello["t"] if hello else navigation, end, lambda d: True
+    )
+    found["first_rtp_sent"] = rtp["t"] if rtp else None
+    found["sctp_connected"] = _socket_at(sockets, navigation, end, "sctp", "connected")
+    found["input_open"] = _socket_at(
+        sockets, navigation, end, "channel_open", label="input"
+    )
+    status = _first_between(
+        timeline.status,
+        navigation,
+        end,
+        lambda e: str(e.get("text", "")).startswith("Connected"),
+    )
+    found["connected"] = status["t"] if status else None
+    frame = timeline.first_frame(navigation, lambda frame: True, end)
+    found["first_frame"] = frame.shown if frame else None
+    settled = found["sctp_connected"] or end
+    window = [d for d in handshake if navigation <= d["t"] < settled]
+    row: dict[str, Any] = {
+        phase: None if at is None else round(at - navigation, 1)
+        for phase, at in found.items()
+    }
+    row["checks_before_nomination"] = sum(
+        1
+        for d in window
+        if d["up"]
+        and d["kind"] == "stun:request"
+        and (nominated is None or d["t"] < nominated["t"])
+    )
+    row["client_hellos"] = sum("client_hello" in str(d["kind"]) for d in window)
+    row["handshake_datagrams_lost"] = sum(bool(d.get("verdict")) for d in window)
+    return row
+
+
+def connect_phases(
+    timeline: Timeline,
+    navigations: Sequence[float],
+    until: float,
+    datagrams: Sequence[Entry],
+) -> dict[str, Any]:
+    edges = [*navigations[1:], until]
+    sockets = sorted(timeline.sockets, key=lambda e: e["t"])
+    handshake = [d for d in datagrams if not str(d["kind"]).startswith(("rtp", "rtcp"))]
+    media = [d for d in datagrams if d["kind"] == "rtp" and not d["up"]]
+    rows = [
+        _navigation_phases(timeline, sockets, handshake, media, navigation, end)
+        for navigation, end in zip(navigations, edges, strict=True)
+    ]
+    out: dict[str, Any] = {
+        phase: summary(row[phase] for row in rows) for phase in CONNECT_PHASES
+    }
+    out["navigations"] = rows
+    return out
+
+
 def fit_transition(
     timeline: Timeline,
     navigations: Sequence[float],

@@ -7,7 +7,7 @@ import os
 import subprocess
 import time
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -66,6 +66,21 @@ def shaper_series(run_dir: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def datagram_series(run_dir: Path) -> list[dict[str, Any]]:
+    path = run_dir / "datagrams.jsonl"
+    if not path.exists():
+        return []
+    kept: list[dict[str, Any]] = []
+    for line in path.read_text().splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("kind") != "rtcp":
+            kept.append(entry)
+    return kept
 
 
 def shaper_counts(run_dir: Path) -> dict[str, Any] | None:
@@ -312,7 +327,7 @@ def run_scenarios(session: scenarios.Session, link: str, scenario_set: str) -> N
 
 
 def analyse_run(raw: dict[str, Any], run_dir: Path) -> dict[str, Any]:
-    return analyse(raw, shaper_series(run_dir))
+    return analyse(raw, shaper_series(run_dir), datagram_series(run_dir))
 
 
 def clock_offsets(raw: dict[str, Any]) -> dict[str, float]:
@@ -384,7 +399,11 @@ def fitted_size(raw: Mapping[str, Any]) -> tuple[int, int] | None:
     return int(frame["width"]), int(frame["height"])
 
 
-def analyse(raw: dict[str, Any], series: list[dict[str, Any]]) -> dict[str, Any]:
+def analyse(
+    raw: dict[str, Any],
+    series: list[dict[str, Any]],
+    datagrams: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
     counts = series[-1] if series else None
     meta = raw["meta"]
     fit_meta(meta, raw)
@@ -399,6 +418,9 @@ def analyse(raw: dict[str, Any], series: list[dict[str, Any]]) -> dict[str, Any]
         connected_until = marks.get("idle", [{"start": end}])[0]["start"]
         metrics["A_connect"] = analysis.connect(
             timeline, raw["navigations"], connected_until
+        )
+        metrics["A_connect"]["phases"] = analysis.connect_phases(
+            timeline, raw["navigations"], connected_until, datagrams
         )
         metrics["A_connect"]["fit"] = analysis.fit_transition(
             timeline,
@@ -513,6 +535,6 @@ def reanalyse(run_dir: Path) -> dict[str, Any]:
 
         result = recovery.analyse(raw, run_dir)
     else:
-        result = analyse(raw, shaper_series(run_dir))
+        result = analyse(raw, shaper_series(run_dir), datagram_series(run_dir))
     write_private(run_dir / "result.json", json.dumps(result, indent=1, default=str))
     return result

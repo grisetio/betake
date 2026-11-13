@@ -229,3 +229,45 @@ func TestABlackoutDropsBothWaysAndThenRestores(t *testing.T) {
 		t.Fatal("blackholed packets were not counted")
 	}
 }
+
+func TestTheTraceSeesEachDatagramWithItsArrivalAndVerdict(t *testing.T) {
+	raw, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := shape.Link{RateKbps: 10_000, QueueMS: 100, DelayMS: 20}
+	shaped, err := shape.Wrap(raw, shape.Profile{Down: link, Up: link})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shaped.Close()
+	seen := make(chan shape.Datagram, 4)
+	shaped.Trace(func(d shape.Datagram) {
+		d.Data = append([]byte(nil), d.Data...)
+		seen <- d
+	})
+	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	peer.WriteTo([]byte("up"), shaped.LocalAddr())
+	buffer := make([]byte, 64)
+	n, addr, err := shaped.ReadFrom(buffer)
+	if err != nil || string(buffer[:n]) != "up" {
+		t.Fatalf("read %q %v", buffer[:n], err)
+	}
+	shaped.WriteTo([]byte("down"), addr)
+	for _, want := range []struct {
+		data    string
+		inbound bool
+	}{{"up", true}, {"down", false}} {
+		d := <-seen
+		if string(d.Data) != want.data || d.Inbound != want.inbound || d.Verdict != shape.Delivered {
+			t.Fatalf("traced %q inbound %v verdict %v, want %q inbound %v delivered", d.Data, d.Inbound, d.Verdict, want.data, want.inbound)
+		}
+		if delay := d.Arrive.Sub(d.At); ms(delay) < 19 || ms(delay) > 40 {
+			t.Fatalf("%q arrives %v after it was admitted, want about 20 ms", d.Data, delay)
+		}
+	}
+}

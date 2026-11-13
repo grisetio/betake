@@ -230,6 +230,48 @@ class FitTests(unittest.TestCase):
         self.assertEqual(out["first_frame_to_fitted_ms"]["n"], 2)
         self.assertEqual(out["wrong_mapping_frames"], 1)
 
+    def test_connect_phases_follow_each_navigation_through_the_handshake(
+        self,
+    ) -> None:
+        built = timeline(
+            frames=[sized(2400, 1200, 1350)],
+            status=[{"t": 2600.0, "text": "Connected, direct"}],
+        )
+        built.sockets = [
+            {"t": 1010.0, "k": "page_loaded"},
+            {"t": 1020.0, "k": "asset_loaded", "label": "view.css"},
+            {"t": 1030.0, "k": "asset_loaded", "label": "view.js"},
+            {"t": 1040.0, "k": "ws_open"},
+            {"t": 1050.0, "k": "ws_offer"},
+            {"t": 1055.0, "k": "ws_answer"},
+            {"t": 1400.0, "k": "iceconnectionstatechange", "state": "connected"},
+            {"t": 2000.0, "k": "dtls", "state": "connected"},
+            {"t": 2600.0, "k": "sctp", "state": "connected"},
+            {"t": 2600.0, "k": "channel_open", "label": "input"},
+        ]
+        datagrams = [
+            {"t": 900.0, "up": False, "kind": "rtp", "bytes": 1200},
+            {"t": 1060.0, "up": True, "kind": "stun:request", "arrive": 1210.0},
+            {"t": 1120.0, "up": True, "kind": "stun:request", "verdict": "lost"},
+            {"t": 1300.0, "up": True, "kind": "stun:request+use", "arrive": 1450.0},
+            {"t": 1451.0, "up": False, "kind": "dtls:hs:client_hello"},
+            {"t": 2451.0, "up": False, "kind": "dtls:hs:client_hello"},
+            {"t": 2100.0, "up": False, "kind": "rtp", "bytes": 1200},
+        ]
+        out = analysis.connect_phases(built, [1000.0], 3000.0, datagrams)
+        row = out["navigations"][0]
+        self.assertEqual(row["scripts_loaded"], 30.0)
+        self.assertEqual(row["ice_connected"], 400.0)
+        self.assertEqual(row["nominated"], 450.0)
+        self.assertEqual(row["client_hello_sent"], 451.0)
+        self.assertEqual(row["first_rtp_sent"], 1100.0)
+        self.assertEqual(row["connected"], 1600.0)
+        self.assertEqual(row["first_frame"], 1400.0)
+        self.assertEqual(row["checks_before_nomination"], 2)
+        self.assertEqual(row["client_hellos"], 2)
+        self.assertEqual(row["handshake_datagrams_lost"], 1)
+        self.assertEqual(out["dtls_connected"]["p50"], 1000.0)
+
     def test_no_fitted_frame_leaves_the_transition_empty(self) -> None:
         built = timeline(frames=[sized(110, 3024, 1730)])
         out = analysis.fit_transition(built, [100.0], 500.0, None)

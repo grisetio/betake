@@ -308,6 +308,7 @@ class Stack:
             "shaper.jsonl",
             "requests.jsonl",
             "broker-messages.jsonl",
+            "datagrams.jsonl",
             "helper.log",
             "serving.json",
         ):

@@ -160,6 +160,14 @@ func runServe(pipeFD int) error {
 		return err
 	}
 	defer shaped.Close()
+	datagrams, err := os.OpenFile(filepath.Join(control, "datagrams.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer datagrams.Close()
+	trace := newDatagramTrace(datagrams)
+	defer trace.flush()
+	shaped.Trace(trace.observe)
 	engine := rtc.NewEngine(shaped, &rtc.Sources{}, rtc.Options{IncludeLoopback: true})
 	defer engine.Close()
 
@@ -236,6 +244,7 @@ func runServe(pipeFD int) error {
 	record := func() {
 		down, up := shaped.Counts()
 		encoder.Encode(countsLine{At: float64(time.Now().UnixMicro()) / 1000, Down: down, Up: up, Media: received})
+		trace.flush()
 	}
 	defer record()
 

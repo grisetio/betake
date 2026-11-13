@@ -28,13 +28,22 @@ from benchmark.viewbench.profiles import (
     DeviceProfile,
     NetworkProfile,
 )
-from benchmark.viewbench.stack import REPOSITORY_ROOT, Stack, private_dir
+from benchmark.viewbench.stack import (
+    REPOSITORY_ROOT,
+    SHAPE_SIGNALLING,
+    Stack,
+    private_dir,
+)
 from benchmark.viewbench.viewer import Viewer, playwright_session
 
 SETS: Final = ("short", "full")
 FITTED: Final = "fitted"
 SCALED: Final = "scaled"
-SIGNALING_NOTE: Final = "The HTTPS page and WebSocket signalling are not shaped; only UDP (ICE, RTP, SCTP) is."
+SIGNALING_NOTE: Final = (
+    "The HTTPS page and WebSocket signalling take each direction's delay, plus one round trip per new connection, but no jitter, loss or rate limit; UDP (ICE, RTP, SCTP) is fully shaped."
+    if SHAPE_SIGNALLING
+    else "The HTTPS page and WebSocket signalling are not shaped; only UDP (ICE, RTP, SCTP) is."
+)
 
 
 def git_head() -> str:

@@ -120,3 +120,33 @@ func TestAResetAbortsEveryConnectionButAcceptsNewOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestADelayedRelayAddsAHandshakeAndAOneWayDelayEachWay(t *testing.T) {
+	target := echoServer(t)
+	defer target.Close()
+	front, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := shape.NewDelayedRelay(front, target.Addr().String(), 40*time.Millisecond, 60*time.Millisecond)
+	defer relay.Close()
+	conn, err := net.Dial("tcp4", relay.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	started := time.Now()
+	if err := exchange(conn, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if first := time.Since(started); first < 200*time.Millisecond || first > 400*time.Millisecond {
+		t.Fatalf("the first exchange took %v, want a 100 ms handshake plus a 100 ms round trip", first)
+	}
+	started = time.Now()
+	if err := exchange(conn, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if next := time.Since(started); next < 100*time.Millisecond || next > 250*time.Millisecond {
+		t.Fatalf("a later exchange took %v, want a 100 ms round trip", next)
+	}
+}

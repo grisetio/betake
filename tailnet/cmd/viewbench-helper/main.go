@@ -43,6 +43,7 @@ const (
 	controlDirEnv   = "VIEWBENCH_CONTROL_DIR"
 	networkEnv      = "VIEWBENCH_NETWORK"
 	hostEnv         = "VIEWBENCH_HOST"
+	shapeTCPEnv     = "VIEWBENCH_SHAPE_TCP"
 	defaultHost     = "view.viewbench.test"
 	countsInterval  = 250 * time.Millisecond
 	shutdownGrace   = 3 * time.Second
@@ -183,7 +184,11 @@ func runServe(pipeFD int) error {
 	if err != nil {
 		return err
 	}
-	relay := shape.NewRelay(front, listener.Addr().String())
+	var up, down time.Duration
+	if os.Getenv(shapeTCPEnv) == "1" {
+		up, down = delayOf(network.Up.DelayMS), delayOf(network.Down.DelayMS)
+	}
+	relay := shape.NewDelayedRelay(front, listener.Addr().String(), up, down)
 	defer relay.Close()
 	secure := tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
 	messages, err := os.OpenFile(filepath.Join(control, "broker-messages.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
@@ -226,7 +231,7 @@ func runServe(pipeFD int) error {
 		TLSPort:   listener.Addr().(*net.TCPAddr).Port,
 		UDPPort:   raw.LocalAddr().(*net.UDPAddr).Port,
 		Network:   network,
-		Signaling: "unshaped: the HTTPS page and WebSocket signalling bypass the shaper; only the control relay can stall or reset them",
+		Signaling: signalling(up, down),
 	})
 	if err := writeOwnerOnly(filepath.Join(control, "serving.json"), report); err != nil {
 		return err
@@ -281,6 +286,17 @@ func runServe(pipeFD int) error {
 			}
 		}
 	}
+}
+
+func delayOf(milliseconds float64) time.Duration {
+	return time.Duration(milliseconds * float64(time.Millisecond))
+}
+
+func signalling(up, down time.Duration) string {
+	if up+down == 0 {
+		return "unshaped: the HTTPS page and WebSocket signalling bypass the shaper; only the control relay can stall or reset them"
+	}
+	return fmt.Sprintf("delayed: the HTTPS page and WebSocket signalling take %v up and %v down, plus one round trip per new connection", up, down)
 }
 
 type tracedBroker struct {

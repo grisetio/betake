@@ -36,6 +36,7 @@ DATA_DIR: Final = DATA_ROOT / "data"
 STATE_DIR: Final = Path(
     os.environ.get("BETAKE_VIEWBENCH_STATE_DIR") or SCRATCH / "state"
 )
+SHAPE_SIGNALLING: Final = os.environ.get("BETAKE_VIEWBENCH_SHAPE_SIGNALLING") == "1"
 HELPER_TAGS: Final = "ts_omit_peerapiserver,ts_omit_portmapper,viewbench"
 BROKER_START_SECONDS: Final = 60.0
 HANDOFF_LINK_SECONDS: Final = 120.0
@@ -145,6 +146,7 @@ class Stack:
                 "VIEWBENCH_CONTROL_DIR": str(self.control),
                 "VIEWBENCH_NETWORK": json.dumps(self.network.helper_json(self.seed)),
                 "VIEWBENCH_LINK_FILE": str(self.link_file),
+                "VIEWBENCH_SHAPE_TCP": "1" if SHAPE_SIGNALLING else "",
             }
         )
         return environ

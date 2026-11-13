@@ -10,6 +10,8 @@ import (
 type Relay struct {
 	listener net.Listener
 	target   string
+	up       time.Duration
+	down     time.Duration
 	mu       sync.Mutex
 	stalled  chan struct{}
 	conns    map[*relayed]struct{}
@@ -19,10 +21,15 @@ type Relay struct {
 
 type relayed struct {
 	client, server net.Conn
+	opened         time.Time
 }
 
 func NewRelay(listener net.Listener, target string) *Relay {
-	r := &Relay{listener: listener, target: target, conns: map[*relayed]struct{}{}}
+	return NewDelayedRelay(listener, target, 0, 0)
+}
+
+func NewDelayedRelay(listener net.Listener, target string, up, down time.Duration) *Relay {
+	r := &Relay{listener: listener, target: target, up: up, down: down, conns: map[*relayed]struct{}{}}
 	go r.accept()
 	return r
 }
@@ -110,7 +117,7 @@ func (r *Relay) accept() {
 		if err != nil {
 			return
 		}
-		c := &relayed{client: client}
+		c := &relayed{client: client, opened: time.Now()}
 		r.mu.Lock()
 		if r.closed {
 			r.mu.Unlock()
@@ -147,15 +154,58 @@ func (r *Relay) serve(c *relayed) {
 		return
 	}
 	done := make(chan struct{}, 2)
-	go func() { r.copy(server, c.client); done <- struct{}{} }()
-	go func() { r.copy(c.client, server); done <- struct{}{} }()
+	handshaken := c.opened.Add(r.up + r.down)
+	go func() { r.copy(server, c.client, r.up, handshaken); done <- struct{}{} }()
+	go func() { r.copy(c.client, server, r.down, time.Time{}); done <- struct{}{} }()
 	<-done
 	c.client.Close()
 	server.Close()
 	<-done
 }
 
-func (r *Relay) copy(to io.Writer, from io.Reader) {
+type chunk struct {
+	data []byte
+	due  time.Time
+}
+
+func (r *Relay) copy(to io.Writer, from io.Reader, delay time.Duration, notBefore time.Time) {
+	if delay == 0 {
+		r.forward(to, from)
+		return
+	}
+	chunks := make(chan chunk, 1024)
+	go func() {
+		defer close(chunks)
+		buffer := make([]byte, 32<<10)
+		for {
+			n, err := from.Read(buffer)
+			if n > 0 {
+				chunks <- chunk{append([]byte(nil), buffer[:n]...), later(time.Now(), notBefore).Add(delay)}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	for c := range chunks {
+		time.Sleep(time.Until(c.due))
+		r.wait()
+		if _, err := to.Write(c.data); err != nil {
+			for range chunks {
+			}
+			return
+		}
+	}
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func (r *Relay) forward(to io.Writer, from io.Reader) {
 	buffer := make([]byte, 32<<10)
 	for {
 		n, err := from.Read(buffer)

@@ -17,6 +17,7 @@ FOREGROUND_SECONDS: Final = (5.0, 30.0, 120.0)
 SOCKETS_CUT_AFTER_SECONDS: Final = 60.0
 DROP_SECONDS: Final = (3.0, 15.0, 45.0)
 UDP_ONLY_SECONDS: Final = 15.0
+OFFLINE_SECONDS: Final = 2.0
 REPLACED_WATCH_SECONDS: Final = 30.0
 BETWEEN_TRIALS_SECONDS: Final = 3.0
 INPUT_KINDS: Final = frozenset({"mousemove", "mousedown", "click"})
@@ -53,6 +54,13 @@ EMULATION: Final = {
         "The shaper permanently drops the viewer's current UDP 5-tuple and the relay resets every TCP connection with RST. "
         "On a real switch the old TCP connection usually times out rather than resetting, so recovery cannot be faster than here; "
         "Chrome keeps its loopback address, so only an ICE restart with fresh candidates can get through."
+    ),
+    "R3_events": (
+        "As R3, with Playwright's offline emulation switched on before the switch and off 2 s later, so Chrome fires real "
+        "offline and online events; the emulation does not stop WebRTC's UDP."
+    ),
+    "R5": (
+        "The relay resets every TCP connection with RST while UDP keeps flowing, so only the WebSocket signalling breaks."
     ),
     "R4": "A second Chrome opens the same link while the first is connected; the first stays open for 30 s.",
 }
@@ -99,6 +107,14 @@ def play(session: Session, link: str) -> None:
         lambda: drop(session, UDP_ONLY_SECONDS, tcp=False),
     )
     trial(session, link, "R3_path_switch", "switch", lambda: switch(session))
+    trial(
+        session,
+        link,
+        "R3_path_switch",
+        "switch with offline/online events",
+        lambda: switch(session, events=True),
+    )
+    trial(session, link, "R5_signalling_reset", "tcp reset", lambda: reset_tcp(session))
     replace(session, link)
 
 
@@ -308,11 +324,30 @@ def drop(session: Session, seconds: float, tcp: bool) -> dict[str, Any]:
     }
 
 
-def switch(session: Session) -> dict[str, Any]:
-    reply = session.stack.control_request(op="switch")
+def switch(session: Session, events: bool = False) -> dict[str, Any]:
+    context = session.viewer.context
+    if events:
+        context.set_offline(True)
+    try:
+        reply = session.stack.control_request(op="switch")
+        if events:
+            quiet(session, OFFLINE_SECONDS)
+    finally:
+        if events:
+            context.set_offline(False)
     return {
-        "emulation": EMULATION["R3"],
+        "emulation": EMULATION["R3_events" if events else "R3"],
         "banned_udp": bool(reply.get("banned")),
+        "tcp_reset": reply.get("reset"),
+        "lifecycle_events": events,
+    }
+
+
+def reset_tcp(session: Session) -> dict[str, Any]:
+    reply = session.stack.control_request(op="reset_tcp")
+    return {
+        "emulation": EMULATION["R5"],
+        "udp": False,
         "tcp_reset": reply.get("reset"),
     }
 
@@ -544,6 +579,7 @@ def trial_result(
         "tcp",
         "banned_udp",
         "tcp_reset",
+        "lifecycle_events",
     ):
         if key in mark:
             out[key] = mark[key]

@@ -190,7 +190,7 @@ func runServe(pipeFD int) error {
 	}
 	relay := shape.NewDelayedRelay(front, listener.Addr().String(), up, down)
 	defer relay.Close()
-	secure := tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
+	secure := tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}})
 	messages, err := os.OpenFile(filepath.Join(control, "broker-messages.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err

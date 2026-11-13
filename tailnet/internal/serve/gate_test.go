@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -64,15 +65,51 @@ func (f *fakeWhoIs) client(pool *x509.CertPool, address string, as *apitype.WhoI
 			if err != nil {
 				return nil, err
 			}
-			f.mu.Lock()
-			f.answers[conn.LocalAddr().String()] = as
-			close(f.changed)
-			f.changed = make(chan struct{})
-			f.mu.Unlock()
+			f.allow(conn, as)
 			return conn, nil
 		},
-		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: gateHost, MinVersion: tls.VersionTLS12},
+		TLSClientConfig:   &tls.Config{RootCAs: pool, ServerName: gateHost, MinVersion: tls.VersionTLS12},
+		ForceAttemptHTTP2: true,
 	}}
+}
+
+func (f *fakeWhoIs) allow(conn net.Conn, as *apitype.WhoIsResponse) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers[conn.LocalAddr().String()] = as
+	close(f.changed)
+	f.changed = make(chan struct{})
+}
+
+func http2Settings(t *testing.T, pool *x509.CertPool, address string, whoIs *fakeWhoIs, as *apitype.WhoIsResponse) map[uint16]uint32 {
+	t.Helper()
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whoIs.allow(conn, as)
+	secure := tls.Client(conn, &tls.Config{RootCAs: pool, ServerName: gateHost, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2"}})
+	defer secure.Close()
+	secure.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.WriteString(secure, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00"); err != nil {
+		t.Fatal(err)
+	}
+	if protocol := secure.ConnectionState().NegotiatedProtocol; protocol != "h2" {
+		t.Fatalf("negotiated %q, want h2", protocol)
+	}
+	header := make([]byte, 9)
+	if _, err := io.ReadFull(secure, header); err != nil || header[3] != 0x4 {
+		t.Fatalf("first frame %x: %v", header, err)
+	}
+	payload := make([]byte, int(header[0])<<16|int(header[1])<<8|int(header[2]))
+	if _, err := io.ReadFull(secure, payload); err != nil {
+		t.Fatal(err)
+	}
+	settings := map[uint16]uint32{}
+	for entry := payload; len(entry) >= 6; entry = entry[6:] {
+		settings[binary.BigEndian.Uint16(entry)] = binary.BigEndian.Uint32(entry[2:])
+	}
+	return settings
 }
 
 func device(user tailcfg.UserID, id tailcfg.StableNodeID, tags ...string) *apitype.WhoIsResponse {
@@ -143,6 +180,13 @@ func TestTheLinkOpensTheViewOnTheOwnersDevicesOnly(t *testing.T) {
 	}
 	if !strings.Contains(string(page), `src="view.js"`) {
 		t.Fatalf("page = %s", page)
+	}
+	if response.ProtoMajor != 2 {
+		t.Fatalf("page came over %s; HTTP/1.1 costs a browser a new connection for each asset it fetches at once", response.Proto)
+	}
+	const enableConnectProtocol = 0x8
+	if settings := http2Settings(t, pool, address, whoIs, device(gateOwner, "nPhone")); settings[enableConnectProtocol] != 0 {
+		t.Fatalf("HTTP/2 offers WebSockets over extended CONNECT, which the view's WebSocket cannot accept: %v", settings)
 	}
 	dial := func(client *http.Client) *viewtest.Client {
 		t.Helper()

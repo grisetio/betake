@@ -179,7 +179,7 @@ func Gated(
 	logf func(string, ...any),
 ) net.Listener {
 	gate := access.Gate(listener, self, whoIs, func(verdict access.Verdict) { logf("refused a connection: %v", verdict) })
-	return tls.NewListener(gate, &tls.Config{GetCertificate: certificate, MinVersion: tls.VersionTLS12})
+	return tls.NewListener(gate, &tls.Config{GetCertificate: certificate, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}})
 }
 
 func HTTPServer(views *view.Server) *http.Server {

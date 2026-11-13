@@ -144,6 +144,10 @@ type peerGoneMessage struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+type pongMessage struct {
+	Type string `json:"type"`
+}
+
 type replacedMessage struct {
 	Type string `json:"type"`
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -26,8 +27,11 @@ const (
 	jpegFrameHeader = 8
 	closeEnded      = websocket.StatusNormalClosure
 	closeReplaced   = websocket.StatusCode(4002)
+	maxSuperseded   = 32
 	maxAnswered     = 8
 )
+
+var viewerIdentity = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type handoff struct {
 	server  *Server
@@ -38,6 +42,8 @@ type handoff struct {
 	viewer  *session
 	ended   bool
 	frames  string
+
+	superseded []string
 }
 
 func (h *handoff) id() string { return h.open.Handoff }
@@ -112,7 +118,22 @@ func (h *handoff) end(outcome string) {
 	}
 }
 
+func (h *handoff) supersede(identity string) {
+	if identity == "" || slices.Contains(h.superseded, identity) {
+		return
+	}
+	h.superseded = append(h.superseded, identity)
+	if len(h.superseded) > maxSuperseded {
+		h.superseded = slices.Delete(h.superseded, 0, len(h.superseded)-maxSuperseded)
+	}
+}
+
 func (h *handoff) connect(w http.ResponseWriter, r *http.Request, peer *apitype.WhoIsResponse) {
+	identity := r.URL.Query().Get("viewer")
+	if identity != "" && !viewerIdentity.MatchString(identity) {
+		http.Error(w, "bad viewer", http.StatusBadRequest)
+		return
+	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{h.server.config.Host}})
 	if err != nil {
 		return
@@ -120,7 +141,7 @@ func (h *handoff) connect(w http.ResponseWriter, r *http.Request, peer *apitype.
 	conn.SetReadLimit(signalBytes)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{
-		handoff: h, addresses: addressesOf(peer), peer: peer, ws: conn,
+		handoff: h, identity: identity, addresses: addressesOf(peer), peer: peer, ws: conn,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}),
 	}
 	h.mu.Lock()
@@ -130,7 +151,18 @@ func (h *handoff) connect(w http.ResponseWriter, r *http.Request, peer *apitype.
 		conn.Close(closeEnded, "")
 		return
 	}
+	if identity != "" && slices.Contains(h.superseded, identity) {
+		h.mu.Unlock()
+		cancel()
+		s.write(replacedMessage{Type: "replaced"})
+		conn.Close(closeReplaced, "")
+		return
+	}
 	earlier := h.viewer
+	resumed := earlier != nil && identity != "" && earlier.identity == identity
+	if earlier != nil && !resumed {
+		h.supersede(earlier.identity)
+	}
 	h.viewer = s
 	h.server.running.Add(1)
 	h.mu.Unlock()
@@ -142,7 +174,11 @@ func (h *handoff) connect(w http.ResponseWriter, r *http.Request, peer *apitype.
 		}
 		h.mu.Unlock()
 	}()
-	if earlier != nil {
+	switch {
+	case resumed:
+		earlier.drop()
+		<-earlier.done
+	case earlier != nil:
 		earlier.finish(replacedMessage{Type: "replaced"}, closeReplaced)
 		<-earlier.done
 	}
@@ -174,6 +210,7 @@ type pendingJPEG struct {
 
 type session struct {
 	handoff   *handoff
+	identity  string
 	addresses []netip.Addr
 	peer      *apitype.WhoIsResponse
 	ws        *websocket.Conn
@@ -237,6 +274,8 @@ func (s *session) signal(message viewerMessage) {
 		if message.SDP != "" && s.mode() != TransportWebSocket {
 			s.offer(message.SDP)
 		}
+	case "ping":
+		s.write(pongMessage{Type: "pong"})
 	case "fallback":
 		if message.Reason == FallbackNoCandidates || message.Reason == FallbackICETimeout {
 			s.fallBack(message.Reason)
@@ -604,6 +643,13 @@ func (s *session) finish(last any, code websocket.StatusCode) {
 		}
 		s.write(last)
 		s.ws.Close(code, "")
+		s.cancel()
+	})
+}
+
+func (s *session) drop() {
+	s.finishOnce.Do(func() {
+		s.ws.CloseNow()
 		s.cancel()
 	})
 }

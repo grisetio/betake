@@ -113,11 +113,16 @@ func (f *fixture) media(id string, header json.RawMessage, payload []byte) {
 }
 
 func (f *fixture) dial(id string, options rtctest.Options) (*viewtest.Client, error) {
+	return f.dialAs(id, "", options)
+}
+
+func (f *fixture) dialAs(id, viewer string, options rtctest.Options) (*viewtest.Client, error) {
 	return viewtest.Connect(f.t, viewtest.Dial{
 		URL:     "ws" + strings.TrimPrefix(f.http.URL, "http") + "/h/" + id + "/ws",
 		Host:    host,
 		Origin:  origin,
 		Options: options,
+		Viewer:  viewer,
 	})
 }
 
@@ -254,7 +259,15 @@ func sendInputs(t *testing.T, client *viewtest.Client, count int) {
 
 func watchedWebRTC(t *testing.T, f *fixture) *viewtest.Client {
 	t.Helper()
-	client := f.connect(handoffID, rtctest.Options{})
+	return watchedAs(t, f, "")
+}
+
+func watchedAs(t *testing.T, f *fixture, viewer string) *viewtest.Client {
+	t.Helper()
+	client, err := f.dialAs(handoffID, viewer, rtctest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if transport := client.Start(false); transport != view.TransportWebRTC {
 		t.Fatalf("transport = %s", transport)
 	}
@@ -560,6 +573,109 @@ func TestARestartAfterTheServerDroppedThePeerEndsWithWorkingInput(t *testing.T) 
 	}
 	sendInputs(t, client, 5)
 	awaitInputs(t, f.broker, 5)
+}
+
+const (
+	viewerA = "0123456789abcdef0123456789abcdef"
+	viewerB = "fedcba9876543210fedcba9876543210"
+)
+
+func TestTheSameViewerReconnectingResumesWithoutBeingReplaced(t *testing.T) {
+	f := start(t)
+	f.open(handoffID)
+	earlier := watchedAs(t, f, viewerA)
+	resumed := watchedAs(t, f, viewerA)
+	if status := earlier.Closed(t); status == 4002 {
+		t.Fatalf("the resumed viewer's earlier socket closed with %d", status)
+	}
+	for _, message := range earlier.Seen() {
+		if message["type"] == "replaced" {
+			t.Fatalf("the resumed viewer was told %v", message)
+		}
+	}
+	sendInputs(t, resumed, 5)
+	awaitInputs(t, f.broker, 5)
+	again := watchedAs(t, f, viewerA)
+	sendInputs(t, again, 3)
+	awaitInputs(t, f.broker, 3)
+}
+
+func TestAnotherViewerReplacesAndTheSupersededOneIsRefused(t *testing.T) {
+	f := start(t)
+	f.open(handoffID)
+	earlier := watchedAs(t, f, viewerA)
+	newer := watchedAs(t, f, viewerB)
+	earlier.Await("replaced")
+	if status := earlier.Closed(t); status != 4002 {
+		t.Fatalf("close status %d", status)
+	}
+	drain(f.broker)
+	stale, err := f.dialAs(handoffID, viewerA, rtctest.Options{})
+	if err == nil {
+		t.Fatalf("the superseded viewer was let back in: %v", stale.Handoff)
+	}
+	refused, _, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(f.http.URL, "http")+"/h/"+handoffID+"/ws?viewer="+viewerA,
+		&websocket.DialOptions{Host: host, HTTPHeader: http.Header{"Origin": {origin}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := refused.Read(context.Background())
+	if err != nil || !strings.Contains(string(data), `"replaced"`) {
+		t.Fatalf("the superseded viewer read %s, %v", data, err)
+	}
+	if _, _, err := refused.Read(context.Background()); websocket.CloseStatus(err) != 4002 {
+		t.Fatalf("the superseded viewer closed with %v", err)
+	}
+	sendInputs(t, newer, 5)
+	awaitInputs(t, f.broker, 5)
+	for _, message := range drain(f.broker) {
+		if message["type"] == "viewer_gone" || message["type"] == "viewer" {
+			t.Fatalf("the refused viewer disturbed the current one: %v", message)
+		}
+	}
+	for _, message := range newer.Seen() {
+		if message["type"] == "replaced" {
+			t.Fatalf("the current viewer was told %v", message)
+		}
+	}
+	reloaded := watchedAs(t, f, "00112233445566778899aabbccddeeff")
+	newer.Await("replaced")
+	sendInputs(t, reloaded, 2)
+	awaitInputs(t, f.broker, 2)
+}
+
+func TestAViewerReturningAfterTheEndIsTurnedAway(t *testing.T) {
+	f := start(t)
+	f.open(handoffID)
+	client := watchedAs(t, f, viewerA)
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "done"}, nil)
+	client.Await("ended")
+	var gone *viewtest.StatusError
+	if _, err := f.dialAs(handoffID, viewerA, rtctest.Options{}); !errors.As(err, &gone) || gone.Code != http.StatusNotFound {
+		t.Fatalf("the viewer returned to an ended handoff: %v", err)
+	}
+	if recorder := f.request(http.MethodGet, "/h/"+handoffID+"/", nil); recorder.Code != http.StatusNotFound {
+		t.Fatalf("the page stayed reachable after the end: %d", recorder.Code)
+	}
+}
+
+func TestAMalformedViewerIdentityIsRefused(t *testing.T) {
+	f := start(t)
+	f.open(handoffID)
+	for _, viewer := range []string{"short", strings.Repeat("A", 32), strings.Repeat("0", 33)} {
+		var refused *viewtest.StatusError
+		if _, err := f.dialAs(handoffID, viewer, rtctest.Options{}); !errors.As(err, &refused) || refused.Code != http.StatusBadRequest {
+			t.Fatalf("%q: %v", viewer, err)
+		}
+	}
+}
+
+func TestAPingIsAnswered(t *testing.T) {
+	f := start(t)
+	f.open(handoffID)
+	client := f.connect(handoffID, rtctest.Options{})
+	client.Signal(map[string]string{"type": "ping"})
+	client.Await("pong")
 }
 
 func TestAFreshPeerReplacesTheHeldOne(t *testing.T) {

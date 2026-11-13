@@ -80,13 +80,18 @@ type Dial struct {
 	Origin  string
 	Client  *http.Client
 	Options rtctest.Options
+	Viewer  string
 }
 
 func Connect(t testing.TB, dial Dial) (*Client, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, response, err := websocket.Dial(ctx, dial.URL, &websocket.DialOptions{
+	url := dial.URL
+	if dial.Viewer != "" {
+		url += "?viewer=" + dial.Viewer
+	}
+	conn, response, err := websocket.Dial(ctx, url, &websocket.DialOptions{
 		HTTPClient: dial.Client,
 		Host:       dial.Host,
 		HTTPHeader: http.Header{"Origin": {dial.Origin}},
@@ -292,6 +297,8 @@ func (c *Client) Await(kind string) map[string]any {
 		}
 	}
 }
+
+func (c *Client) Done() <-chan struct{} { return c.done }
 
 func (c *Client) Closed(t testing.TB) websocket.StatusCode {
 	t.Helper()

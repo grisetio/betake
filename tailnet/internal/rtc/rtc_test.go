@@ -144,8 +144,8 @@ func TestAnswerOffersOneHostCandidateAndCarriesData(t *testing.T) {
 	if want := fmt.Sprintf("127.0.0.1:%d", port); len(addresses) != 1 || !addresses[want] {
 		t.Fatalf("answer candidate addresses = %v, want only %s", addresses, want)
 	}
-	if !strings.Contains(answer.SDP, "a=ice-lite") {
-		t.Fatal("answer is not ICE-lite")
+	if strings.Contains(answer.SDP, "a=ice-lite") {
+		t.Fatal("answer is ICE-lite, so a browser nominates only on its next scheduled check")
 	}
 
 	replies := make(chan string, 1)
@@ -184,6 +184,33 @@ func TestAnswerDoesNotConnectToAnotherSource(t *testing.T) {
 	if state := client.ICEConnectionState(); state == webrtc.ICEConnectionStateConnected ||
 		state == webrtc.ICEConnectionStateCompleted {
 		t.Fatalf("connected from a source that is not the viewer: %v", state)
+	}
+}
+
+func TestAnswerChecksOnlySourcesThatReachedItAndNotOfferedCandidates(t *testing.T) {
+	server := listen(t)
+	engine := NewEngine(server, &Sources{}, Options{IncludeLoopback: true})
+	t.Cleanup(func() { engine.Close() })
+	bait := listen(t)
+	port := bait.LocalAddr().(*net.UDPAddr).Port
+
+	client, _ := viewer(t)
+	description := offer(t, client)
+	candidate := fmt.Sprintf("a=candidate:1 1 udp 2130706431 127.0.0.1 %d typ host\r\n", port)
+	description.SDP = strings.Replace(description.SDP, "a=mid:", candidate+"a=mid:", 1)
+	if !strings.Contains(description.SDP, candidate) {
+		t.Fatal("the offer has no media section to carry a candidate")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	session, _, err := engine.Answer(ctx, description, []netip.Addr{loopback}, SessionOptions{OnChannel: echo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	bait.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+	if n, from, err := bait.ReadFrom(make([]byte, 1500)); err == nil {
+		t.Fatalf("the helper sent %d bytes from %v to a candidate the offer only named", n, from)
 	}
 }
 

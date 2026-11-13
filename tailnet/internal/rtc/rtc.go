@@ -112,7 +112,6 @@ func NewEngine(conn net.PacketConn, sources *Sources, options Options) *Engine {
 	})
 	var settings webrtc.SettingEngine
 	settings.LoggerFactory = quiet
-	settings.SetLite(true)
 	settings.SetICEUDPMux(mux)
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
@@ -225,7 +224,7 @@ func (e *Engine) newSession(options SessionOptions, release func()) (*Session, e
 }
 
 func (e *Engine) Restart(ctx context.Context, session *Session, offer webrtc.SessionDescription) (webrtc.SessionDescription, error) {
-	if err := session.Peer.SetRemoteDescription(offer); err != nil {
+	if err := session.Peer.SetRemoteDescription(withoutCandidates(offer)); err != nil {
 		return webrtc.SessionDescription{}, err
 	}
 	return localAnswer(ctx, session.Peer)
@@ -240,7 +239,7 @@ func (e *Engine) answer(
 	if onChannel != nil {
 		session.Peer.OnDataChannel(onChannel)
 	}
-	if err := session.Peer.SetRemoteDescription(offer); err != nil {
+	if err := session.Peer.SetRemoteDescription(withoutCandidates(offer)); err != nil {
 		return webrtc.SessionDescription{}, err
 	}
 	if session.media != nil {
@@ -268,6 +267,18 @@ func localAnswer(ctx context.Context, peer *webrtc.PeerConnection) (webrtc.Sessi
 	local := *peer.LocalDescription()
 	local.SDP = rtpComponentOnly(local.SDP)
 	return local, nil
+}
+
+func withoutCandidates(description webrtc.SessionDescription) webrtc.SessionDescription {
+	lines := strings.SplitAfter(description.SDP, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "a=candidate:") {
+			kept = append(kept, line)
+		}
+	}
+	description.SDP = strings.Join(kept, "")
+	return description
 }
 
 func rtpComponentOnly(sdp string) string {

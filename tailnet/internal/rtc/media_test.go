@@ -129,8 +129,8 @@ func TestAnswerHasOneHostCandidateAndNoServers(t *testing.T) {
 			t.Fatalf("answer mentions %q:\n%s", forbidden, m.answer.SDP)
 		}
 	}
-	if !strings.Contains(m.answer.SDP, "a=ice-lite") || !strings.Contains(m.answer.SDP, "profile-level-id="+rtc.ConstrainedBaseline) {
-		t.Fatalf("answer is not ICE-lite H.264:\n%s", m.answer.SDP)
+	if strings.Contains(m.answer.SDP, "a=ice-lite") || !strings.Contains(m.answer.SDP, "profile-level-id="+rtc.ConstrainedBaseline) {
+		t.Fatalf("answer is not full-ICE H.264:\n%s", m.answer.SDP)
 	}
 	if pair, err := m.session.Peer.SCTP().Transport().ICETransport().GetSelectedCandidatePair(); err != nil || pair == nil ||
 		pair.Local.Typ != webrtc.ICECandidateTypeHost {

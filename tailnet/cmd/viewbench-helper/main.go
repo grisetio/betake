@@ -285,12 +285,14 @@ type messageLine struct {
 	Type    string  `json:"type"`
 	Kind    string  `json:"kind,omitempty"`
 	Bitrate int     `json:"bitrate,omitempty"`
+	MaxFPS  int     `json:"max_fps,omitempty"`
 }
 
 func (b *tracedBroker) Send(message any) error {
 	var shape struct {
 		Type    string `json:"type"`
 		Bitrate int    `json:"bitrate"`
+		MaxFPS  int    `json:"max_fps"`
 		Message struct {
 			Type string `json:"type"`
 		} `json:"message"`
@@ -299,7 +301,7 @@ func (b *tracedBroker) Send(message any) error {
 		json.Unmarshal(encoded, &shape)
 	}
 	b.mu.Lock()
-	b.into.Encode(messageLine{At: float64(time.Now().UnixMicro()) / 1000, Type: shape.Type, Kind: shape.Message.Type, Bitrate: shape.Bitrate})
+	b.into.Encode(messageLine{At: float64(time.Now().UnixMicro()) / 1000, Type: shape.Type, Kind: shape.Message.Type, Bitrate: shape.Bitrate, MaxFPS: shape.MaxFPS})
 	b.mu.Unlock()
 	return b.next.Send(message)
 }

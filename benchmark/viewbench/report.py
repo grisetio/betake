@@ -9,7 +9,7 @@ from typing import Any, Final, NamedTuple
 SUMMARY_KEYS: Final = frozenset({"p50", "p95", "max", "n"})
 SKIPPED: Final = frozenset({"records"})
 PHONE_FIRST: Final = ("fold-cover", "desktop", "pixel7", "fold-open", "tablet")
-NETWORK_ORDER: Final = ("wifi", "mobile", "horrible")
+NETWORK_ORDER: Final = ("wifi", "mobile", "relayed", "horrible")
 VIEW_ORDER: Final = ("scaled", "fitted")
 HEADLINE: Final = (
     "A_connect.to_connected_ms",

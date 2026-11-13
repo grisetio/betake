@@ -53,6 +53,8 @@ class Pace:
     def of(cls, network: str) -> Pace:
         if network == "horrible":
             return cls(40.0, 3.0)
+        if network == "relayed":
+            return cls(20.0, 2.0)
         if network == "mobile":
             return cls(15.0, 1.5)
         return cls(10.0, 1.0)

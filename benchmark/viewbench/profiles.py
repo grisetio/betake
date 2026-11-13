@@ -52,6 +52,7 @@ NETWORKS: Final[dict[str, NetworkProfile]] = {
     for profile in (
         _symmetric("wifi", 2, 1, 0.0, 50_000, 50_000, 100),
         _symmetric("mobile", 35, 10, 0.005, 6_000, 2_000, 200),
+        _symmetric("relayed", 150, 20, 0.005, 6_000, 2_000, 200),
         _symmetric("horrible", 200, 60, 0.05, 400, 150, 500),
     )
 }

@@ -61,7 +61,7 @@ from tests.handoff_viewer_support import (
 SIGN_IN_URL = "https://accounts.example.com/login"
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 FOLDED = {"type": "area", "width": 475, "height": 605}
-FOLDED_WINDOW = WindowSize(600, 880)
+FOLDED_WINDOW = WindowSize(600, 840)
 VIEWER_A = "0123456789abcdef0123456789abcdef"
 VIEWER_B = "fedcba9876543210fedcba9876543210"
 
@@ -680,7 +680,7 @@ class HandoffBrokerTests(unittest.TestCase):
         second.send({"type": "area", "width": 840, "height": 700})
         wait_until(lambda: len(self.driver.window_sizes) == 2)
         self.assertEqual(
-            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, WindowSize(840, 800))],
+            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, WindowSize(840, 760))],
             self.driver.window_sizes,
         )
         second.send({"type": "done"})

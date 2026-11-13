@@ -77,13 +77,13 @@ def window_size(area: ViewerArea, room: WindowRoom) -> WindowSize | None:
         return (height - room.chrome.height) / aspect + room.chrome.width
 
     width = width_within(_nearest_step(area.width))
-    height = _step_up(height_for(width))
+    height = _step_down(height_for(width))
     if height > highest:
         height = highest
-        width = width_within(_step_down(width_for(height)))
+        width = width_within(_step_up(width_for(height)))
     elif height < lowest_height:
         height = _step_up(lowest_height)
-        width = width_within(_step_down(width_for(height)))
+        width = width_within(_step_up(width_for(height)))
     if (width, height) == (normal.width, normal.height):
         return None
     return WindowSize(width, height)

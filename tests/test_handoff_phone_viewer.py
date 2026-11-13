@@ -155,6 +155,17 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.page.click("#dismiss")
         self.assertFalse(self.page.is_visible(".limits"))
 
+    def test_the_fitted_page_ends_inside_the_phone_screen(self) -> None:
+        wait_until(lambda: len(self.driver.window_sizes) == 1, INPUT_TIMEOUT)
+        _, fitted = self.driver.window_sizes[0]
+        assert fitted is not None
+        surface = self.surface()
+        page_width = fitted.width - ROOM.chrome.width
+        page_height = fitted.height - ROOM.chrome.height
+        shown_height = page_height * surface["width"] / page_width
+        self.assertLessEqual(shown_height, surface["height"])
+        self.assertGreater(shown_height, surface["height"] / 2)
+
     def test_the_window_follows_the_phone_on_rotation_but_not_its_keyboard(
         self,
     ) -> None:

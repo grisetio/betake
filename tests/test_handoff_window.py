@@ -43,12 +43,12 @@ def viewport(size: WindowSize, room: WindowRoom = ROOM) -> tuple[int, int]:
 class WindowSizeTests(unittest.TestCase):
     def test_viewers_get_stepped_desktop_windows_in_their_proportions(self) -> None:
         cases = {
-            FOLDED: WindowSize(600, 880),
-            UNFOLDED: WindowSize(840, 800),
-            ViewerArea(820, 1180): WindowSize(600, 1004),
-            ViewerArea(1180, 820): WindowSize(1200, 920),
-            ViewerArea(850, 390): WindowSize(1120, 600),
-            ViewerArea(1280, 720): WindowSize(1280, 840),
+            FOLDED: WindowSize(600, 840),
+            UNFOLDED: WindowSize(840, 760),
+            ViewerArea(820, 1180): WindowSize(640, 1004),
+            ViewerArea(1180, 820): WindowSize(1200, 880),
+            ViewerArea(850, 390): WindowSize(1160, 600),
+            ViewerArea(1280, 720): WindowSize(1280, 800),
         }
         for area, expected in cases.items():
             with self.subTest(area=area):
@@ -61,7 +61,7 @@ class WindowSizeTests(unittest.TestCase):
             with self.subTest(area=area):
                 self.assertIsNone(window_size(area, ROOM))
 
-    def test_every_window_stays_plausible_and_fills_its_viewer(self) -> None:
+    def test_every_window_stays_plausible_and_fits_inside_its_viewer(self) -> None:
         for width in range(MIN_VIEWER_SIDE, WINDOW_WIDTH, 7):
             for height in range(MIN_VIEWER_SIDE, 2400, 11):
                 area = ViewerArea(width, height)
@@ -76,13 +76,11 @@ class WindowSizeTests(unittest.TestCase):
                 if size.height != ROOM.available_height:
                     self.assertEqual(0, size.height % WINDOW_STEP, area)
                 page_width, page_height = viewport(size)
-                tall_enough = page_height / page_width >= height / width - 1e-9
-                self.assertTrue(
-                    tall_enough
-                    or size.height == ROOM.available_height
-                    or size.width == MIN_WINDOW_WIDTH,
-                    area,
-                )
+                viewer_high = page_width * height / width
+                squat = (size.width, size.height) == (WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+                self.assertTrue(page_height <= viewer_high + 1e-6 or squat, area)
+                if MIN_WINDOW_HEIGHT < size.height < ROOM.available_height:
+                    self.assertGreater(page_height, viewer_high - WINDOW_STEP, area)
 
     def test_the_window_is_never_the_viewers_own_odd_size(self) -> None:
         area = ViewerArea(413, 771)
@@ -157,15 +155,15 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         fit.viewer_present()
         fit.report(FOLDED)
         await settled()
-        self.assertEqual([WindowSize(600, 880)], driver.sizes)
+        self.assertEqual([WindowSize(600, 840)], driver.sizes)
 
         await fit.restore()
 
-        self.assertEqual([WindowSize(600, 880), None], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), None], driver.sizes)
         fit.report(UNFOLDED)
         fit.viewer_gone()
         await asyncio.sleep(GRACE * 2)
-        self.assertEqual([WindowSize(600, 880), None], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), None], driver.sizes)
 
     async def test_a_wide_desktop_viewer_never_resizes(self) -> None:
         driver = RecordingDriver()
@@ -182,7 +180,7 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         await settled()
         fit.report(ViewerArea(470, 600))
         await settled()
-        self.assertEqual([WindowSize(600, 880)], driver.sizes)
+        self.assertEqual([WindowSize(600, 840)], driver.sizes)
         self.assertEqual(1, driver.rooms)
 
     async def test_a_newer_viewer_brings_its_own_size(self) -> None:
@@ -200,7 +198,7 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         fit.report(ViewerArea(1920, 1000))
         await settled()
         self.assertEqual(
-            [WindowSize(600, 880), WindowSize(840, 800), None], driver.sizes
+            [WindowSize(600, 840), WindowSize(840, 760), None], driver.sizes
         )
 
     async def test_a_brief_drop_keeps_the_size_and_a_long_one_restores(self) -> None:
@@ -213,16 +211,16 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(GRACE / 2)
         fit.viewer_present()
         await asyncio.sleep(GRACE * 2)
-        self.assertEqual([WindowSize(600, 880)], driver.sizes)
+        self.assertEqual([WindowSize(600, 840)], driver.sizes)
 
         fit.viewer_gone()
         await asyncio.sleep(GRACE * 2)
-        self.assertEqual([WindowSize(600, 880), None], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), None], driver.sizes)
         fit.viewer_present()
         await settled()
-        self.assertEqual([WindowSize(600, 880), None], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), None], driver.sizes)
         await fit.restore()
-        self.assertEqual([WindowSize(600, 880), None], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), None], driver.sizes)
 
     async def test_the_restore_finishes_before_restore_returns(self) -> None:
         driver = RecordingDriver()
@@ -235,7 +233,7 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(restoring.done())
         driver.release.set()
         await restoring
-        self.assertEqual([WindowSize(600, 880), None], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), None], driver.sizes)
         self.assertIsNone(fit.applied)
 
     async def test_a_report_during_a_resize_is_followed_afterwards(self) -> None:
@@ -247,7 +245,7 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         fit.report(UNFOLDED)
         driver.release.set()
         await settled()
-        self.assertEqual([WindowSize(600, 880), WindowSize(840, 800)], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), WindowSize(840, 760)], driver.sizes)
 
     async def test_a_failed_resize_is_still_restored_and_the_failure_kept_quiet(
         self,
@@ -258,7 +256,7 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         fit.report(FOLDED)
         await settled()
         await fit.restore()
-        self.assertEqual([WindowSize(600, 880), None], driver.sizes)
+        self.assertEqual([WindowSize(600, 840), None], driver.sizes)
 
     async def test_an_engine_that_keeps_its_window_is_never_resized(self) -> None:
         driver = RecordingDriver(room=None)

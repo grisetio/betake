@@ -352,8 +352,8 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertEqual("done", result_of(receive_message(connection))["outcome"])
         self.assertEqual(
             [
-                (self.tab_id, WindowSize(600, 880)),
-                (self.tab_id, WindowSize(840, 800)),
+                (self.tab_id, WindowSize(600, 840)),
+                (self.tab_id, WindowSize(840, 760)),
                 (self.tab_id, None),
             ],
             self.driver.window_sizes,
@@ -372,7 +372,7 @@ class TailnetHandoffTests(unittest.TestCase):
         wait_until(lambda: len(self.driver.window_sizes) == 1)
         self._stack.close()
         self.assertEqual(
-            [(self.tab_id, WindowSize(600, 880)), (self.tab_id, None)],
+            [(self.tab_id, WindowSize(600, 840)), (self.tab_id, None)],
             self.driver.window_sizes,
         )
 

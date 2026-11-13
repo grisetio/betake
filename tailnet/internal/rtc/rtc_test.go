@@ -147,6 +147,9 @@ func TestAnswerOffersOneHostCandidateAndCarriesData(t *testing.T) {
 	if strings.Contains(answer.SDP, "a=ice-lite") {
 		t.Fatal("answer is ICE-lite, so a browser nominates only on its next scheduled check")
 	}
+	if !strings.Contains(answer.SDP, "a=setup:passive") {
+		t.Fatal("answer does not leave the DTLS ClientHello to the browser, which sends it as soon as its own check succeeds")
+	}
 
 	replies := make(chan string, 1)
 	channel.OnOpen(func() { channel.SendText("ping") })

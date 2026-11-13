@@ -115,6 +115,8 @@ func NewEngine(conn net.PacketConn, sources *Sources, options Options) *Engine {
 	settings.SetICEUDPMux(mux)
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	settings.SetAnsweringDTLSRole(webrtc.DTLSRoleServer)
+	settings.SetDTLSInsecureSkipHelloVerify(true)
 	settings.SetIncludeLoopbackCandidate(options.IncludeLoopback)
 	if options.DisconnectedAfter > 0 && options.FailedAfter > 0 {
 		settings.SetICETimeouts(options.DisconnectedAfter, options.FailedAfter, keepaliveInterval)

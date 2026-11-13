@@ -6,6 +6,9 @@ const CELLS = 2 + DATA_BITS + CHECK_BITS + 2;
 const STRIP_COUNT = 3;
 const CLOCK_MODULUS = 2 ** DATA_BITS;
 const FLUSH_MS = 200;
+const MIN_CELL = 8;
+const MIN_STRIP_HEIGHT = 16;
+const MAX_STRIP_HEIGHT = 32;
 
 const canvas = document.getElementById("strips");
 const drawing = canvas.getContext("2d", { alpha: false });
@@ -40,8 +43,8 @@ function cells(value) {
 }
 
 function layout() {
-  const cell = Math.max(8, Math.floor(innerWidth / CELLS));
-  const height = Math.max(16, Math.min(32, cell));
+  const cell = Math.max(MIN_CELL, Math.floor(innerWidth / CELLS));
+  const height = Math.max(MIN_STRIP_HEIGHT, Math.min(MAX_STRIP_HEIGHT, cell));
   if (canvas.width !== cell * CELLS || canvas.height !== height * STRIP_COUNT) {
     canvas.width = cell * CELLS;
     canvas.height = height * STRIP_COUNT;
@@ -167,8 +170,11 @@ function rectOf(element) {
   return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height };
 }
 
+let clockResolution = null;
+
 function describe() {
   const size = layout();
+  clockResolution = clockResolution || measureClock();
   const targets = {};
   for (const element of document.querySelectorAll("[data-target]")) {
     targets[element.id || element.getAttribute("href").slice(1)] = { id: Number(element.dataset.target), ...rectOf(element) };
@@ -178,13 +184,17 @@ function describe() {
     k: "layout",
     t: epochNow(),
     inner: { width: innerWidth, height: innerHeight },
+    outer: { width: outerWidth, height: outerHeight },
     screen: { width: screen.width, height: screen.height },
     device_pixel_ratio: devicePixelRatio,
     document_height: document.documentElement.scrollHeight,
-    strips: { cells: CELLS, cell: size.cell, height: size.height, count: STRIP_COUNT, data_bits: DATA_BITS, check_bits: CHECK_BITS },
+    strips: {
+      cells: CELLS, cell: size.cell, height: size.height, count: STRIP_COUNT, data_bits: DATA_BITS, check_bits: CHECK_BITS,
+      min_cell: MIN_CELL, min_height: MIN_STRIP_HEIGHT, max_height: MAX_STRIP_HEIGHT,
+    },
     targets,
     text_line_px: sample ? sample.getBoundingClientRect().height : null,
-    clock: measureClock(),
+    clock: clockResolution,
     user_agent: navigator.userAgent,
   };
 }

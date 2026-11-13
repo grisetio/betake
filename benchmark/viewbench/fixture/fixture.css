@@ -4,13 +4,13 @@ html, body { margin: 0; font: 16px/24px Georgia, serif; color: #222; background:
 #targets > *, #list24 { position: absolute; }
 #links16 { left: 10vw; top: 22vh; margin: 0; font-size: 16px; }
 #list24 { left: 66vw; top: 24vh; margin: 0; padding: 0; list-style: none; line-height: 24px; font-size: 16px; }
-#buttons36 { left: 40vw; top: 62vh; }
+#buttons36 { left: 40vw; top: max(62vh, 24vh + 304px); }
 #buttons36 button { height: 36px; padding: 0 16px; font-size: 15px; margin-right: 8px; }
 #icons44 { left: 82vw; top: 72vh; }
 #icons44 button { width: 44px; height: 44px; padding: 0; font-size: 24px; margin-right: 4px; }
 #checks16 { left: 12vw; top: 76vh; font-size: 16px; line-height: 24px; }
 #checks16 input { width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: middle; }
-#field { left: 40vw; top: 40vh; width: 320px; height: 32px; font-size: 16px; }
-#dragpad { left: 10vw; top: 48vh; width: 420px; height: 80px; background: #dde; user-select: none; text-align: center; line-height: 80px; }
+#field { left: 40vw; top: max(40vh, 24vh + 132px); width: 320px; height: 32px; font-size: 16px; }
+#dragpad { left: 10vw; top: max(48vh, 24vh + 200px); width: 420px; height: 80px; background: #dde; user-select: none; text-align: center; line-height: 80px; }
 #prose { padding: 0 10vw 200vh; columns: 1; }
 #prose p { margin: 0 0 24px; }

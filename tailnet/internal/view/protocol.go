@@ -104,6 +104,12 @@ type Bitrate struct {
 	Bitrate int    `json:"bitrate"`
 }
 
+type FrameRate struct {
+	Type    string `json:"type"`
+	Handoff string `json:"handoff"`
+	MaxFPS  int    `json:"max_fps"`
+}
+
 type Fallback struct {
 	Type    string `json:"type"`
 	Handoff string `json:"handoff"`

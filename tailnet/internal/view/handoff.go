@@ -333,6 +333,9 @@ func (s *session) offer(sdp string) {
 			Caps:       caps,
 			OnKeyframe: func() { s.server().send(Keyframe{Type: "keyframe", Handoff: h.id()}) },
 			OnBitrate:  s.bitrate,
+			OnFrameRate: func(fps int) {
+				s.server().send(FrameRate{Type: "frame_rate", Handoff: h.id(), MaxFPS: fps})
+			},
 		},
 	})
 	if err != nil {

@@ -43,10 +43,11 @@ func (c Caps) Valid() bool {
 }
 
 type Media struct {
-	Profile    string
-	Caps       Caps
-	OnBitrate  func(int)
-	OnKeyframe func()
+	Profile     string
+	Caps        Caps
+	OnBitrate   func(int)
+	OnKeyframe  func()
+	OnFrameRate func(int)
 }
 
 var ErrInvalidMedia = errors.New("the media needs a 6-hex-digit H.264 profile and caps with 0 < min <= initial <= max")
@@ -249,20 +250,28 @@ func (s *Session) attachVideo(options SessionOptions, stamps *timestamps, estima
 	default:
 	}
 	s.Video = &Video{track: track, stamps: stamps, profile: m.Profile, gate: gate}
-	go readFeedback(sender, m.OnKeyframe, gate)
+	go readFeedback(sender, m, gate)
 	return nil
 }
 
-func readFeedback(sender *webrtc.RTPSender, onKeyframe func(), gate *keyframeGate) {
+func readFeedback(sender *webrtc.RTPSender, m *Media, gate *keyframeGate) {
+	var frameRate frameRateCap
 	for {
 		packets, _, err := sender.ReadRTCP()
 		if err != nil {
 			return
 		}
 		now := time.Now()
-		gate.measure(now, packets)
-		if onKeyframe != nil && asksForKeyframe(packets) && gate.ask(now) {
-			onKeyframe()
+		if reportsLoss(packets) {
+			frameRate.loss(now)
+		}
+		if rtt, measured := gate.measure(now, packets); measured && m.OnFrameRate != nil {
+			if fps, changed := frameRate.observe(now, rtt); changed {
+				m.OnFrameRate(fps)
+			}
+		}
+		if m.OnKeyframe != nil && asksForKeyframe(packets) && gate.ask(now) {
+			m.OnKeyframe()
 		}
 	}
 }

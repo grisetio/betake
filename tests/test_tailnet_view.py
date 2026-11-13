@@ -229,13 +229,20 @@ class TailnetHandoffTests(unittest.TestCase):
         helper.send({"type": "keyframe", "handoff": token})
         helper.send({"type": "bitrate", "handoff": token, "bitrate": 900_000})
         helper.send({"type": "bitrate", "handoff": token, "bitrate": True})
+        helper.send({"type": "frame_rate", "handoff": token, "max_fps": 15})
+        helper.send({"type": "frame_rate", "handoff": token, "max_fps": 0})
+        helper.send({"type": "frame_rate", "handoff": token, "max_fps": "15"})
         helper.send({"type": "viewer_gone", "handoff": token})
         helper.send(input_message(opening, {"type": "done"}))
         result = result_of(receive_message(connection))
         self.assertEqual("done", result["outcome"])
         self.assertNotIn("view_fallback", result)
         self.assertEqual(
-            [(self.tab_id, None, True), (self.tab_id, 900_000, False)],
+            [
+                (self.tab_id, None, None, True),
+                (self.tab_id, 900_000, None, False),
+                (self.tab_id, None, 15, False),
+            ],
             self.driver.stream_controls,
         )
         self.assertEqual(
@@ -261,7 +268,9 @@ class TailnetHandoffTests(unittest.TestCase):
         helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
         self.assertEqual(unit.payload, helper.expect_media().payload)
         helper.send({"type": "keyframe", "handoff": token})
-        wait_until(lambda: (self.tab_id, None, True) in self.driver.stream_controls)
+        wait_until(
+            lambda: (self.tab_id, None, None, True) in self.driver.stream_controls
+        )
         helper.send(input_message(opening, {"type": "keyup", "key": "a"}))
         wait_until(lambda: len(self.driver.forwarded_inputs) == 2)
         self.assertEqual(

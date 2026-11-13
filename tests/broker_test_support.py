@@ -257,7 +257,7 @@ class FakeDriver:
         self.encoded_requests: list[
             tuple[str, EncodedCodec, EncodedProfile, int | None]
         ] = []
-        self.stream_controls: list[tuple[str, int | None, bool]] = []
+        self.stream_controls: list[tuple[str, int | None, int | None, bool]] = []
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
         self.field_queries: list[str] = []
         self.focused = NO_FOCUSED_FIELD
@@ -995,7 +995,7 @@ class FakeDriver:
         crop: Crop | Unset | None = UNSET,
         keyframe: bool = False,
     ) -> Mapping[str, object]:
-        self.stream_controls.append((tab_id, bitrate, keyframe))
+        self.stream_controls.append((tab_id, bitrate, max_fps, keyframe))
         return {"bitrate": bitrate, "max_fps": max_fps}
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:

@@ -501,9 +501,22 @@ class TailnetView:
             bitrate = message.get("bitrate")
             if isinstance(bitrate, int) and not isinstance(bitrate, bool):
                 self._control(viewing, bitrate=bitrate)
+        elif kind == "frame_rate":
+            max_fps = message.get("max_fps")
+            if (
+                isinstance(max_fps, int)
+                and not isinstance(max_fps, bool)
+                and max_fps > 0
+            ):
+                self._control(viewing, max_fps=max_fps)
 
     def _control(
-        self, viewing: _Viewing, *, bitrate: int | None = None, keyframe: bool = False
+        self,
+        viewing: _Viewing,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        keyframe: bool = False,
     ) -> None:
         if not viewing.encoded:
             return
@@ -511,7 +524,10 @@ class TailnetView:
         async def control() -> None:
             with contextlib.suppress(Exception):
                 await self._driver.stream_control(
-                    viewing.handoff.tab_id, bitrate=bitrate, keyframe=keyframe
+                    viewing.handoff.tab_id,
+                    bitrate=bitrate,
+                    max_fps=max_fps,
+                    keyframe=keyframe,
                 )
 
         task = asyncio.ensure_future(control())

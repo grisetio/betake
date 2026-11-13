@@ -43,7 +43,9 @@ func (g *keyframeGate) sent(now time.Time, bytes int) {
 	g.settled = now.Add(transit + g.rtt + keyframeSlack)
 }
 
-func (g *keyframeGate) measure(now time.Time, packets []rtcp.Packet) {
+func (g *keyframeGate) measure(now time.Time, packets []rtcp.Packet) (time.Duration, bool) {
+	var rtt time.Duration
+	measured := false
 	for _, packet := range packets {
 		report, ok := packet.(*rtcp.ReceiverReport)
 		if !ok {
@@ -57,11 +59,13 @@ func (g *keyframeGate) measure(now time.Time, packets []rtcp.Packet) {
 			if elapsed >= 1<<31 {
 				continue
 			}
+			rtt, measured = time.Duration(elapsed)*time.Second/(1<<16), true
 			g.mu.Lock()
-			g.rtt = time.Duration(elapsed) * time.Second / (1 << 16)
+			g.rtt = rtt
 			g.mu.Unlock()
 		}
 	}
+	return rtt, measured
 }
 
 func ntpMiddle(t time.Time) uint32 {

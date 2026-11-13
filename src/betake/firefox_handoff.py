@@ -82,6 +82,7 @@ SNAPSHOT_SOURCE: Final = "snapshot"
 TYPED_BUDGET_SHARE: Final = 0.5
 WINDOW_SETTLE_SECONDS: Final = 2.0
 WINDOW_POLL_SECONDS: Final = 0.02
+VIEWER_SETTLE_SECONDS: Final = (0.02, 0.06)
 NO_ENCODED_STREAM_DETAIL: Final = "no encoded stream runs on this tab"
 ENCODED_STREAM_RUNNING_DETAIL: Final = "an encoded stream already runs on this tab"
 
@@ -491,9 +492,9 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             point = clamped(view, event.point)
             if event.clicks == 1:
                 self._plan_glide(tab_id, plan, point, view)
-                plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+                plan.wait(plan.rng.uniform(*VIEWER_SETTLE_SECONDS))
             else:
-                self._plan_reach(tab_id, plan, point)
+                self._plan_reach(tab_id, plan, point, VIEWER_SETTLE_SECONDS)
             button = NATIVE_BUTTONS[event.button]
             plan.add("down", x=point.x, y=point.y, button=button)
             plan.wait(plan.rng.uniform(*PRESS_DELAY_SECONDS))
@@ -515,11 +516,17 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             plan.add("wheel", x=point.x, y=point.y, dx=event.delta.x, dy=event.delta.y)
         await self._forward(tab_id, plan)
 
-    def _plan_reach(self, tab_id: str, plan: Plan, point: Point) -> None:
+    def _plan_reach(
+        self,
+        tab_id: str,
+        plan: Plan,
+        point: Point,
+        settle: tuple[float, float] = SETTLE_DELAY_SECONDS,
+    ) -> None:
         start = self._input.pointers.get(tab_id)
         if start is not None and not same_point(start, point):
             plan.glide(start, point)
-            plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+            plan.wait(plan.rng.uniform(*settle))
 
     async def focused_field(self, tab_id: str) -> FocusedField:
         return focused_field_of(

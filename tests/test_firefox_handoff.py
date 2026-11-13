@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import cast
 from unittest import mock
 
-from betake.challenge_input import Point
+from betake.challenge_input import SETTLE_DELAY_SECONDS, Point
 from betake.driver import (
     NO_FOCUSED_FIELD,
     DriverBox,
@@ -37,6 +37,7 @@ from betake.firefox_handoff import (
     SNAPSHOT_SOURCE,
     STREAM_FRAMES_PER_SECOND,
     STREAM_SNAPSHOT_SPACING,
+    VIEWER_SETTLE_SECONDS,
     FirefoxHandoffOperations,
     StreamState,
     frame_of,
@@ -670,6 +671,20 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((140.5, 70.0), (down["x"], down["y"]))
         self.assertGreater(cast("float", down["at"]), 0)
 
+    async def test_a_viewer_tap_settles_briefly_before_it_presses(self) -> None:
+        low, high = (limit * 1000 for limit in VIEWER_SETTLE_SECONDS)
+        for seed in range(40):
+            handoff = Handoff()
+            handoff._input = InputState(random.Random(seed))
+            await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+            await handoff.forward_input(TAB, PointerTap(DriverPoint(300, 200)))
+
+            down, _ = cast("list[dict[str, object]]", handoff.runs()[1]["steps"])
+            self.assertEqual("down", down["kind"])
+            self.assertGreaterEqual(cast("float", down["at"]), low)
+            self.assertLessEqual(cast("float", down["at"]), high)
+
     async def test_a_double_tap_presses_again_where_the_first_tap_left_off(
         self,
     ) -> None:
@@ -775,6 +790,10 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
         steps = cast("list[dict[str, object]]", handoff.runs()[1]["steps"])
         self.assertGreater(self.kinds(steps).count("move"), 1)
         self.assertEqual("down", steps[-1]["kind"])
+        self.assertGreaterEqual(
+            cast("float", steps[-1]["at"]) - cast("float", steps[-2]["at"]),
+            SETTLE_DELAY_SECONDS[0] * 1000,
+        )
 
     async def test_the_focused_field_is_read_from_the_tab(self) -> None:
         handoff = Handoff()

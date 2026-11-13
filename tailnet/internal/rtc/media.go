@@ -131,6 +131,7 @@ type Video struct {
 	firstUS int64
 	lastUS  int64
 	started bool
+	gate    *keyframeGate
 }
 
 type Written struct {
@@ -145,7 +146,7 @@ var (
 
 func (v *Video) Profile() string { return v.profile }
 
-func (v *Video) WriteUnit(timestampUS int64, profile string, unit []byte) (Written, error) {
+func (v *Video) WriteUnit(timestampUS int64, profile string, key bool, unit []byte) (Written, error) {
 	if !SameProfile(v.profile, profile) {
 		return Written{}, ErrProfileMismatch
 	}
@@ -165,6 +166,9 @@ func (v *Video) WriteUnit(timestampUS int64, profile string, unit []byte) (Writt
 	v.stamps.offset.Store(uint32(((timestampUS-v.firstUS)*videoClockRate + 500_000) / 1_000_000))
 	if err := v.track.WriteSample(media.Sample{Data: unit, Duration: duration}); err != nil {
 		return Written{}, err
+	}
+	if key {
+		v.gate.sent(time.Now(), len(unit))
 	}
 	return Written{RTPTimestamp: v.stamps.latest.Load(), Sent: v.stamps.seen.Load()}, nil
 }
@@ -235,25 +239,29 @@ func (s *Session) attachVideo(options SessionOptions, stamps *timestamps, estima
 	if err != nil {
 		return err
 	}
-	s.Video = &Video{track: track, stamps: stamps, profile: m.Profile}
-	go readFeedback(sender, m.OnKeyframe)
+	gate := &keyframeGate{target: func() int { return m.Caps.Initial }}
 	select {
 	case estimator := <-estimators:
+		gate.target = func() int { return m.Caps.Clamp(estimator.GetTargetBitrate()) }
 		if m.OnBitrate != nil {
 			estimator.OnTargetBitrateChange(func(bitrate int) { m.OnBitrate(m.Caps.Clamp(bitrate)) })
 		}
 	default:
 	}
+	s.Video = &Video{track: track, stamps: stamps, profile: m.Profile, gate: gate}
+	go readFeedback(sender, m.OnKeyframe, gate)
 	return nil
 }
 
-func readFeedback(sender *webrtc.RTPSender, onKeyframe func()) {
+func readFeedback(sender *webrtc.RTPSender, onKeyframe func(), gate *keyframeGate) {
 	for {
 		packets, _, err := sender.ReadRTCP()
 		if err != nil {
 			return
 		}
-		if onKeyframe != nil && asksForKeyframe(packets) {
+		now := time.Now()
+		gate.measure(now, packets)
+		if onKeyframe != nil && asksForKeyframe(packets) && gate.ask(now) {
 			onKeyframe()
 		}
 	}

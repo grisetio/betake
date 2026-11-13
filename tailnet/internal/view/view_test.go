@@ -336,10 +336,7 @@ func TestWebRTCViewerReceivesUnitsStillsAndSendsInputInOrder(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("no still")
 	}
-	if err := client.RTC.RequestKeyframe(); err != nil {
-		t.Fatal(err)
-	}
-	f.broker.Await(t, "keyframe")
+	awaitKeyframeRequest(t, f.broker, client.RTC)
 	f.handle(view.Control{Type: "control", Handoff: handoffID, Message: json.RawMessage(`{"type":"focus","editable":true}`)}, nil)
 	if control := client.Await("control"); control["message"].(map[string]any)["type"] != "focus" {
 		t.Fatalf("control = %v", control)
@@ -703,4 +700,27 @@ func TestAFreshPeerReplacesTheHeldOne(t *testing.T) {
 		f.media(handoffID, unit.Header, unit.Payload)
 	}
 	client.Await("geometry")
+}
+
+func awaitKeyframeRequest(t *testing.T, broker *viewtest.Broker, viewer *rtctest.Viewer) {
+	t.Helper()
+	deadline := time.After(20 * time.Second)
+	for {
+		if err := viewer.RequestKeyframe(); err != nil {
+			t.Fatal(err)
+		}
+		retry := time.After(200 * time.Millisecond)
+		for waiting := true; waiting; {
+			select {
+			case message := <-broker.Messages:
+				if message["type"] == "keyframe" {
+					return
+				}
+			case <-retry:
+				waiting = false
+			case <-deadline:
+				t.Fatal("the broker got no \"keyframe\" message")
+			}
+		}
+	}
 }

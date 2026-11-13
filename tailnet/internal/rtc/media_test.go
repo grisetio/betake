@@ -91,7 +91,7 @@ func (m *mediaSession) send(t *testing.T, units []mediatest.Unit) []rtc.Written 
 		if err != nil {
 			t.Fatal(err)
 		}
-		w, err := m.session.Video.WriteUnit(parsed.TimestampUS, parsed.Profile, unit.Payload)
+		w, err := m.session.Video.WriteUnit(parsed.TimestampUS, parsed.Profile, unit.Key, unit.Payload)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +167,7 @@ func TestLostPacketsAreRetransmitted(t *testing.T) {
 	}), rtctest.Options{}, defaultCaps())
 	units := mediatest.Units(1)
 	m.send(t, units)
-	if _, err := m.session.Video.WriteUnit(time.Second.Microseconds(), mediatest.FixtureProfile, units[0].Payload); err != nil {
+	if _, err := m.session.Video.WriteUnit(time.Second.Microseconds(), mediatest.FixtureProfile, units[0].Key, units[0].Payload); err != nil {
 		t.Fatal(err)
 	}
 	samples := m.receive(t, len(units))
@@ -185,15 +185,15 @@ func TestPictureLossAsksForAKeyframe(t *testing.T) {
 	m := connect(t, listen(t), rtctest.Options{}, defaultCaps())
 	m.send(t, mediatest.Units(1)[:2])
 	m.receive(t, 1)
-	if err := m.viewer.RequestKeyframe(); err != nil {
-		t.Fatal(err)
-	}
 	deadline := time.Now().Add(5 * time.Second)
 	for m.keyframes.Load() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("PLI did not become a keyframe request")
 		}
-		time.Sleep(10 * time.Millisecond)
+		if err := m.viewer.RequestKeyframe(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -211,7 +211,7 @@ func TestEachSessionHasAFreshCertificate(t *testing.T) {
 
 func TestUnitWithAnotherProfileIsRefused(t *testing.T) {
 	m := connect(t, listen(t), rtctest.Options{}, defaultCaps())
-	if _, err := m.session.Video.WriteUnit(0, "640c1f", mediatest.Units(1)[0].Payload); err != rtc.ErrProfileMismatch {
+	if _, err := m.session.Video.WriteUnit(0, "640c1f", true, mediatest.Units(1)[0].Payload); err != rtc.ErrProfileMismatch {
 		t.Fatalf("WriteUnit = %v", err)
 	}
 	if !rtc.SameProfile("42e01f", "42c01f") || rtc.SameProfile("42e01f", "42001f") {

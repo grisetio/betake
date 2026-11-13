@@ -52,7 +52,7 @@ func encode(t *testing.T, m *mediaSession, initial int) *encoder {
 					unit = units[0].Payload
 				}
 				size := int(e.target.Load()) / encoderRate / 8
-				if _, err := m.session.Video.WriteUnit(now.Sub(start).Microseconds(), mediatest.FixtureProfile, padded(unit, size)); err != nil {
+				if _, err := m.session.Video.WriteUnit(now.Sub(start).Microseconds(), mediatest.FixtureProfile, i == 0, padded(unit, size)); err != nil {
 					t.Error(err)
 					return
 				}

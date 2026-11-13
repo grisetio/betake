@@ -471,7 +471,7 @@ func (s *session) unit(unit media.Unit, payload []byte) {
 	if !ready {
 		return
 	}
-	written, err := session.Video.WriteUnit(unit.TimestampUS, unit.Profile, payload)
+	written, err := session.Video.WriteUnit(unit.TimestampUS, unit.Profile, unit.Key, payload)
 	if errors.Is(err, rtc.ErrProfileMismatch) {
 		s.server().send(Keyframe{Type: "keyframe", Handoff: s.handoff.id()})
 		return

@@ -18,14 +18,20 @@ from benchmark.viewbench.profiles import DEFAULT_SEED, NetworkProfile
 
 REPOSITORY_ROOT: Final = Path(__file__).resolve().parents[2]
 SCRATCH: Final = REPOSITORY_ROOT / ".work" / "viewbench"
-ENGINE_ENV_FILE: Final = REPOSITORY_ROOT / ".work" / "webrtc-handoff" / "view-test.env"
+ENGINE_ENV_FILE: Final = Path(
+    os.environ.get("BETAKE_VIEWBENCH_ENGINE_ENV")
+    or REPOSITORY_ROOT / ".work" / "webrtc-handoff" / "view-test.env"
+)
 ENGINE_KEYS: Final = (
     "BETAKE_BROKER_ENGINE",
     "BETAKE_FIREFOX_RELEASE_LINE",
     "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
     "BETAKE_ADDON_PATHS",
 )
-DATA_ROOT: Final = Path.home() / "Library" / "Caches" / "betake-viewbench"
+DATA_ROOT: Final = Path(
+    os.environ.get("BETAKE_VIEWBENCH_DATA_ROOT")
+    or Path.home() / "Library" / "Caches" / "betake-viewbench"
+)
 DATA_DIR: Final = DATA_ROOT / "data"
 STATE_DIR: Final = SCRATCH / "state"
 HELPER_TAGS: Final = "ts_omit_peerapiserver,ts_omit_portmapper,viewbench"

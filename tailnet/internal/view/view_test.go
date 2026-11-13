@@ -51,17 +51,24 @@ type fixture struct {
 	server *view.Server
 	http   *httptest.Server
 	node   tailcfg.StableNodeID
+	udp    *rtctest.Cut
 }
 
 func start(t *testing.T) *fixture {
+	t.Helper()
+	return startWith(t, rtc.Options{IncludeLoopback: true})
+}
+
+func startWith(t *testing.T, options rtc.Options) *fixture {
 	t.Helper()
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := rtc.NewEngine(conn, &rtc.Sources{}, rtc.Options{IncludeLoopback: true})
+	cut := rtctest.Cuttable(conn)
+	engine := rtc.NewEngine(cut, &rtc.Sources{}, options)
 	t.Cleanup(func() { engine.Close() })
-	f := &fixture{t: t, broker: viewtest.NewBroker(), node: viewerNode}
+	f := &fixture{t: t, broker: viewtest.NewBroker(), node: viewerNode, udp: cut}
 	f.server = view.New(view.Config{Host: host, Engine: engine, Broker: f.broker})
 	f.http = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.server.ServeHTTP(w, r.WithContext(view.WithPeer(r.Context(), peer(f.node))))
@@ -533,4 +540,51 @@ func drain(broker *viewtest.Broker) []map[string]any {
 			return messages
 		}
 	}
+}
+
+func TestARestartAfterTheServerDroppedThePeerEndsWithWorkingInput(t *testing.T) {
+	f := startWith(t, rtc.Options{IncludeLoopback: true, DisconnectedAfter: 300 * time.Millisecond, FailedAfter: 700 * time.Millisecond})
+	f.open(handoffID)
+	client := watchedWebRTC(t, f)
+	sendInputs(t, client, 3)
+	awaitInputs(t, f.broker, 3)
+	f.udp.Set(true)
+	f.broker.Await(t, "viewer_gone")
+	f.udp.Set(false)
+	client.Recover()
+	f.broker.Await(t, "viewer")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := rtctest.WaitOpen(ctx, client.RTC.Input); err != nil {
+		t.Fatal(err)
+	}
+	sendInputs(t, client, 5)
+	awaitInputs(t, f.broker, 5)
+}
+
+func TestAFreshPeerReplacesTheHeldOne(t *testing.T) {
+	f := start(t)
+	f.open(handoffID)
+	client := watchedWebRTC(t, f)
+	sendInputs(t, client, 2)
+	awaitInputs(t, f.broker, 2)
+	old := client.RTC.Peer
+	if transport := client.Start(false); transport != view.TransportWebRTC {
+		t.Fatalf("transport = %s", transport)
+	}
+	old.Close()
+	f.broker.Await(t, "viewer_gone")
+	f.broker.Await(t, "viewer")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := rtctest.WaitOpen(ctx, client.RTC.Input); err != nil {
+		t.Fatal(err)
+	}
+	sendInputs(t, client, 4)
+	awaitInputs(t, f.broker, 4)
+	units := mediatest.Units(1)
+	for _, unit := range units {
+		f.media(handoffID, unit.Header, unit.Payload)
+	}
+	client.Await("geometry")
 }

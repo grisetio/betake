@@ -135,6 +135,26 @@ async function offer(restart) {
   signal({ type: "offer", sdp: peer.localDescription.sdp });
 }
 
+function fingerprintOf(description) {
+  const match = /^a=fingerprint:(.*)$/m.exec(description ? description.sdp : "");
+  return match ? match[1].trim().toLowerCase() : "";
+}
+
+function ours(message) {
+  return peer !== null && message.fingerprint === fingerprintOf(peer.localDescription);
+}
+
+function renewPeer() {
+  clearTimeout(connectTimer);
+  clearTimeout(restartTimer);
+  peer.close();
+  peer = null;
+  inputChannel = null;
+  controlChannel = null;
+  geometries = [];
+  startWebRTC();
+}
+
 function scheduleRestart() {
   clearTimeout(restartTimer);
   restartTimer = setTimeout(() => {
@@ -370,8 +390,12 @@ socket.addEventListener("message", (event) => {
   } else if (message.type === "frames") {
     framesFromServer();
   } else if (message.type === "answer") {
-    if (peer !== null) {
+    if (ours(message)) {
       peer.setRemoteDescription({ type: "answer", sdp: message.sdp }).catch(() => fallBack("ice_timeout"));
+    }
+  } else if (message.type === "peer_gone") {
+    if (ours(message) && mode !== "websocket") {
+      renewPeer();
     }
   } else {
     control(message);

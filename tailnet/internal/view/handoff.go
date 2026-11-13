@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +26,7 @@ const (
 	jpegFrameHeader = 8
 	closeEnded      = websocket.StatusNormalClosure
 	closeReplaced   = websocket.StatusCode(4002)
+	maxAnswered     = 8
 )
 
 type handoff struct {
@@ -181,6 +184,8 @@ type session struct {
 	mu         sync.Mutex
 	transport  string
 	rtc        *rtc.Session
+	remote     string
+	answered   []string
 	connected  bool
 	stillChan  *webrtc.DataChannel
 	control    *webrtc.DataChannel
@@ -261,14 +266,21 @@ func (s *session) offer(sdp string) {
 	ctx, cancel := context.WithTimeout(s.ctx, answerTimeout)
 	defer cancel()
 	description := webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: sdp}
+	fingerprint := remoteFingerprint(sdp)
 	s.mu.Lock()
 	existing := s.rtc
+	held := existing != nil && fingerprint != "" && s.remote == fingerprint
+	dropped := !held && fingerprint != "" && slices.Contains(s.answered, fingerprint)
 	s.mu.Unlock()
-	if existing != nil {
+	switch {
+	case held:
 		answer, err := s.server().config.Engine.Restart(ctx, existing, description)
 		if err == nil {
-			s.write(answerMessage{Type: "answer", SDP: answer.SDP})
+			s.write(answerMessage{Type: "answer", SDP: answer.SDP, Fingerprint: fingerprint})
 		}
+		return
+	case dropped:
+		s.write(peerGoneMessage{Type: "peer_gone", Fingerprint: fingerprint})
 		return
 	}
 	h := s.handoff
@@ -294,10 +306,31 @@ func (s *session) offer(sdp string) {
 		session.Close()
 		return
 	}
-	s.rtc = session
+	previous, wasConnected := s.rtc, s.connected
+	s.rtc, s.remote, s.connected, s.stillChan, s.control, s.units = session, fingerprint, false, nil, nil, nil
+	s.transport = ""
+	s.answered = append(s.answered, fingerprint)
+	if len(s.answered) > maxAnswered {
+		s.answered = slices.Delete(s.answered, 0, len(s.answered)-maxAnswered)
+	}
 	s.mu.Unlock()
+	if previous != nil {
+		go previous.Close()
+		if wasConnected {
+			s.server().send(Viewer{Type: "viewer_gone", Handoff: s.handoff.id()})
+		}
+	}
 	session.Peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) { s.peerState(session, state) })
-	s.write(answerMessage{Type: "answer", SDP: answer.SDP})
+	s.write(answerMessage{Type: "answer", SDP: answer.SDP, Fingerprint: fingerprint})
+}
+
+func remoteFingerprint(sdp string) string {
+	for line := range strings.Lines(sdp) {
+		if value, found := strings.CutPrefix(strings.TrimSpace(line), "a=fingerprint:"); found {
+			return strings.ToLower(strings.TrimSpace(value))
+		}
+	}
+	return ""
 }
 
 func (s *session) bitrate(bitrate int) {
@@ -317,12 +350,13 @@ func (s *session) peerState(session *rtc.Session, state webrtc.PeerConnectionSta
 	starting := state == webrtc.PeerConnectionStateConnected && !s.connected
 	stopping := state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed
 	wasConnected := s.connected
+	remote := s.remote
 	switch {
 	case starting:
 		s.connected = true
 		s.transport = TransportWebRTC
 	case stopping:
-		s.rtc, s.connected, s.stillChan, s.control = nil, false, nil, nil
+		s.rtc, s.remote, s.connected, s.stillChan, s.control, s.units = nil, "", false, nil, nil, nil
 		s.transport = ""
 	}
 	s.mu.Unlock()
@@ -331,6 +365,7 @@ func (s *session) peerState(session *rtc.Session, state webrtc.PeerConnectionSta
 		s.server().send(Viewer{Type: "viewer", Handoff: s.handoff.id(), Transport: TransportWebRTC})
 	case stopping:
 		go session.Close()
+		go s.write(peerGoneMessage{Type: "peer_gone", Fingerprint: remote})
 		if wasConnected {
 			s.server().send(Viewer{Type: "viewer_gone", Handoff: s.handoff.id()})
 		}
@@ -344,7 +379,7 @@ func (s *session) fallBack(reason string) {
 		return
 	}
 	previous := s.rtc
-	s.rtc, s.connected, s.stillChan, s.control = nil, false, nil, nil
+	s.rtc, s.remote, s.connected, s.stillChan, s.control = nil, "", false, nil, nil
 	s.transport = TransportWebSocket
 	s.mu.Unlock()
 	if previous != nil {

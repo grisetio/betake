@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -128,4 +129,31 @@ func (s *shaped) run() {
 func (s *shaped) Close() error {
 	s.once.Do(func() { close(s.done) })
 	return s.PacketConn.Close()
+}
+
+type Cut struct {
+	net.PacketConn
+	down atomic.Bool
+}
+
+func Cuttable(conn net.PacketConn) *Cut {
+	return &Cut{PacketConn: conn}
+}
+
+func (c *Cut) Set(down bool) { c.down.Store(down) }
+
+func (c *Cut) WriteTo(datagram []byte, addr net.Addr) (int, error) {
+	if c.down.Load() {
+		return len(datagram), nil
+	}
+	return c.PacketConn.WriteTo(datagram, addr)
+}
+
+func (c *Cut) ReadFrom(buffer []byte) (int, net.Addr, error) {
+	for {
+		n, addr, err := c.PacketConn.ReadFrom(buffer)
+		if err != nil || !c.down.Load() {
+			return n, addr, err
+		}
+	}
 }

@@ -134,8 +134,14 @@ type framesMessage struct {
 }
 
 type answerMessage struct {
-	Type string `json:"type"`
-	SDP  string `json:"sdp"`
+	Type        string `json:"type"`
+	SDP         string `json:"sdp"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+type peerGoneMessage struct {
+	Type        string `json:"type"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 type replacedMessage struct {

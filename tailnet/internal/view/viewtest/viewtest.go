@@ -56,23 +56,22 @@ type Frame struct {
 }
 
 type Client struct {
-	t          testing.TB
-	WS         *websocket.Conn
-	RTC        *rtctest.Viewer
-	Handoff    map[string]any
-	Received   chan map[string]any
-	Frames     chan Frame
-	Fallback   string
-	framed     atomic.Bool
-	mu         sync.Mutex
-	seen       []map[string]any
-	done       chan struct{}
-	status     websocket.StatusCode
-	connectMS  time.Duration
-	options    rtctest.Options
-	answered   chan string
-	connected  chan struct{}
-	closedOnce sync.Once
+	t         testing.TB
+	WS        *websocket.Conn
+	RTC       *rtctest.Viewer
+	Handoff   map[string]any
+	Received  chan map[string]any
+	Frames    chan Frame
+	Fallback  string
+	framed    atomic.Bool
+	mu        sync.Mutex
+	seen      []map[string]any
+	done      chan struct{}
+	status    websocket.StatusCode
+	connectMS time.Duration
+	options   rtctest.Options
+	answered  chan string
+	peerGone  chan struct{}
 }
 
 type Dial struct {
@@ -101,7 +100,7 @@ func Connect(t testing.TB, dial Dial) (*Client, error) {
 	conn.SetReadLimit(64 << 20)
 	client := &Client{
 		t: t, WS: conn, Received: make(chan map[string]any, 256), Frames: make(chan Frame, 64),
-		options: dial.Options, answered: make(chan string, 4), connected: make(chan struct{}), done: make(chan struct{}),
+		options: dial.Options, answered: make(chan string, 4), peerGone: make(chan struct{}, 4), done: make(chan struct{}),
 	}
 	t.Cleanup(func() { conn.CloseNow() })
 	go client.read()
@@ -150,6 +149,10 @@ func (c *Client) read() {
 			c.answered <- message["sdp"].(string)
 			continue
 		}
+		if message["type"] == "peer_gone" {
+			c.peerGone <- struct{}{}
+			continue
+		}
 		c.Received <- message
 	}
 }
@@ -177,9 +180,11 @@ func (c *Client) Start(restartable bool) string {
 	options := c.options
 	options.Video = true
 	c.RTC = rtctest.New(c.t, options)
+	connected := make(chan struct{})
+	var once sync.Once
 	c.RTC.Peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateConnected {
-			c.closedOnce.Do(func() { close(c.connected) })
+			once.Do(func() { close(connected) })
 		}
 	})
 	offer := c.RTC.Offer(c.t, false)
@@ -198,7 +203,7 @@ func (c *Client) Start(restartable bool) string {
 			if placeholdersOnly(candidates) {
 				return c.FallBack("no_candidates")
 			}
-		case <-c.connected:
+		case <-connected:
 			return "webrtc"
 		case <-timer.C:
 			return c.FallBack("ice_timeout")
@@ -217,6 +222,25 @@ func (c *Client) Restart() {
 		}
 	case <-time.After(10 * time.Second):
 		c.t.Fatal("no answer to the ICE restart")
+	}
+}
+
+func (c *Client) Recover() {
+	c.t.Helper()
+	offer := c.RTC.Offer(c.t, true)
+	c.Signal(map[string]string{"type": "offer", "sdp": offer.SDP})
+	select {
+	case sdp := <-c.answered:
+		if err := c.RTC.Peer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
+			c.t.Fatal(err)
+		}
+	case <-c.peerGone:
+		c.RTC.Peer.Close()
+		if transport := c.Start(false); transport != "webrtc" {
+			c.t.Fatalf("a fresh peer fell back to %s", transport)
+		}
+	case <-time.After(10 * time.Second):
+		c.t.Fatal("no reply to the ICE restart")
 	}
 }
 

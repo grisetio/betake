@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor/pkg/cc"
@@ -87,8 +88,12 @@ func (c *filteredConn) ReadFrom(buffer []byte) (int, net.Addr, error) {
 }
 
 type Options struct {
-	IncludeLoopback bool
+	IncludeLoopback   bool
+	DisconnectedAfter time.Duration
+	FailedAfter       time.Duration
 }
+
+const keepaliveInterval = 2 * time.Second
 
 type Engine struct {
 	settings webrtc.SettingEngine
@@ -112,6 +117,9 @@ func NewEngine(conn net.PacketConn, sources *Sources, options Options) *Engine {
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	settings.SetIncludeLoopbackCandidate(options.IncludeLoopback)
+	if options.DisconnectedAfter > 0 && options.FailedAfter > 0 {
+		settings.SetICETimeouts(options.DisconnectedAfter, options.FailedAfter, keepaliveInterval)
+	}
 	return &Engine{
 		settings: settings,
 		quiet:    quiet,

@@ -16,8 +16,10 @@ from typing import cast
 from betake.broker import Broker
 from betake.driver import (
     MIN_ENCODED_BITRATE,
+    DriverPoint,
     EncodedMessage,
     KeyPress,
+    PointerAim,
     TextEntry,
     WindowRoom,
     WindowSize,
@@ -173,6 +175,8 @@ class TailnetHandoffTests(unittest.TestCase):
         )
         self.assertEqual(frame.jpeg, media.payload)
         for message in (
+            {"type": "aim", "x": 3, "y": 4.5},
+            {"type": "aim", "x": -1, "y": 4},
             {"type": "keydown", "key": "Enter"},
             {"type": "keydown", "key": "NotAKey"},
             {"type": "text", "text": "hunter2"},
@@ -186,6 +190,7 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertEqual("no_candidates", result["view_fallback"])
         self.assertEqual(
             [
+                (self.tab_id, PointerAim(DriverPoint(3, 4.5))),
                 (self.tab_id, KeyPress("Enter", True)),
                 (self.tab_id, TextEntry("hunter2")),
                 (self.tab_id, KeyPress("Enter", False)),

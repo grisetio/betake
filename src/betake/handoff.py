@@ -29,6 +29,7 @@ from .driver import (
     PanGesture,
     PanPhase,
     PathPoint,
+    PointerAim,
     PointerButton,
     PointerMove,
     PointerPath,
@@ -254,6 +255,16 @@ def joins_run(run: Sequence[ForwardedInput], queued: ForwardedInput) -> bool:
     return False
 
 
+def replaces_aim(head: ForwardedInput, queued: ForwardedInput) -> bool:
+    if not isinstance(head, PointerAim):
+        return False
+    if isinstance(queued, PointerPress):
+        return queued.pressed
+    if isinstance(queued, PanGesture):
+        return queued.phase is PanPhase.BEGIN
+    return isinstance(queued, (PointerAim, PointerTap))
+
+
 def merged_run(run: Sequence[ForwardedInput]) -> ForwardedInput:
     head = run[0]
     if isinstance(head, (PointerMove, PointerPath)):
@@ -360,6 +371,8 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
         return None
     if kind == "move":
         return PointerMove(point)
+    if kind == "aim":
+        return PointerAim(point)
     if kind == "wheel":
         delta = _delta(message)
         return None if delta is None else WheelTurn(point, delta)
@@ -443,6 +456,13 @@ async def forward_viewer_input(
         run: list[ForwardedInput] = [event]
         while not pending.empty():
             queued = pending.get_nowait()
+            if (
+                queued is not None
+                and not isinstance(queued, HandoffOutcome)
+                and replaces_aim(run[0], queued)
+            ):
+                run = [queued]
+                continue
             if (
                 queued is None
                 or isinstance(queued, HandoffOutcome)

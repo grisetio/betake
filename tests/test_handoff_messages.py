@@ -13,6 +13,7 @@ from betake.driver import (
     PanGesture,
     PanPhase,
     PathPoint,
+    PointerAim,
     PointerButton,
     PointerMove,
     PointerPath,
@@ -34,6 +35,7 @@ from betake.handoff import (
     motion_run,
     moves_focus,
     parse_viewer_message,
+    replaces_aim,
     wheel_run,
 )
 from betake.registry import POINTER_COORDINATE_LIMIT
@@ -247,6 +249,45 @@ class ViewerMessageTests(unittest.TestCase):
             KeyStroke("Enter"), parse_viewer_message('{"type": "key", "key": "Enter"}')
         )
 
+    def test_an_aim_message_becomes_a_pointer_aim(self) -> None:
+        self.assertEqual(
+            PointerAim(DriverPoint(10.5, 20)),
+            parse_viewer_message('{"type": "aim", "x": 10.5, "y": 20}'),
+        )
+
+    def test_an_aim_gives_way_to_the_touch_that_follows_it_in_the_queue(
+        self,
+    ) -> None:
+        point = DriverPoint(5, 6)
+        aim = PointerAim(point)
+        for queued in (
+            PointerAim(DriverPoint(7, 8)),
+            PointerTap(point),
+            PointerTap(point, PointerButton.RIGHT, 2),
+            PointerPress(point, PointerButton.LEFT, True),
+            pan(PanPhase.BEGIN),
+        ):
+            with self.subTest(queued=queued):
+                self.assertTrue(replaces_aim(aim, queued))
+        for queued in (
+            PointerMove(point),
+            path(1, 2),
+            PointerPress(point, PointerButton.LEFT, False),
+            pan(PanPhase.UPDATE, 4),
+            pan(PanPhase.END),
+            turn(4),
+            KeyPress("a", True),
+            KeyStroke("Enter"),
+            TextEntry("a"),
+        ):
+            with self.subTest(queued=queued):
+                self.assertFalse(replaces_aim(aim, queued))
+        for head in (PointerTap(point), PointerMove(point), pan(PanPhase.BEGIN)):
+            with self.subTest(head=head):
+                self.assertFalse(replaces_aim(head, PointerTap(point)))
+        self.assertFalse(joins_run([aim], aim))
+        self.assertIs(aim, merged_run([aim]))
+
     def test_queued_pan_updates_at_one_point_sum_but_begin_and_end_stay_apart(
         self,
     ) -> None:
@@ -283,6 +324,7 @@ class ViewerMessageTests(unittest.TestCase):
             PointerMove(point),
             path(1, 2),
             PointerPress(point, PointerButton.LEFT, True),
+            PointerAim(point),
             pan(PanPhase.BEGIN),
             pan(PanPhase.UPDATE, 4),
             turn(4),
@@ -385,6 +427,13 @@ class ViewerMessageTests(unittest.TestCase):
             '{"type": "tap", "x": 1, "y": 2, "clicks": 4}',
             '{"type": "tap", "x": 1, "y": 2, "clicks": 1.5}',
             '{"type": "tap", "x": 1, "y": 2, "clicks": true}',
+            '{"type": "aim"}',
+            '{"type": "aim", "x": 1}',
+            '{"type": "aim", "x": -1, "y": 2}',
+            '{"type": "aim", "x": 1, "y": 100001}',
+            '{"type": "aim", "x": "1", "y": 2}',
+            '{"type": "aim", "x": 1, "y": 1e309}',
+            '{"type": "aim", "x": false, "y": 2}',
             pan_message(phase=None),
             pan_message(phase="fling"),
             pan_message(dy=None),

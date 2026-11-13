@@ -166,6 +166,32 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         travelled = sum(cast("float", pan["dy"]) for pan in pans)
         self.assertGreater(travelled, dragged * FRAME_WIDTH / self.stage()["width"])
 
+    def test_one_finger_aims_on_touch_down_where_its_tap_lands(self) -> None:
+        point = self.surface_point(0.25, 0.25)
+        self.touch("touchStart", point)
+        aim = self.wait_for("aim")[0]
+        self.assertEqual([], self.wait_for("tap", 0))
+        self.touch("touchEnd", None)
+        self.tap_at(point)
+        tap, double = self.wait_for("tap", 2)
+        self.assertEqual((aim["x"], aim["y"]), (tap["x"], tap["y"]))
+        self.assertEqual({"type", "x", "y"}, set(aim))
+        self.assertEqual([1, 2], [tap["clicks"], double["clicks"]])
+        self.page.wait_for_timeout(200)
+        self.assertEqual(1, len(self.wait_for("aim")))
+
+    def test_a_second_finger_does_not_aim(self) -> None:
+        first = self.surface_point(0.3, 0.5)
+        second = self.surface_point(0.7, 0.5)
+        self.fingers("touchStart", (first,))
+        aim = self.wait_for("aim")[0]
+        self.fingers("touchStart", (first, second))
+        self.fingers("touchMove", (first, (second[0] + 40, second[1])))
+        self.fingers("touchEnd", ())
+        self.page.wait_for_timeout(200)
+        self.assertEqual([aim], self.wait_for("aim"))
+        self.assertEqual([], self.wait_for("tap", 0))
+
     def test_the_area_is_reported_on_connect_and_rotation_but_not_for_the_keyboard(
         self,
     ) -> None:

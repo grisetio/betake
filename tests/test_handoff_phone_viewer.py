@@ -21,6 +21,7 @@ from betake.driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PointerAim,
     PointerButton,
     PointerPath,
     PointerPress,
@@ -192,6 +193,13 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertFalse(
             self.keyboard_focused(),
         )
+
+    def test_one_finger_aims_on_touch_down_where_its_tap_lands(self) -> None:
+        self.touch("touchStart", self.surface_point(0.25, 0.25))
+        aim = cast("PointerAim", self.wait_for(PointerAim)[0])
+        self.touch("touchEnd", None)
+        tap = cast("PointerTap", self.wait_for(PointerTap)[0])
+        self.assertEqual(aim.point, tap.point)
 
     def test_a_double_tap_double_clicks_and_the_toggle_right_clicks(self) -> None:
         point = self.surface_point(0.25, 0.25)

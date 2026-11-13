@@ -18,6 +18,7 @@ from betake.driver import (
     PanGesture,
     PanPhase,
     PathPoint,
+    PointerAim,
     PointerButton,
     PointerMove,
     PointerPath,
@@ -634,6 +635,40 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([0, 0], [down["button"], up["button"]])
         self.assertGreater(cast("float", down["at"]), cast("float", glide_end["at"]))
         self.assertGreater(cast("float", up["at"]), cast("float", down["at"]))
+
+    async def test_an_aim_glides_to_its_point_without_pressing(self) -> None:
+        handoff = Handoff()
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+        await handoff.forward_input(TAB, PointerAim(DriverPoint(40.5, 30)))
+
+        steps = cast("list[dict[str, object]]", handoff.runs()[1]["steps"])
+        self.assertGreater(len(steps), 1)
+        self.assertEqual(["move"] * len(steps), self.kinds(steps))
+        self.assertEqual((140.5, 70.0), (steps[-1]["x"], steps[-1]["y"]))
+        self.assertEqual(Point(140.5, 70.0), handoff._input.pointers[TAB])
+
+    async def test_an_aim_at_the_pointer_sends_nothing(self) -> None:
+        handoff = Handoff()
+        point = DriverPoint(40, 30)
+        await handoff.forward_input(TAB, PointerMove(point))
+
+        await handoff.forward_input(TAB, PointerAim(point))
+
+        self.assertEqual(1, len(handoff.runs()))
+
+    async def test_a_tap_after_its_aim_presses_without_gliding_again(self) -> None:
+        handoff = Handoff()
+        point = DriverPoint(40.5, 30)
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+        await handoff.forward_input(TAB, PointerAim(point))
+
+        await handoff.forward_input(TAB, PointerTap(point))
+
+        down, up = cast("list[dict[str, object]]", handoff.runs()[2]["steps"])
+        self.assertEqual(["down", "up"], [down["kind"], up["kind"]])
+        self.assertEqual((140.5, 70.0), (down["x"], down["y"]))
+        self.assertGreater(cast("float", down["at"]), 0)
 
     async def test_a_double_tap_presses_again_where_the_first_tap_left_off(
         self,

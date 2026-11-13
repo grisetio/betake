@@ -288,18 +288,32 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     }
   }
 
-  function tap(start, time) {
-    const point = pagePoint({ clientX: start.x, clientY: start.y });
-    if (point === null) {
-      return;
-    }
-    if (
+  function doublesLastTap(start, time) {
+    return (
       lastTap !== null &&
       lastTap.button === "left" &&
       !rightArmed &&
       time - lastTap.time <= doubleTapMs &&
       distance(lastTap.client, start) <= doubleTapSlopPx
-    ) {
+    );
+  }
+
+  function aim(start, time) {
+    if (doublesLastTap(start, time)) {
+      return;
+    }
+    const point = pagePoint({ clientX: start.x, clientY: start.y });
+    if (point !== null) {
+      send({ type: "aim", ...point });
+    }
+  }
+
+  function tap(start, time) {
+    const point = pagePoint({ clientX: start.x, clientY: start.y });
+    if (point === null) {
+      return;
+    }
+    if (doublesLastTap(start, time)) {
       send({ type: "tap", ...lastTap.point, button: "left", clicks: 2 });
       lastTap = null;
       return;
@@ -342,6 +356,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
         start: { x: event.clientX, y: event.clientY },
         timer: setTimeout(longPress, longPressMs),
       };
+      aim(gesture.start, event.timeStamp);
     } else if (touches.size === 2) {
       endOneFinger(false, event);
       const pinch = pinchOf();

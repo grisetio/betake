@@ -26,6 +26,7 @@ from betake.driver import (
     PanGesture,
     PanPhase,
     PathPoint,
+    PointerAim,
     PointerButton,
     PointerMove,
     PointerPath,
@@ -449,6 +450,79 @@ class HandoffBrokerTests(unittest.TestCase):
                 KeyPress("a", True),
                 PointerPath((at(7, 0.0), at(8, 4.0))),
             ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_an_aim_still_queued_gives_way_to_the_touch_that_follows_it(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "move", "x": 1, "y": 5})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+
+        def at(kind: str, x: float, **fields: object) -> dict[str, object]:
+            return {"type": kind, "x": x, "y": x, **fields}
+
+        def pan(phase: str, x: float) -> dict[str, object]:
+            return at("pan", x, phase=phase, dx=0, dy=0)
+
+        for message in (
+            at("aim", 10),
+            at("tap", 10),
+            at("aim", 30),
+            at("aim", 31),
+            pan("begin", 31),
+            pan("end", 31),
+            at("aim", 50),
+            {"type": "keydown", "key": "a"},
+            at("aim", 60),
+            at("down", 60, button="left", clicks=1),
+            at("up", 60, button="left", clicks=1),
+            at("aim", 70),
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.assertEqual(1, len(self.driver.forwarded_inputs))
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+
+        def point(x: float) -> DriverPoint:
+            return DriverPoint(x, x)
+
+        self.assertEqual(
+            [
+                PointerMove(DriverPoint(1, 5)),
+                PointerTap(point(10)),
+                PanGesture(point(31), PanPhase.BEGIN, DriverPoint(0, 0)),
+                PanGesture(point(31), PanPhase.END, DriverPoint(0, 0)),
+                PointerAim(point(50)),
+                KeyPress("a", True),
+                PointerPress(point(60), PointerButton.LEFT, True),
+                PointerPress(point(60), PointerButton.LEFT, False),
+                PointerAim(point(70)),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_a_tap_follows_an_aim_that_already_runs(self) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "aim", "x": 10, "y": 20})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        viewer.send({"type": "tap", "x": 10, "y": 20})
+        time.sleep(0.2)
+        self.driver.forwarding.set()
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 2)
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [PointerAim(DriverPoint(10, 20)), PointerTap(DriverPoint(10, 20))],
             [event for _, event in self.driver.forwarded_inputs],
         )
 

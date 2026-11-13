@@ -295,6 +295,11 @@ class TextEntry:
 
 
 @dataclass(frozen=True)
+class PointerAim:
+    point: DriverPoint
+
+
+@dataclass(frozen=True)
 class PointerTap:
     point: DriverPoint
     button: PointerButton = PointerButton.LEFT
@@ -324,6 +329,7 @@ ForwardedInput = (
     PointerMove
     | PointerPath
     | PointerPress
+    | PointerAim
     | PointerTap
     | WheelTurn
     | PanGesture

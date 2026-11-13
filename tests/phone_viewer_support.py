@@ -148,8 +148,18 @@ class PhoneBrowser:
     def touch(
         self, kind: str, point: tuple[float, float] | None, at: float | None = None
     ) -> None:
-        points = [] if point is None else [{"x": point[0], "y": point[1]}]
-        event: dict[str, object] = {"type": kind, "touchPoints": points}
+        self.fingers(kind, () if point is None else (point,), at)
+
+    def fingers(
+        self,
+        kind: str,
+        points: tuple[tuple[float, float], ...],
+        at: float | None = None,
+    ) -> None:
+        event: dict[str, object] = {
+            "type": kind,
+            "touchPoints": [{"x": x, "y": y} for x, y in points],
+        }
         if at is not None:
             event["timestamp"] = at
         self.cdp.send("Input.dispatchTouchEvent", event)

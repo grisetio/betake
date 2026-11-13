@@ -38,6 +38,7 @@ from .driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PointerAim,
     PointerButton,
     PointerMove,
     PointerPath,
@@ -480,6 +481,11 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                 y=point.y,
                 button=NATIVE_BUTTONS[event.button],
             )
+        elif isinstance(event, PointerAim):
+            view = await self._stream_view(tab_id)
+            self._plan_glide(tab_id, plan, clamped(view, event.point), view)
+            if not plan.steps:
+                return
         elif isinstance(event, PointerTap):
             view = await self._stream_view(tab_id)
             point = clamped(view, event.point)

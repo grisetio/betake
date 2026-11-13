@@ -97,18 +97,19 @@ type countsLine struct {
 	Media map[string]int `json:"media"`
 }
 
-func mediaKind(frame pipe.Frame) string {
+func mediaKind(frame pipe.Frame) (string, bool) {
 	var header struct {
 		Type  string `json:"type"`
 		Media struct {
 			Type string `json:"type"`
+			Key  bool   `json:"key"`
 		} `json:"media"`
 	}
 	json.Unmarshal(frame.Header, &header)
 	if header.Media.Type != "" {
-		return header.Type + ":" + header.Media.Type
+		return header.Type + ":" + header.Media.Type, header.Media.Key
 	}
-	return header.Type
+	return header.Type, false
 }
 
 func writeOwnerOnly(path string, data []byte) error {
@@ -259,7 +260,13 @@ func runServe(pipeFD int) error {
 			if !open {
 				return nil
 			}
-			received[mediaKind(frame)]++
+			kind, key := mediaKind(frame)
+			received[kind]++
+			received[kind+":bytes"] += len(frame.Payload)
+			if key {
+				received[kind+":key"]++
+				received[kind+":key_bytes"] += len(frame.Payload)
+			}
 			if err := views.Handle(frame); err != nil {
 				broker.Send(view.Refused{Type: "refused", Detail: err.Error()})
 			}
@@ -274,14 +281,16 @@ type tracedBroker struct {
 }
 
 type messageLine struct {
-	At   float64 `json:"t"`
-	Type string  `json:"type"`
-	Kind string  `json:"kind,omitempty"`
+	At      float64 `json:"t"`
+	Type    string  `json:"type"`
+	Kind    string  `json:"kind,omitempty"`
+	Bitrate int     `json:"bitrate,omitempty"`
 }
 
 func (b *tracedBroker) Send(message any) error {
 	var shape struct {
 		Type    string `json:"type"`
+		Bitrate int    `json:"bitrate"`
 		Message struct {
 			Type string `json:"type"`
 		} `json:"message"`
@@ -290,7 +299,7 @@ func (b *tracedBroker) Send(message any) error {
 		json.Unmarshal(encoded, &shape)
 	}
 	b.mu.Lock()
-	b.into.Encode(messageLine{At: float64(time.Now().UnixMicro()) / 1000, Type: shape.Type, Kind: shape.Message.Type})
+	b.into.Encode(messageLine{At: float64(time.Now().UnixMicro()) / 1000, Type: shape.Type, Kind: shape.Message.Type, Bitrate: shape.Bitrate})
 	b.mu.Unlock()
 	return b.next.Send(message)
 }

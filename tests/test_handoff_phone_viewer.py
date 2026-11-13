@@ -194,6 +194,10 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             self.keyboard_focused(),
         )
 
+    def test_a_tap_ripples_under_the_finger_without_taking_input(self) -> None:
+        self.assert_taps_ripple_under_the_finger(self)
+        self.wait_for(PointerTap, 2)
+
     def test_one_finger_aims_on_touch_down_where_its_tap_lands(self) -> None:
         self.touch("touchStart", self.surface_point(0.25, 0.25))
         aim = cast("PointerAim", self.wait_for(PointerAim)[0])

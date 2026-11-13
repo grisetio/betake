@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import unittest
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,31 @@ INPUT_EVENT_SCRIPT = """
   new InputEvent("beforeinput", {inputType, bubbles: true, cancelable: true})
 )
 """
+RIPPLE_SCRIPT = """
+() => {
+  window.__ripples = [];
+  new MutationObserver((records) => {
+    for (const node of records.flatMap((record) => [...record.addedNodes])) {
+      if (node.classList && node.classList.contains("tap-ripple")) {
+        const box = node.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        const style = getComputedStyle(node);
+        window.__ripples.push({
+          x,
+          y,
+          events: style.pointerEvents,
+          animation: style.animationName,
+          through: document.elementFromPoint(x, y) !== node,
+        });
+      }
+    }
+  }).observe(document.getElementById("surface"), { childList: true });
+}
+"""
+NO_RIPPLE = "document.querySelector('.tap-ripple') === null"
+PINCH_HALF_SPAN_PX = 40
+PINCH_SPREAD_PX = 80
 KEYBOARD_SHARE = 0.4
 AREA_QUIET_MS = 800
 VISUAL_VIEWPORT_RESIZE_SCRIPT = """
@@ -167,6 +193,45 @@ class PhoneBrowser:
     def tap_at(self, point: tuple[float, float]) -> None:
         self.touch("touchStart", point)
         self.touch("touchEnd", None)
+
+    def pinch_out(self, center: tuple[float, float]) -> None:
+        x, y = center
+        near, far = PINCH_HALF_SPAN_PX, PINCH_HALF_SPAN_PX + PINCH_SPREAD_PX
+        self.fingers("touchStart", ((x - near, y),))
+        self.fingers("touchStart", ((x - near, y), (x + near, y)))
+        self.fingers("touchMove", ((x - far, y), (x + far, y)))
+        self.fingers("touchEnd", ())
+
+    def ripple_of_tap(self, point: tuple[float, float]) -> dict[str, Any]:
+        count = self.page.evaluate("window.__ripples.length")
+        self.tap_at(point)
+        self.until(f"window.__ripples.length > {count}")
+        return self.page.evaluate("window.__ripples.at(-1)")
+
+    def assert_taps_ripple_under_the_finger(self, case: unittest.TestCase) -> None:
+        self.page.evaluate(RIPPLE_SCRIPT)
+        surface = self.surface()
+        center = (
+            surface["x"] + surface["width"] / 2,
+            surface["y"] + surface["height"] / 2,
+        )
+        self.pinch_out(center)
+        self.until(
+            "document.getElementById('stage').getBoundingClientRect().width"
+            " > innerWidth * 1.5"
+        )
+        point = (center[0] - 30, center[1] + 50)
+        ripple = self.ripple_of_tap(point)
+        case.assertAlmostEqual(point[0], ripple["x"], delta=1)
+        case.assertAlmostEqual(point[1], ripple["y"], delta=1)
+        case.assertEqual("none", ripple["events"])
+        case.assertTrue(ripple["through"])
+        case.assertEqual("tap-ripple", ripple["animation"])
+        self.until(NO_RIPPLE)
+        self.page.emulate_media(reduced_motion="reduce")
+        faded = self.ripple_of_tap((center[0] + 60, center[1] - 60))
+        case.assertEqual("tap-fade", faded["animation"])
+        self.until(NO_RIPPLE)
 
     def drag_up(self, start: tuple[float, float]) -> float:
         x, y = start

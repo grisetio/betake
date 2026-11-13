@@ -147,6 +147,48 @@ main {
   caret-color: transparent;
 }
 
+.tap-ripple {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  background: rgba(47, 111, 222, 0.3);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  animation: tap-ripple 350ms ease-out forwards;
+}
+
+@keyframes tap-ripple {
+  from {
+    opacity: 0.9;
+    transform: scale(0.4);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+@keyframes tap-fade {
+  from {
+    opacity: 0.9;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tap-ripple {
+    animation-name: tap-fade;
+  }
+}
+
 @media (pointer: coarse), (max-width: 700px) {
   header {
     flex-wrap: wrap;

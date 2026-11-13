@@ -18,6 +18,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const fieldMarginPx = 12;
   const maxTypedChars = 2048;
   const areaSettleMs = 250;
+  const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
   const strokes = {
     deleteContentBackward: "Backspace",
@@ -308,11 +309,24 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     }
   }
 
+  function ripple(at) {
+    const rect = box();
+    const mark = document.createElement("span");
+    mark.className = "tap-ripple";
+    mark.setAttribute("aria-hidden", "true");
+    mark.style.left = `${at.x - rect.left}px`;
+    mark.style.top = `${at.y - rect.top}px`;
+    mark.addEventListener("animationend", () => mark.remove());
+    setTimeout(() => mark.remove(), rippleLimitMs);
+    surface.append(mark);
+  }
+
   function tap(start, time) {
     const point = pagePoint({ clientX: start.x, clientY: start.y });
     if (point === null) {
       return;
     }
+    ripple(start);
     if (doublesLastTap(start, time)) {
       send({ type: "tap", ...lastTap.point, button: "left", clicks: 2 });
       lastTap = null;

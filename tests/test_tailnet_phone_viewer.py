@@ -166,6 +166,10 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         travelled = sum(cast("float", pan["dy"]) for pan in pans)
         self.assertGreater(travelled, dragged * FRAME_WIDTH / self.stage()["width"])
 
+    def test_a_tap_ripples_under_the_finger_without_taking_input(self) -> None:
+        self.assert_taps_ripple_under_the_finger(self)
+        self.wait_for("tap", 2)
+
     def test_one_finger_aims_on_touch_down_where_its_tap_lands(self) -> None:
         point = self.surface_point(0.25, 0.25)
         self.touch("touchStart", point)

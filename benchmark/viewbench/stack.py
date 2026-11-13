@@ -33,7 +33,9 @@ DATA_ROOT: Final = Path(
     or Path.home() / "Library" / "Caches" / "betake-viewbench"
 )
 DATA_DIR: Final = DATA_ROOT / "data"
-STATE_DIR: Final = SCRATCH / "state"
+STATE_DIR: Final = Path(
+    os.environ.get("BETAKE_VIEWBENCH_STATE_DIR") or SCRATCH / "state"
+)
 HELPER_TAGS: Final = "ts_omit_peerapiserver,ts_omit_portmapper,viewbench"
 BROKER_START_SECONDS: Final = 60.0
 HANDOFF_LINK_SECONDS: Final = 120.0

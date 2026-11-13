@@ -397,12 +397,12 @@
     const [navigation] = performance.getEntriesByType("navigation");
     if (navigation) {
       P.sockets.push({ t: origin + navigation.requestStart, k: "page_request" });
-      P.sockets.push({ t: origin + navigation.responseEnd, k: "page_loaded" });
+      P.sockets.push({ t: origin + navigation.responseEnd, k: "page_loaded", protocol: navigation.nextHopProtocol });
     }
     for (const entry of performance.getEntriesByType("resource")) {
       const name = entry.name.split("?")[0].split("/").pop();
       if (["view.js", "input.js", "view.css"].includes(name)) {
-        P.sockets.push({ t: origin + entry.responseEnd, k: "asset_loaded", label: name });
+        P.sockets.push({ t: origin + entry.responseEnd, k: "asset_loaded", label: name, protocol: entry.nextHopProtocol });
       }
     }
   });

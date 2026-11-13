@@ -4,16 +4,33 @@ import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 SUMMARY_KEYS: Final = frozenset({"p50", "p95", "max", "n"})
 SKIPPED: Final = frozenset({"records"})
 PHONE_FIRST: Final = ("fold-cover", "desktop", "pixel7", "fold-open", "tablet")
 NETWORK_ORDER: Final = ("wifi", "mobile", "horrible")
+VIEW_ORDER: Final = ("scaled", "fitted")
 HEADLINE: Final = (
     "A_connect.to_connected_ms",
     "A_connect.to_first_frame_ms",
     "A_connect.failures",
+    "A_connect.fit.first_connect.first_frame_to_fitted_ms",
+    "A_connect.fit.first_connect.to_fitted_frame_ms",
+    "A_connect.fit.first_connect.frames_before_fitted",
+    "A_connect.fit.first_connect.longest_gap_to_fitted_ms",
+    "A_connect.fit.first_connect.area_to_tab_resize_ms",
+    "A_connect.fit.first_connect.tab_resize_to_fitted_frame_ms",
+    "A_connect.fit.wrong_mapping_frames",
+    "A_connect.fit.frames_without_geometry",
+    "I_fit.viewer_css_px_per_page_px",
+    "I_fit.text_16px_mm",
+    "I_fit.usable_area_covered_share",
+    "I_fit.page_visible_share",
+    "I_fit.overflow_viewer_css_px.left",
+    "I_fit.overflow_viewer_css_px.right",
+    "I_fit.overflow_viewer_css_px.top",
+    "I_fit.overflow_viewer_css_px.bottom",
     "B_video.glass_to_glass_ms",
     "B_video.presented_fps",
     "B_video.decoded_fps",
@@ -73,6 +90,21 @@ HEADLINE: Final = (
 TARGET_HIT: Final = re.compile(r"^H_precision\.targets\.[a-z0-9]+\.hit_rate$")
 
 
+class RunKey(NamedTuple):
+    device: str
+    network: str
+    scenario_set: str
+    view: str
+
+    @property
+    def column(self) -> str:
+        return f"{self.device} ({self.scenario_set}, {self.view})"
+
+    @property
+    def run(self) -> tuple[str, str, str]:
+        return self.device, self.network, self.scenario_set
+
+
 def flatten(value: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
     if isinstance(value, Mapping):
         if SUMMARY_KEYS <= set(value):
@@ -127,13 +159,33 @@ def state_of(meta: Mapping[str, Any]) -> str:
     return state
 
 
+def view_of(meta: Mapping[str, Any]) -> str:
+    return str(meta.get("view") or "unrecorded")
+
+
 def run_line(
-    device: str, network: str, scenario_set: str, result: Mapping[str, Any]
+    device: str,
+    network: str,
+    scenario_set: str,
+    result: Mapping[str, Any],
+    view: str | None = None,
 ) -> str:
     meta = result.get("meta", {})
     return (
-        f"{device} {network} {scenario_set}: {state_of(meta)}; worst 1-minute load "
-        f"{meta.get('load', {}).get('worst_1min')}"
+        f"{device} {network} {scenario_set} {view or view_of(meta)} view: {state_of(meta)}; "
+        f"worst 1-minute load {meta.get('load', {}).get('worst_1min')}"
+    )
+
+
+def fit_line(meta: Mapping[str, Any]) -> str:
+    fit = meta.get("fit") or {}
+    if not fit:
+        return "- fit: not recorded"
+    return (
+        f"- fit {'on' if fit.get('fit_enabled') else 'off (area report dropped)'}; viewer area "
+        f"{fit.get('viewer_area')}; window {fit.get('window_before')} → {fit.get('window_after')}; "
+        f"tab viewport {fit.get('tab_before')} → {fit.get('tab_after')}; stream frame "
+        f"{fit.get('stream_frame')}; settled {fit.get('settled')} after {fit.get('waited_ms')} ms"
     )
 
 
@@ -159,8 +211,9 @@ def render_run(result: Mapping[str, Any]) -> str:
     meta = result.get("meta", {})
     load = meta.get("load", {})
     lines = [
-        f"# {meta.get('device', {}).get('name')} under {meta.get('network', {}).get('name')} ({meta.get('set')})",
+        f"# {meta.get('device', {}).get('name')} under {meta.get('network', {}).get('name')} ({meta.get('set')}, {view_of(meta)} view)",
         "",
+        fit_line(meta),
         f"- state: {state_of(meta)}; worst 1-minute load {load.get('worst_1min')}",
         f"- load gate before the run: {meta.get('load_gate')}",
         f"- git {meta.get('git_head')}, Chrome {meta.get('chrome_version')}, headless {meta.get('headless')}",
@@ -199,26 +252,27 @@ def resolve(name: str, results: Path) -> Path:
     return path if path.is_dir() else results / name
 
 
-def load_label(directory: Path) -> dict[tuple[str, str, str], dict[str, Any]]:
-    found: dict[tuple[str, str, str], dict[str, Any]] = {}
+def load_label(directory: Path) -> dict[RunKey, dict[str, Any]]:
+    found: dict[RunKey, dict[str, Any]] = {}
     for path in sorted(directory.glob("*/result.json")):
         result = json.loads(path.read_text())
         meta = result.get("meta", {})
-        key = (
+        key = RunKey(
             meta.get("device", {}).get("name", "?"),
             meta.get("network", {}).get("name", "?"),
             meta.get("set", "?"),
+            view_of(meta),
         )
         found[key] = result
     return found
 
 
-def _order(key: tuple[str, str, str]) -> tuple[int, int, str]:
-    device, network, scenario_set = key
+def _order(key: RunKey) -> tuple[int, int, str, int]:
     return (
-        PHONE_FIRST.index(device) if device in PHONE_FIRST else 99,
-        NETWORK_ORDER.index(network) if network in NETWORK_ORDER else 99,
-        scenario_set,
+        PHONE_FIRST.index(key.device) if key.device in PHONE_FIRST else 99,
+        NETWORK_ORDER.index(key.network) if key.network in NETWORK_ORDER else 99,
+        key.scenario_set,
+        VIEW_ORDER.index(key.view) if key.view in VIEW_ORDER else 99,
     )
 
 
@@ -226,7 +280,7 @@ def render_label(directory: Path) -> str:
     runs = load_label(directory)
     lines = [f"# {directory.name}", ""]
     for key, result in sorted(runs.items(), key=lambda item: _order(item[0])):
-        lines.append(f"- {run_line(*key, result)}")
+        lines.append(f"- {run_line(*key.run, result, key.view)}")
     return "\n".join(lines) + "\n"
 
 
@@ -238,19 +292,19 @@ def p50(value: Any) -> float | None:
     return None
 
 
-def noise_of(directory: Path) -> dict[tuple[str, str, str, str], float]:
+def noise_of(directory: Path) -> dict[tuple[RunKey, str], float]:
     repeat = directory.parent / f"{directory.name}-repeat"
     if not repeat.is_dir():
         return {}
     first, second = load_label(directory), load_label(repeat)
-    noise: dict[tuple[str, str, str, str], float] = {}
+    noise: dict[tuple[RunKey, str], float] = {}
     for key in first.keys() & second.keys():
         a = unified(first[key].get("metrics", {}))
         b = unified(second[key].get("metrics", {}))
         for metric in a.keys() & b.keys():
             x, y = p50(a[metric]), p50(b[metric])
             if x is not None and y is not None:
-                noise[(*key, metric)] = abs(x - y)
+                noise[(key, metric)] = abs(x - y)
     return noise
 
 
@@ -307,6 +361,27 @@ def header_rows(results: Sequence[Mapping[str, Any]]) -> list[str]:
         ),
         _row("stream frame", [str(meta.get("stream_frame")) for meta in metas]),
         _row(
+            "fit / viewer area",
+            [
+                f"{'on' if (meta.get('fit') or {}).get('fit_enabled') else 'off'} / {(meta.get('fit') or {}).get('viewer_area')}"
+                for meta in metas
+            ],
+        ),
+        _row(
+            "window before → after",
+            [
+                f"{(meta.get('fit') or {}).get('window_before')} → {(meta.get('fit') or {}).get('window_after')}"
+                for meta in metas
+            ],
+        ),
+        _row(
+            "tab viewport before → after",
+            [
+                f"{(meta.get('fit') or {}).get('tab_before')} → {(meta.get('fit') or {}).get('tab_after')}"
+                for meta in metas
+            ],
+        ),
+        _row(
             "viewer rAF p50 / p05 Hz",
             [raf(sanity, "viewer_raf") for sanity in sanities],
         ),
@@ -333,14 +408,14 @@ def render_tables(directory: Path, every: bool = False) -> str:
         ),
         "",
     ]
-    sets = [key for key in runs if key[2] != "recovery"]
-    for network in [n for n in NETWORK_ORDER if any(key[1] == n for key in sets)]:
-        keys = sorted((key for key in sets if key[1] == network), key=_order)
+    sets = [key for key in runs if key.scenario_set != "recovery"]
+    for network in [n for n in NETWORK_ORDER if any(key.network == n for key in sets)]:
+        keys = sorted((key for key in sets if key.network == network), key=_order)
         results = [runs[key] for key in keys]
         lines += [
             f"## {network}",
             "",
-            _row("metric", [f"{key[0]} ({key[2]})" for key in keys]),
+            _row("metric", [key.column for key in keys]),
             "|---|" + "---|" * len(keys),
             *header_rows(results),
         ]
@@ -349,7 +424,7 @@ def render_tables(directory: Path, every: bool = False) -> str:
             cells = []
             for key, flat in zip(keys, flats, strict=True):
                 text = short(flat.get(metric))
-                band = noise.get((*key, metric))
+                band = noise.get((key, metric))
                 if text and band is not None:
                     text += f" ±{band:.3g}"
                 cells.append(text)
@@ -377,15 +452,15 @@ def trial_cell(trial: Mapping[str, Any]) -> str:
 
 
 def render_recovery(
-    runs: Mapping[tuple[str, str, str], Mapping[str, Any]],
+    runs: Mapping[RunKey, Mapping[str, Any]],
 ) -> list[str]:
-    keys = sorted((key for key in runs if key[2] == "recovery"), key=_order)
+    keys = sorted((key for key in runs if key.scenario_set == "recovery"), key=_order)
     if not keys:
         return []
     lines = [
         "## recovery",
         "",
-        _row("trial", [f"{key[0]} / {key[1]}" for key in keys]),
+        _row("trial", [f"{key.device} / {key.network} / {key.view}" for key in keys]),
         "|---|" + "---|" * len(keys),
         _row("load state", [state_of(runs[key].get("meta", {})) for key in keys]),
         _row(
@@ -416,24 +491,52 @@ def render_recovery(
     return lines
 
 
+def pairs_of(
+    old: Mapping[RunKey, Any], new: Mapping[RunKey, Any]
+) -> list[tuple[RunKey, RunKey]]:
+    pairs = [(key, key) for key in old.keys() & new.keys()]
+    paired_old = {a for a, _ in pairs}
+    paired_new = {b for _, b in pairs}
+    for key in old.keys() - paired_old:
+        matches = [
+            other
+            for other in new.keys() - paired_new
+            if other.run == key.run
+            and not any(k.run == key.run for k in old.keys() - {key} - paired_old)
+        ]
+        if len(matches) == 1:
+            pairs.append((key, matches[0]))
+            paired_new.add(matches[0])
+    return sorted(
+        (pair for pair in pairs if pair[0].scenario_set != "recovery"),
+        key=lambda pair: _order(pair[0]),
+    )
+
+
+def pair_column(pair: tuple[RunKey, RunKey]) -> str:
+    a, b = pair
+    view = a.view if a.view == b.view else f"{a.view} → {b.view}"
+    return f"{a.device} ({a.scenario_set}, {view})"
+
+
 def render_compare(before: Path, after: Path) -> str:
     old, new = load_label(before), load_label(after)
     noise = noise_of(before)
-    shared = [
-        key
-        for key in sorted(old.keys() & new.keys(), key=_order)
-        if key[2] != "recovery"
-    ]
+    shared = pairs_of(old, new)
     lines = [
         f"# {before.name} → {after.name}",
         "",
-        "Cells: before p50 → after p50 (Δ). `~` marks a change within twice the run-to-run noise measured for the before label.",
+        (
+            "Cells: before p50 → after p50 (Δ). `~` marks a change within twice the run-to-run noise measured for the before label. "
+            "A run without a same-view partner is paired with the other label's only run of the same device, network and set."
+        ),
         "",
     ]
     unfit = [
-        f"{side} {key[0]} / {key[1]} / {key[2]}: {state_of(results[key].get('meta', {}))}"
-        for side, results in (("before", old), ("after", new))
-        for key in shared
+        f"{side} {key.device} / {key.network} / {key.scenario_set} / {key.view}: {state_of(results[key].get('meta', {}))}"
+        for side, results, index in (("before", old, 0), ("after", new, 1))
+        for pair in shared
+        for key in (pair[index],)
         if not results[key].get("meta", {}).get("comparable")
     ]
     if unfit:
@@ -443,39 +546,43 @@ def render_compare(before: Path, after: Path) -> str:
             *[f"- {entry}" for entry in unfit],
             "",
         ]
-    for network in [n for n in NETWORK_ORDER if any(key[1] == n for key in shared)]:
-        keys = [key for key in shared if key[1] == network]
+    for network in [
+        n for n in NETWORK_ORDER if any(pair[0].network == n for pair in shared)
+    ]:
+        pairs = [pair for pair in shared if pair[0].network == network]
         lines += [
             f"## {network}",
             "",
-            _row("metric", [f"{key[0]} ({key[2]})" for key in keys]),
-            "|---|" + "---|" * len(keys),
+            _row("metric", [pair_column(pair) for pair in pairs]),
+            "|---|" + "---|" * len(pairs),
             _row(
                 "load state",
                 [
-                    f"{state_of(old[key]['meta'])} → {state_of(new[key]['meta'])}"
-                    for key in keys
+                    f"{state_of(old[a]['meta'])} → {state_of(new[b]['meta'])}"
+                    for a, b in pairs
                 ],
             ),
             _row(
                 "worst 1-minute load",
                 [
-                    f"{old[key]['meta'].get('load', {}).get('worst_1min')} → {new[key]['meta'].get('load', {}).get('worst_1min')}"
-                    for key in keys
+                    f"{old[a]['meta'].get('load', {}).get('worst_1min')} → {new[b]['meta'].get('load', {}).get('worst_1min')}"
+                    for a, b in pairs
                 ],
             ),
         ]
-        olds = [unified(old[key].get("metrics", {})) for key in keys]
-        news = [unified(new[key].get("metrics", {})) for key in keys]
-        for metric in ordered_metrics([old[key] for key in keys], every=True):
+        olds = [unified(old[a].get("metrics", {})) for a, _ in pairs]
+        news = [unified(new[b].get("metrics", {})) for _, b in pairs]
+        for metric in ordered_metrics(
+            [old[a] for a, _ in pairs] + [new[b] for _, b in pairs], every=True
+        ):
             cells = []
-            for key, a_flat, b_flat in zip(keys, olds, news, strict=True):
+            for (key, _), a_flat, b_flat in zip(pairs, olds, news, strict=True):
                 a, b = p50(a_flat.get(metric)), p50(b_flat.get(metric))
                 if a is None or b is None:
                     cells.append("")
                     continue
                 delta = b - a
-                band = noise.get((*key, metric))
+                band = noise.get((key, metric))
                 flag = "~" if band is not None and abs(delta) <= 2 * band else ""
                 cells.append(f"{a:.4g} → {b:.4g} ({delta:+.3g}){flag}")
             if any(cells):

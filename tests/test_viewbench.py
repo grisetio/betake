@@ -325,6 +325,15 @@ class FitTests(unittest.TestCase):
         self.assertIsNone(runner.fitted_size({"layout": {}}))
         self.assertEqual(runner.fit_layout({"layout": {"a": 1}}), {"a": 1})
 
+    def test_the_scaled_view_runs_in_its_own_directory(self) -> None:
+        self.assertEqual(
+            cli.run_dir("x", "tablet", "wifi", "short", no_fit=True).name,
+            "tablet--wifi--short--scaled",
+        )
+        self.assertEqual(
+            cli.run_dir("x", "tablet", "wifi", "short").name, "tablet--wifi--short"
+        )
+
 
 class RecoveryAnalysisTests(unittest.TestCase):
     def test_frames_sharing_a_display_time_keep_the_later_frame(self) -> None:
@@ -521,15 +530,22 @@ class SanityTests(unittest.TestCase):
 
 class ReportTests(unittest.TestCase):
     def write(
-        self, root: Path, label: str, device: str, value: float, state: str = "quiet"
+        self,
+        root: Path,
+        label: str,
+        device: str,
+        value: float,
+        state: str = "quiet",
+        view: str = "fitted",
     ) -> None:
-        directory = root / label / f"{device}--wifi--full"
+        directory = root / label / f"{device}--wifi--full--{view}"
         directory.mkdir(parents=True)
         result = {
             "meta": {
                 "device": {"name": device},
                 "network": {"name": "wifi"},
                 "set": "full",
+                "view": view,
                 "load": {
                     "state": state,
                     "worst_1min": 3.0 if state == "quiet" else 18.0,
@@ -592,9 +608,28 @@ class ReportTests(unittest.TestCase):
             self.write(root, "after", "fold-cover", 60.0, state="loaded")
             rendered = report.render_compare(root / "before", root / "after")
         self.assertIn("not comparable", rendered)
-        self.assertIn("after fold-cover / wifi / full: loaded", rendered)
+        self.assertIn("after fold-cover / wifi / full / fitted: loaded", rendered)
         self.assertIn("| load state | quiet → loaded |", rendered)
         self.assertIn("| worst 1-minute load | 3.0 → 18.0 |", rendered)
+
+    def test_tables_put_the_scaled_view_beside_the_fitted_view(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self.write(root, "base", "tablet", 100.0, view="fitted")
+            self.write(root, "base", "tablet", 120.0, view="scaled")
+            rendered = report.render_tables(root / "base")
+        self.assertIn(
+            "| metric | tablet (full, scaled) | tablet (full, fitted) |", rendered
+        )
+
+    def test_compare_pairs_a_scaled_label_with_a_fitted_label(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self.write(root, "scaled", "tablet", 120.0, view="scaled")
+            self.write(root, "fitted", "tablet", 100.0, view="fitted")
+            rendered = report.render_compare(root / "scaled", root / "fitted")
+        self.assertIn("| metric | tablet (full, scaled → fitted) |", rendered)
+        self.assertIn("120 → 100 (-20)", rendered)
 
     def test_tables_state_quiet_or_loaded_per_column(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:

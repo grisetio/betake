@@ -53,14 +53,17 @@ def policy_of(args: argparse.Namespace) -> load.LoadPolicy:
     )
 
 
-def run_dir(label: str, device: str, network: str, scenario_set: str) -> Path:
-    return RESULTS / label / f"{device}--{network}--{scenario_set}"
+def run_dir(
+    label: str, device: str, network: str, scenario_set: str, no_fit: bool = False
+) -> Path:
+    suffix = f"--{runner.SCALED}" if no_fit else ""
+    return RESULTS / label / f"{device}--{network}--{scenario_set}{suffix}"
 
 
 def run_one(
     args: argparse.Namespace, label: str, network: str, device: str, scenario_set: str
 ) -> dict[str, Any]:
-    out = run_dir(label, device, network, scenario_set)
+    out = run_dir(label, device, network, scenario_set, args.no_fit)
     policy = policy_of(args)
     if scenario_set == "recovery":
         from benchmark.viewbench import recovery
@@ -72,6 +75,7 @@ def run_one(
             args.seed,
             not args.headless,
             policy,
+            args.no_fit,
         )
     else:
         result = runner.run_set(
@@ -82,9 +86,15 @@ def run_one(
             args.seed,
             not args.headless,
             policy,
+            args.no_fit,
         )
     runner.write_private(out / "summary.md", report.render_run(result))
-    print(report.run_line(device, network, scenario_set, result), flush=True)
+    print(
+        report.run_line(
+            device, network, scenario_set, result, runner.view_of(args.no_fit)
+        ),
+        flush=True,
+    )
     return result
 
 
@@ -145,6 +155,11 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
         help="seconds to wait before each scenario for the load to fall under its threshold",
     )
     parser.add_argument("--no-load-gate", action="store_true")
+    parser.add_argument(
+        "--no-fit",
+        action="store_true",
+        help="drop the viewer's area report so the tab window keeps its normal size (the scaled view)",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -240,10 +255,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "baseline":
         for label, network, device, scenario_set in plan(args.only, args.label):
             if complete(
-                run_dir(label, device, network, scenario_set), args.keep_loaded
+                run_dir(label, device, network, scenario_set, args.no_fit),
+                args.keep_loaded,
             ):
                 print(
-                    f"{device} {network} {scenario_set} ({label}): kept the finished result",
+                    f"{device} {network} {scenario_set} {runner.view_of(args.no_fit)} ({label}): kept the finished result",
                     flush=True,
                 )
                 continue

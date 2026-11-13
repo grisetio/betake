@@ -41,6 +41,14 @@
     return out;
   };
 
+  const keepGeometry = (message) => {
+    P.geometry = message;
+    P.geometries.push(message);
+    if (P.geometries.length > 32) {
+      P.geometries.shift();
+    }
+  };
+
   const NativePeer = window.RTCPeerConnection;
   function Peer(...args) {
     const peer = new NativePeer(...args);
@@ -64,11 +72,7 @@
         try {
           const message = JSON.parse(event.data);
           if (message.type === "geometry") {
-            P.geometry = message;
-            P.geometries.push(message);
-            if (P.geometries.length > 32) {
-              P.geometries.shift();
-            }
+            keepGeometry(message);
             P.controls.push({ t: epoch(), type: "geometry", geometry: message });
           } else {
             P.controls.push({ t: epoch(), type: message.type, kind: message.kind });
@@ -131,7 +135,10 @@
       if (typeof event.data === "string") {
         try {
           const message = JSON.parse(event.data);
-          if (message.type !== "answer") {
+          if (message.type === "geometry") {
+            keepGeometry(message);
+            P.controls.push({ t: epoch(), type: "geometry", via: "ws", geometry: message });
+          } else if (message.type !== "answer") {
             P.controls.push({ t: epoch(), type: message.type, via: "ws", outcome: message.outcome });
           }
         } catch (error) {

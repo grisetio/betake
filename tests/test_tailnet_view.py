@@ -238,6 +238,43 @@ class TailnetHandoffTests(unittest.TestCase):
             self.driver.stream_events,
         )
 
+    def test_a_viewer_that_comes_back_gets_a_fresh_stream_and_the_handoff_runs_on(
+        self,
+    ) -> None:
+        unit = EncodedMessage(
+            {"type": "frame", "codec": "h264", "composite": 1, "key": True},
+            b"\x00\x00\x00\x01\x65key",
+        )
+        self.driver.encoded_messages = [unit]
+        connection, helper, opening = self.begin_handoff()
+        token = opening["handoff"]
+        helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
+        self.assertEqual(unit.payload, helper.expect_media().payload)
+        helper.send({"type": "viewer_gone", "handoff": token})
+        wait_until(lambda: ("encoded-stop", self.tab_id) in self.driver.stream_events)
+        helper.send(input_message(opening, {"type": "keydown", "key": "a"}))
+        helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
+        self.assertEqual(unit.payload, helper.expect_media().payload)
+        helper.send({"type": "keyframe", "handoff": token})
+        wait_until(lambda: (self.tab_id, None, True) in self.driver.stream_controls)
+        helper.send(input_message(opening, {"type": "keyup", "key": "a"}))
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 2)
+        self.assertEqual(
+            [(self.tab_id, KeyPress("a", True)), (self.tab_id, KeyPress("a", False))],
+            self.driver.forwarded_inputs,
+        )
+        helper.send(input_message(opening, {"type": "done"}))
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(
+            [
+                ("encoded-start", self.tab_id),
+                ("encoded-stop", self.tab_id),
+                ("encoded-start", self.tab_id),
+                ("encoded-stop", self.tab_id),
+            ],
+            self.driver.stream_events,
+        )
+
     def test_a_browser_without_h264_moves_the_viewer_to_frames_and_tells_the_agent(
         self,
     ) -> None:

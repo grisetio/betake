@@ -16,6 +16,8 @@ from tests.handoff_viewer_support import wait_until
 from tests.phone_viewer_support import (
     CONNECTED,
     CONTROLS_ENABLED,
+    ENDED,
+    ENDED_SECONDS,
     FITTED,
     INPUT_TIMEOUT,
     PhoneBrowser,
@@ -98,6 +100,11 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         )
         return [entry for entry in self.received() if entry["type"] == kind]
 
+    def close_handoff(self, outcome: str) -> None:
+        assert self.server.stdin is not None
+        self.server.stdin.write(json.dumps({"close": outcome}) + "\n")
+        self.server.stdin.flush()
+
     def report(self, **field: object) -> None:
         assert self.server.stdin is not None
         self.server.stdin.write(json.dumps({"type": "field", **field}) + "\n")
@@ -107,6 +114,12 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertIn("Reconnecting…", self.drop_socket_and_reconnect())
         self.tap_at(self.surface_point(0.5, 0.5))
         self.wait_for("tap")
+
+    def test_a_view_away_when_the_handoff_ends_says_it_ended(self) -> None:
+        self.assertEqual(("Reconnecting…", False), self.lose_socket_and_stay_away())
+        self.close_handoff("closed")
+        wait_until(lambda: self.page.evaluate(ENDED), ENDED_SECONDS)
+        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
 
     def test_a_replaced_view_stops_until_it_is_reloaded(self) -> None:
         self.until(CONNECTED)

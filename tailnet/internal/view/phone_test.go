@@ -96,6 +96,10 @@ func TestServeTheFramesViewToAPhoneBrowser(t *testing.T) {
 			if !open {
 				return
 			}
+			if outcome, ok := command["close"].(string); ok {
+				f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: outcome}, nil)
+				continue
+			}
 			report, _ := json.Marshal(command)
 			f.handle(view.Control{Type: "control", Handoff: handoffID, Message: report}, nil)
 		case <-deadline:

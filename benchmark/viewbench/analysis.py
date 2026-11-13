@@ -177,6 +177,18 @@ def text_reached(frame: Frame, length: int) -> bool:
     return strips.event_fields(frame.event)[2] >= length
 
 
+def page_ready(timeline: Timeline, navigation: float, end: float) -> float:
+    ready = next(
+        (
+            entry["t"]
+            for entry in timeline.sockets
+            if navigation <= entry["t"] <= end and entry.get("k") == "dom_ready"
+        ),
+        None,
+    )
+    return navigation if ready is None else ready
+
+
 def connect(
     timeline: Timeline, navigations: Sequence[float], until: float
 ) -> dict[str, Any]:
@@ -194,7 +206,9 @@ def connect(
             None,
         )
         connected.append(status["t"] - navigation if status else None)
-        frame = timeline.first_frame(navigation, lambda frame: True, end)
+        frame = timeline.first_frame(
+            page_ready(timeline, navigation, end), lambda frame: True, end
+        )
         first.append(frame.shown - navigation if frame else None)
     return {
         "to_connected_ms": summary(connected),
@@ -304,7 +318,9 @@ def _navigation_phases(
         lambda e: str(e.get("text", "")).startswith("Connected"),
     )
     found["connected"] = status["t"] if status else None
-    frame = timeline.first_frame(navigation, lambda frame: True, end)
+    frame = timeline.first_frame(
+        page_ready(timeline, navigation, end), lambda frame: True, end
+    )
     found["first_frame"] = frame.shown if frame else None
     settled = found["sctp_connected"] or end
     window = [d for d in handshake if navigation <= d["t"] < settled]

@@ -230,6 +230,14 @@ class FitTests(unittest.TestCase):
         self.assertEqual(out["first_frame_to_fitted_ms"]["n"], 2)
         self.assertEqual(out["wrong_mapping_frames"], 1)
 
+    def test_a_frame_the_previous_page_presented_after_the_reload_is_not_the_first(
+        self,
+    ) -> None:
+        built = timeline(frames=[sized(1005, 1200, 1350), sized(1400, 1200, 1350)])
+        built.sockets = [{"t": 1050.0, "k": "dom_ready"}]
+        out = analysis.connect(built, [1000.0], 2000.0)
+        self.assertEqual(out["to_first_frame_ms"]["p50"], 400.0)
+
     def test_connect_phases_follow_each_navigation_through_the_handshake(
         self,
     ) -> None:

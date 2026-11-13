@@ -147,6 +147,7 @@ def _dedupe(frames: list[Frame]) -> list[Frame]:
     kept: list[Frame] = []
     for frame in frames:
         if kept and abs(kept[-1].shown - frame.shown) < 0.01:
+            kept[-1] = frame
             continue
         kept.append(frame)
     return kept

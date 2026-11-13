@@ -50,6 +50,11 @@ def frame(shown: float, clock: int | None) -> Frame:
     return Frame(shown, None, None, clock, None, None, 0, 0)
 
 
+def clock_levels(value: int) -> str:
+    cells = [255 * bit for bit in strips.encode(value)] + [0] * (2 * strips.CELLS)
+    return base64.b64encode(bytes(cells)).decode()
+
+
 def send(t: float, message: dict[str, Any]) -> dict[str, Any]:
     return {"t": t, "m": json.dumps(message)}
 
@@ -179,6 +184,42 @@ class PrecisionTests(unittest.TestCase):
 
 
 class RecoveryAnalysisTests(unittest.TestCase):
+    def test_frames_sharing_a_display_time_keep_the_later_frame(self) -> None:
+        records = [
+            {"shown": 100.0, "rtp": 1, "lv": clock_levels(50), "w": 4, "h": 4},
+            {"shown": 100.0, "rtp": 2, "lv": clock_levels(99), "w": 4, "h": 4},
+            {"shown": 116.0, "rtp": 3, "lv": clock_levels(110), "w": 4, "h": 4},
+        ]
+        built = analysis.Timeline.build({"frames": records}, 0.0, [], 0.0)
+        self.assertEqual([f.clock for f in built.frames], [99, 110])
+        self.assertEqual(recovery.first_fresh_frame_ms(built, 90.0, 120.0), 10.0)
+
+    def test_connected_again_counts_a_status_that_returns_just_before_the_restore(
+        self,
+    ) -> None:
+        status = [
+            {"t": 1200.0, "text": "Reconnecting"},
+            {"t": 15980.0, "text": "Connected, direct"},
+        ]
+        timing = recovery.status_timing(
+            timeline(status=status), 1000.0, 16000.0, 20000.0
+        )
+        self.assertEqual(timing["status_recovering_ms"], 200)
+        self.assertEqual(timing["status_connected_after_restore_ms"], -20)
+
+    def test_without_a_recovering_status_connected_must_follow_the_restore(
+        self,
+    ) -> None:
+        status = [
+            {"t": 900.0, "text": "Connected, direct"},
+            {"t": 16100.0, "text": "Connected, direct"},
+        ]
+        timing = recovery.status_timing(
+            timeline(status=status), 1000.0, 16000.0, 20000.0
+        )
+        self.assertIsNone(timing["status_recovering_ms"])
+        self.assertEqual(timing["status_connected_after_restore_ms"], 100)
+
     def test_a_new_frame_must_carry_content_drawn_after_the_restore(self) -> None:
         restored = 10_000.0
         frames = [

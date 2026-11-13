@@ -566,7 +566,7 @@ def status_timing(
     recovering = next(
         (t for t, text in shown if text.startswith(RECOVERING_PREFIXES)), None
     )
-    after = max(restored, recovering) if recovering is not None else restored
+    after = recovering if recovering is not None else restored
     connected = next(
         (t for t, text in shown if t >= after and text.startswith("Connected")),
         None,
@@ -634,11 +634,15 @@ def trial_result(
     restored = mark["restored"]
     reload_at = mark.get("after_reload", {}).get("reload_at")
     until = reload_at if reload_at is not None else mark["end"]
+    live_frame = mark.get("outcome", {}).get("frame_t")
     out: dict[str, Any] = {
         "scenario": mark["scenario"],
         "variant": mark["variant"],
         "recovered_without_reload": mark["recovered_without_reload"],
         "first_new_frame_ms": first_fresh_frame_ms(timeline, restored, until),
+        "live_check_frame_ms": round(float(live_frame) - restored, 1)
+        if live_frame is not None
+        else None,
         "first_input_at_page_ms": first_input_ms(timeline, restored, until),
         "status_sequence": status_sequence(timeline, mark["start"], mark["end"]),
         "connection_sequence": connection_sequence(

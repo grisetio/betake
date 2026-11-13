@@ -48,6 +48,27 @@ class Frame:
     event: int | None
     width: int
     height: int
+    stage: tuple[float, float] | None = None
+
+    @property
+    def unmapped(self) -> bool:
+        return self.stage is not None and self.stage == (0.0, 0.0)
+
+    @property
+    def mismapped(self) -> bool:
+        return (
+            self.stage is not None
+            and not self.unmapped
+            and (round(self.stage[0]), round(self.stage[1]))
+            != (self.width, self.height)
+        )
+
+
+def stage_of(record: Mapping[str, Any]) -> tuple[float, float] | None:
+    width, height = record.get("sw"), record.get("sh")
+    if not isinstance(width, (int, float)) or not isinstance(height, (int, float)):
+        return None
+    return float(width), float(height)
 
 
 def decode_levels(encoded: str | None, rows: int, cells: int) -> list[int | None]:
@@ -78,6 +99,7 @@ def decode_frames(
                 event,
                 int(record.get("w") or 0),
                 int(record.get("h") or 0),
+                stage_of(record),
             )
         )
     frames.sort(key=lambda frame: frame.shown)

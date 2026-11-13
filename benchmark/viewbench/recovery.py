@@ -86,9 +86,19 @@ def run_recovery(
     seed: int = DEFAULT_SEED,
     headed: bool = True,
     policy: LoadPolicy = DEFAULT_POLICY,
+    no_fit: bool = False,
 ) -> dict[str, Any]:
     return runner.run(
-        network, device, "recovery", out_dir, play, analyse, seed, headed, policy
+        network,
+        device,
+        "recovery",
+        out_dir,
+        play,
+        analyse,
+        seed,
+        headed,
+        policy,
+        no_fit,
     )
 
 
@@ -141,7 +151,7 @@ def ended(text: str) -> bool:
 
 
 def probe_point(session: Session) -> tuple[float, float]:
-    layout = session.layout
+    layout = session.refresh_layout()
     targets = analysis.targets_of(layout).values()
     width, height = layout["inner"]["width"], layout["inner"]["height"]
     top = layout["strips"]["height"] * layout["strips"]["count"]
@@ -871,6 +881,7 @@ def analyse(raw: dict[str, Any], run_dir: Path) -> dict[str, Any]:
         },
     }
     runner.tab_meta(meta, raw["layout"])
+    runner.fit_meta(meta, raw)
     meta["clock_offsets_ms"] = offsets
     meta["emulation"] = EMULATION
     counts = runner.shaper_counts(run_dir)

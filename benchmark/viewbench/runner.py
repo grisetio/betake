@@ -7,7 +7,7 @@ import os
 import subprocess
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -32,6 +32,8 @@ from benchmark.viewbench.stack import REPOSITORY_ROOT, Stack, private_dir
 from benchmark.viewbench.viewer import Viewer, playwright_session
 
 SETS: Final = ("short", "full")
+FITTED: Final = "fitted"
+SCALED: Final = "scaled"
 SIGNALING_NOTE: Final = "The HTTPS page and WebSocket signalling are not shaped; only UDP (ICE, RTP, SCTP) is."
 
 
@@ -154,6 +156,7 @@ def run_set(
     seed: int = DEFAULT_SEED,
     headed: bool = True,
     policy: LoadPolicy = DEFAULT_POLICY,
+    no_fit: bool = False,
 ) -> dict[str, Any]:
     return run(
         network,
@@ -165,7 +168,12 @@ def run_set(
         seed,
         headed,
         policy,
+        no_fit,
     )
+
+
+def view_of(no_fit: bool) -> str:
+    return SCALED if no_fit else FITTED
 
 
 def run(
@@ -178,6 +186,7 @@ def run(
     seed: int = DEFAULT_SEED,
     headed: bool = True,
     policy: LoadPolicy = DEFAULT_POLICY,
+    no_fit: bool = False,
 ) -> dict[str, Any]:
     run_dir = private_dir(out_dir)
     gate = wait_until_quiet(policy.run_gate) if policy.run_gate else None
@@ -185,6 +194,7 @@ def run(
         "network": network.helper_json(seed),
         "device": asdict(device),
         "set": scenario_set,
+        "view": view_of(no_fit),
         "seed": seed,
         "git_head": git_head(),
         "started": datetime.now(UTC).isoformat(),
@@ -215,6 +225,7 @@ def run(
                 stack.serving.https_port,
                 strips,
                 headed,
+                no_fit,
             )
             meta["chrome_version"] = viewer.browser.version
             session = scenarios.Session(
@@ -231,10 +242,14 @@ def run(
             finally:
                 viewer.drain()
                 geometry = viewer.geometry()
-                meta["geometry"] = asdict(geometry) if geometry is not None else None
+                meta["geometry_at_end"] = (
+                    asdict(geometry) if geometry is not None else None
+                )
                 with contextlib.suppress(Exception):
-                    meta["stage"] = asdict(viewer.stage())
-                    meta["viewer_css_px_per_page_px"] = viewer.viewer_px_per_page_px()
+                    meta["stage_at_end"] = asdict(viewer.stage())
+                    meta["viewer_css_px_per_page_px_at_end"] = (
+                        viewer.viewer_px_per_page_px()
+                    )
                     meta["viewer_viewport"] = viewer.page.evaluate(
                         "[innerWidth, innerHeight, devicePixelRatio]"
                     )
@@ -255,6 +270,8 @@ def run(
         raw = {
             "meta": meta,
             "layout": session.layout,
+            "initial_layout": session.initial_layout,
+            "fit": session.fit,
             "recording": session.viewer.recording.data,
             "offsets": session.viewer.recording.offsets,
             "page": stack.fixture.log.entries(),
@@ -323,10 +340,55 @@ def tab_meta(meta: dict[str, Any], layout: dict[str, Any]) -> None:
     }
 
 
+def fit_meta(meta: dict[str, Any], raw: Mapping[str, Any]) -> None:
+    fit = raw.get("fit")
+    meta.setdefault("view", "unrecorded")
+    if not fit:
+        meta["fit"] = None
+        return
+    view = fit.get("view") or {}
+    meta["fit"] = {
+        key: fit.get(key)
+        for key in (
+            "fit_enabled",
+            "settled",
+            "waited_ms",
+            "resized",
+            "viewer_area",
+            "area_reports",
+            "window_before",
+            "window_after",
+            "tab_before",
+            "tab_after",
+            "stream_frame",
+            "frame_shown",
+            "layout_problems",
+        )
+    }
+    meta["geometry"] = view.get("geometry")
+    meta["stage"] = view.get("stage")
+    meta["usable_area"] = view.get("usable")
+    with contextlib.suppress(KeyError, TypeError, ZeroDivisionError):
+        meta["viewer_css_px_per_page_px"] = analysis.viewer_per_page(view)
+
+
+def fit_layout(raw: Mapping[str, Any]) -> dict[str, Any]:
+    fit = raw.get("fit") or {}
+    return dict(fit.get("layout") or raw["layout"])
+
+
+def fitted_size(raw: Mapping[str, Any]) -> tuple[int, int] | None:
+    frame = (raw.get("fit") or {}).get("stream_frame")
+    if not isinstance(frame, Mapping):
+        return None
+    return int(frame["width"]), int(frame["height"])
+
+
 def analyse(raw: dict[str, Any], series: list[dict[str, Any]]) -> dict[str, Any]:
     counts = series[-1] if series else None
     meta = raw["meta"]
-    layout = raw["layout"]
+    fit_meta(meta, raw)
+    layout = fit_layout(raw)
     timeline = timeline_of(raw)
     marks = raw["marks"]
     touch = bool(meta["device"]["touch"])
@@ -334,10 +396,16 @@ def analyse(raw: dict[str, Any], series: list[dict[str, Any]]) -> dict[str, Any]
     metrics: dict[str, Any] = {}
     end = timeline.frames[-1].shown if timeline.frames else time.time() * 1000
     if raw["navigations"]:
+        connected_until = marks.get("idle", [{"start": end}])[0]["start"]
         metrics["A_connect"] = analysis.connect(
+            timeline, raw["navigations"], connected_until
+        )
+        metrics["A_connect"]["fit"] = analysis.fit_transition(
             timeline,
             raw["navigations"],
-            marks.get("idle", [{"start": end}])[0]["start"],
+            connected_until,
+            fitted_size(raw),
+            (raw.get("initial_layout") or {}).get("inner"),
         )
     if "idle" in marks:
         idle = marks["idle"][0]
@@ -388,6 +456,9 @@ def analyse(raw: dict[str, Any], series: list[dict[str, Any]]) -> dict[str, Any]
         metrics["H_precision"]["mapping_error_px"] = summary(
             r.get("mapping_error_px") for r in tap_records
         )
+    view = (raw.get("fit") or {}).get("view")
+    if view and view.get("geometry") and view.get("stage"):
+        metrics["I_fit"] = analysis.view_geometry(view, layout)
     tab_meta(meta, layout)
     meta["stream_frame"] = metrics.get("B_video", {}).get("encoded_resolution")
     meta["clock_offsets_ms"] = clock_offsets(raw)

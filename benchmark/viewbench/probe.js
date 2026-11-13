@@ -11,11 +11,12 @@
     controls: [],
     stills: [],
     stillDraws: [],
+    areas: [],
     events: [],
     sockets: [],
     pcs: [],
-    layout: null,
     geometry: null,
+    geometries: [],
     errors: [],
     raf: [],
   };
@@ -31,7 +32,7 @@
   };
   P.drain = () => {
     const out = {};
-    for (const key of ["sends", "frames", "stats", "status", "controls", "stills", "stillDraws", "events", "sockets", "errors", "raf"]) {
+    for (const key of ["sends", "frames", "stats", "status", "controls", "stills", "stillDraws", "areas", "events", "sockets", "errors", "raf"]) {
       out[key] = P[key];
       P[key] = [];
     }
@@ -64,6 +65,10 @@
           const message = JSON.parse(event.data);
           if (message.type === "geometry") {
             P.geometry = message;
+            P.geometries.push(message);
+            if (P.geometries.length > 32) {
+              P.geometries.shift();
+            }
             P.controls.push({ t: epoch(), type: "geometry", geometry: message });
           } else {
             P.controls.push({ t: epoch(), type: message.type, kind: message.kind });
@@ -89,10 +94,29 @@
     return channel;
   };
 
+  const areaReport = (message, via) => {
+    if (!message || message.type !== "area") {
+      return false;
+    }
+    const dropped = window.__vbNoFit === true;
+    P.areas.push({ t: epoch(), width: message.width, height: message.height, via, dropped });
+    return dropped;
+  };
+
   const send = RTCDataChannel.prototype.send;
   RTCDataChannel.prototype.send = function (data) {
     if (this.label === "input") {
       P.sends.push({ t: epoch(), m: String(data), buffered: this.bufferedAmount, via: "rtc" });
+    } else if (this.label === "control" && typeof data === "string") {
+      let message = null;
+      try {
+        message = JSON.parse(data);
+      } catch (error) {
+        P.errors.push(String(error));
+      }
+      if (areaReport(message, "rtc")) {
+        return undefined;
+      }
     }
     return send.call(this, data);
   };
@@ -123,6 +147,8 @@
         const message = JSON.parse(data);
         if (message.type === "input") {
           P.sends.push({ t: epoch(), m: JSON.stringify(message.message), buffered: socket.bufferedAmount, via: "ws" });
+        } else if (message.type === "report" && areaReport(message.message, "ws")) {
+          return undefined;
         }
       } catch (error) {
         P.errors.push(String(error));
@@ -164,10 +190,47 @@
   const canvas = document.createElement("canvas");
   const sampling = canvas.getContext("2d", { willReadFrequently: true });
 
-  function sample(video, width, height) {
-    const layout = P.layout || window.__vbLayout;
-    const geometry = P.geometry;
-    if (!layout || !geometry || !width || !height) {
+  const rtpAfter = (a, b) => ((a - b) | 0) > 0;
+
+  function geometryFor(rtp, width, height) {
+    let byRtp = null;
+    let bySize = null;
+    for (const candidate of P.geometries) {
+      if (rtp === undefined || !rtpAfter(candidate.rtp, rtp)) {
+        byRtp = candidate;
+      }
+      if (candidate.frame.width === width && candidate.frame.height === height) {
+        bySize = candidate;
+      }
+    }
+    if (byRtp && byRtp.frame.width === width && byRtp.frame.height === height) {
+      return byRtp;
+    }
+    return bySize || byRtp || P.geometry;
+  }
+
+  function stripLayout(geometry) {
+    const base = window.__vbLayout;
+    if (!base) {
+      return null;
+    }
+    const width = Math.round(geometry.source.width / geometry.device_pixel_ratio);
+    const cell = Math.max(base.min_cell, Math.floor(width / base.cells));
+    const height = Math.max(base.min_height, Math.min(base.max_height, cell));
+    return { cells: base.cells, count: base.count, cell, height, width };
+  }
+
+  function stageSize() {
+    const stage = document.getElementById("stage");
+    if (!stage) {
+      return [null, null];
+    }
+    return [parseFloat(stage.style.width) || 0, parseFloat(stage.style.height) || 0];
+  }
+
+  function sample(video, width, height, geometry) {
+    const layout = geometry ? stripLayout(geometry) : null;
+    if (!layout || !width || !height) {
       return null;
     }
     const { source, frame, device_pixel_ratio: ratio } = geometry;
@@ -225,8 +288,17 @@
         w: metadata.width,
         h: metadata.height,
       };
+      const [stageWidth, stageHeight] = stageSize();
+      record.sw = stageWidth;
+      record.sh = stageHeight;
       try {
-        record.lv = sample(video, metadata.width, metadata.height);
+        const geometry = geometryFor(metadata.rtpTimestamp, metadata.width, metadata.height);
+        if (geometry) {
+          record.gw = geometry.frame.width;
+          record.gh = geometry.frame.height;
+          record.lw = Math.round(geometry.source.width / geometry.device_pixel_ratio);
+        }
+        record.lv = sample(video, metadata.width, metadata.height, geometry);
       } catch (error) {
         P.errors.push(String(error));
       }

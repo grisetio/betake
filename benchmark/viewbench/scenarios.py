@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 from benchmark.viewbench import strips
-from benchmark.viewbench.analysis import SEQ_MODULUS, targets_of
+from benchmark.viewbench.analysis import SEQ_MODULUS, layout_problems, targets_of
 from benchmark.viewbench.fixture_server import PageLog
 from benchmark.viewbench.load import Gate, load_average, wait_until_quiet
 from benchmark.viewbench.metrics import decode_levels
@@ -40,6 +40,8 @@ SHARPNESS_ROUNDS: Final = 5
 WHEEL_BURSTS: Final = 5
 NOTCH_BURSTS: Final = 5
 QUIET_MS: Final = 700.0
+FIT_STABLE_SECONDS: Final = 1.5
+FIT_POLL_SECONDS: Final = 0.2
 
 
 @dataclass
@@ -67,6 +69,11 @@ class Session:
     notes: list[str] = field(default_factory=list)
     scenario_gate: Gate | None = None
     scenarios: list[dict[str, Any]] = field(default_factory=list)
+    fit: dict[str, Any] | None = None
+    current: str = ""
+
+    def __post_init__(self) -> None:
+        self.initial_layout = dict(self.layout)
 
     @contextlib.contextmanager
     def scenario(self, name: str) -> Iterator[None]:
@@ -82,6 +89,7 @@ class Session:
             "load_start": load_average(),
         }
         self.scenarios.append(entry)
+        self.current = name
         try:
             yield
         finally:
@@ -96,6 +104,18 @@ class Session:
     def log(self) -> PageLog:
         return self.stack.fixture.log
 
+    def refresh_layout(self) -> dict[str, Any]:
+        latest = self.log.latest("layout")
+        if latest is None or same_view(latest, self.layout):
+            return self.layout
+        if self.fit is not None:
+            self.notes.append(
+                f"the tab viewport changed from {self.layout.get('inner')} to {latest.get('inner')} "
+                f"after the fit settled, during {self.current or 'setup'}"
+            )
+        self.layout = dict(latest)
+        return self.layout
+
     def mark(self, group: str, **values: Any) -> dict[str, Any]:
         entry = dict(values)
         self.marks.setdefault(group, []).append(entry)
@@ -104,6 +124,125 @@ class Session:
 
 def now_ms() -> float:
     return time.time() * 1000
+
+
+def same_view(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return a.get("inner") == b.get("inner") and a.get("targets") == b.get("targets")
+
+
+def fit_expected(session: Session) -> bool:
+    if session.viewer.no_fit:
+        return False
+    areas = session.viewer.recording.data["areas"]
+    outer = session.initial_layout.get("outer") or {}
+    width = outer.get("width")
+    return bool(areas) and width is not None and areas[-1]["width"] < width
+
+
+def _view_key(
+    layout: dict[str, Any] | None,
+    state: dict[str, Any],
+    frame: dict[str, Any] | None,
+) -> tuple[Any, ...]:
+    geometry = state.get("geometry") or {}
+    stage = state.get("stage") or {}
+    return (
+        json_key((layout or {}).get("inner")),
+        json_key(geometry.get("frame")),
+        json_key(geometry.get("source")),
+        (frame or {}).get("w"),
+        (frame or {}).get("h"),
+        tuple(
+            round(float(stage.get(k, 0)), 1) for k in ("left", "top", "width", "height")
+        ),
+    )
+
+
+def json_key(value: Any) -> tuple[Any, ...] | None:
+    if not isinstance(value, dict):
+        return None
+    return tuple(sorted(value.items()))
+
+
+def consistent_view(
+    layout: dict[str, Any] | None,
+    state: dict[str, Any],
+    frame: dict[str, Any] | None,
+) -> bool:
+    geometry = state.get("geometry")
+    if not layout or not geometry or not frame:
+        return False
+    return (frame.get("w"), frame.get("h")) == (
+        geometry["frame"]["width"],
+        geometry["frame"]["height"],
+    )
+
+
+def settle_fit(session: Session, seconds: float) -> dict[str, Any]:
+    viewer = session.viewer
+    started = now_ms()
+    deadline = time.monotonic() + seconds
+    key: tuple[Any, ...] | None = None
+    steady_since = time.monotonic()
+    settled = False
+    while True:
+        viewer.drain()
+        layout = session.log.latest("layout")
+        state = viewer.view_state()
+        frames = viewer.recording.data["frames"]
+        frame = frames[-1] if frames else None
+        now_key = _view_key(layout, state, frame)
+        if now_key != key:
+            key = now_key
+            steady_since = time.monotonic()
+        resized = layout is not None and not same_view(layout, session.initial_layout)
+        waiting_for_fit = fit_expected(session) and not resized
+        if (
+            consistent_view(layout, state, frame)
+            and not waiting_for_fit
+            and time.monotonic() - steady_since >= FIT_STABLE_SECONDS
+        ):
+            settled = True
+            break
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(FIT_POLL_SECONDS)
+    session.layout = dict(layout) if layout is not None else session.layout
+    areas = viewer.recording.data["areas"]
+    geometry = state.get("geometry") or {}
+    record: dict[str, Any] = {
+        "settled": settled,
+        "started": started,
+        "at": now_ms(),
+        "waited_ms": round(now_ms() - started),
+        "fit_enabled": not viewer.no_fit,
+        "fit_expected": fit_expected(session),
+        "viewer_area": {k: areas[-1][k] for k in ("width", "height", "dropped", "via")}
+        if areas
+        else None,
+        "area_reports": len(areas),
+        "window_before": session.initial_layout.get("outer"),
+        "window_after": session.layout.get("outer"),
+        "tab_before": session.initial_layout.get("inner"),
+        "tab_after": session.layout.get("inner"),
+        "resized": not same_view(session.layout, session.initial_layout),
+        "stream_frame": geometry.get("frame"),
+        "frame_shown": [frame.get("w"), frame.get("h")] if frame else None,
+        "view": state,
+        "layout": dict(session.layout),
+        "layout_problems": layout_problems(session.layout),
+    }
+    if not settled:
+        session.notes.append(
+            f"the view did not settle within {seconds:g} s after connecting; measured anyway"
+        )
+    if record["layout_problems"]:
+        session.notes.append(
+            "the fixture layout is not fully measurable: "
+            + "; ".join(record["layout_problems"])
+        )
+    session.fit = record
+    return record
 
 
 def wait_for(test: Callable[[], bool], seconds: float, poll: float = 0.05) -> bool:
@@ -176,6 +315,7 @@ def connect(session: Session, link: str, reloads: int = RELOADS) -> None:
         if not wait_connected(session, session.pace.completion_seconds * 3):
             session.notes.append("a reload did not reach Connected with video")
     time.sleep(1.0)
+    settle_fit(session, session.pace.completion_seconds * 2)
 
 
 def idle(session: Session, seconds: float = IDLE_SECONDS) -> None:
@@ -225,10 +365,9 @@ def _move_mouse_to(
 def tap_targets(
     session: Session, order: list[tuple[str, bool]] | None = None, group: str = "taps"
 ) -> None:
-    targets = targets_of(session.layout)
     touch = session.viewer.device.touch
     for index, (name, near) in enumerate(order or tap_order()):
-        target = targets[name]
+        target = targets_of(session.refresh_layout())[name]
         intended = target.centre
         point = session.viewer.page_to_viewer(*intended)
         session.viewer.drain()
@@ -339,7 +478,7 @@ def _sharpness_rounds(session: Session, touch: bool, rounds: int) -> None:
 
 
 def typing(session: Session) -> None:
-    targets = targets_of(session.layout)
+    targets = targets_of(session.refresh_layout())
     field_point = session.viewer.page_to_viewer(*targets["field"].centre)
     touch = session.viewer.device.touch
     before = session.log.latest("input")
@@ -433,7 +572,7 @@ def pointer_tracking(session: Session, seconds: float = 2.0) -> None:
 
 
 def mouse_drag(session: Session) -> None:
-    pad = targets_of(session.layout)["dragpad"]
+    pad = targets_of(session.refresh_layout())["dragpad"]
     a = session.viewer.page_to_viewer(pad.x + 40, pad.y + pad.height / 2)
     b = (a[0] + DRAG_PX, a[1])
     _move_mouse_to(session, a, 0.3)

@@ -19,6 +19,7 @@ from benchmark.viewbench import (
     load,
     recovery,
     report,
+    runner,
     sanity,
     stack,
     strips,
@@ -48,6 +49,14 @@ def timeline(
 
 def frame(shown: float, clock: int | None) -> Frame:
     return Frame(shown, None, None, clock, None, None, 0, 0)
+
+
+def sized(
+    shown: float, width: int, height: int, stage: tuple[float, float] | None = None
+) -> Frame:
+    return Frame(
+        shown, None, None, None, None, None, width, height, stage or (width, height)
+    )
 
 
 def clock_levels(value: int) -> str:
@@ -181,6 +190,140 @@ class PrecisionTests(unittest.TestCase):
         scaled = analysis.precision(self.layout, 0.25, [], seed=7)
         self.assertEqual(scaled["targets"]["big"]["viewer_css_px"], [100.0, 100.0])
         self.assertEqual(scaled["text_16px_on_viewer_css_px"], 4.0)
+
+
+class FitTests(unittest.TestCase):
+    def test_a_stage_sized_for_another_frame_is_a_wrong_mapping(self) -> None:
+        self.assertFalse(sized(0, 1200, 1350).mismapped)
+        self.assertTrue(sized(0, 1200, 1350, (3024.0, 1730.0)).mismapped)
+        self.assertTrue(sized(0, 1200, 1350, (0.0, 0.0)).unmapped)
+        self.assertFalse(sized(0, 1200, 1350, (0.0, 0.0)).mismapped)
+        self.assertFalse(Frame(0, None, None, None, None, None, 2, 2).mismapped)
+
+    def test_the_transition_counts_frames_and_the_gap_before_the_fitted_size(
+        self,
+    ) -> None:
+        frames = [
+            sized(110, 3024, 1730),
+            sized(126, 3024, 1730),
+            sized(142, 1200, 1350, (3024.0, 1730.0)),
+            sized(400, 1200, 1350),
+            sized(416, 1200, 1350),
+            sized(1110, 1200, 1350),
+        ]
+        page = [
+            {"k": "layout", "t": 50.0, "inner": {"width": 1512, "height": 865}},
+            {"k": "layout", "t": 300.0, "inner": {"width": 600, "height": 675}},
+        ]
+        built = timeline(frames=frames, page=page)
+        built.areas = [{"t": 120.0, "width": 475, "height": 517, "dropped": False}]
+        out = analysis.fit_transition(
+            built, [100.0, 1100.0], 2000.0, (1200, 1350), {"width": 1512, "height": 865}
+        )
+        first = out["first_connect"]
+        self.assertEqual(first["first_frame_to_fitted_ms"], 32.0)
+        self.assertEqual(first["to_fitted_frame_ms"], 42.0)
+        self.assertEqual(first["frames_before_fitted"], 2)
+        self.assertEqual(first["longest_gap_to_fitted_ms"], 16.0)
+        self.assertEqual(first["wrong_mapping_frames"], 1)
+        self.assertEqual(first["area_to_tab_resize_ms"], 180.0)
+        self.assertEqual(out["first_frame_to_fitted_ms"]["n"], 2)
+        self.assertEqual(out["wrong_mapping_frames"], 1)
+
+    def test_no_fitted_frame_leaves_the_transition_empty(self) -> None:
+        built = timeline(frames=[sized(110, 3024, 1730)])
+        out = analysis.fit_transition(built, [100.0], 500.0, None)
+        self.assertEqual(out["first_frame_to_fitted_ms"]["n"], 0)
+        self.assertIsNone(out["fitted_size"])
+
+    def test_view_geometry_reports_scale_cover_and_overflow(self) -> None:
+        view = {
+            "geometry": {
+                "source": {"x": 0, "y": 0, "width": 1200, "height": 1350},
+                "frame": {"width": 1200, "height": 1350},
+                "device_pixel_ratio": 2,
+            },
+            "stage": {"left": 0, "top": 88, "width": 475, "height": 534.375},
+            "usable": {"left": 0, "top": 88, "width": 475, "height": 517},
+        }
+        layout = {
+            "inner": {"width": 600, "height": 675},
+            "targets": {
+                "check16": {"id": 9, "x": 72, "y": 519, "width": 16, "height": 16},
+                "icon44": {"id": 8, "x": 492, "y": 486, "width": 44, "height": 44},
+            },
+        }
+        out = analysis.view_geometry(view, layout)
+        scale = 475 / 600
+        self.assertAlmostEqual(out["viewer_css_px_per_page_px"], round(scale, 4))
+        self.assertEqual(out["text_16px_mm"], round(16 * scale * 0.159, 2))
+        self.assertEqual(out["check16_mm"], [round(16 * scale * 0.159, 2)] * 2)
+        self.assertIsNone(out["link16_mm"])
+        self.assertEqual(out["usable_area_covered_share"], 1.0)
+        self.assertAlmostEqual(out["page_visible_share"], round(517 / 534.375, 3))
+        self.assertEqual(
+            out["overflow_viewer_css_px"],
+            {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 17.4},
+        )
+        self.assertEqual(out["tab_viewport_css_px"], [600, 675])
+
+    def test_a_page_narrower_than_the_viewer_leaves_part_of_it_uncovered(
+        self,
+    ) -> None:
+        view = {
+            "geometry": {
+                "source": {"x": 0, "y": 0, "width": 2880, "height": 1600},
+                "frame": {"width": 2880, "height": 1600},
+                "device_pixel_ratio": 2,
+            },
+            "stage": {"left": 100, "top": 50, "width": 1200, "height": 666.7},
+            "usable": {"left": 0, "top": 50, "width": 1400, "height": 800},
+        }
+        out = analysis.view_geometry(view, {"inner": {}, "targets": {}})
+        self.assertEqual(out["page_visible_share"], 1.0)
+        self.assertAlmostEqual(
+            out["usable_area_covered_share"], round(1200 * 666.7 / (1400 * 800), 3)
+        )
+        self.assertEqual(sum(out["overflow_viewer_css_px"].values()), 0.0)
+
+    def test_layout_problems_name_overlaps_and_targets_off_the_viewport(self) -> None:
+        def box(ident: int, x: float, y: float, w: float, h: float) -> dict[str, Any]:
+            return {"id": ident, "x": x, "y": y, "width": w, "height": h}
+
+        layout = {
+            "inner": {"width": 600, "height": 675},
+            "strips": {"cells": 32, "cell": 18, "height": 18, "count": 3},
+            "targets": {
+                "item5": box(6, 396, 260, 70, 19),
+                "field": box(10, 240, 270, 328, 38),
+                "icon44b": box(14, 580, 486, 44, 44),
+                "link16": box(1, 60, 40, 49, 19),
+                "check16": box(9, 72, 519, 16, 16),
+            },
+        }
+        self.assertEqual(
+            analysis.layout_problems(layout),
+            [
+                "link16 lies under the strips",
+                "icon44b lies outside the 600x675 viewport",
+                "item5 overlaps field",
+            ],
+        )
+        layout["targets"] = {"check16": box(9, 72, 519, 16, 16)}
+        self.assertEqual(analysis.layout_problems(layout), [])
+
+    def test_the_fitted_size_and_layout_come_from_the_settled_view(self) -> None:
+        raw: dict[str, Any] = {
+            "layout": {"inner": {"width": 1512}},
+            "fit": {
+                "stream_frame": {"width": 1200, "height": 1350},
+                "layout": {"inner": {"width": 600}},
+            },
+        }
+        self.assertEqual(runner.fitted_size(raw), (1200, 1350))
+        self.assertEqual(runner.fit_layout(raw), {"inner": {"width": 600}})
+        self.assertIsNone(runner.fitted_size({"layout": {}}))
+        self.assertEqual(runner.fit_layout({"layout": {"a": 1}}), {"a": 1})
 
 
 class RecoveryAnalysisTests(unittest.TestCase):

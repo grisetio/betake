@@ -32,6 +32,7 @@ DRAINED_KEYS: Final = (
     "controls",
     "stills",
     "stillDraws",
+    "areas",
     "events",
     "sockets",
     "errors",
@@ -108,11 +109,13 @@ class Viewer:
         port: int,
         strips: dict[str, Any],
         headed: bool = True,
+        no_fit: bool = False,
     ) -> None:
         self.device = device
+        self.no_fit = no_fit
         self.recording = Recording()
         self._strips = strips
-        self._sibling = (playwright, device, host, port, strips, headed)
+        self._sibling = (playwright, device, host, port, strips, headed, no_fit)
         self._instance = uuid.uuid4().hex
         self._stopped: list[int] = []
         self.browser: Browser = playwright.chromium.launch(
@@ -131,6 +134,8 @@ class Viewer:
             bypass_csp=True,
         )
         self.context.add_init_script(f"window.__vbLayout = {_json(strips)};")
+        if no_fit:
+            self.context.add_init_script("window.__vbNoFit = true;")
         self.context.add_init_script(PROBE_SOURCE)
         self.page: Page = self.context.new_page()
         self.cdp: CDPSession = self.context.new_cdp_session(self.page)
@@ -250,6 +255,31 @@ class Viewer:
             " return [b.left, b.top, b.width, b.height]; }"
         )
         return Stage(*box)
+
+    def view_state(self) -> dict[str, Any]:
+        state = self.page.evaluate(
+            """() => {
+              const rect = (id) => {
+                const element = document.getElementById(id);
+                if (!element) {
+                  return null;
+                }
+                const b = element.getBoundingClientRect();
+                return { left: b.left, top: b.top, width: b.width, height: b.height };
+              };
+              const root = document.documentElement;
+              const surface = rect("surface");
+              const top = surface ? surface.top + window.scrollY : 0;
+              return {
+                stage: rect("stage"),
+                surface,
+                usable: { left: 0, top, width: root.clientWidth, height: root.clientHeight - top },
+                viewport: [innerWidth, innerHeight, devicePixelRatio],
+                geometry: window.__vb ? window.__vb.geometry : null,
+              };
+            }"""
+        )
+        return state if isinstance(state, dict) else {}
 
     def page_to_viewer(self, x: float, y: float) -> tuple[float, float]:
         geometry = self.geometry()

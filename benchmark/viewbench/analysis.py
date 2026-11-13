@@ -6,6 +6,7 @@ import math
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any, Final
 
 from benchmark.viewbench import strips
@@ -56,6 +57,7 @@ class Timeline:
     still_draws: list[dict[str, Any]]
     sockets: list[dict[str, Any]]
     controls: list[dict[str, Any]]
+    areas: list[dict[str, Any]] = field(default_factory=list)
     frame_times: list[float] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -88,6 +90,7 @@ class Timeline:
             still_draws=shifted(recording.get("stillDraws", []), viewer_offset),
             sockets=shifted(recording.get("sockets", []), viewer_offset),
             controls=shifted(recording.get("controls", []), viewer_offset),
+            areas=shifted(recording.get("areas", []), viewer_offset),
         )
 
     def page_events(
@@ -198,6 +201,205 @@ def connect(
         "to_first_frame_ms": summary(first),
         "failures": sum(value is None for value in first),
     }
+
+
+def fit_transition(
+    timeline: Timeline,
+    navigations: Sequence[float],
+    until: float,
+    fitted: tuple[int, int] | None,
+    tab_before: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    edges = [*navigations[1:], until]
+    rows: list[dict[str, Any]] = []
+    for navigation, end in zip(navigations, edges, strict=True):
+        window = timeline.frames_between(navigation, end)
+        row: dict[str, Any] = {
+            "wrong_mapping_frames": sum(frame.mismapped for frame in window),
+            "frames_without_geometry": sum(frame.unmapped for frame in window),
+        }
+        rows.append(row)
+        if not window or fitted is None:
+            continue
+        reached = next(
+            (frame for frame in window if (frame.width, frame.height) == fitted), None
+        )
+        if reached is None:
+            continue
+        before = [frame for frame in window if frame.shown < reached.shown]
+        gaps = [b.shown - a.shown for a, b in pairwise([*before, reached])]
+        row.update(
+            {
+                "to_fitted_frame_ms": reached.shown - navigation,
+                "first_frame_to_fitted_ms": reached.shown - window[0].shown,
+                "frames_before_fitted": len(before),
+                "longest_gap_to_fitted_ms": max(gaps) if gaps else None,
+                "fitted_at": reached.shown,
+            }
+        )
+    out: dict[str, Any] = {
+        key: summary(row.get(key) for row in rows)
+        for key in (
+            "to_fitted_frame_ms",
+            "first_frame_to_fitted_ms",
+            "frames_before_fitted",
+            "longest_gap_to_fitted_ms",
+        )
+    }
+    out["wrong_mapping_frames"] = sum(row["wrong_mapping_frames"] for row in rows)
+    out["frames_without_geometry"] = sum(row["frames_without_geometry"] for row in rows)
+    out["fitted_size"] = list(fitted) if fitted else None
+    first = rows[0] if rows else {}
+    out["first_connect"] = {
+        key: round(first[key], 1)
+        if isinstance(first.get(key), float)
+        else first.get(key)
+        for key in (
+            "to_fitted_frame_ms",
+            "first_frame_to_fitted_ms",
+            "frames_before_fitted",
+            "longest_gap_to_fitted_ms",
+            "wrong_mapping_frames",
+        )
+    }
+    if navigations and tab_before is not None:
+        out["first_connect"].update(
+            resize_timing(timeline, navigations[0], edges[0], tab_before, first)
+        )
+    return out
+
+
+def resize_timing(
+    timeline: Timeline,
+    navigation: float,
+    end: float,
+    tab_before: Mapping[str, Any],
+    first: Mapping[str, Any],
+) -> dict[str, Any]:
+    area = next(
+        (
+            a
+            for a in timeline.areas
+            if navigation <= a["t"] <= end and not a.get("dropped")
+        ),
+        None,
+    )
+    resized = next(
+        (
+            entry
+            for entry in timeline.page
+            if entry.get("k") == "layout"
+            and entry["t"] >= navigation
+            and entry.get("inner") != dict(tab_before)
+        ),
+        None,
+    )
+    fitted_at = first.get("fitted_at")
+    return {
+        "area_to_tab_resize_ms": round(resized["t"] - area["t"], 1)
+        if area and resized
+        else None,
+        "tab_resize_to_fitted_frame_ms": round(fitted_at - resized["t"], 1)
+        if resized and fitted_at is not None
+        else None,
+    }
+
+
+def _rect(box: Mapping[str, Any]) -> tuple[float, float, float, float]:
+    left, top = float(box["left"]), float(box["top"])
+    return left, top, left + float(box["width"]), top + float(box["height"])
+
+
+def viewer_per_page(view: Mapping[str, Any]) -> float:
+    geometry = view["geometry"]
+    return (
+        float(view["stage"]["width"])
+        * float(geometry["device_pixel_ratio"])
+        / float(geometry["source"]["width"])
+    )
+
+
+def view_geometry(view: Mapping[str, Any], layout: Mapping[str, Any]) -> dict[str, Any]:
+    geometry = view["geometry"]
+    stage = _rect(view["stage"])
+    usable = _rect(view["usable"])
+    per_page = viewer_per_page(view)
+    across = max(0.0, min(stage[2], usable[2]) - max(stage[0], usable[0]))
+    down = max(0.0, min(stage[3], usable[3]) - max(stage[1], usable[1]))
+    shown = across * down
+    stage_area = (stage[2] - stage[0]) * (stage[3] - stage[1])
+    usable_area = (usable[2] - usable[0]) * (usable[3] - usable[1])
+    targets = targets_of(layout)
+
+    def millimetres(name: str) -> list[float] | None:
+        target = targets.get(name)
+        if target is None:
+            return None
+        return [
+            round(target.width * per_page * CSS_PX_MM, 2),
+            round(target.height * per_page * CSS_PX_MM, 2),
+        ]
+
+    inner = layout.get("inner") or {}
+    return {
+        "tab_viewport_css_px": [inner.get("width"), inner.get("height")],
+        "stream_frame_px": [geometry["frame"]["width"], geometry["frame"]["height"]],
+        "viewer_css_px_per_page_px": round(per_page, 4),
+        "text_16px_mm": round(TEXT_PX * per_page * CSS_PX_MM, 2),
+        "check16_mm": millimetres("check16"),
+        "link16_mm": millimetres("link16"),
+        "icon44_mm": millimetres("icon44"),
+        "usable_area_css_px": [
+            round(usable[2] - usable[0], 1),
+            round(usable[3] - usable[1], 1),
+        ],
+        "stage_css_px": [round(stage[2] - stage[0], 1), round(stage[3] - stage[1], 1)],
+        "usable_area_covered_share": round(shown / usable_area, 3)
+        if usable_area
+        else None,
+        "page_visible_share": round(shown / stage_area, 3) if stage_area else None,
+        "overflow_viewer_css_px": {
+            "left": round(max(0.0, usable[0] - stage[0]), 1),
+            "right": round(max(0.0, stage[2] - usable[2]), 1),
+            "top": round(max(0.0, usable[1] - stage[1]), 1),
+            "bottom": round(max(0.0, stage[3] - usable[3]), 1),
+        },
+    }
+
+
+def layout_problems(layout: Mapping[str, Any]) -> list[str]:
+    inner = layout.get("inner") or {}
+    width, height = inner.get("width"), inner.get("height")
+    band = layout.get("strips") or {}
+    strip_bottom = float(band.get("height", 0)) * float(band.get("count", 0))
+    problems: list[str] = []
+    if width and float(band.get("cell", 0)) * float(band.get("cells", 0)) > width:
+        problems.append(f"the strips are wider than the {width} px viewport")
+    targets = sorted(targets_of(layout).values(), key=lambda target: target.ident)
+    for target in targets:
+        if (
+            width is not None
+            and height is not None
+            and (
+                target.x < 0
+                or target.y < 0
+                or target.x + target.width > width
+                or target.y + target.height > height
+            )
+        ):
+            problems.append(f"{target.name} lies outside the {width}x{height} viewport")
+        if target.y < strip_bottom:
+            problems.append(f"{target.name} lies under the strips")
+    for index, a in enumerate(targets):
+        for b in targets[index + 1 :]:
+            if (
+                a.x < b.x + b.width
+                and b.x < a.x + a.width
+                and a.y < b.y + b.height
+                and b.y < a.y + a.height
+            ):
+                problems.append(f"{a.name} overlaps {b.name}")
+    return problems
 
 
 def video(timeline: Timeline, start: float, end: float) -> dict[str, Any]:

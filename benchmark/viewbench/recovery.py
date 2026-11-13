@@ -10,7 +10,7 @@ from benchmark.viewbench import analysis, runner, strips
 from benchmark.viewbench.load import DEFAULT_POLICY, LoadPolicy
 from benchmark.viewbench.metrics import decode_levels, summary, wrapped_ms
 from benchmark.viewbench.profiles import DEFAULT_SEED, DeviceProfile, NetworkProfile
-from benchmark.viewbench.scenarios import Session, connect, now_ms
+from benchmark.viewbench.scenarios import Session, connect, now_ms, wait_for
 from benchmark.viewbench.viewer import Viewer
 
 FOREGROUND_SECONDS: Final = (5.0, 30.0, 120.0)
@@ -19,6 +19,7 @@ DROP_SECONDS: Final = (3.0, 15.0, 45.0)
 UDP_ONLY_SECONDS: Final = 15.0
 OFFLINE_SECONDS: Final = 2.0
 REPLACED_WATCH_SECONDS: Final = 30.0
+WOKEN_WATCH_SECONDS: Final = 10.0
 BETWEEN_TRIALS_SECONDS: Final = 3.0
 INPUT_KINDS: Final = frozenset({"mousemove", "mousedown", "click"})
 ENDED_PREFIXES: Final = (
@@ -63,6 +64,16 @@ EMULATION: Final = {
         "The relay resets every TCP connection with RST while UDP keeps flowing, so only the WebSocket signalling breaks."
     ),
     "R4": "A second Chrome opens the same link while the first is connected; the first stays open for 30 s.",
+    "R6": (
+        "Every process of the first Chrome is stopped with SIGSTOP; a second Chrome opens the same link and works; with "
+        "a socket reset the relay then resets every TCP connection, standing in for the OS reclaiming the stopped "
+        "viewer's sockets, and the second viewer has to resume. The first is continued and watched for 10 s. No "
+        "visibilitychange or pageshow reaches either page."
+    ),
+    "R7": (
+        "As R6 with a socket reset, after which the second viewer presses Done, so the handoff ends while the first is "
+        "stopped. A handoff that ends with no other viewer, by timeout or by the agent, is not emulated."
+    ),
 }
 
 Disrupt = Callable[[], dict[str, Any]]
@@ -116,6 +127,9 @@ def play(session: Session, link: str) -> None:
     )
     trial(session, link, "R5_signalling_reset", "tcp reset", lambda: reset_tcp(session))
     replace(session, link)
+    away(session, link, "R6_superseded_wakes", "socket kept", reset=False, end=False)
+    away(session, link, "R6_superseded_wakes", "socket reset", reset=True, end=False)
+    away(session, link, "R7_ended_while_away", "socket reset", reset=True, end=True)
 
 
 def deadline_seconds(session: Session) -> float:
@@ -413,6 +427,80 @@ def _replace(session: Session, link: str) -> None:
     session.mark("recovery", **record)
 
 
+def away(
+    session: Session, link: str, scenario: str, variant: str, reset: bool, end: bool
+) -> None:
+    with session.scenario(f"{scenario} {variant}"):
+        _away(session, link, scenario, variant, reset, end)
+
+
+def _away(
+    session: Session, link: str, scenario: str, variant: str, reset: bool, end: bool
+) -> None:
+    first = session.viewer
+    repaired = ensure_working(session, link)
+    quiet(session, BETWEEN_TRIALS_SECONDS)
+    record: dict[str, Any] = {
+        "scenario": scenario,
+        "variant": variant,
+        "start": now_ms(),
+        "repaired_before": repaired,
+        "tcp_before": counts(session),
+        "emulation": EMULATION["R7" if end else "R6"],
+        "socket_reset": reset,
+    }
+    first.drain()
+    record["processes_stopped"] = first.suspend()
+    second = first.sibling()
+    try:
+        try:
+            opened = second.open(link)
+            record["second_opened"] = opened
+            record["second_initial"] = await_working(
+                session, second, opened, deadline_seconds(session)
+            )
+            if reset:
+                record["tcp_reset"] = session.stack.control_request(op="reset_tcp").get(
+                    "reset"
+                )
+                record["second_after_reset"] = await_working(
+                    session, second, now_ms(), deadline_seconds(session)
+                )
+            if end:
+                second.evaluate("document.getElementById('done').click()")
+                record["ended_by_second"] = wait_for(
+                    lambda: not session.stack.handoff_open(),
+                    deadline_seconds(session),
+                )
+                record["second_ended_with"] = second.status_text()
+        finally:
+            first.resume()
+        restored = now_ms()
+        record["restored"] = restored
+        record["first_after_wake"] = await_working(
+            session, first, restored, WOKEN_WATCH_SECONDS
+        )
+        quiet(session, max(0.0, restored / 1000 + WOKEN_WATCH_SECONDS - time.time()))
+        record["watch_end"] = now_ms()
+        record["first_status"] = first.status_text()
+        if not end:
+            record["second_after_watch"] = await_working(
+                session, second, now_ms(), deadline_seconds(session)
+            )
+        record["second_status"] = second.status_text()
+        second.drain()
+        record["second_recording"] = second.recording.data
+        record["second_offsets"] = second.recording.offsets
+    finally:
+        second.close()
+    record["handoff_open"] = session.stack.handoff_open()
+    if record["handoff_open"]:
+        record["first_reload"] = reload_until_working(session, first)
+    record["tcp_after"] = counts(session)
+    record["end"] = now_ms()
+    session.mark("recovery", **record)
+
+
 def first_fresh_frame_ms(
     timeline: analysis.Timeline, since: float, until: float
 ) -> float | None:
@@ -654,6 +742,70 @@ def replace_result(
     return out
 
 
+def away_result(
+    timeline: analysis.Timeline,
+    mark: Mapping[str, Any],
+    requests: Sequence[Mapping[str, Any]],
+    offsets: Mapping[str, float],
+) -> dict[str, Any]:
+    second = analysis.Timeline.build(
+        mark["second_recording"],
+        _median([o for _, o in mark["second_offsets"]]),
+        [],
+        offsets["page"],
+    )
+    restored = mark["restored"]
+    woken = mark["first_after_wake"]
+    first_ended = [
+        entry
+        for entry in timeline.status
+        if restored <= entry["t"] <= mark["watch_end"] and ended(str(entry["text"]))
+    ]
+    out: dict[str, Any] = {
+        "scenario": mark["scenario"],
+        "variant": mark["variant"],
+        "first_status_sequence": status_sequence(timeline, mark["start"], mark["end"]),
+        "first_connection_sequence": connection_sequence(
+            timeline, restored, mark["watch_end"]
+        ),
+        "first_stopped": bool(first_ended) and not woken.get("working"),
+        "first_ended_with": woken.get("ended_with"),
+        "first_wake_to_terminal_ms": round(first_ended[0]["t"] - restored)
+        if first_ended
+        else None,
+        "first_status_after_watch": mark["first_status"],
+        "first_websockets_after_wake": sum(
+            1
+            for entry in timeline.sockets
+            if restored <= entry["t"] <= mark["watch_end"] and entry["k"] == "ws_new"
+        ),
+        "first_inputs_reaching_page_after_wake": first_input_ms(
+            timeline, restored, mark["watch_end"]
+        ),
+        "second_status_sequence": status_sequence(second, mark["start"], mark["end"]),
+        "second_connect_working": mark["second_initial"].get("working"),
+        "second_status_after_watch": mark["second_status"],
+        "websocket_requests_total": websocket_requests(
+            requests, mark["start"], mark["end"]
+        ),
+        "handoff_open": mark["handoff_open"],
+        "processes_stopped": mark["processes_stopped"],
+        "tcp_reset": mark.get("tcp_reset"),
+    }
+    if "second_after_reset" in mark:
+        out["second_resumed_after_reset"] = mark["second_after_reset"].get("working")
+    if "second_after_watch" in mark:
+        out["second_still_working_after_watch"] = mark["second_after_watch"].get(
+            "working"
+        )
+    if "ended_by_second" in mark:
+        out["ended_by_second"] = mark["ended_by_second"]
+        out["second_ended_with"] = mark["second_ended_with"]
+    if "first_reload" in mark:
+        out["first_reload_working"] = mark["first_reload"].get("reload_working")
+    return out
+
+
 def _first_pokes(
     page: Sequence[Mapping[str, Any]], mark: Mapping[str, Any], pokes: int
 ) -> str:
@@ -684,6 +836,8 @@ def analyse(raw: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     for mark in raw["marks"].get("recovery", []):
         if mark["scenario"] == "R4_replace":
             trials.append(replace_result(timeline, mark, requests, offsets))
+        elif mark["scenario"] in {"R6_superseded_wakes", "R7_ended_while_away"}:
+            trials.append(away_result(timeline, mark, requests, offsets))
         else:
             trials.append(trial_result(timeline, mark, requests, messages))
     plain = [t for t in trials if "recovered_without_reload" in t]

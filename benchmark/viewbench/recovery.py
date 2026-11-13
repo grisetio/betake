@@ -29,6 +29,7 @@ ENDED_PREFIXES: Final = (
     "The tab closed",
     "Ended",
 )
+RECOVERING_PREFIXES: Final = ("Reconnecting", "Connecting")
 EMULATION: Final = {
     "R1_phone": (
         "Every process of the viewer's Chrome is stopped with SIGSTOP and continued with SIGCONT, as a phone OS suspends a "
@@ -428,6 +429,35 @@ def connection_sequence(
     return sequence
 
 
+def status_timing(
+    timeline: analysis.Timeline,
+    origin: float,
+    restored: float,
+    until: float,
+) -> dict[str, float | None]:
+    shown = [
+        (float(entry["t"]), str(entry["text"]))
+        for entry in timeline.status
+        if origin <= entry["t"] <= until
+    ]
+    recovering = next(
+        (t for t, text in shown if text.startswith(RECOVERING_PREFIXES)), None
+    )
+    after = max(restored, recovering) if recovering is not None else restored
+    connected = next(
+        (t for t, text in shown if t >= after and text.startswith("Connected")),
+        None,
+    )
+    return {
+        "status_recovering_ms": round(recovering - origin)
+        if recovering is not None
+        else None,
+        "status_connected_after_restore_ms": round(connected - restored)
+        if connected is not None
+        else None,
+    }
+
+
 def websocket_requests(
     requests: Sequence[Mapping[str, Any]], start: float, end: float
 ) -> int:
@@ -496,6 +526,15 @@ def trial_result(
         "websocket_requests": websocket_requests(requests, mark["start"], mark["end"]),
         "repaired_before": mark.get("repaired_before") is not None,
         "helper_to_broker": broker_traffic(messages, mark["start"], restored, until),
+        "status_recovering_from": "restored"
+        if "processes_stopped" in mark
+        else "start",
+        **status_timing(
+            timeline,
+            restored if "processes_stopped" in mark else mark["start"],
+            restored,
+            until,
+        ),
     }
     for key in (
         "network_down",
@@ -628,6 +667,12 @@ def analyse(raw: dict[str, Any], run_dir: Path) -> dict[str, Any]:
                 t.get("reload_to_working_ms")
                 for t in plain
                 if not t["recovered_without_reload"]
+            ),
+            "status_recovering_ms": summary(t["status_recovering_ms"] for t in plain),
+            "status_connected_after_restore_ms": summary(
+                t["status_connected_after_restore_ms"]
+                for t in plain
+                if t["recovered_without_reload"]
             ),
         },
     }

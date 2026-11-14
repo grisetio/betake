@@ -392,7 +392,7 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                     self.session_result(session, *action)
                     held = action[1]
 
-    def test_text_pasted_while_command_is_held_is_typed_into_the_open_tab(
+    def test_text_entered_while_command_is_held_is_typed_into_the_open_tab(
         self,
     ) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):

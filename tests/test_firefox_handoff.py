@@ -364,7 +364,7 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(5, len(handoff.runs()))
 
-    async def test_pasted_text_is_typed_as_keys(self) -> None:
+    async def test_entered_text_is_typed_as_keys(self) -> None:
         handoff = Handoff()
 
         await handoff.forward_input(TAB, TextEntry("Hi é"))

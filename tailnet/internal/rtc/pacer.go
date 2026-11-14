@@ -15,6 +15,8 @@ const (
 	pacingFloor    = 2_000_000
 	burstWindow    = 40 * time.Millisecond
 	releaseSpacing = 10 * time.Millisecond
+	sentWindow     = time.Second
+	sentSlots      = 10
 )
 
 type bucket struct {
@@ -55,6 +57,37 @@ func (b *bucket) next() time.Time {
 	return b.at.Add(time.Duration(owed / b.rate * float64(time.Second)))
 }
 
+type sentRate struct {
+	slots [sentSlots]int
+	slot  int64
+}
+
+func (r *sentRate) slotOf(now time.Time) int64 {
+	return now.UnixNano() / int64(sentWindow/sentSlots)
+}
+
+func (r *sentRate) advance(now time.Time) {
+	slot := r.slotOf(now)
+	for gap := min(slot-r.slot, sentSlots); gap > 0; gap-- {
+		r.slots[(slot-gap+1)%sentSlots] = 0
+	}
+	r.slot = max(r.slot, slot)
+}
+
+func (r *sentRate) add(now time.Time, bytes int) {
+	r.advance(now)
+	r.slots[r.slot%sentSlots] += bytes
+}
+
+func (r *sentRate) bitrate(now time.Time) int {
+	r.advance(now)
+	total := 0
+	for _, bytes := range r.slots {
+		total += bytes
+	}
+	return int(float64(total*8) / sentWindow.Seconds())
+}
+
 type resendOwner interface {
 	Retain()
 	Release(sent bool)
@@ -87,6 +120,7 @@ func (p pacedPacket) release(sent bool) {
 type pacer struct {
 	mu      sync.Mutex
 	bucket  bucket
+	sent    sentRate
 	queue   []pacedPacket
 	writers map[uint32]interceptor.RTPWriter
 	wake    chan struct{}
@@ -111,12 +145,20 @@ func (p *pacer) AddStream(ssrc uint32, writer interceptor.RTPWriter) {
 	p.writers[ssrc] = writer
 }
 
-func (p *pacer) SetTargetBitrate(bitrate int) {
+func (p *pacer) SetTargetBitrate(int) {}
+
+func (p *pacer) pace(bitrate int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.bucket.refill(time.Now())
 	p.bucket.setBitrate(bitrate)
 	p.bucket.tokens = min(p.bucket.tokens, p.bucket.depth())
+}
+
+func (p *pacer) sentBitrate(now time.Time) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sent.bitrate(now)
 }
 
 func (p *pacer) Write(header *rtp.Header, payload []byte, attributes interceptor.Attributes) (int, error) {
@@ -149,6 +191,7 @@ func (p *pacer) due(now time.Time) ([]pacedPacket, time.Duration) {
 	var out []pacedPacket
 	for len(p.queue) > 0 && p.bucket.ready(now) {
 		p.bucket.spend(p.queue[0].size())
+		p.sent.add(now, p.queue[0].size())
 		out = append(out, p.queue[0])
 		p.queue = p.queue[1:]
 	}

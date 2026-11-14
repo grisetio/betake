@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pion/ice/v4"
-	"github.com/pion/interceptor/pkg/cc"
 	"github.com/pion/logging"
 	"github.com/pion/webrtc/v4"
 )
@@ -201,7 +200,7 @@ func (e *Engine) Answer(
 
 func (e *Engine) newSession(options SessionOptions, release func()) (*Session, error) {
 	stamps := &timestamps{}
-	estimators := make(chan cc.BandwidthEstimator, 1)
+	estimators := make(chan congestion, 1)
 	api, err := e.api(options, stamps, estimators)
 	if err != nil {
 		return nil, err

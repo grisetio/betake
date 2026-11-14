@@ -124,6 +124,11 @@ type timestampsFactory struct{ t *timestamps }
 
 func (f timestampsFactory) NewInterceptor(string) (interceptor.Interceptor, error) { return f.t, nil }
 
+type congestion struct {
+	estimator cc.BandwidthEstimator
+	pacer     *pacer
+}
+
 type Video struct {
 	track   *webrtc.TrackLocalStaticSample
 	stamps  *timestamps
@@ -174,7 +179,7 @@ func (v *Video) WriteUnit(timestampUS int64, profile string, key bool, unit []by
 	return Written{RTPTimestamp: v.stamps.latest.Load(), Sent: v.stamps.seen.Load()}, nil
 }
 
-func (e *Engine) api(options SessionOptions, stamps *timestamps, estimators chan<- cc.BandwidthEstimator) (*webrtc.API, error) {
+func (e *Engine) api(options SessionOptions, stamps *timestamps, estimators chan<- congestion) (*webrtc.API, error) {
 	if options.Media == nil {
 		return e.dataAPI, nil
 	}
@@ -193,25 +198,27 @@ func (e *Engine) api(options SessionOptions, stamps *timestamps, estimators chan
 	}
 	registry := &interceptor.Registry{}
 	caps := options.Media.Caps
-	congestion, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
+	var paced *pacer
+	controller, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
+		paced = newPacer(caps.Initial)
 		return gcc.NewSendSideBWE(
 			gcc.SendSideBWEInitialBitrate(caps.Initial),
 			gcc.SendSideBWEMinBitrate(caps.Min),
 			gcc.SendSideBWEMaxBitrate(caps.Max),
 			gcc.WithLoggerFactory(e.quiet),
-			gcc.SendSideBWEPacer(newPacer(caps.Initial)),
+			gcc.SendSideBWEPacer(paced),
 		)
 	})
 	if err != nil {
 		return nil, err
 	}
-	congestion.OnNewPeerConnection(func(_ string, estimator cc.BandwidthEstimator) {
+	controller.OnNewPeerConnection(func(_ string, estimator cc.BandwidthEstimator) {
 		select {
-		case estimators <- estimator:
+		case estimators <- congestion{estimator: estimator, pacer: paced}:
 		default:
 		}
 	})
-	registry.Add(congestion)
+	registry.Add(controller)
 	if err := webrtc.ConfigureTWCCHeaderExtensionSender(engine, registry); err != nil {
 		return nil, err
 	}
@@ -229,7 +236,7 @@ func (e *Engine) api(options SessionOptions, stamps *timestamps, estimators chan
 	), nil
 }
 
-func (s *Session) attachVideo(options SessionOptions, stamps *timestamps, estimators <-chan cc.BandwidthEstimator) error {
+func (s *Session) attachVideo(options SessionOptions, stamps *timestamps, estimators <-chan congestion) error {
 	m := options.Media
 	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{
 		MimeType: webrtc.MimeTypeH264, ClockRate: videoClockRate, SDPFmtpLine: m.fmtp(),
@@ -243,11 +250,20 @@ func (s *Session) attachVideo(options SessionOptions, stamps *timestamps, estima
 	}
 	gate := &keyframeGate{target: func() int { return m.Caps.Initial }}
 	select {
-	case estimator := <-estimators:
-		gate.target = func() int { return m.Caps.Clamp(estimator.GetTargetBitrate()) }
-		if m.OnBitrate != nil {
-			estimator.OnTargetBitrateChange(func(bitrate int) { m.OnBitrate(m.Caps.Clamp(bitrate)) })
-		}
+	case c := <-estimators:
+		guard := &targetGuard{current: m.Caps.Initial}
+		gate.target = func() int { return m.Caps.Clamp(guard.latest()) }
+		var ordered sync.Mutex
+		c.estimator.OnTargetBitrateChange(func(int) {
+			ordered.Lock()
+			defer ordered.Unlock()
+			now := time.Now()
+			bitrate := guard.next(estimateOf(c.estimator.GetTargetBitrate(), c.estimator.GetStats()), c.pacer.sentBitrate(now), now)
+			c.pacer.pace(bitrate)
+			if m.OnBitrate != nil {
+				m.OnBitrate(m.Caps.Clamp(bitrate))
+			}
+		})
 	default:
 	}
 	s.Video = &Video{track: track, stamps: stamps, profile: m.Profile, gate: gate}

@@ -7,6 +7,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const tapSlopPx = 10;
   const doubleTapMs = 300;
   const doubleTapSlopPx = 24;
+  const touchMouseMs = 1000;
   const flingWindowMs = 100;
   const flingMinimum = 0.05;
   const flingStop = 0.02;
@@ -54,11 +55,15 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let size = { width: 0, height: 0 };
   let gesture = null;
   let lastTap = null;
+  let touchReleased = -Infinity;
+  let clipboardRead = null;
+  let clipboardAsked = { from: Infinity, to: -Infinity };
   let fling = null;
   let rightArmed = false;
   let field = null;
   let composed = null;
   let reportedArea = null;
+  let focusAsked = false;
   let areaTimer = 0;
   let edited = false;
   let filled = {};
@@ -216,11 +221,23 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       pathOf(event);
     }
   });
+  function fromTouch() {
+    return performance.now() - touchReleased < touchMouseMs;
+  }
+
   surface.addEventListener("mousedown", (event) => {
-    keys.focus({ preventScroll: true });
+    if (fromTouch()) {
+      readClipboard();
+      return;
+    }
+    focusKeys();
     press("down", event);
   });
-  window.addEventListener("mouseup", (event) => press("up", event));
+  window.addEventListener("mouseup", (event) => {
+    if (!fromTouch()) {
+      press("up", event);
+    }
+  });
   surface.addEventListener("contextmenu", (event) => event.preventDefault());
   surface.addEventListener(
     "wheel",
@@ -295,6 +312,8 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       } else {
         send({ type: "pan", phase: "end", ...gesture.anchor, dx: 0, dy: 0 });
       }
+    } else if (gesture.kind === "hold" && lifted) {
+      pasteClipboard();
     } else if (gesture.kind === "drag" && heldButtons.delete("left")) {
       const point = pagePoint(gesture.last);
       if (point !== null) {
@@ -352,18 +371,58 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     armRight(false);
   }
 
-  function longPress() {
-    if (gesture === null || gesture.kind !== "pending") {
+  function takesText() {
+    return field !== null && field.editable;
+  }
+
+  function readClipboard() {
+    const read = clipboardRead;
+    if (read === null || !navigator.clipboard || !navigator.clipboard.readText) {
       return;
     }
+    const from = performance.now();
+    const answered = () => {
+      clipboardAsked = { from, to: performance.now() };
+    };
+    navigator.clipboard.readText().then((text) => {
+      answered();
+      if (clipboardRead === read) {
+        clipboardRead = null;
+        paste(text);
+      }
+    }, answered);
+  }
+
+  function whileAsked(event) {
+    return event.timeStamp > clipboardAsked.from && event.timeStamp < clipboardAsked.to;
+  }
+
+  function pasteClipboard() {
+    clipboardRead = {};
+    readClipboard();
+  }
+
+  function startDrag() {
     const point = pagePoint({ clientX: gesture.start.x, clientY: gesture.start.y });
     if (point === null) {
-      return;
+      return false;
     }
     gesture.kind = "drag";
     gesture.last = { clientX: gesture.start.x, clientY: gesture.start.y };
     heldButtons.add("left");
     send({ type: "down", ...point, button: "left", clicks: 1 });
+    return true;
+  }
+
+  function longPress() {
+    if (gesture === null || gesture.kind !== "pending") {
+      return;
+    }
+    if (takesText()) {
+      gesture.kind = "hold";
+    } else if (!startDrag()) {
+      return;
+    }
     if (navigator.vibrate) {
       navigator.vibrate(10);
     }
@@ -374,6 +433,10 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       return;
     }
     event.preventDefault();
+    clipboardRead = null;
+    if (whileAsked(event)) {
+      return;
+    }
     surface.setPointerCapture(event.pointerId);
     stopFling();
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -437,6 +500,14 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
         samples: [{ dx: 0, dy: 0, t: event.timeStamp }],
       };
       send({ type: "pan", phase: "begin", ...anchor, dx: 0, dy: 0 });
+    } else if (gesture.kind === "hold") {
+      if (distance(gesture.start, touch) <= tapSlopPx) {
+        return;
+      }
+      if (!startDrag()) {
+        gesture = null;
+        return;
+      }
     }
     if (gesture.kind === "pan") {
       const { dx, dy } = pageDelta(from.x - touch.x, from.y - touch.y);
@@ -453,6 +524,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   for (const name of ["pointerup", "pointercancel"]) {
     surface.addEventListener(name, (event) => {
+      if (event.pointerType === "touch") {
+        touchReleased = performance.now();
+      }
       if (event.pointerType !== "touch" || !touches.delete(event.pointerId)) {
         return;
       }
@@ -631,7 +705,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   for (const input of pair) {
     input.addEventListener("input", () => takeFill(input));
-    input.addEventListener("focus", () => keys.focus({ preventScroll: true }));
+    input.addEventListener("focus", focusKeys);
   }
   if (login) {
     login.addEventListener("submit", (event) => event.preventDefault());
@@ -643,6 +717,12 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     }
     heldKeys.clear();
   });
+
+  function focusKeys() {
+    focusAsked = true;
+    keys.focus({ preventScroll: true });
+    focusAsked = false;
+  }
 
   function keyboardOpen() {
     return document.activeElement === keys;
@@ -748,12 +828,18 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (keyboardOpen()) {
       keys.blur();
     } else {
-      keys.focus({ preventScroll: true });
+      focusKeys();
       zoomToField(false);
     }
     showKeyboardState();
   });
-  keys.addEventListener("focus", showKeyboardState);
+  keys.addEventListener("focus", () => {
+    if (!focusAsked && touchFirst.matches) {
+      keys.blur();
+      return;
+    }
+    showKeyboardState();
+  });
   keys.addEventListener("blur", () => {
     if (touchFirst.matches) {
       fit();

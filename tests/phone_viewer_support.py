@@ -158,6 +158,49 @@ FITTED = (
     " - innerWidth) < 2"
 )
 ENDED_SECONDS = 20.0
+TOUCH_MOUSE_SCRIPT = """
+([x, y]) => {
+  const surface = document.getElementById("surface");
+  const at = {clientX: x, clientY: y, button: 0, detail: 1, bubbles: true, cancelable: true};
+  for (const type of ["mousedown", "mouseup", "click"]) {
+    surface.dispatchEvent(new MouseEvent(type, at));
+  }
+}
+"""
+FIELD_WANTED = "document.getElementById('keyboard').classList.contains('wanted')"
+LONG_PRESS_SECONDS = 0.7
+READ_COUNT_SCRIPT = """
+([failure, failures, delay]) => {
+  const clipboard = navigator.clipboard;
+  window.__read = window.__read || clipboard.readText.bind(clipboard);
+  window.__reads = 0;
+  clipboard.readText = () => {
+    window.__reads += 1;
+    const refused = failure !== null && window.__reads <= failures;
+    return new Promise((resolve) => setTimeout(resolve, delay)).then(() =>
+      refused ? Promise.reject(new DOMException("", failure)) : window.__read()
+    );
+  };
+}
+"""
+PROMPT_SCRIPT = """
+(answerMs) => {
+  const clipboard = navigator.clipboard;
+  window.__read = window.__read || clipboard.readText.bind(clipboard);
+  clipboard.readText = () => {
+    const keys = document.getElementById("keys");
+    keys.blur();
+    window.dispatchEvent(new Event("blur"));
+    return new Promise((resolve) => setTimeout(resolve, answerMs)).then(() => {
+      window.dispatchEvent(new Event("focus"));
+      keys.focus();
+      return window.__read();
+    });
+  };
+}
+"""
+PROMPT_ANSWER_MS = 200
+KEYBOARD_PRESSED = "document.getElementById('keyboard').getAttribute('aria-pressed')"
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
@@ -310,6 +353,59 @@ class PhoneBrowser:
             self.touch("touchMove", (x, y - step * DRAG_STEP_PIXELS), at)
         self.touch("touchEnd", None, began + (DRAG_STEPS + 1) * DRAG_STEP_SECONDS)
         return DRAG_STEPS * DRAG_STEP_PIXELS
+
+    def touch_mouse(self, point: tuple[float, float]) -> None:
+        self.page.evaluate(TOUCH_MOUSE_SCRIPT, list(point))
+
+    def hold_clipboard(self, text: str) -> None:
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        self.page.evaluate("(text) => navigator.clipboard.writeText(text)", text)
+
+    def count_clipboard_reads(
+        self,
+        failure: str | None = None,
+        failures: float = float("inf"),
+        answer_ms: int = 0,
+    ) -> None:
+        self.page.evaluate(READ_COUNT_SCRIPT, [failure, failures, answer_ms])
+
+    def surface_middle(self) -> tuple[float, float]:
+        surface = self.surface()
+        return (
+            surface["x"] + surface["width"] / 2,
+            surface["y"] + surface["height"] / 2,
+        )
+
+    def prompt_for_clipboard(self) -> None:
+        self.page.evaluate(PROMPT_SCRIPT, PROMPT_ANSWER_MS)
+
+    def assert_the_keyboard_is_shown_closed_until_reopened(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.page.wait_for_timeout(PROMPT_ANSWER_MS)
+        case.assertFalse(self.keyboard_focused())
+        case.assertEqual("false", self.page.evaluate(KEYBOARD_PRESSED))
+        case.assertTrue(self.page.evaluate(FIELD_WANTED))
+        self.page.click("#keyboard")
+        case.assertTrue(self.keyboard_focused())
+        case.assertEqual("true", self.page.evaluate(KEYBOARD_PRESSED))
+        self.input_event("deleteContentBackward")
+
+    def clipboard_reads(self) -> int:
+        return int(self.page.evaluate("window.__reads"))
+
+    def long_press(self, start: tuple[float, float], dragged: float = 0) -> None:
+        x, y = start
+        began = time.time()
+        self.touch("touchStart", (x, y), began)
+        self.page.wait_for_timeout(LONG_PRESS_SECONDS * 1000)
+        held = began + LONG_PRESS_SECONDS
+        self.touch("touchMove", (x + 3, y + 3), held)
+        if dragged:
+            for step in range(1, DRAG_STEPS + 1):
+                at = held + step * DRAG_STEP_SECONDS
+                self.touch("touchMove", (x, y - step * dragged / DRAG_STEPS), at)
+        self.touch("touchEnd", None, held + (DRAG_STEPS + 1) * DRAG_STEP_SECONDS)
 
     def android_type(self, text: str) -> None:
         unidentified = {"key": "Unidentified", "windowsVirtualKeyCode": 229}

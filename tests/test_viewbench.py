@@ -24,7 +24,13 @@ from benchmark.viewbench import (
     stack,
     strips,
 )
-from benchmark.viewbench.metrics import Frame, decode_levels, summary, wrapped_ms
+from benchmark.viewbench.metrics import (
+    Frame,
+    decode_levels,
+    picture_age,
+    summary,
+    wrapped_ms,
+)
 
 
 def timeline(
@@ -126,6 +132,15 @@ class SummaryTests(unittest.TestCase):
 
     def test_an_empty_summary_has_no_quantiles(self) -> None:
         self.assertEqual(summary([]), {"p50": None, "p95": None, "max": None, "n": 0})
+
+
+class PictureAgeTests(unittest.TestCase):
+    def test_a_picture_ages_while_it_stays_on_screen(self) -> None:
+        frames = [frame(1000.0, 950), frame(1060.0, 1010), frame(1200.0, None)]
+        self.assertEqual(
+            picture_age(frames, 980.0, 1100.0),
+            [50.0, 70.0, 90.0, 50.0, 70.0, 90.0],
+        )
 
 
 class MotionTests(unittest.TestCase):

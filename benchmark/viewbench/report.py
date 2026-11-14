@@ -32,6 +32,7 @@ HEADLINE: Final = (
     "I_fit.overflow_viewer_css_px.top",
     "I_fit.overflow_viewer_css_px.bottom",
     "B_video.glass_to_glass_ms",
+    "B_video.picture_age_ms",
     "B_video.presented_fps",
     "B_video.decoded_fps",
     "B_video.helper_units_in_fps",

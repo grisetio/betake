@@ -12,6 +12,7 @@ from typing import Any, Final
 from benchmark.viewbench import strips
 
 STALL_MS: Final = 100.0
+PICTURE_AGE_STEP_MS: Final = 20.0
 PAN_SLOP_PX: Final = 10.0
 SETTLE_STABLE_MS: Final = 500.0
 
@@ -117,6 +118,19 @@ def glass_to_glass(frames: Sequence[Frame]) -> list[float]:
         for frame in frames
         if frame.clock is not None
     ]
+
+
+def picture_age(frames: Sequence[Frame], start: float, end: float) -> list[float]:
+    dated = [frame for frame in frames if frame.clock is not None]
+    times = [frame.shown for frame in dated]
+    ages: list[float] = []
+    at = start
+    while at <= end:
+        index = bisect.bisect_right(times, at) - 1
+        if index >= 0 and (clock := dated[index].clock) is not None:
+            ages.append(wrapped_ms(dated[index].shown, clock) + at - dated[index].shown)
+        at += PICTURE_AGE_STEP_MS
+    return ages
 
 
 def first_frame_after(

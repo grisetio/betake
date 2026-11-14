@@ -14,6 +14,7 @@ from benchmark.viewbench.metrics import (
     Frame,
     decode_frames,
     glass_to_glass,
+    picture_age,
     stat_deltas,
     summary,
     video_window,
@@ -587,6 +588,7 @@ def video(timeline: Timeline, start: float, end: float) -> dict[str, Any]:
     decoded = [frame for frame in frames if frame.clock is not None]
     return {
         "glass_to_glass_ms": summary(glass_to_glass(frames)),
+        "picture_age_ms": summary(picture_age(timeline.frames, start, end)),
         "clock_decoded_share": round(len(decoded) / len(frames), 3) if frames else None,
         **video_window(timeline.frames, start, end),
         **stat_deltas(timeline.stats, start, end),

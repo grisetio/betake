@@ -17,7 +17,7 @@ from betake.deadlines import (
     EventLoopClock,
     engine_deadline,
 )
-from betake.driver import DriverFailureError
+from betake.driver import DriverFailureError, PastedText, TextEntry
 from betake.protocol import ProtocolError
 from tests.playwright_fakes import (
     PlaywrightError,
@@ -982,6 +982,36 @@ class InputFailureClassificationTests(DriverTargetFixture):
         self.assertTrue(seen)
         self.assertTrue(
             all(isinstance(timeout, int) and timeout > 0 for timeout in seen)
+        )
+
+
+class FakeKeyboard:
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        self.events = events
+
+    async def insert_text(self, text: str) -> None:
+        self.events.append(("insert_text", text))
+
+
+class TypingPage(FakePage):
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        super().__init__(events)
+        self.keyboard = FakeKeyboard(events)
+
+
+class CamoufoxForwardedTextTests(DriverTargetFixture):
+    async def test_a_paste_stays_on_the_typed_path(self) -> None:
+        element = FakeElement([])
+        driver, tab_id, _ = self.driver_with_target(
+            element, page=TypingPage(element.events)
+        )
+
+        await driver.forward_input(tab_id, TextEntry("typed"))
+        await driver.forward_input(tab_id, PastedText("first\nsecond"))
+
+        self.assertEqual(
+            [("insert_text", "typed"), ("insert_text", "first\nsecond")],
+            element.events,
         )
 
 

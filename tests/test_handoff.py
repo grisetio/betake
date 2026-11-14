@@ -31,6 +31,7 @@ from betake.driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PathPoint,
     PointerAim,
     PointerButton,
@@ -628,6 +629,44 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertEqual("succeeded", receive_message(connection)["status"])
         self.assertEqual(
             [WheelTurn(DriverPoint(10, 10), DriverPoint(0, 48))] * 5,
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_a_paste_queued_behind_a_slow_forward_stays_one_input_in_order(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "wheel", "x": 10, "y": 10, "dx": 0, "dy": 1})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        for message in (
+            {"type": "aim", "x": 10, "y": 20},
+            {"type": "paste", "text": "first\nsecond"},
+            {"type": "tap", "x": 10, "y": 20},
+            {"type": "paste", "text": "hunter2"},
+            {"type": "paste", "text": "hunter3"},
+            {"type": "key", "key": "Enter"},
+            {"type": "text", "text": "a"},
+            {"type": "paste", "text": "x\x00"},
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [
+                WheelTurn(DriverPoint(10, 10), DriverPoint(0, 1)),
+                PointerAim(DriverPoint(10, 20)),
+                PastedText("first\nsecond"),
+                PointerTap(DriverPoint(10, 20)),
+                PastedText("hunter2"),
+                PastedText("hunter3"),
+                KeyStroke("Enter"),
+                TextEntry("a"),
+            ],
             [event for _, event in self.driver.forwarded_inputs],
         )
 

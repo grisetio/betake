@@ -12,6 +12,7 @@ from betake.driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PathPoint,
     PointerAim,
     PointerButton,
@@ -26,6 +27,7 @@ from betake.driver import (
 from betake.handoff import (
     FAST_POINTER_GAP_MS,
     MAX_KEY_STROKES,
+    MAX_PASTE_CHARS,
     MAX_PATH_POINTS,
     MAX_PATH_SPAN_MS,
     HandoffOutcome,
@@ -454,6 +456,68 @@ class ViewerMessageTests(unittest.TestCase):
         ):
             with self.subTest(payload=payload[:60]):
                 self.assertIsNone(parse_viewer_message(payload))
+
+
+class PastedTextMessageTests(unittest.TestCase):
+    def test_a_paste_keeps_its_line_breaks_and_tabs_up_to_its_bound(self) -> None:
+        for text in (
+            "hunter2",
+            " spaced code ",
+            "first line\nsecond\tcolumn\r\nthird é 🔑",
+            "x" * MAX_PASTE_CHARS,
+        ):
+            with self.subTest(text=text[:20]):
+                self.assertEqual(
+                    PastedText(text),
+                    parse_viewer_message(json.dumps({"type": "paste", "text": text})),
+                )
+
+    def test_a_paste_over_its_bound_or_with_other_controls_is_refused_whole(
+        self,
+    ) -> None:
+        for text in (
+            "",
+            "x" * (MAX_PASTE_CHARS + 1),
+            "code\x00",
+            "\x1b[2J",
+            "form\x0cfeed",
+            "rub\x7fout",
+            None,
+            12345,
+            ["hunter2"],
+            {"text": "hunter2"},
+        ):
+            with self.subTest(text=repr(text)[:20]):
+                self.assertIsNone(
+                    parse_viewer_message(json.dumps({"type": "paste", "text": text}))
+                )
+        self.assertIsNone(parse_viewer_message('{"type": "paste"}'))
+
+    def test_a_paste_is_one_input_never_merged_or_replaced(self) -> None:
+        point = DriverPoint(5, 6)
+        pasted = PastedText("a\nb")
+        for neighbour in (
+            pasted,
+            PastedText("c"),
+            TextEntry("a"),
+            KeyStroke("Enter"),
+            KeyPress("Enter", True),
+            PointerTap(point),
+            PointerMove(point),
+            path(1, 2),
+            turn(4),
+            pan(PanPhase.UPDATE, 4),
+        ):
+            with self.subTest(neighbour=neighbour):
+                self.assertFalse(joins_run([pasted], neighbour))
+                self.assertFalse(joins_run([neighbour], pasted))
+                self.assertFalse(replaces_aim(pasted, neighbour))
+        self.assertFalse(replaces_aim(PointerAim(point), pasted))
+        self.assertIs(pasted, merged_run([pasted]))
+        self.assertTrue(moves_focus(pasted))
+
+    def test_a_paste_keeps_its_text_out_of_its_repr(self) -> None:
+        self.assertNotIn("hunter2", repr(PastedText("hunter2")))
 
 
 if __name__ == "__main__":

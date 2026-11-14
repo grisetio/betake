@@ -304,6 +304,11 @@ class TextEntry:
 
 
 @dataclass(frozen=True)
+class PastedText:
+    text: str = field(repr=False)
+
+
+@dataclass(frozen=True)
 class PointerAim:
     point: DriverPoint
 
@@ -345,6 +350,7 @@ ForwardedInput = (
     | KeyPress
     | KeyStroke
     | TextEntry
+    | PastedText
 )
 
 

@@ -28,6 +28,7 @@ from .driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PathPoint,
     PointerAim,
     PointerButton,
@@ -75,6 +76,8 @@ NAMED_KEYS: Final[frozenset[str]] = frozenset(
     }
 )
 MAX_TEXT_CHARS: Final = 2_048
+MAX_PASTE_CHARS: Final = 2_048
+PASTED_CONTROLS: Final = frozenset("\t\n\r")
 MAX_CLICKS: Final = 3
 MAX_KEY_STROKES: Final = 256
 MAX_PATH_POINTS: Final = 128
@@ -315,6 +318,20 @@ def _entered_text(text: object) -> str | None:
     return text
 
 
+def _pasted_text(text: object) -> str | None:
+    if (
+        not isinstance(text, str)
+        or not 0 < len(text) <= MAX_PASTE_CHARS
+        or any(
+            (ord(character) < 0x20 and character not in PASTED_CONTROLS)
+            or ord(character) == 0x7F
+            for character in text
+        )
+    ):
+        return None
+    return text
+
+
 def _count(value: object, limit: int) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= limit:
         return None
@@ -359,6 +376,9 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
     if kind == "text":
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
+    if kind == "paste":
+        text = _pasted_text(message.get("text"))
+        return None if text is None else PastedText(text)
     if kind == "moves":
         return _path(message)
     if kind in {"keydown", "keyup"}:
@@ -415,7 +435,7 @@ def moves_focus(event: ForwardedInput) -> bool:
         return not event.pressed
     if isinstance(event, PanGesture):
         return event.phase is PanPhase.END
-    return isinstance(event, (PointerTap, TextEntry, KeyStroke, KeyPress))
+    return isinstance(event, (PointerTap, TextEntry, PastedText, KeyStroke, KeyPress))
 
 
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]

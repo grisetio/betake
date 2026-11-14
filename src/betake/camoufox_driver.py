@@ -114,6 +114,7 @@ from .driver import (
     PageClosedHandler,
     PageOpenedHandler,
     PanGesture,
+    PastedText,
     PointerMove,
     PointerPath,
     PointerPress,
@@ -4665,7 +4666,7 @@ class CamoufoxDriver:
                 await page.keyboard.down(event.key)
             else:
                 await page.keyboard.up(event.key)
-        elif isinstance(event, TextEntry):
+        elif isinstance(event, TextEntry | PastedText):
             await page.keyboard.insert_text(event.text)
         last = _last_point(event)
         if last is not None:

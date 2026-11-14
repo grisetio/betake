@@ -95,6 +95,8 @@ PARKED = (
     "history.state !== null && history.state.handoffAt === history.state.handoffMiddle"
 )
 ARMED = f"{PARKED} && history.state.handoffArmed === true"
+UNARMED = f"{PARKED} && history.state.handoffArmed === false"
+INACTIVE = "!navigator.userActivation.isActive"
 RAPID_STEPS = 3
 QUIET_SECONDS = 0.5
 DESKTOP: ViewportSize = {"width": 1440, "height": 900}
@@ -289,6 +291,77 @@ class PhoneBrowser:
         self.until(PARKED, shown)
         case.assertEqual(armed_length, shown.evaluate("history.length"))
         stepped(lambda: shown.go_back(wait_until="commit"), "back")
+
+    def without_a_gesture(self, expression: str, page: Page) -> object:
+        cdp = page.context.new_cdp_session(page)
+        try:
+            reply = cdp.send(
+                "Runtime.evaluate", {"expression": expression, "returnByValue": True}
+            )
+        finally:
+            cdp.detach()
+        return reply["result"].get("value")
+
+    def until_without_a_gesture(self, expression: str, page: Page) -> None:
+        wait_until(
+            lambda: self.without_a_gesture(expression, page) is True, INPUT_TIMEOUT
+        )
+
+    def request_close(self, page: Page, count: int = 1) -> None:
+        for _ in range(count):
+            page.keyboard.press("Escape")
+
+    def assert_close_requests_step_the_tab_until_the_first_touch(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        self.until_without_a_gesture(f"{CONNECTED} && {UNARMED}", self.page)
+        url = self.page.url
+        length = self.without_a_gesture("history.length", self.page)
+        expected: list[str] = []
+
+        def closed(count: int) -> None:
+            self.until_without_a_gesture(f"{UNARMED} && {INACTIVE}", self.page)
+            self.request_close(self.page, count)
+            expected.extend(["back"] * count)
+            wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+            time.sleep(QUIET_SECONDS)
+            case.assertEqual(expected, directions())
+            case.assertIs(True, self.without_a_gesture(UNARMED, self.page))
+            case.assertEqual(url, self.page.url)
+            case.assertEqual(
+                length, self.without_a_gesture("history.length", self.page)
+            )
+
+        closed(1)
+        closed(2)
+        self.arm_history_with_a_tap()
+        self.page.evaluate("document.activeElement.blur()")
+        self.request_close(self.page)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(expected, directions())
+        self.page.go_back(wait_until="commit")
+        expected.append("back")
+        wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+        self.until(ARMED)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(expected, directions())
+        case.assertEqual(url, self.page.url)
+
+    def assert_a_desktop_close_request_steps_nothing(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        context = self.browser.new_context(
+            viewport=DESKTOP,
+            ignore_https_errors=self.context_options["ignore_https_errors"],
+        )
+        page = context.new_page()
+        page.goto(self.page.url)
+        self.until_without_a_gesture(f"{CONNECTED} && {UNARMED} && {INACTIVE}", page)
+        seen = list(directions())
+        self.request_close(page)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(seen, directions())
+        self.until(UNARMED, page)
 
     def arm_history_with_a_tap(self) -> None:
         self.until(PARKED)

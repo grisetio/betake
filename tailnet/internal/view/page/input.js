@@ -55,6 +55,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let historyMiddle = 0;
   let historyOwed = 0;
   let historyArmed = false;
+  let historyWatcher = null;
 
   function box() {
     return surface.getBoundingClientRect();
@@ -778,6 +779,26 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     }
   }
 
+  function guardHistory() {
+    if (historyWatcher !== null) {
+      const watcher = historyWatcher;
+      historyWatcher = null;
+      watcher.destroy();
+    }
+    if (historyArmed || !touchFirst.matches || typeof CloseWatcher !== "function") {
+      return;
+    }
+    const watcher = new CloseWatcher();
+    watcher.addEventListener("close", () => {
+      if (historyWatcher === watcher) {
+        historyWatcher = null;
+        send({ type: "history", direction: "back" });
+        guardHistory();
+      }
+    });
+    historyWatcher = watcher;
+  }
+
   function buildHistory(armed) {
     const middle = historyAt + historyReach;
     history.replaceState({ handoffAt: historyAt, handoffMiddle: middle, handoffArmed: armed }, "");
@@ -787,6 +808,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     historyAt = middle + historyReach;
     historyMiddle = middle;
     historyArmed = armed;
+    guardHistory();
     stepHistory(-historyReach);
   }
 
@@ -801,6 +823,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     historyAt = entry.handoffAt;
     historyMiddle = entry.handoffMiddle;
     historyArmed = entry.handoffArmed === true;
+    guardHistory();
     settleHistory();
   }
 

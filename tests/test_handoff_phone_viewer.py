@@ -169,6 +169,18 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.arm_history_with_a_tap()
         self.assert_browser_history_steps_the_tab(self, self.directions)
 
+    def test_before_the_first_touch_a_phones_back_steps_the_tab_and_keeps_the_view(
+        self,
+    ) -> None:
+        self.assert_close_requests_step_the_tab_until_the_first_touch(
+            self, self.directions
+        )
+
+    def test_a_desktop_close_request_before_the_first_click_steps_nothing(
+        self,
+    ) -> None:
+        self.assert_a_desktop_close_request_steps_nothing(self, self.directions)
+
     def test_a_desktop_browsers_history_steps_the_tab_and_its_chord_is_not_typed(
         self,
     ) -> None:

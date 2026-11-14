@@ -82,7 +82,6 @@ from .driver import (
     VisibleInputMarker,
 )
 from .handoff import Handoff, HandoffOutcome, HandoffServer, HandoffView
-from .handoff_notice import HandoffNotice, HandoffNotifier
 from .journal import (
     MAX_QUERY_RECORDS,
     MAX_SQLITE_INTEGER,
@@ -533,7 +532,6 @@ class _HandedOver:
     ends_at: datetime
     returned: asyncio.Future[None]
     context: EventContext | None
-    notice: asyncio.Future[None] | None = None
 
 
 @dataclass(frozen=True)
@@ -708,7 +706,6 @@ class Broker:
         look_dir: Path | None = None,
         download_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
-        handoff_notifier: HandoffNotifier | None = None,
         handoff_view: HandoffView | None = None,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
@@ -828,7 +825,6 @@ class Broker:
         self._handoff_server: HandoffView = (
             HandoffServer(driver) if handoff_view is None else handoff_view
         )
-        self._handoff_notifier = handoff_notifier
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
         )
@@ -3985,18 +3981,12 @@ class Broker:
         )
         self._handoffs[key] = handed_over
         try:
-            address = await self._handoff_server.admit(handoff)
+            await self._handoff_server.admit(handoff)
         except BaseException:
             handoff.finish(HandoffOutcome.CLOSED)
             await asyncio.gather(handed_over.returned, return_exceptions=True)
             self._ended_handoffs.pop(key, None)
             raise
-        if self._handoff_notifier is not None and address is not None:
-            handed_over.notice = asyncio.ensure_future(
-                self._handoff_notifier(
-                    HandoffNotice(handoff.site, reason, timeout_ms // 1000, address)
-                )
-            )
         return self._handoff_report(key, handed_over, repeated=False)
 
     async def _return_after_handoff(
@@ -4009,9 +3999,6 @@ class Broker:
         finally:
             handoff.finish(HandoffOutcome.CLOSED)
             handed_over = self._handoffs[key]
-            if handed_over.notice is not None:
-                handed_over.notice.cancel()
-                await asyncio.gather(handed_over.notice, return_exceptions=True)
             await self._handoff_server.revoke(handoff)
             del self._handoffs[key]
             self._return_handed_over_tab(key)

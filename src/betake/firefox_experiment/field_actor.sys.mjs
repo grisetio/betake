@@ -1,3 +1,10 @@
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  LoginFormState: "resource://gre/modules/LoginManagerChild.sys.mjs",
+  LoginManagerChild: "resource://gre/modules/LoginManagerChild.sys.mjs",
+  Logic: "resource://gre/modules/LoginManager.shared.sys.mjs",
+});
+
 const TEXT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number"]);
 
 const focusedIn = document => {
@@ -181,6 +188,61 @@ const paste = (docShell, text) => {
   return true;
 };
 
+const ONE_TIME_CODE = "one-time-code";
+const NO_LOGIN = { role: "none", username: null, password: null };
+
+const loginOf = (element, window) => {
+  if (!HTMLInputElement.isInstance(element)) {
+    return NO_LOGIN;
+  }
+  if (element.getAutocompleteInfo()?.fieldName === ONE_TIME_CODE) {
+    return { ...NO_LOGIN, role: ONE_TIME_CODE };
+  }
+  try {
+    const [username, password] = lazy.LoginManagerChild.forWindow(window)
+      .stateForDocument(element.ownerDocument)
+      .getUserNameAndPasswordFields(element);
+    if (element.hasBeenTypePassword) {
+      const role = lazy.Logic.isProbablyANewPasswordField(element)
+        ? "new-password"
+        : "current-password";
+      return { role, username, password: element };
+    }
+    if (element === username) {
+      return { role: "username", username, password };
+    }
+  } catch (error) {
+    return NO_LOGIN;
+  }
+  return NO_LOGIN;
+};
+
+const pairedIn = login =>
+  login.role === "username" ? login.password !== null : login.username !== null;
+
+const fillField = (field, value) => {
+  if (typeof value !== "string" || !field || field.disabled || field.readOnly) {
+    return false;
+  }
+  if (field.value !== value) {
+    field.setUserInput(value);
+  }
+  lazy.LoginFormState._highlightFilledField(field);
+  return true;
+};
+
+const fill = (element, window, { username, password, code }) => {
+  const login = loginOf(element, window);
+  if (login.role === ONE_TIME_CODE) {
+    return fillField(element, code);
+  }
+  const filled = [
+    fillField(login.username, username),
+    fillField(login.password, password),
+  ];
+  return filled.includes(true);
+};
+
 export class BetakeFieldParent extends JSWindowActorParent {}
 
 export class BetakeFieldChild extends JSWindowActorChild {
@@ -190,11 +252,17 @@ export class BetakeFieldChild extends JSWindowActorChild {
       if (!takesText(element)) {
         return null;
       }
+      const login = loginOf(element, this.contentWindow);
       return {
         password: element.localName === "input" && element.type === "password",
         rect: box(element.getBoundingClientRect()),
         caret: caretOf(element, this.contentWindow),
+        login: login.role,
+        paired: pairedIn(login),
       };
+    }
+    if (name === "fill") {
+      return fill(focusedIn(this.document), this.contentWindow, data);
     }
     if (name === "paste") {
       return typeof data.text === "string"

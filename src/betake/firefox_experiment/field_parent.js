@@ -69,6 +69,14 @@ const betakeFieldModule = (() => {
       const context = focused && focused.top === top ? focused : top;
       return (await ask(context, "paste", { text })) === true;
     },
+    async field_fill({ tab, username, password, code }) {
+      const top = tabs.get(tab).tab.linkedBrowser.browsingContext;
+      const context = Services.focus.focusedContentBrowsingContext;
+      if (!top || !context || context.top !== top) {
+        return false;
+      }
+      return (await ask(context, "fill", { username, password, code })) === true;
+    },
   });
 
   return {

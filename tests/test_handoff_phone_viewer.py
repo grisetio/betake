@@ -58,6 +58,15 @@ ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 USERNAME = "ada@example.com"
 PASSWORD = "c0rrect horse é"
 ENTERED = (TextEntry, PastedText, KeyStroke, KeyPress, FilledLogin)
+SUBMITS_SCRIPT = """
+() => {
+  window.__submits = 0;
+  addEventListener("submit", () => { window.__submits += 1; }, true);
+}
+"""
+SUBMITTED_SCRIPT = """
+() => ({ submits: window.__submits, stayed: window.__submits !== undefined })
+"""
 LOGIN_SHOWN_SCRIPT = """
 ([autocomplete, partners]) => {
   const keys = document.getElementById("keys");
@@ -537,17 +546,25 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assert_login_surfaces()
         self.assert_fills_send_one_message_each()
         self.report_login(LoginRole.CURRENT_PASSWORD, paired=True)
+        self.page.evaluate(SUBMITS_SCRIPT)
         before = len(self.entered())
         self.page.keyboard.type("ab")
-        wait_until(lambda: len(self.entered()) >= before + 4, INPUT_TIMEOUT)
+        self.page.keyboard.press("Enter")
+        wait_until(lambda: len(self.entered()) >= before + 6, INPUT_TIMEOUT)
         self.assertEqual(
             [
                 KeyPress("a", True),
                 KeyPress("a", False),
                 KeyPress("b", True),
                 KeyPress("b", False),
+                KeyPress("Enter", True),
+                KeyPress("Enter", False),
             ],
             self.entered()[before:],
+        )
+        self.page.evaluate("document.getElementById('keys').form.requestSubmit()")
+        self.assertEqual(
+            {"submits": 1, "stayed": True}, self.page.evaluate(SUBMITTED_SCRIPT)
         )
 
     def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:

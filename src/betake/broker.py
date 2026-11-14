@@ -1781,6 +1781,7 @@ class Broker:
         return (
             self._browser_state is BrowserState.RUNNING
             and self._active_browser_requests == 0
+            and not self._handoffs
             and not self._browser_lifecycle_lock.locked()
             and self._clock.time() >= self._idle_stop_at()
         )
@@ -4001,6 +4002,7 @@ class Broker:
             handed_over = self._handoffs[key]
             await self._handoff_server.revoke(handoff)
             del self._handoffs[key]
+            self._note_session_activity()
             self._return_handed_over_tab(key)
             outcome = handoff.ending.result()
             if outcome is not HandoffOutcome.TAKEN_BACK:

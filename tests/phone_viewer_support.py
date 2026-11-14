@@ -125,15 +125,16 @@ TOUCH_MOUSE_SCRIPT = """
 FIELD_WANTED = "document.getElementById('keyboard').classList.contains('wanted')"
 LONG_PRESS_SECONDS = 0.7
 READ_COUNT_SCRIPT = """
-([failure, failures]) => {
+([failure, failures, delay]) => {
   const clipboard = navigator.clipboard;
   window.__read = window.__read || clipboard.readText.bind(clipboard);
   window.__reads = 0;
   clipboard.readText = () => {
     window.__reads += 1;
-    return failure === null || window.__reads > failures
-      ? window.__read()
-      : Promise.reject(new DOMException("", failure));
+    const refused = failure !== null && window.__reads <= failures;
+    return new Promise((resolve) => setTimeout(resolve, delay)).then(() =>
+      refused ? Promise.reject(new DOMException("", failure)) : window.__read()
+    );
   };
 }
 """
@@ -298,9 +299,12 @@ class PhoneBrowser:
         self.page.evaluate("(text) => navigator.clipboard.writeText(text)", text)
 
     def count_clipboard_reads(
-        self, failure: str | None = None, failures: float = float("inf")
+        self,
+        failure: str | None = None,
+        failures: float = float("inf"),
+        answer_ms: int = 0,
     ) -> None:
-        self.page.evaluate(READ_COUNT_SCRIPT, [failure, failures])
+        self.page.evaluate(READ_COUNT_SCRIPT, [failure, failures, answer_ms])
 
     def clipboard_reads(self) -> int:
         return int(self.page.evaluate("window.__reads"))

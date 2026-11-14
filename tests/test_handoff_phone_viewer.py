@@ -5,6 +5,7 @@ import importlib.util
 import io
 import os
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -382,6 +383,25 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.wait_for(PastedText)
         self.assertEqual([PastedText(text)], self.sent_since(start))
         self.assertEqual(2, self.clipboard_reads())
+
+    def test_a_touch_made_while_the_clipboard_was_asked_is_not_sent(self) -> None:
+        start = self.focus_text_field()
+        self.hold_clipboard("not pasted")
+        self.count_clipboard_reads("NotAllowedError", answer_ms=600)
+        point = self.surface_point(0.7, 0.7)
+        self.long_press(point)
+        self.touch_mouse(point)
+        asked = time.time()
+        self.until("window.__reads === 2")
+        self.page.wait_for_timeout(900)
+        dismissing = self.surface_point(0.3, 0.3)
+        self.touch("touchStart", dismissing, asked + 0.3)
+        self.touch("touchEnd", None, asked + 0.35)
+        self.page.wait_for_timeout(300)
+        self.assertEqual([], self.sent_since(start))
+        self.tap_at(dismissing)
+        tap = cast("PointerTap", self.wait_for(PointerTap, 2)[1])
+        self.assertEqual([tap], self.sent_since(start))
 
     def test_a_long_press_that_drags_on_a_text_field_drags_without_pasting(
         self,

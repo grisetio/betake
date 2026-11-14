@@ -47,6 +47,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let lastTap = null;
   let touchReleased = -Infinity;
   let clipboardRead = null;
+  let clipboardAsked = { from: Infinity, to: -Infinity };
   let fling = null;
   let rightArmed = false;
   let field = null;
@@ -365,12 +366,21 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (read === null || !navigator.clipboard || !navigator.clipboard.readText) {
       return;
     }
+    const from = performance.now();
+    const answered = () => {
+      clipboardAsked = { from, to: performance.now() };
+    };
     navigator.clipboard.readText().then((text) => {
+      answered();
       if (clipboardRead === read) {
         clipboardRead = null;
         paste(text);
       }
-    }, () => {});
+    }, answered);
+  }
+
+  function whileAsked(event) {
+    return event.timeStamp > clipboardAsked.from && event.timeStamp < clipboardAsked.to;
   }
 
   function pasteClipboard() {
@@ -409,9 +419,12 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       return;
     }
     event.preventDefault();
+    clipboardRead = null;
+    if (whileAsked(event)) {
+      return;
+    }
     surface.setPointerCapture(event.pointerId);
     stopFling();
-    clipboardRead = null;
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (touches.size === 1) {
       gesture = {

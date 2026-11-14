@@ -340,17 +340,20 @@ def analyse_run(raw: dict[str, Any], run_dir: Path) -> dict[str, Any]:
 
 
 def clock_offsets(raw: dict[str, Any]) -> dict[str, float]:
-    offsets = raw["offsets"]
+    viewer = sorted(o for _, o in raw["offsets"])
     return {
         "page": float(raw["layout"]["clock"]["date_minus_epoch_ms"]),
-        "viewer": sorted(o for _, o in offsets)[len(offsets) // 2] if offsets else 0.0,
+        "viewer": viewer[len(viewer) // 2] if viewer else 0.0,
+        "viewer_drift": viewer[-1] - viewer[0] if viewer else 0.0,
     }
 
 
 def timeline_of(raw: dict[str, Any]) -> analysis.Timeline:
-    offsets = clock_offsets(raw)
     return analysis.Timeline.build(
-        raw["recording"], offsets["viewer"], raw["page"], offsets["page"]
+        raw["recording"],
+        analysis.drifting_offset(raw["offsets"]),
+        raw["page"],
+        clock_offsets(raw)["page"],
     )
 
 

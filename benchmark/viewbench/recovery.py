@@ -714,7 +714,7 @@ def replace_result(
 ) -> dict[str, Any]:
     second = analysis.Timeline.build(
         mark["second_recording"],
-        _median([o for _, o in mark["second_offsets"]]),
+        analysis.drifting_offset(mark["second_offsets"]),
         [],
         offsets["page"],
     )
@@ -764,7 +764,7 @@ def away_result(
 ) -> dict[str, Any]:
     second = analysis.Timeline.build(
         mark["second_recording"],
-        _median([o for _, o in mark["second_offsets"]]),
+        analysis.drifting_offset(mark["second_offsets"]),
         [],
         offsets["page"],
     )
@@ -830,11 +830,6 @@ def _first_pokes(
         and entry.get("k") in INPUT_KINDS
     ]
     return f"{len(second_inputs)} page input events during the watch for {pokes} pokes on the replaced viewer"
-
-
-def _median(values: Sequence[float]) -> float:
-    ordered = sorted(values)
-    return ordered[len(ordered) // 2] if ordered else 0.0
 
 
 def analyse(raw: dict[str, Any], run_dir: Path) -> dict[str, Any]:

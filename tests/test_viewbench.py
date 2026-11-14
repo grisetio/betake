@@ -385,6 +385,34 @@ class FitTests(unittest.TestCase):
         )
 
 
+class ClockDriftTests(unittest.TestCase):
+    def test_each_viewer_time_takes_the_offset_sampled_around_it(self) -> None:
+        offset = analysis.drifting_offset([(1000.0, 0.0), (3000.0, -20.0)])
+        self.assertEqual(
+            [offset(t) for t in (0.0, 1000.0, 2000.0, 3000.0, 9000.0)],
+            [0.0, 0.0, -10.0, -20.0, -20.0],
+        )
+        self.assertEqual(analysis.drifting_offset([])(5.0), 0.0)
+
+    def test_a_page_keeps_its_own_first_frame_when_the_viewer_clock_drifts(
+        self,
+    ) -> None:
+        navigations = [1000.0, 3000.0]
+        recording = {
+            "sockets": [{"t": t + 15, "k": "dom_ready"} for t in navigations],
+            "frames": [
+                {"shown": t + 500, "rtp": i, "lv": clock_levels(i), "w": 4, "h": 4}
+                for i, t in enumerate(navigations, start=1)
+            ],
+        }
+        samples = [(1000.0, 0.0), (4000.0, 0.0), (5000.0, -40.0), (9000.0, -40.0)]
+        drifting = analysis.Timeline.build(
+            recording, analysis.drifting_offset(samples), [], 0.0
+        )
+        first = analysis.connect(drifting, navigations, 5000.0)["to_first_frame_ms"]
+        self.assertEqual((first["n"], first["p50"]), (2, 500.0))
+
+
 class RecoveryAnalysisTests(unittest.TestCase):
     def test_frames_sharing_a_display_time_keep_the_later_frame(self) -> None:
         records = [

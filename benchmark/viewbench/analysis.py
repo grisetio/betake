@@ -31,8 +31,30 @@ PAN_SLOP_PX: Final = 10.0
 TEXT_PX: Final = 16.0
 
 
+def drifting_offset(samples: Sequence[Sequence[float]]) -> Callable[[float], float]:
+    ordered = sorted((float(time), float(offset)) for time, offset in samples)
+    times = [time for time, _ in ordered]
+
+    def at(time: float) -> float:
+        if not ordered:
+            return 0.0
+        index = bisect.bisect_left(times, time)
+        if index == 0:
+            return ordered[0][1]
+        if index == len(ordered):
+            return ordered[-1][1]
+        (before, low), (after, high) = ordered[index - 1], ordered[index]
+        if after <= before:
+            return high
+        return low + (high - low) * (time - before) / (after - before)
+
+    return at
+
+
 def shifted(
-    entries: Sequence[Entry], offset: float, keys: Sequence[str] = ("t",)
+    entries: Sequence[Entry],
+    offset: float | Callable[[float], float],
+    keys: Sequence[str] = ("t",),
 ) -> list[dict[str, Any]]:
     moved: list[dict[str, Any]] = []
     for entry in entries:
@@ -40,7 +62,7 @@ def shifted(
         for key in keys:
             value = copy.get(key)
             if isinstance(value, (int, float)):
-                copy[key] = value + offset
+                copy[key] = value + (offset(value) if callable(offset) else offset)
         moved.append(copy)
     return moved
 
@@ -69,7 +91,7 @@ class Timeline:
     def build(
         cls,
         recording: Mapping[str, Sequence[Entry]],
-        viewer_offset: float,
+        viewer_offset: float | Callable[[float], float],
         page: Sequence[Entry],
         page_offset: float,
     ) -> Timeline:

@@ -38,6 +38,7 @@ from .driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PointerAim,
     PointerButton,
     PointerMove,
@@ -490,6 +491,9 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         if isinstance(event, TextEntry):
             await self._type(tab_id, typed_steps(event.text), plan, held)
             return
+        if isinstance(event, PastedText):
+            await self._paste(tab_id, event.text, plan)
+            return
         if isinstance(event, KeyStroke):
             steps = stroke_steps(handoff_key(event.key), event.count)
             await self._type(tab_id, steps, plan, held)
@@ -635,6 +639,11 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             for modifier in modifiers:
                 restored.key("keydown", modifier)
             await self._forward(tab_id, restored)
+
+    async def _paste(self, tab_id: str, text: str, plan: Plan) -> None:
+        async with self._exclusive():
+            await self._forward(tab_id, plan)
+            await self._call("field_paste", {"tab": self._handle(tab_id), "text": text})
 
     async def _forward(self, tab_id: str, plan: Plan, stop: Stop | None = None) -> None:
         budget_ms = engine_timeout_ms()

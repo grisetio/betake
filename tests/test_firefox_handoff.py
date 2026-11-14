@@ -19,6 +19,7 @@ from betake.driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PathPoint,
     PointerAim,
     PointerButton,
@@ -410,6 +411,58 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
                 ("keyup", "Meta"),
             ],
             [(step["kind"], step["key"]) for step in handoff.steps()],
+        )
+
+    async def test_a_paste_reaches_the_tab_at_once_as_one_paste_with_no_keys(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        text = "first line\n\tsecond é"
+
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
+        await handoff.forward_input(TAB, PastedText(text))
+
+        self.assertEqual(["input_run", "input_run", "field_paste"], handoff.methods())
+        self.assertEqual(
+            [["keydown"], []],
+            [
+                [step["kind"] for step in cast("list[dict[str, object]]", run["steps"])]
+                for run in handoff.runs()
+            ],
+        )
+        self.assertEqual(
+            ("field_paste", {"tab": HANDLE, "text": text}), handoff.calls[-1]
+        )
+
+    async def test_a_tap_a_paste_and_enter_reach_the_tab_in_that_order(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, PointerTap(DriverPoint(20, 30)))
+        await handoff.forward_input(TAB, PastedText("hunter2"))
+        await handoff.forward_input(TAB, KeyStroke("Enter"))
+
+        self.assertEqual(
+            ["input_run", "input_run", "field_paste", "input_run"],
+            [method for method in handoff.methods() if method != "input_read"],
+        )
+        tap, activation, enter = handoff.runs()
+        self.assertEqual(
+            ["down", "up"],
+            [
+                step["kind"]
+                for step in cast("list[dict[str, object]]", tap["steps"])
+                if step["kind"] != "move"
+            ],
+        )
+        self.assertEqual([], activation["steps"])
+        self.assertEqual(
+            [("keydown", "Enter"), ("keyup", "Enter")],
+            [
+                (step["kind"], step["key"])
+                for step in cast("list[dict[str, object]]", enter["steps"])
+            ],
         )
 
     async def test_a_browser_shortcut_from_the_viewer_never_reaches_the_tab(

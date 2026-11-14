@@ -310,8 +310,8 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 		t.Fatal("no datagram from the viewer was accepted")
 	}
 
-	b.send(t, view.Close{Type: "close", Handoff: handoffID, Outcome: "done"})
-	if ended := client.Await("ended"); ended["outcome"] != "done" {
+	b.send(t, view.Close{Type: "close", Handoff: handoffID, Outcome: "taken_back"})
+	if ended := client.Await("ended"); ended["outcome"] != "taken_back" {
 		t.Fatalf("ended = %v", ended)
 	}
 	brokerEnd.Close()

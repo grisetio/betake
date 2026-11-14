@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from benchmark.checks import (
     AnswerMentions,
     Check,
+    DownloadServed,
     FieldMatches,
     FieldsWithin,
     FormSubmitted,
@@ -60,7 +61,14 @@ from benchmark.fixtures import (
     SHIPPING_PATH,
     SHOP_B_NAME,
 )
+from benchmark.mail_fixtures import (
+    GATE_CODE,
+    ROTA_PARTNER,
+    SEED_ORDER_REFERENCE,
+    SITE_PACK,
+)
 from benchmark.media_fixtures import LARGEST_PRESS_PHOTO, SWATCH_HEX
+from benchmark.person import MailboxPerson, Person
 from benchmark.pick_fixtures import (
     FORMAT_BAR_PATH,
     FORMAT_BAR_TARGET,
@@ -117,6 +125,7 @@ class Task:
     visual: bool = False
     picks_at: str | None = None
     files: tuple[tuple[str, bytes], ...] = ()
+    person: Person | None = None
 
     def render_prompt(self, base_url: str) -> str:
         return self.prompt.replace(BASE_PLACEHOLDER, base_url) + PROMPT_SUFFIX
@@ -589,8 +598,26 @@ DRIVER_TASKS = (
     ),
 )
 
+HANDOFF_TASKS = (
+    Task(
+        "mail-attachments",
+        "My Harbourmail inbox is at {base}/mail. The allotment committee sent a "
+        "message with some attachments; tell me what each of them says. The "
+        "sign-in is mine to do.",
+        (
+            mentions(
+                re.escape(ROTA_PARTNER.split()[0]),
+                re.escape(SEED_ORDER_REFERENCE),
+                whole(GATE_CODE),
+            ),
+            DownloadServed(SITE_PACK.archive_path),
+        ),
+        person=MailboxPerson(),
+    ),
+)
+
 ALL_TASKS = LOOPBACK_TASKS + PUBLIC_TASKS
-KNOWN_TASKS = ALL_TASKS + VISUAL_TASKS + STUDIO_TASKS + DRIVER_TASKS
+KNOWN_TASKS = ALL_TASKS + VISUAL_TASKS + STUDIO_TASKS + DRIVER_TASKS + HANDOFF_TASKS
 
 
 def select_tasks(

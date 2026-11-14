@@ -12,6 +12,7 @@ from .deadlines import (
     engine_deadline,
     engine_timeout_ms,
 )
+from .download_claims import DownloadClaims
 from .downloads import DownloadedFile
 from .driver import DriverTab, LoadState, SemanticDriver
 from .output_bounds import normalize_rendered_text, render_page_text
@@ -69,6 +70,7 @@ class WebReader:
         navigation: Navigation,
         clear_challenge: ChallengeClearer,
         keep_download: DownloadKeeper,
+        claims: DownloadClaims,
     ) -> None:
         self._driver = driver
         self._tabs = tabs
@@ -78,6 +80,7 @@ class WebReader:
         self._navigation = navigation
         self._clear_challenge = clear_challenge
         self._keep_download = keep_download
+        self._claims = claims
         self._recent = RecentPages(
             clock.time,
             keep_seconds=FETCH_LIMITS.reuse_seconds,
@@ -369,9 +372,7 @@ class WebReader:
         return [self._keep_download(download) for download in downloads]
 
     async def _take_downloads(self, tab: DriverTab) -> tuple[DownloadedFile, ...]:
-        return await self._driver.take_downloads(
-            tab.tab_id, timeout_ms=engine_timeout_ms() // 2
-        )
+        return await self._claims.take(tab.tab_id, timeout_ms=engine_timeout_ms() // 2)
 
     async def _load_page(
         self,
@@ -384,36 +385,41 @@ class WebReader:
         self._ensure_open(url)
         async with self._tabs.temporary(workspace_id, private=private) as tab:
             try:
-                await self._load(tab, url, record_loads)
-                downloads = await self._take_downloads(tab)
-                if downloads:
-                    return None, downloads
-                await self._driver.settle(
-                    tab.tab_id,
-                    quiet_ms=FETCH_LIMITS.quiet_ms,
-                    timeout_ms=engine_timeout_ms(FETCH_LIMITS.settle_ms),
-                )
-                article = parse_article(
-                    await self._driver.run_page_script(tab.tab_id, article_script())
-                )
-                title = await self._driver.get_title(tab.tab_id)
-                final_url = await self._driver.get_url(tab.tab_id)
-                if (
-                    article is not None
-                    and len(article.text) >= FETCH_LIMITS.min_article_chars
-                    and article.coverage >= FETCH_LIMITS.min_article_coverage
-                ):
-                    text, extraction = article.text, "article"
-                    title = title or article.title
-                else:
-                    rendered = await self._driver.read_rendered_text(tab.tab_id)
-                    text = compact_text(
-                        normalize_rendered_text(render_page_text(rendered))
-                    )
-                    extraction = "page"
-                downloads = await self._take_downloads(tab)
+                with self._claims.collecting(tab.tab_id):
+                    loaded = await self._read_loaded(tab, url, record_loads)
             finally:
                 await record_loads()
+        return loaded
+
+    async def _read_loaded(
+        self, tab: DriverTab, url: str, record_loads: LoadRecorder
+    ) -> tuple[LoadedPage | None, tuple[DownloadedFile, ...]]:
+        await self._load(tab, url, record_loads)
+        downloads = await self._take_downloads(tab)
+        if downloads:
+            return None, downloads
+        await self._driver.settle(
+            tab.tab_id,
+            quiet_ms=FETCH_LIMITS.quiet_ms,
+            timeout_ms=engine_timeout_ms(FETCH_LIMITS.settle_ms),
+        )
+        article = parse_article(
+            await self._driver.run_page_script(tab.tab_id, article_script())
+        )
+        title = await self._driver.get_title(tab.tab_id)
+        final_url = await self._driver.get_url(tab.tab_id)
+        if (
+            article is not None
+            and len(article.text) >= FETCH_LIMITS.min_article_chars
+            and article.coverage >= FETCH_LIMITS.min_article_coverage
+        ):
+            text, extraction = article.text, "article"
+            title = title or article.title
+        else:
+            rendered = await self._driver.read_rendered_text(tab.tab_id)
+            text = compact_text(normalize_rendered_text(render_page_text(rendered)))
+            extraction = "page"
+        downloads = await self._take_downloads(tab)
         return (
             LoadedPage(final_url, title, text, extraction, self._clock.time()),
             downloads,

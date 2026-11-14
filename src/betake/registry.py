@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final, cast
@@ -43,6 +43,17 @@ class Gate(Enum):
     BROWSER_RUNNING = "browser_running"
 
 
+class AfterHandoff(Enum):
+    NO_TAB = "no_tab"
+    UNGUARDED = "unguarded"
+    REPLACES_PAGE = "replaces_page"
+    SHOWS_PAGE = "shows_page"
+    NEEDS_REF_OR_VIEW = "needs_ref_or_view"
+
+
+PARTIAL_VIEW_ARGUMENTS: Final = frozenset({"ref", "region"})
+
+
 class ArgumentType(Enum):
     TEXT = "text"
     REF = "ref"
@@ -77,6 +88,7 @@ class PlainResult(Enum):
     SECURITY_STATUS = "security_status"
     TAB_LIST = "tab_list"
     DETECTION_REPORT = "detection_report"
+    USAGE_REPORT = "usage_report"
     SEARCH_RESULTS = "search_results"
     FETCH_PAGES = "fetch_pages"
     IMAGE = "image"
@@ -85,6 +97,7 @@ class PlainResult(Enum):
     ROUND_TURNS = "round_turns"
     SAVED = "saved"
     HANDOFF = "handoff"
+    LATE_DOWNLOADS = "late_downloads"
 
 
 class CommonOption(Enum):
@@ -345,6 +358,8 @@ class Command:
     targets_existing_tab: bool = False
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = ()
     details: str = ""
+    after_handoff: AfterHandoff | None = None
+    wait_timeout_detail: str | None = None
 
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
@@ -353,6 +368,35 @@ class Command:
             self.audience is Audience.MODEL and self.kind is CommandKind.ACTION
         ):
             raise ValueError("only model actions target existing tabs")
+        if (self.after_handoff is None) != (self.audience is Audience.MAINTENANCE):
+            raise ValueError("exactly the model commands declare their post-handoff")
+        if self.targets_existing_tab and self.after_handoff is AfterHandoff.NO_TAB:
+            raise ValueError("a command that targets a tab cannot declare no tab")
+        if self.input_lane is InputLane.REQUIRED and (
+            self.after_handoff is not AfterHandoff.NEEDS_REF_OR_VIEW
+        ):
+            raise ValueError("input commands need a ref or a viewed page after handoff")
+        if self.wait_timeout_detail is not None and self.timeout_default_ms is None:
+            raise ValueError("a wait timeout detail needs a timeout")
+
+    def lifts_handoff_block(self, arguments: Mapping[str, object]) -> bool:
+        if self.after_handoff is AfterHandoff.REPLACES_PAGE:
+            return True
+        return self.after_handoff is AfterHandoff.SHOWS_PAGE and all(
+            arguments.get(name) is None for name in PARTIAL_VIEW_ARGUMENTS
+        )
+
+    def blocked_after_handoff(self, arguments: Mapping[str, object]) -> bool:
+        if self.after_handoff is not AfterHandoff.NEEDS_REF_OR_VIEW:
+            return False
+        given = [
+            argument
+            for argument in self.arguments
+            if arguments.get(argument.name) is not None
+        ]
+        return not any(argument.kind is ArgumentType.REF for argument in given) or any(
+            argument.kind is ArgumentType.POINT for argument in given
+        )
         positionals = [
             argument for argument in self.arguments if not argument.is_option
         ]
@@ -652,6 +696,14 @@ NO_TAB_OPTIONS = frozenset(
 STATUS_OPTIONS = frozenset(
     {CommonOption.QUEUE_TIMEOUT, CommonOption.JSON, CommonOption.DEBUG}
 )
+WAIT_DOWNLOAD_OPTIONS = frozenset(
+    {
+        CommonOption.TIMEOUT,
+        CommonOption.QUEUE_TIMEOUT,
+        CommonOption.JSON,
+        CommonOption.DEBUG,
+    }
+)
 LOG_LIST_OPTIONS = frozenset(
     {CommonOption.FULL, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
@@ -692,9 +744,11 @@ def _session(
     timeout_default_ms: int | None = None,
     recovery_tags: frozenset[str] = frozenset(),
     gates: frozenset[Gate] = frozenset({Gate.BROWSER_RUNNING}),
+    after_handoff: AfterHandoff,
     targets_existing_tab: bool | None = None,
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = (),
     details: str = "",
+    wait_timeout_detail: str | None = None,
 ) -> Command:
     return Command(
         path=path,
@@ -723,6 +777,8 @@ def _session(
         ),
         mutually_exclusive_arguments=mutually_exclusive_arguments,
         details=details,
+        after_handoff=after_handoff,
+        wait_timeout_detail=wait_timeout_detail,
     )
 
 
@@ -775,6 +831,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Search the web; lists title, URL, and snippet per result. "
         "--private searches in a private tab.",
         OBS,
+        after_handoff=AfterHandoff.NO_TAB,
         arguments=(
             TEXT("query", "QUERY"),
             OPTION(
@@ -803,6 +860,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "'price|cost', or the page itself when no line matches. --private reads "
         "through private tabs.",
         OBS,
+        after_handoff=AfterHandoff.NO_TAB,
         arguments=(
             Argument(
                 "urls",
@@ -834,6 +892,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.open",
         "Open an HTTP or HTTPS URL in the current tab.",
         ACT,
+        after_handoff=AfterHandoff.REPLACES_PAGE,
         arguments=(URL(),),
         plain_result=PlainResult.NAVIGATION,
         timeout_default_ms=30_000,
@@ -844,6 +903,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.back",
         "Go back in the current tab.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         timeout_default_ms=30_000,
     ),
     _session(
@@ -851,6 +911,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.forward",
         "Go forward in the current tab.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         timeout_default_ms=30_000,
         recovery_tags=frozenset({"go_forward"}),
     ),
@@ -859,6 +920,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.reload",
         "Reload the current tab.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         timeout_default_ms=30_000,
     ),
     _session(
@@ -867,17 +929,20 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Read the page or a ref as text, with refs on its links, buttons, form "
         "controls, and the named images and figures that save keeps.",
         OBS,
+        after_handoff=AfterHandoff.SHOWS_PAGE,
         arguments=(REF(False),),
         output_bound=OutputBound.CONTENT,
         output_bound_field="content",
         plain_result=PlainResult.CONTENT,
         plain_result_field="content",
+        recovery_tags=frozenset({"fresh_read"}),
     ),
     _session(
         ("snapshot",),
         "page.snapshot",
         "Show the accessibility tree of the page or a ref; -i keeps interactive elements.",
         OBS,
+        after_handoff=AfterHandoff.SHOWS_PAGE,
         arguments=(FLAG("interactive", "-i"), REF(False)),
         output_bound=OutputBound.CONTENT,
         output_bound_field="content",
@@ -892,6 +957,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "visible refs with boxes in its pixels. --region X,Y,W,H enlarges that "
         "box of the latest plain look.",
         OBS,
+        after_handoff=AfterHandoff.SHOWS_PAGE,
         arguments=(
             REF(False),
             OPTION("region", "--region", ArgumentType.BOX, "X,Y,W,H", required=False),
@@ -916,6 +982,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "not colour, within --in X,Y,W,H or the whole look; --loose allows "
         "turned, resized or recoloured copies.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(
             Argument("boxes", ArgumentType.BOX, "X,Y,W,H", max_items=MATCH_BOX_LIMIT),
             OPTION("within", "--in", ArgumentType.BOX, "X,Y,W,H", required=False),
@@ -952,6 +1019,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Report how box X,Y,W,H's content shifted and turned since the "
         "previous look showing it, in latest-look pixels and degrees clockwise.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(Argument("box", ArgumentType.BOX, "X,Y,W,H"),),
         plain_result=PlainResult.IMAGE_CHANGE,
         details=(
@@ -971,6 +1039,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Rank clockwise turns that make the round part in box X,Y,W,H continue "
         "the picture around it.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(Argument("box", ArgumentType.BOX, "X,Y,W,H"),),
         plain_result=PlainResult.ROUND_TURNS,
         details=(
@@ -994,6 +1063,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "its largest source or a canvas as drawn, and print its path, type, and "
         "size.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(REF(),),
         plain_result=PlainResult.SAVED,
         timeout_default_ms=30_000,
@@ -1011,6 +1081,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "in fetch, lists matching keys and values in context; SOURCE prints one "
         "source, or its value at --path.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(
             Argument("source", ArgumentType.IDENTIFIER, "SOURCE", required=False),
             OPTION("find", "--find", ArgumentType.TEXT, "PATTERN", required=False),
@@ -1028,6 +1099,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Find elements by accessibility role; --name matches whole names, and "
         "--with-url adds link targets.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=_semantic_find_arguments(
             TEXT("role", "ROLE"),
             OPTION("name", "--name", ArgumentType.TEXT, "NAME", required=False),
@@ -1044,6 +1116,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.find_label",
         "Find elements by label.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=_semantic_find_arguments(TEXT("label", "LABEL")),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
@@ -1056,6 +1129,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.find_text",
         "Find elements by literal text; lists the text around each match.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=_semantic_find_arguments(TEXT("text", "TEXT")),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
@@ -1069,6 +1143,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Click a ref, or --at X,Y in pixels of the latest look of that ref or "
         "else the page.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(False), POINT("at", "--at")),
         details=(
             "--at X,Y counts pixels of the latest look of the ref, or without a "
@@ -1087,6 +1162,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.hover",
         "Hover over a ref.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(),),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1097,6 +1173,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.check",
         "Check a checkbox or radio button.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(),),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1107,6 +1184,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.uncheck",
         "Uncheck a checkbox.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(),),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1117,6 +1195,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.fill",
         "Replace a field's value; give dates and times as 2026-11-02T14:30.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1127,6 +1206,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.type",
         "Type after a field's current value.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1137,6 +1217,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.press",
         "Press a key, such as Enter, on a ref or else the focused element.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(False), TEXT("key", "KEY")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1150,6 +1231,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "for later drag --to or --by steps until drag --release. --measure "
         "X,Y,W,H reports that box's shift and turn.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         details=(
             "--from, --to and --by count pixels of the latest look, as click "
             "--at does; after look --region they count the region image's "
@@ -1187,6 +1269,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.select",
         "Choose an option in a select control.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(), TEXT("value", "VALUE")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1197,6 +1280,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.scroll",
         "Scroll the page or a ref.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(
             REF(False),
             CHOICE("direction", "DIRECTION", ("up", "down", "left", "right")),
@@ -1212,6 +1296,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Give a file input, or the control that opens its file chooser, the file "
         "at FILE.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(), Argument("file", ArgumentType.FILE, "FILE")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1223,6 +1308,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Accept the dialog an action left open; TEXT answers a prompt in place "
         "of its default.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(TEXT("text", "TEXT", required=False),),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1233,6 +1319,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "dialog.dismiss",
         "Dismiss the dialog an action left open.",
         ACT,
+        after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
@@ -1242,6 +1329,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.wait_ref",
         "Wait until a ref is visible or hidden.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(
             REF(),
             OPTION(
@@ -1261,6 +1349,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.wait_url",
         "Wait until the URL matches a glob.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(
             OPTION("url_glob", "--url", ArgumentType.TEXT, "GLOB", required=True),
         ),
@@ -1271,14 +1360,36 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.wait_text",
         "Wait until literal text appears.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(OPTION("text", "--text", ArgumentType.TEXT, "TEXT", required=True),),
         timeout_default_ms=30_000,
+    ),
+    _session(
+        ("wait",),
+        "page.wait_download",
+        "Wait for a download an earlier action started and print where it was saved.",
+        OBS,
+        after_handoff=AfterHandoff.NO_TAB,
+        arguments=(
+            Argument(
+                "download",
+                ArgumentType.BOOLEAN,
+                flags=("--download",),
+                required=True,
+            ),
+        ),
+        declared_common_options=WAIT_DOWNLOAD_OPTIONS,
+        plain_result=PlainResult.LATE_DOWNLOADS,
+        timeout_default_ms=30_000,
+        gates=frozenset(),
+        wait_timeout_detail="no late download was saved within the wait",
     ),
     _session(
         ("get", "url"),
         "page.get_url",
         "Get the current URL.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         plain_result_field="url",
         recovery_tags=frozenset({"confirm_url"}),
     ),
@@ -1287,6 +1398,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.get_title",
         "Get the current title.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         plain_result_field="title",
     ),
     _session(
@@ -1294,6 +1406,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.get_text",
         "Get a ref's rendered text.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(REF(),),
         output_bound=OutputBound.CONTENT,
         output_bound_field="content",
@@ -1305,6 +1418,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.get_value",
         "Get a field's current value.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(REF(),),
         plain_result_field="value",
     ),
@@ -1313,6 +1427,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.get_attribute",
         "Get a ref's attribute.",
         OBS,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(REF(), TEXT("name", "NAME")),
         plain_result_field="value",
     ),
@@ -1321,6 +1436,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "tab.list",
         "List your tabs and mark the current and private ones.",
         OBS,
+        after_handoff=AfterHandoff.NO_TAB,
         declared_common_options=NO_TAB_OPTIONS,
         output_bound=OutputBound.LIST,
         output_bound_field="tabs",
@@ -1332,6 +1448,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Open a new current tab; you can hold eight. --private opens a private "
         "tab, which stays private until closed.",
         ACT,
+        after_handoff=AfterHandoff.NO_TAB,
         arguments=(URL(False), FLAG("private", "--private")),
         declared_common_options=NO_TAB_OPTIONS,
         plain_result_field="tab_id",
@@ -1343,6 +1460,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "tab.select",
         "Make a tab current.",
         ACT,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,
         plain_result_field="tab_id",
@@ -1353,6 +1471,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "tab.close",
         "Close a tab; closing the last leaves a blank one.",
         ACT,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,
         timeout_default_ms=10_000,
@@ -1363,6 +1482,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Give the tab to the user until Done or Cancel; REASON says what to do "
         f"in at most {HANDOFF_REASON_CHARS} characters.",
         ACT,
+        after_handoff=AfterHandoff.UNGUARDED,
         arguments=(TEXT("reason", "REASON"),),
         plain_result=PlainResult.HANDOFF,
         timeout_default_ms=HANDOFF_DEFAULT_TIMEOUT_MS,
@@ -1373,6 +1493,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "logs.list",
         "List sanitized operational records newest first.",
         OBS,
+        after_handoff=AfterHandoff.NO_TAB,
         arguments=LOG_ARGUMENTS,
         declared_common_options=LOG_LIST_OPTIONS,
         plain_result=PlainResult.LOG_LIST,
@@ -1383,6 +1504,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "logs.export",
         "Export sanitized operational records as JSON Lines.",
         OBS,
+        after_handoff=AfterHandoff.NO_TAB,
         arguments=LOG_ARGUMENTS,
         declared_common_options=LOG_EXPORT_OPTIONS,
         plain_result=PlainResult.LOG_EXPORT,
@@ -1394,6 +1516,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "request.status",
         "Get the final outcome of an earlier request.",
         OBS,
+        after_handoff=AfterHandoff.NO_TAB,
         arguments=(ID("request_id", "REQUEST_ID"),),
         declared_common_options=STATUS_OPTIONS,
         recovery_tags=frozenset({"request_status"}),
@@ -1420,6 +1543,27 @@ REGISTRY: Final[tuple[Command, ...]] = (
         output_bound=OutputBound.LIST,
         output_bound_field="rows",
         plain_result=PlainResult.DETECTION_REPORT,
+    ),
+    _maintenance(
+        ("report", "usage"),
+        "usage.report",
+        "Report how agents move between commands: retry loops, what follows "
+        "each error, late downloads, the first action after a handoff, and "
+        "which observation minted the refs used. Local only.",
+        OBS,
+        arguments=(
+            OPTION(
+                "since_ms",
+                "--since",
+                ArgumentType.DURATION,
+                "DURATION",
+                required=False,
+                default=7 * 86_400_000,
+                max_duration_ms=3_660 * 86_400_000,
+            ),
+        ),
+        declared_common_options=REPORT_OPTIONS,
+        plain_result=PlainResult.USAGE_REPORT,
     ),
     _maintenance(
         ("machine", "identity"),
@@ -1504,6 +1648,13 @@ REGISTRY: Final[tuple[Command, ...]] = (
 _COMMANDS_BY_OPERATION: Final[dict[str, Command]] = {
     command.operation: command for command in REGISTRY
 }
+_COMMANDS_BY_PATH: Final[dict[str, Command]] = {
+    " ".join(command.path): command for command in REGISTRY
+}
+
+
+def command_for_path(path: str) -> Command | None:
+    return _COMMANDS_BY_PATH.get(path)
 
 
 def command_for_operation(operation: str) -> Command | None:
@@ -1515,6 +1666,7 @@ RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "confirm_url": frozenset(),
     "hand_off": frozenset(),
     "fresh_look": frozenset(),
+    "fresh_read": frozenset(),
     "fresh_snapshot": frozenset(),
     "go_forward": frozenset(),
     "interactive_snapshot": frozenset({"interactive"}),
@@ -1533,8 +1685,8 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("not_found", "page.find_text"): ("interactive_snapshot",),
     ("unknown_outcome", None): ("request_status",),
     ("queue_timeout", None): ("request_status",),
-    ("browser_state_changed", None): ("confirm_url", "fresh_snapshot"),
-    ("stale_ref", None): ("fresh_snapshot", "semantic_lookup"),
+    ("browser_state_changed", None): ("fresh_read", "confirm_url"),
+    ("stale_ref", None): ("fresh_read", "semantic_lookup"),
     ("navigation_failed", None): ("confirm_url",),
     ("invalid_target", "page.drag"): ("fresh_look",),
     ("invalid_target", "page.look"): ("fresh_look",),
@@ -1554,6 +1706,26 @@ WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {
     "browser_restarted": ("confirm_url", "fresh_snapshot"),
     "tabs_reclaimed": ("confirm_url", "fresh_snapshot"),
 }
+
+
+def error_recovery_tags(error_code: str, operation: str | None) -> tuple[str, ...]:
+    return RECOVERY_RULES.get(
+        (error_code, operation), RECOVERY_RULES.get((error_code, None), ())
+    )
+
+
+def warning_recovery_tags(code: str) -> tuple[str, ...]:
+    return WARNING_RECOVERY_RULES.get(code, ())
+
+
+def commands_for_recovery_tags(tags: Iterable[str]) -> tuple[Command, ...]:
+    selected = tuple(dict.fromkeys(tags))
+    return tuple(
+        command
+        for tag in selected
+        for command in REGISTRY
+        if command.audience is Audience.MODEL and tag in command.recovery_tags
+    )
 
 
 @dataclass(frozen=True)
@@ -1624,6 +1796,8 @@ CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
 
 READ_REF_LIMIT: Final = 100
 MODAL_RELEASE_MS: Final = 2_000
+DOWNLOAD_START_WAIT_MS: Final = 5_000
+LATE_DOWNLOAD_FINISH_MS: Final = 10 * 60_000
 MODAL_POLL_MS: Final = 100
 LOOK_MAX_EDGE: Final = 1280
 LOOK_MAX_ZOOM: Final = 4.0

@@ -336,7 +336,7 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
             f"outcome: done\ntab_id: {self.tab_id}\nurl: {SIGN_IN_URL}\n"
-            "title: Sign in\nview_fallback: ice_timeout\n",
+            "title: Sign in\nview_fallback: ice_timeout\nNext:\n  betake read\n",
             completed.stdout,
         )
         self.assertNotIn(str(token), completed.stdout + completed.stderr)

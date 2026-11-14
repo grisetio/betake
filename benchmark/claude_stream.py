@@ -12,7 +12,7 @@ def parse_claude_events(lines: Iterable[str]) -> PiRun:
     run = PiRun()
     commands: dict[str, str] = {}
     order: list[str] = []
-    results: dict[str, tuple[int | None, int]] = {}
+    results: dict[str, tuple[int | None, str]] = {}
     messages: set[str] = set()
     for line in lines:
         text = line.strip()
@@ -37,10 +37,10 @@ def parse_claude_events(lines: Iterable[str]) -> PiRun:
             _record_result(run, event)
     run.model_calls = len(messages)
     for call_id in order:
-        exit_code, output_chars = results.get(call_id, (None, 0))
+        exit_code, output = results.get(call_id, (None, ""))
         command = commands[call_id]
         run.calls.append(
-            BashCall(command, exit_code, output_chars, classify_bypass(command))
+            BashCall(command, exit_code, len(output), classify_bypass(command), output)
         )
     return run
 
@@ -77,7 +77,7 @@ def _record_assistant(
 
 
 def _record_results(
-    message: object, results: dict[str, tuple[int | None, int]]
+    message: object, results: dict[str, tuple[int | None, str]]
 ) -> None:
     if not isinstance(message, dict):
         return
@@ -92,14 +92,14 @@ def _record_results(
             continue
         output = block.get("content")
         if isinstance(output, list):
-            output_chars = sum(
-                len(part["text"])
+            text = "".join(
+                part["text"]
                 for part in output
                 if isinstance(part, dict) and isinstance(part.get("text"), str)
             )
         else:
-            output_chars = len(output) if isinstance(output, str) else 0
-        results[call_id] = (1 if block.get("is_error") is True else None, output_chars)
+            text = output if isinstance(output, str) else ""
+        results[call_id] = (1 if block.get("is_error") is True else None, text)
 
 
 def _record_result(run: PiRun, event: dict[str, object]) -> None:

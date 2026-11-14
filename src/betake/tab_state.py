@@ -365,6 +365,12 @@ class TabState:
         if record is not None and record.loaded and not record.restoring:
             record.last_url = url
 
+    def is_public(self, workspace_id: str, tab_id: str) -> bool:
+        record = self._records.get(tab_id)
+        return (
+            record is not None and record.owner == workspace_id and not record.private
+        )
+
     def current_tab_id(self, workspace_id: str) -> str | None:
         return self._current_tabs.get(workspace_id)
 
@@ -604,6 +610,10 @@ class TabState:
                         if record.loaded and not record.temporary
                     )
             await asyncio.gather(*(asyncio.shield(task) for task in pending))
+
+    def owner_of(self, tab_id: str) -> str | None:
+        record = self._records.get(tab_id)
+        return record.owner if record is not None else None
 
     async def owner(self, tab_id: str) -> str | None:
         async with self._lock:

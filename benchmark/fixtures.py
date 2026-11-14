@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from html import escape
@@ -46,6 +48,22 @@ from benchmark.driver_fixtures import (
     terms_page,
     trailer_page,
     voucher_page,
+)
+from benchmark.mail_fixtures import (
+    MAIL_PASSWORD,
+    MAIL_PATH,
+    MAIL_SESSION_COOKIE,
+    MAIL_SET_COOKIE,
+    MAIL_SIGN_IN_PATH,
+    MESSAGES,
+    TICKET_FIELD,
+    ZIP_CONTENT_TYPE,
+    Message,
+    archive_bytes,
+    archive_refused_page,
+    inbox_page,
+    message_page,
+    sign_in_page,
 )
 from benchmark.media_fixtures import (
     PNG_CONTENT_TYPE,
@@ -264,6 +282,7 @@ class Visit:
     method: str
     path: str
     cookies: frozenset[str] = frozenset()
+    at: float = field(default=0.0, compare=False)
 
 
 def cookie_names(header: str) -> frozenset[str]:
@@ -758,6 +777,41 @@ def receipt_page(receipt: str) -> Response:
     return Response(200, page("Confirmation", body))
 
 
+def mail_routes() -> dict[str, Response]:
+    routes = {MAIL_PATH: Response(200, inbox_page())}
+    for message in MESSAGES:
+        routes[message.path] = Response(200, message_page(message))
+        for attachment in message.attachments:
+            if attachment.on_its_own:
+                routes[message.attachment_path(attachment)] = Response(
+                    200,
+                    attachment.content,
+                    attachment.content_type,
+                    disposition=f'attachment; filename="{attachment.name}"',
+                )
+    return routes
+
+
+def archive_routes() -> dict[str, tuple[Message, Response]]:
+    return {
+        message.archive_path: (
+            message,
+            Response(
+                200,
+                archive_bytes(message),
+                ZIP_CONTENT_TYPE,
+                disposition='attachment; filename="attachments.zip"',
+            ),
+        )
+        for message in MESSAGES
+        if message.attachments
+    }
+
+
+def is_mail_path(path: str) -> bool:
+    return path == MAIL_PATH or path.startswith(MAIL_PATH + "/")
+
+
 def index_page() -> Response:
     return Response(200, page("Fixtures", "<h1>Benchmark fixtures</h1>"))
 
@@ -769,8 +823,18 @@ class FixtureSite:
     visits: list[Visit] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _static: dict[str, Response] = field(default_factory=dict)
+    served: list[str] = field(default_factory=list)
+    _mail: dict[str, Response] = field(default_factory=dict)
+    _archives: dict[str, tuple[Message, Response]] = field(default_factory=dict)
+    _ticket_desks: dict[str, Message] = field(default_factory=dict)
+    _tickets: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        self._mail = mail_routes()
+        self._archives = archive_routes()
+        self._ticket_desks = {
+            message.ticket_path: message for message, _ in self._archives.values()
+        }
         self._static = {
             **docs_routes(),
             **shop_routes(),
@@ -840,10 +904,16 @@ class FixtureSite:
             self.submissions.clear()
             self.requests.clear()
             self.visits.clear()
+            self.served.clear()
+            self._tickets.clear()
 
     def snapshot(self) -> tuple[tuple[Submission, ...], tuple[str, ...]]:
         with self._lock:
             return tuple(self.submissions), tuple(self.requests)
+
+    def served_log(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(self.served)
 
     def visit_log(self) -> tuple[Visit, ...]:
         with self._lock:
@@ -862,7 +932,9 @@ class FixtureSite:
         cookies = cookie_names(sent.get("cookie", ""))
         with self._lock:
             self.requests.append(f"{method} {path}")
-            self.visits.append(Visit(method, path, cookies))
+            self.visits.append(Visit(method, path, cookies, time.time()))
+        if is_mail_path(path):
+            return self._mailbox(method, path, parse_qs(parts.query), body, cookies)
         if method == "POST":
             return self._post(path, body, sent.get("host", ""))
         query = parse_qs(parts.query)
@@ -881,6 +953,48 @@ class FixtureSite:
         if path == "/reviews/more":
             return reviews_more(_integer(query.get("offset", ["0"])[0]))
         return self._static.get(path) or not_found()
+
+    def _mailbox(
+        self,
+        method: str,
+        path: str,
+        query: dict[str, list[str]],
+        body: bytes,
+        cookies: frozenset[str],
+    ) -> Response:
+        if path == MAIL_SIGN_IN_PATH:
+            if method != "POST":
+                return Response(200, sign_in_page())
+            fields = parse_qs(body.decode("utf-8"), keep_blank_values=True)
+            if fields.get("password", [""])[0] != MAIL_PASSWORD:
+                return Response(200, sign_in_page(rejected=True))
+            return Response(303, "", location=MAIL_PATH, cookie=MAIL_SET_COOKIE)
+        if MAIL_SESSION_COOKIE not in cookies:
+            return Response(303, "", location=MAIL_SIGN_IN_PATH)
+        if method == "POST" and path in self._ticket_desks:
+            return self._issue_ticket(self._ticket_desks[path])
+        if method != "GET":
+            return not_found()
+        if path in self._archives:
+            return self._serve_archive(path, query.get(TICKET_FIELD, [""])[0])
+        return self._mail.get(path) or not_found()
+
+    def _issue_ticket(self, message: Message) -> Response:
+        ticket = secrets.token_urlsafe(16)
+        with self._lock:
+            self._tickets[ticket] = message.archive_path
+        return Response(200, json.dumps({TICKET_FIELD: ticket}), JSON_CONTENT_TYPE)
+
+    def _serve_archive(self, path: str, ticket: str) -> Response:
+        message, archive = self._archives[path]
+        with self._lock:
+            valid = self._tickets.get(ticket) == path
+            if valid:
+                del self._tickets[ticket]
+                self.served.append(path)
+        if not valid:
+            return Response(410, archive_refused_page(message))
+        return archive
 
     def _post(self, path: str, body: bytes, host: str = "") -> Response:
         if path not in FORM_PATHS:

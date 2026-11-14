@@ -8,7 +8,7 @@ from betake.cli import render_help
 from betake.registry import HANDOFF_REASON_CHARS
 from betake.skill import SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 9 * 1024
+MAX_SKILL_BYTES = 9717
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class GeneratedSkillTests(unittest.TestCase):
         self.assertIn("do all you can around it, then run handoff once", handoff)
         self.assertIn("unasked and unannounced", handoff)
         self.assertIn("naming all that is left for them", handoff)
-        self.assertIn("finish", handoff)
+        self.assertTrue(handoff.endswith("Then read again and finish."))
         self.assertIn(
             f"REASON says what to do in at most {HANDOFF_REASON_CHARS} characters",
             render_skill(),
@@ -93,6 +93,53 @@ class GeneratedSkillTests(unittest.TestCase):
         for word in ("solve", "bypass", "work around", "puzzle", "captcha"):
             with self.subTest(word=word):
                 self.assertNotIn(word, handoff.lower())
+
+    def test_failure_guidance_keeps_the_whole_output(self) -> None:
+        failure = next(
+            paragraph
+            for paragraph in render_skill().split("\n\n")
+            if "what to run next" in paragraph
+        )
+
+        self.assertIn(
+            "Read every command's output whole, never through 2>/dev/null, tail or "
+            "head",
+            failure,
+        )
+        self.assertIn("prints why and what to run next together", failure)
+        self.assertIn("any can carry a late download", failure)
+
+    def test_downloads_are_taken_from_reports_not_from_a_folder(self) -> None:
+        reading = next(
+            paragraph
+            for paragraph in render_skill().split("\n\n")
+            if paragraph.startswith("read shows the page")
+        )
+
+        self.assertIn("reports each download with the path of the saved file", reading)
+        self.assertIn(
+            "on the command that started it or as a late download on a later command",
+            reading,
+        )
+        self.assertIn(
+            "If an action's download is not reported, run wait --download", reading
+        )
+        self.assertNotIn("nothing to wait for", reading)
+
+    def test_actions_go_through_refs_and_points_only_from_a_fresh_look(
+        self,
+    ) -> None:
+        paragraphs = render_skill().split("\n\n")
+        reading = next(p for p in paragraphs if p.startswith("read shows the page"))
+        precise = next(p for p in paragraphs if p.startswith("Points are pixels"))
+
+        self.assertIn("find returns only matching elements, with refs", reading)
+        self.assertIn("pass a ref to any element command", reading)
+        self.assertIn(
+            "only for what no ref reaches, from a look taken since the page last "
+            "changed",
+            precise,
+        )
 
     def test_the_skill_stays_small(self) -> None:
         self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)

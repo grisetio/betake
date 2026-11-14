@@ -16,6 +16,24 @@ COLUMNS = (
 )
 
 
+FRICTION_COLUMNS = (
+    "Task",
+    "Success",
+    "betake calls",
+    "browser_state_changed (seen/broker)",
+    "stale_ref (seen/broker)",
+    "stderr discarded",
+    "output cut",
+    "sleeps between",
+    "download listings between",
+    "point clicks",
+    "snapshots",
+    "betake wait",
+    "betake logs",
+    "Time (s)",
+)
+
+
 def _pi(result: Mapping[str, object]) -> Mapping[str, int]:
     value = result["pi"]
     assert isinstance(value, dict)
@@ -76,6 +94,53 @@ def markdown_table(results: Sequence[Mapping[str, object]]) -> str:
     return "\n".join(lines)
 
 
+def _broker_count(result: Mapping[str, object], code: str) -> int:
+    trace = result.get("trace")
+    codes = trace.get("error_codes") if isinstance(trace, dict) else None
+    count = codes.get(code, 0) if isinstance(codes, dict) else 0
+    return count if type(count) is int else 0
+
+
+def friction_rows(results: Sequence[Mapping[str, object]]) -> list[list[str]]:
+    rows = []
+    for result in results:
+        friction = result.get("friction")
+        if not isinstance(friction, dict):
+            continue
+        rows.append(
+            [
+                str(result["task"]),
+                "yes" if result["success"] else "no",
+                str(friction["betake_calls"]),
+                f"{friction['refused_browser_state_changed']}/"
+                f"{_broker_count(result, 'browser_state_changed')}",
+                f"{friction['refused_stale_ref']}/{_broker_count(result, 'stale_ref')}",
+                str(friction["stderr_discarded"]),
+                str(friction["output_cut"]),
+                str(friction["sleeps_between"]),
+                str(friction["download_listings_between"]),
+                str(friction["point_clicks"]),
+                str(friction["snapshots"]),
+                str(friction["waits"]),
+                str(friction["log_reads"]),
+                f"{float(str(result['wall_seconds'])):.1f}",
+            ]
+        )
+    return rows
+
+
+def friction_table(results: Sequence[Mapping[str, object]]) -> str:
+    rows = friction_rows(results)
+    if not rows:
+        return ""
+    lines = [
+        "| " + " | ".join(FRICTION_COLUMNS) + " |",
+        "| " + " | ".join("---" for _ in FRICTION_COLUMNS) + " |",
+    ]
+    lines.extend("| " + " | ".join(row) + " |" for row in rows)
+    return "\n".join(lines)
+
+
 def render_summary(document: Mapping[str, object]) -> str:
     skill = document["skill"]
     assert isinstance(skill, dict)
@@ -86,4 +151,10 @@ def render_summary(document: Mapping[str, object]) -> str:
         f"Skill: {skill['path']} ({skill['revision']})\n"
         f"Started: {document['started_at']}\n"
     )
-    return header + "\n" + markdown_table(results)
+    friction = friction_table(results)
+    return (
+        header
+        + "\n"
+        + markdown_table(results)
+        + ("\n\n" + friction if friction else "")
+    )

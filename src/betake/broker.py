@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import ctypes
 import dataclasses
+import importlib.metadata
 import json
 import math
 import os
@@ -52,10 +53,13 @@ from .diagnostics import (
     DiagnosticStage,
     SanitizedCause,
 )
+from .download_claims import LATE_DOWNLOADS_KEY, DownloadClaims, Unclaimed
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from .driver import (
+    LOADING_KEY,
     PAGE_ORIGIN,
     RELEASE_WATCH_SECONDS,
+    DownloadWait,
     DriverBox,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -82,6 +86,7 @@ from .handoff_notice import HandoffNotice, HandoffNotifier
 from .journal import (
     MAX_QUERY_RECORDS,
     MAX_SQLITE_INTEGER,
+    UNKNOWN_VALUE,
     UNRECOGNIZED_OPERATION,
     BrokerEvent,
     BrokerPhase,
@@ -98,6 +103,7 @@ from .journal import (
     JournalError,
     JournalEvent,
     JournalQuery,
+    JournalValidationError,
     LaunchEvent,
     MachineIdentityEvent,
     OperationalJournal,
@@ -108,11 +114,14 @@ from .journal import (
     QueryScope,
     RequestEvent,
     RequestPhase,
+    RequestUsage,
     StateValue,
+    UsageCount,
     WarningEvent,
     WarningKind,
     project_record,
     project_report,
+    project_usage_report,
 )
 from .launch_failures import LaunchFailure, classify_launch_failure
 from .look import look_at
@@ -216,9 +225,11 @@ from .protocol.warning_codes import (
 from .read_refs import read_text
 from .reference import (
     bounded_output_recovery,
+    command_invocation,
     dismissed_holder_notice,
     modal_notice,
     no_matches_notice,
+    tab_invocation,
     unanswered_dialog_notice,
 )
 from .registry import (
@@ -226,10 +237,13 @@ from .registry import (
     CHALLENGE_WAIT_SECONDS,
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
+    DOWNLOAD_START_WAIT_MS,
+    LATE_DOWNLOAD_FINISH_MS,
     POINTER_COORDINATE_LIMIT,
     SEARCH_ENGINES,
     SESSION_FORGET_SECONDS,
     SESSION_TABS_RECLAIM_SECONDS,
+    AfterHandoff,
     ArgumentType,
     Audience,
     Command,
@@ -238,6 +252,7 @@ from .registry import (
     Gate,
     InputLane,
     OutputBound,
+    PlainResult,
     SearchEngine,
     command_for_operation,
 )
@@ -255,10 +270,20 @@ from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
 from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
+from .usage import NO_CLIENT_USAGE, ClientUsage, CommandStep, UsageTracker
 from .web_addresses import UnsafeUrl, canonical_url
 from .web_reader import WebReader
 
 _READ_CHUNK_BYTES = 64 * 1024
+
+
+def _betake_version() -> str:
+    try:
+        return importlib.metadata.version("betake")
+    except importlib.metadata.PackageNotFoundError:
+        return UNKNOWN_VALUE
+
+
 _HANDOFF_RETURN_SECONDS = 2.0
 _MAX_WORKSPACE_TABS = 8
 _TAB_LOAD_BY_OPERATION = {
@@ -286,7 +311,11 @@ _VALUE_REPORTING_OPERATIONS = frozenset({"page.type", "page.fill"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
-_HANDED_BACK_TAB_DETAIL = "the tab changed during its handoff; re-observe before acting"
+_PAGE_LEFT_KEYS: Final = frozenset({"navigated", "dialog", LOADING_KEY})
+_HANDED_BACK_TAB_DETAIL = (
+    f"the tab changed during its handoff; run {command_invocation('page.read')} "
+    "on it first, or act on a ref from that tab's latest read, find, or look"
+)
 _PAGE_CHANGED_DURING_OBSERVATION_DETAIL = (
     "the page changed while it was observed; re-observe before acting"
 )
@@ -493,6 +522,10 @@ class _RequestProgress:
     session_turn: _SessionTurn | None = None
     browser_generation: int | None = None
     dialogs_dismissed: tuple[Mapping[str, object], ...] = ()
+    page_seen: WorkspaceTabKey | None = None
+    download_windows: contextlib.ExitStack = dataclasses.field(
+        default_factory=contextlib.ExitStack
+    )
 
 
 @dataclass
@@ -503,6 +536,10 @@ class _JournalRequest:
     journaled: bool
     execution_started_at: float | None = None
     queue_duration_us: int | None = None
+    command: Command | None = None
+    arguments: Mapping[str, object] = dataclasses.field(default_factory=dict)
+    client: ClientUsage = NO_CLIENT_USAGE
+    next_ref: int | None = None
 
 
 @dataclass
@@ -726,6 +763,7 @@ class Broker:
         self._supervisor_wake = asyncio.Event()
         self._probe_task: asyncio.Task[bool] | None = None
         self._handed_back_tabs: set[WorkspaceTabKey] = set()
+        self._usage = UsageTracker(_betake_version())
         self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
         self._handoff_server: HandoffView = (
             HandoffServer(driver) if handoff_view is None else handoff_view
@@ -744,6 +782,10 @@ class Broker:
         self._challenges = ChallengeHandler(
             driver, self._clock, wait_seconds=challenge_wait_seconds
         )
+        self._claims = DownloadClaims(
+            driver, self._tabs.owner_of, self._collect_late_downloads
+        )
+        self._late_download_tasks: set[asyncio.Task[None]] = set()
         self._reader = WebReader(
             driver,
             self._tabs,
@@ -753,11 +795,13 @@ class Broker:
             self._paced_navigation,
             self._clear_challenge,
             self._store_download,
+            self._claims,
         )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
         self._driver.set_navigation_handler(self._tabs.navigated)
         self._driver.set_page_closed_handler(self._page_closed)
+        self._driver.set_download_started_handler(self._claims.started)
 
     def _document_changed(self, tab_id: str) -> None:
         self._observations.invalidate_tab_id(tab_id)
@@ -773,6 +817,7 @@ class Broker:
             del self._unchecked_holds[key]
 
     def _page_closed(self, tab_id: str) -> None:
+        self._page_loads.forget_site(tab_id)
         self._end_handoffs(lambda key: key.tab_id == tab_id)
         if (
             self._closing
@@ -1012,6 +1057,8 @@ class Broker:
         self._observations.invalidate_all()
         self._dialog_baselines.clear()
         self._handed_back_tabs.clear()
+        self._claims.forget_actions()
+        self._page_loads.forget_sites()
         self._page_close_failures.clear()
 
     def _page_close_drain_done(self, task: asyncio.Task[BaseException | None]) -> None:
@@ -1643,10 +1690,12 @@ class Broker:
         self._workspace_warnings.pop(session_id, None)
         self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
+        self._usage.forget(session_id)
         self._modals.forget_workspace(session_id)
         self._handed_back_tabs = {
             key for key in self._handed_back_tabs if key.workspace_id != session_id
         }
+        self._claims.forget_workspace(session_id)
         if self._session_activity.busy(session_id):
             return
         scope = f"session:{session_id}"
@@ -1849,6 +1898,14 @@ class Broker:
             retention_task.cancel()
             _, was_cancelled = await self._await_cleanup(
                 asyncio.gather(retention_task, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
+        late_download_tasks = tuple(self._late_download_tasks)
+        for task in late_download_tasks:
+            task.cancel()
+        if late_download_tasks:
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(*late_download_tasks, return_exceptions=True)
             )
             cancelled = cancelled or was_cancelled
         server = self._server
@@ -2684,6 +2741,7 @@ class Broker:
         caller: SessionIdentity,
         request: Request,
         command: Command | None,
+        client: ClientUsage = NO_CLIENT_USAGE,
     ) -> _JournalRequest | None:
         journal = self._journal
         journaled = journal is not None and not self._journal_failed
@@ -2699,7 +2757,15 @@ class Broker:
             browser_generation=self._browser_generation,
         )
         operation = command.operation if command is not None else UNRECOGNIZED_OPERATION
-        journal_request = _JournalRequest(context, operation, started, journaled)
+        journal_request = _JournalRequest(
+            context,
+            operation,
+            started,
+            journaled,
+            command=command,
+            arguments=request.arguments if command is not None else {},
+            client=client,
+        )
         assert context.trace_id is not None
         self._debug_collectors[context.trace_id] = _DebugCollector(context.trace_id, [])
         accepted = RequestEvent(context, RequestPhase.ACCEPTED, operation)
@@ -2741,6 +2807,9 @@ class Broker:
                 self._latch_journal_failure()
                 return False
         self._collect_debug_event(event)
+        workspace_id = journal_request.context.scope.workspace_id
+        if workspace_id is not None:
+            journal_request.next_ref = self._observations.next_ref_number(workspace_id)
         journal_request.execution_started_at = started
         journal_request.queue_duration_us = queue_duration_us
         return True
@@ -2771,6 +2840,18 @@ class Broker:
             if journal_request.execution_started_at is None
             else EventOutcome.FAILED
         )
+        journaled = (
+            journal_request.journaled
+            and self._journal is not None
+            and not self._journal_failed
+        )
+        usage, counts = (
+            self._request_usage(
+                journal_request, terminal, outcome, error_code, finished
+            )
+            if journaled
+            else (None, ())
+        )
         event = RequestEvent(
             journal_request.context,
             RequestPhase.TERMINAL,
@@ -2779,18 +2860,77 @@ class Broker:
             error_code=error_code,
             queue_duration_us=queue_duration_us,
             execution_duration_us=execution_duration_us,
+            usage=usage,
         )
         self._collect_debug_event(event)
-        if (
-            not journal_request.journaled
-            or self._journal is None
-            or self._journal_failed
-        ):
+        if not journaled or self._journal is None:
             return
         try:
-            self._journal.append(event)
+            self._journal.append(event, usage=counts)
         except JournalError:
             self._latch_journal_failure()
+
+    def _request_usage(
+        self,
+        journal_request: _JournalRequest,
+        terminal: TerminalResult,
+        outcome: EventOutcome,
+        error_code: str | None,
+        finished: float,
+    ) -> tuple[RequestUsage | None, tuple[UsageCount, ...]]:
+        command = journal_request.command
+        workspace_id = journal_request.context.scope.workspace_id
+        if command is None or workspace_id is None:
+            return None, ()
+        arguments = journal_request.arguments
+        tab_id: str | None = None
+        site: str | None = None
+        if command.audience is Audience.MODEL:
+            requested = arguments.get("tab_id")
+            tab_id = (
+                requested
+                if isinstance(requested, str)
+                else self._tabs.current_tab_id(workspace_id)
+            )
+            site = (
+                self._page_loads.recorded_site(tab_id)
+                if tab_id is not None and self._tabs.is_public(workspace_id, tab_id)
+                else None
+            )
+        ref = arguments.get("ref")
+        minted = (
+            range(0)
+            if journal_request.next_ref is None
+            else range(
+                journal_request.next_ref,
+                self._observations.next_ref_number(workspace_id),
+            )
+        )
+        try:
+            return self._usage.finish(
+                CommandStep(
+                    session=workspace_id,
+                    operation=command.operation,
+                    kind=command.kind,
+                    outcome=outcome,
+                    error_code=error_code,
+                    tab_id=tab_id,
+                    site=site,
+                    hands_off=command.plain_result is PlainResult.HANDOFF,
+                    result=terminal.result,
+                    warning_codes=tuple(
+                        code
+                        for warning in terminal.warnings
+                        if isinstance(code := warning.get("code"), str)
+                    ),
+                    ref=ref if isinstance(ref, str) else None,
+                    minted=minted,
+                    client=journal_request.client,
+                ),
+                finished,
+            )
+        except JournalValidationError:
+            return None, ()
 
     def _session_for(self, handshake: Handshake) -> SessionIdentity:
         identity = session_identity(handshake.session)
@@ -2866,7 +3006,12 @@ class Broker:
                 )
                 queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
                 queue_deadline = Deadline(self._clock, queue_timeout_ms)
-            journal_request = self._begin_request_journal(caller, request, command)
+            journal_request = self._begin_request_journal(
+                caller,
+                request,
+                command,
+                ClientUsage(handshake.skill_hash, handshake.stderr_discarded),
+            )
             if queue_deadline is not None:
                 workspace_lock = self._workspace_command_lock(caller.workspace_id)
                 try:
@@ -2985,7 +3130,7 @@ class Broker:
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
         async with self._browser_request_turn(command, caller.workspace_id):
             progress.browser_generation = self._browser_generation
-            with engine_deadline(execution_deadline):
+            with engine_deadline(execution_deadline), progress.download_windows:
                 return await self._execute(
                     caller,
                     command.operation,
@@ -3438,6 +3583,8 @@ class Broker:
             operation_error is not None
             and operation_error.code == WAIT_TIMEOUT
             and not browser_unhealthy
+            and command is not None
+            and command.after_handoff is not AfterHandoff.NO_TAB
         ):
             operation_error = await self._name_blocking_modal(
                 caller.workspace_id, operation_error
@@ -3474,6 +3621,13 @@ class Broker:
                 execution_deadline,
             )
         warnings = self._drain_warnings(caller.workspace_id)
+        late_downloads = (
+            self._claims.deliver(caller.workspace_id)
+            if result is not None and operation_error is None
+            else ()
+        )
+        if result is not None and late_downloads:
+            result = {**result, LATE_DOWNLOADS_KEY: list(late_downloads)}
         terminal = self._normalize_terminal(
             caller,
             TerminalResult(
@@ -3544,13 +3698,6 @@ class Broker:
                 if operation_error is None:
                     try:
                         self._observations.publish(prepared_observation)
-                        if isinstance(prepared_observation, PreparedSnapshot):
-                            self._handed_back_tabs.discard(
-                                WorkspaceTabKey(
-                                    prepared_observation.workspace_id,
-                                    prepared_observation.tab_id,
-                                )
-                            )
                     except ObservationEngineError as error:
                         operation_error = self._protocol_error_for_observation(error)
                         debug_frame_ready = False
@@ -3592,6 +3739,10 @@ class Broker:
                             journal_finished = True
         if not journal_finished:
             self._finish_request_journal(journal_request, terminal.terminal)
+        if progress.page_seen is not None and terminal.terminal.succeeded:
+            self._handed_back_tabs.discard(progress.page_seen)
+        if not terminal.terminal.succeeded:
+            self._claims.undeliver(caller.workspace_id, late_downloads)
         if browser_unhealthy:
             self._mark_browser_unhealthy(
                 event_context,
@@ -3612,7 +3763,14 @@ class Broker:
             if command is not None and _action_may_have_started(command, visible_input)
             else WAIT_TIMEOUT
         )
-        return ProtocolError(code, _EXECUTION_TIMEOUT_DETAIL)
+        detail = (
+            command.wait_timeout_detail
+            if code == WAIT_TIMEOUT
+            and command is not None
+            and command.wait_timeout_detail is not None
+            else _EXECUTION_TIMEOUT_DETAIL
+        )
+        return ProtocolError(code, detail)
 
     async def _confirm_suspect_failure(
         self,
@@ -3774,11 +3932,13 @@ class Broker:
             await self._driver.get_title(key.tab_id),
         )
         await self._tabs.record_navigation(key.workspace_id, returned)
+        current = self._tabs.current_tab_id(key.workspace_id) == key.tab_id
         result: dict[str, object] = {
             "tab_id": key.tab_id,
             "outcome": outcome.value,
             "url": returned.url,
             "title": returned.title,
+            "recovery": [tab_invocation("page.read", None if current else key.tab_id)],
         }
         if handoff.view_fallback is not None:
             result["view_fallback"] = handoff.view_fallback
@@ -3808,6 +3968,16 @@ class Broker:
                 self._event_context_for_scope(base, workspace_id=workspace_id), phase
             )
         )
+
+    @staticmethod
+    def _note_page_seen(
+        progress: _RequestProgress | None,
+        command: Command,
+        arguments: Mapping[str, object],
+        key: WorkspaceTabKey,
+    ) -> None:
+        if progress is not None and command.lifts_handoff_block(arguments):
+            progress.page_seen = key
 
     def _require_observation_after_handoff(self, key: WorkspaceTabKey) -> None:
         if key in self._handed_back_tabs:
@@ -4293,19 +4463,15 @@ class Broker:
         drive: Callable[[object | None], Awaitable[None]],
         visible_input: _VisibleInputState,
     ) -> Mapping[str, object]:
-        async def drive_after_gate(target: object | None) -> None:
-            self._require_observation_after_handoff(action_target.key)
-            await drive(target)
-
         try:
             if public_ref is None:
-                await drive_after_gate(None)
+                await drive(None)
             else:
                 await self._run_scoped_ref(
                     action_target.key.workspace_id,
                     action_target.key.tab_id,
                     public_ref,
-                    drive_after_gate,
+                    drive,
                     replace_stale_before=visible_input,
                 )
         except (ProtocolError, DeadlineExpired):
@@ -4448,10 +4614,14 @@ class Broker:
         measured: Callable[[], ActionBaseline],
     ) -> Mapping[str, object]:
         key = (action_target.key.workspace_id, action_target.tab.tab_id)
+        began = self._clock.time()
         with self._driver.holding_dialogs(action_target.tab.tab_id):
             await act()
+            waited = await self._await_download(action_target.tab.tab_id, began)
             baseline = measured()
             report = await self._action_changes.finish(baseline)
+        if waited is not None and waited.loading is not None:
+            report = self._with_loading(report, waited.loading)
         report = await self._with_downloads(
             action_target.tab.tab_id, report, action=True
         )
@@ -4482,12 +4652,77 @@ class Broker:
         shown["scroll"] = entry
         return shown
 
+    @staticmethod
+    def _with_loading(report: Mapping[str, object], url: str) -> Mapping[str, object]:
+        if not _PAGE_LEFT_KEYS.isdisjoint(report):
+            return report
+        shown = {name: value for name, value in report.items() if name != "no_effect"}
+        return {**shown, "changed": True, LOADING_KEY: {"url": url}}
+
+    async def _await_download(self, tab_id: str, began: float) -> DownloadWait | None:
+        try:
+            return await self._driver.await_download(
+                tab_id,
+                since_ms=math.ceil((self._clock.time() - began) * 1000),
+                timeout_ms=min(DOWNLOAD_START_WAIT_MS, engine_timeout_ms() // 3),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _note_tab_action(
+        self, workspace_id: str, command: Command, arguments: Mapping[str, object]
+    ) -> None:
+        if (
+            command.kind is not CommandKind.ACTION
+            or CommonOption.TAB not in command.accepted_common_options
+        ):
+            return
+        tab_id = arguments.get("tab_id") or self._tabs.current_tab_id(workspace_id)
+        if tab_id is not None:
+            self._claims.acted(workspace_id, str(tab_id), " ".join(command.path))
+
+    def _collect_downloads_of(
+        self, progress: _RequestProgress | None, tab_id: str
+    ) -> None:
+        if progress is not None:
+            progress.download_windows.enter_context(self._claims.collecting(tab_id))
+
+    def _collect_late_downloads(self, unclaimed: Unclaimed) -> None:
+        task = asyncio.get_running_loop().create_task(
+            self._store_late_downloads(unclaimed)
+        )
+        self._late_download_tasks.add(task)
+        task.add_done_callback(self._late_download_tasks.discard)
+
+    async def _store_late_downloads(self, unclaimed: Unclaimed) -> None:
+        try:
+            downloads = await self._driver.take_downloads(
+                unclaimed.tab_id, timeout_ms=LATE_DOWNLOAD_FINISH_MS
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return
+        workspace_id = unclaimed.workspace_id
+        if workspace_id is None:
+            return
+        for download in downloads:
+            if not self._claims.has_room(workspace_id, unclaimed.tab_id):
+                return
+            entry: dict[str, object] = {
+                **self._store_download(download),
+                "tab_id": unclaimed.tab_id,
+            }
+            if unclaimed.after is not None:
+                entry["after"] = unclaimed.after
+            self._claims.arrived(workspace_id, entry)
+
     async def _with_downloads(
         self, tab_id: str, result: Mapping[str, object], *, action: bool = False
     ) -> Mapping[str, object]:
-        downloads = await self._driver.take_downloads(
-            tab_id, timeout_ms=engine_timeout_ms() // 2
-        )
+        downloads = await self._claims.take(tab_id, timeout_ms=engine_timeout_ms() // 2)
         if not downloads:
             return result
         extra: dict[str, object] = {
@@ -4869,6 +5104,17 @@ class Broker:
             "newest_sequence": page.retained_range.newest_sequence,
         }
 
+    def _usage_report(self, arguments: Mapping[str, object]) -> Mapping[str, object]:
+        journal = self._journal
+        if journal is None or self._journal_failed:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
+        since_ms = cast("int", arguments["since_ms"])
+        try:
+            report = journal.usage_report(-(-since_ms // _MILLISECONDS_PER_DAY))
+        except JournalError:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
+        return project_usage_report(report)
+
     def _detection_report(
         self, arguments: Mapping[str, object]
     ) -> Mapping[str, object]:
@@ -5009,6 +5255,7 @@ class Broker:
         ):
             raise self._browser_gate_error()
         self._refuse_handed_over_tab(caller.workspace_id, command, arguments)
+        self._note_tab_action(caller.workspace_id, command, arguments)
         if (
             Gate.BROWSER_RUNNING in command.gates
             and operation not in _DIALOG_OPERATIONS
@@ -5025,11 +5272,12 @@ class Broker:
                 arguments.get("tab_id"),
                 _TAB_LOAD_BY_OPERATION.get(operation, TabLoad.RESTORED),
             )
-            if (
-                command.input_lane is not InputLane.REQUIRED
-                and operation != "tab.handoff"
-            ):
+            if command.blocked_after_handoff(arguments):
                 self._require_observation_after_handoff(workspace_action_target.key)
+            self._note_page_seen(
+                progress, command, arguments, workspace_action_target.key
+            )
+            self._collect_downloads_of(progress, workspace_action_target.tab.tab_id)
         if operation == "diagnostics.capture.start":
             selected = cast("str", arguments["operation"])
             duration = cast("int", arguments["duration_ms"])
@@ -5091,6 +5339,8 @@ class Broker:
             return {"purged": removed}
         if operation == "detection.report":
             return self._detection_report(arguments)
+        if operation == "usage.report":
+            return self._usage_report(arguments)
         if operation == "logs.list":
             return self._list_logs(caller, arguments)
         if operation == "logs.export":
@@ -5138,6 +5388,9 @@ class Broker:
         if operation == "page.read":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
+            )
+            self._note_page_seen(
+                progress, command, arguments, WorkspaceTabKey(workspace_id, tab.tab_id)
             )
             modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
@@ -5200,6 +5453,9 @@ class Broker:
         if operation == "page.look":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
+            )
+            self._note_page_seen(
+                progress, command, arguments, WorkspaceTabKey(workspace_id, tab.tab_id)
             )
             modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
@@ -5379,6 +5635,9 @@ class Broker:
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
             )
+            self._note_page_seen(
+                progress, command, arguments, WorkspaceTabKey(workspace_id, tab.tab_id)
+            )
             interactive_only = arguments.get("interactive") is True
             full = arguments.get("full") is True
             public_ref = arguments.get("ref")
@@ -5521,11 +5780,11 @@ class Broker:
                 report = self._with_unchecked_release(
                     (workspace_id, tab_id), report, releasing=releasing
                 )
-            if measuring is not None and not {"navigated", "dialog"} & report.keys():
+            if measuring is not None and not _PAGE_LEFT_KEYS & report.keys():
                 measured = await self._measured(tab_id, arguments, *measuring)
                 if measured is not None:
                     report = {**report, "measured": measured}
-            if watched is not None and not {"navigated", "dialog"} & report.keys():
+            if watched is not None and not _PAGE_LEFT_KEYS & report.keys():
                 changed = await self._pixels_changed(
                     tab_id,
                     *watched,
@@ -5620,6 +5879,9 @@ class Broker:
                     timeout_ms=cast("int", arguments["timeout_ms"]),
                 ),
             )
+            return {}
+        if operation == "page.wait_download":
+            await self._claims.held(caller.workspace_id)
             return {}
         if operation in {"page.wait_url", "page.wait_text"}:
             workspace_id, tab = await self._workspace_tab(
@@ -5748,6 +6010,7 @@ class Broker:
             private = arguments.get("private") is True
             async with self._paced_navigation(url):
                 tab = await self._tabs.create(workspace.workspace_id, private=private)
+                self._collect_downloads_of(progress, tab.tab_id)
                 self._record_ownership(
                     OwnershipKind.TAB_OPENED,
                     event_context,

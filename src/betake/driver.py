@@ -124,6 +124,15 @@ class LaunchConfiguration:
         return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 
+LOADING_KEY: Final = "loading"
+
+
+@dataclass(frozen=True)
+class DownloadWait:
+    started: bool
+    loading: str | None = None
+
+
 @dataclass(frozen=True)
 class DriverTab:
     tab_id: str
@@ -552,6 +561,7 @@ PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 DocumentChangedHandler = Callable[[str], None]
 NavigationHandler = Callable[[str, str], None]
 PageClosedHandler = Callable[[str], None]
+DownloadStartedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
 FrameHandler = Callable[[DriverFrame], None]
 EncodedHandler = Callable[[EncodedMessage], None]
@@ -667,6 +677,12 @@ class SemanticDriver(Protocol):
     async def take_downloads(
         self, tab_id: str, *, timeout_ms: int
     ) -> tuple[DownloadedFile, ...]: ...
+
+    async def await_download(
+        self, tab_id: str, *, since_ms: int, timeout_ms: int
+    ) -> DownloadWait: ...
+
+    def set_download_started_handler(self, handler: DownloadStartedHandler) -> None: ...
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None: ...
 

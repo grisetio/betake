@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import re
 import socket
 import sqlite3
 import tempfile
 import time
 import unittest
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -17,9 +19,13 @@ from betake.driver import (
     NO_FOCUSED_FIELD,
     DriverAccessibilityNode,
     DriverBox,
+    DriverControlMark,
+    DriverElementMatch,
     DriverPageSnapshot,
     DriverPoint,
+    DriverRenderedText,
     DriverSnapshotDocument,
+    DriverTextChunk,
     FocusedField,
     KeyPress,
     KeyStroke,
@@ -39,6 +45,7 @@ from betake.driver import (
 )
 from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
+from betake.protocol.errors import WAIT_TIMEOUT
 from betake.reference import format_recovery
 from tests.broker_test_support import (
     FakeDriver,
@@ -58,6 +65,7 @@ from tests.handoff_viewer_support import (
     http_request,
     wait_until,
 )
+from tests.test_look import blank_png
 
 SIGN_IN_URL = "https://accounts.example.com/login"
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
@@ -82,16 +90,26 @@ class HandoffBrokerTests(unittest.TestCase):
         self.root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
         self.driver = FakeDriver(url=SIGN_IN_URL)
         self.driver.title = "Sign in"
+        self.button = object()
         self.driver.page_snapshot = DriverPageSnapshot(
             url=SIGN_IN_URL,
             document=DriverSnapshotDocument(
                 (
                     DriverAccessibilityNode(
-                        "button", "Continue", target=object(), interactive=True
+                        "button", "Continue", target=self.button, interactive=True
                     ),
                 )
             ),
         )
+        self.driver.rendered_text = DriverRenderedText(
+            (DriverTextChunk("Continue"), DriverControlMark(self.button))
+        )
+        self.driver.label_matches = (
+            DriverElementMatch("button", "Continue", self.button),
+        )
+        self.driver.view_png = blank_png(320, 200)
+        self.driver.view_size = (320, 200)
+        self.driver.mark_boxes = {self.button: DriverBox(40, 60, 80, 20)}
         self.notifier = RecordingNotifier()
         self.broker = Broker(
             self.root / "broker.sock",
@@ -108,7 +126,7 @@ class HandoffBrokerTests(unittest.TestCase):
     def command(
         self,
         operation: str,
-        arguments: dict[str, object] | None = None,
+        arguments: Mapping[str, object] | None = None,
         *,
         session: str = "agent",
     ) -> dict[str, object]:
@@ -119,7 +137,9 @@ class HandoffBrokerTests(unittest.TestCase):
             operation=operation,
             arguments=arguments or {},
         ) as connection:
-            receive_message(connection)
+            first = receive_message(connection)
+            if first["type"] != "accepted":
+                return first
             return receive_message(connection)
 
     def begin_handoff(
@@ -631,6 +651,7 @@ class HandoffBrokerTests(unittest.TestCase):
                 "outcome": "done",
                 "url": SIGN_IN_URL,
                 "title": "Sign in",
+                "recovery": ["betake read"],
             },
             result_of(terminal),
         )
@@ -639,12 +660,132 @@ class HandoffBrokerTests(unittest.TestCase):
         with self.assertRaises(OSError):
             http_request(url)
         stale = self.command("page.click", {"ref": "@e1"})
-        self.assertEqual("failed", stale["status"], stale)
-        self.assertIn(error_of(stale)["code"], {"stale_ref", "browser_state_changed"})
+        self.assertEqual("stale_ref", error_of(stale)["code"], stale)
         fresh = result_of(self.command("page.snapshot", {"interactive": True}))
         self.assertIn("[ref=e2]", str(fresh["content"]))
         self.assertEqual(
             "succeeded", self.command("page.click", {"ref": "@e2"})["status"]
+        )
+
+    def hand_back(self) -> dict[str, object]:
+        connection, url = self.begin_handoff()
+        self.viewer(url).send({"type": "done"})
+        return result_of(receive_message(connection))
+
+    def observed_ref(self, operation: str, arguments: Mapping[str, object]) -> str:
+        result = result_of(self.command(operation, arguments))
+        if operation == "page.look":
+            return str(cast("list[dict[str, object]]", result["refs"])[0]["ref"])
+        if operation.startswith("page.find_"):
+            return str(cast("list[dict[str, object]]", result["matches"])[0]["ref"])
+        found = re.search(r"\[@?(?:ref=)?(e\d+)\]", str(result["content"]))
+        assert found is not None, result
+        return "@" + found[1]
+
+    def test_a_ref_from_any_observation_after_a_handoff_acts_and_an_older_one_is_stale(
+        self,
+    ) -> None:
+        held = self.observed_ref("page.read", {})
+        for operation, arguments in (
+            ("page.read", {}),
+            ("page.find_label", {"label": "Continue"}),
+            ("page.look", {}),
+            ("page.snapshot", {"interactive": True}),
+        ):
+            with self.subTest(operation=operation):
+                self.hand_back()
+                stale = self.command("page.click", {"ref": held})
+                self.assertEqual("stale_ref", error_of(stale)["code"], stale)
+                held = self.observed_ref(operation, arguments)
+                clicked = self.command("page.click", {"ref": held})
+                self.assertEqual("succeeded", clicked["status"], clicked)
+
+    def refused_after_handoff(
+        self, operation: str, arguments: Mapping[str, object]
+    ) -> bool:
+        terminal = self.command(operation, arguments)
+        if terminal.get("status") == "succeeded":
+            return False
+        self.assertEqual(
+            "browser_state_changed", error_of(terminal)["code"], (operation, terminal)
+        )
+        return True
+
+    def test_an_action_without_a_ref_waits_for_a_whole_page_view(self) -> None:
+        refless: tuple[tuple[str, dict[str, object]], ...] = (
+            ("page.press", {"key": "Enter"}),
+            ("page.scroll", {"direction": "down", "pixels": 300}),
+            ("page.click", {"at": [10, 10]}),
+            ("page.click", {"ref": "@e1", "at": [10, 10]}),
+            ("page.reload", {}),
+            ("page.back", {}),
+            ("page.forward", {}),
+        )
+        for operation, arguments in (
+            ("page.read", {}),
+            ("page.snapshot", {}),
+            ("page.snapshot", {"interactive": True}),
+            ("page.look", {}),
+        ):
+            with self.subTest(lifted_by=operation, arguments=arguments):
+                self.hand_back()
+                for refused, refused_arguments in refless:
+                    self.assertTrue(
+                        self.refused_after_handoff(refused, refused_arguments),
+                        refused,
+                    )
+                found = self.observed_ref("page.find_label", {"label": "Continue"})
+                self.assertTrue(self.refused_after_handoff("page.press", {"key": "a"}))
+                self.assertFalse(
+                    self.refused_after_handoff("page.press", {"ref": found, "key": "a"})
+                )
+                self.assertTrue(self.refused_after_handoff("page.press", {"key": "a"}))
+                for scoped, scoped_arguments in (
+                    ("page.read", {"ref": found}),
+                    ("page.snapshot", {"ref": found}),
+                    ("page.look", {"ref": found}),
+                ):
+                    self.assertEqual(
+                        "succeeded",
+                        self.command(scoped, scoped_arguments)["status"],
+                    )
+                    self.assertTrue(
+                        self.refused_after_handoff("page.press", {"key": "a"}), scoped
+                    )
+                self.assertEqual(
+                    "succeeded", self.command(operation, arguments)["status"]
+                )
+                self.assertFalse(self.refused_after_handoff("page.press", {"key": "a"}))
+
+    def test_open_replaces_a_handed_back_page_without_a_view(self) -> None:
+        self.hand_back()
+        opened = self.command("page.open", {"url": "https://other.example/"})
+        self.assertEqual("succeeded", opened["status"], opened)
+        self.assertFalse(self.refused_after_handoff("page.press", {"key": "a"}))
+
+    def test_waiting_for_a_download_needs_no_view_after_a_handoff(self) -> None:
+        self.hand_back()
+        waited = error_of(
+            self.command("page.wait_download", {"download": True, "timeout_ms": 200})
+        )
+        self.assertEqual(WAIT_TIMEOUT, waited["code"])
+        self.assertTrue(self.refused_after_handoff("page.press", {"key": "a"}))
+
+    def test_the_handed_back_tab_names_read_as_the_next_step(self) -> None:
+        returned = self.hand_back()
+        self.assertEqual(["betake read"], returned["recovery"])
+        refused = error_of(self.command("page.press", {"key": "Enter"}))
+        self.assertIn("betake read", str(refused["detail"]))
+        hint = format_recovery(str(refused["code"]), str(refused["detail"]))
+        self.assertEqual("betake read", hint.split("Try:\n  ")[1].splitlines()[0])
+        self.assertNotIn("snapshot", hint)
+        other_tab = cast("str", result_of(self.command("tab.new"))["tab_id"])
+        self.command("tab.select", {"tab_id": self.tab_id})
+        connection, url = self.begin_handoff({"tab_id": other_tab})
+        self.viewer(url).send({"type": "done"})
+        self.assertEqual(
+            [f"betake read --tab {other_tab}"],
+            result_of(receive_message(connection))["recovery"],
         )
 
     def test_an_ended_handoffs_token_is_refused_while_another_is_open(
@@ -878,7 +1019,7 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
             f"outcome: done\ntab_id: {self.tab_id}\nurl: {SIGN_IN_URL}\n"
-            "title: Sign in\n",
+            "title: Sign in\nNext:\n  betake read\n",
             completed.stdout,
         )
         self.assertEqual(0, timed_out.returncode, timed_out.stderr)

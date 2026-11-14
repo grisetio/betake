@@ -5,12 +5,16 @@ const betakeDownloadsModule = (() => {
   const SAVER_CID = Components.ID("{98c9549f-bc72-46a2-8098-8df44620fc50}");
   const FOLDER = "betake-downloads";
   const REFUSED_LAUNCHES = ["launchDownload", "launchFile", "showContainingDirectory"];
+  const RETARGETED_STATUS = Cr.NS_BINDING_RETARGETED;
 
   const modules = {};
   ChromeUtils.defineESModuleGetters(modules, {
     DownloadIntegration: "resource://gre/modules/DownloadIntegration.sys.mjs",
     Downloads: "resource://gre/modules/Downloads.sys.mjs",
     FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
+    WebNavigation: "resource://gre/modules/WebNavigation.sys.mjs",
+    setTimeout: "resource://gre/modules/Timer.sys.mjs",
+    clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   });
 
   const state = {
@@ -23,7 +27,105 @@ const betakeDownloadsModule = (() => {
     list: null,
     entries: new Map(),
     watchers: new Set(),
+    loads: new Map(),
+    started: new Map(),
+    changed: new Set(),
   };
+
+  const loadsOf = browserId => {
+    let loads = state.loads.get(browserId);
+    if (!loads) {
+      loads = new Map();
+      state.loads.set(browserId, loads);
+    }
+    return loads;
+  };
+
+  const loadsChanged = () => {
+    for (const notify of state.changed) {
+      notify();
+    }
+  };
+
+  const loadBegan = ({ browser, frameId, url }) => {
+    if (browser?.browserId) {
+      loadsOf(browser.browserId).set(frameId, {
+        at: ChromeUtils.now(),
+        retargeted: false,
+        top: frameId === 0,
+        url,
+      });
+      loadsChanged();
+    }
+  };
+
+  const loadEnded = ({ browser, frameId }) => {
+    if (state.loads.get(browser?.browserId)?.delete(frameId)) {
+      loadsChanged();
+    }
+  };
+
+  const loadFailed = details => {
+    const load = state.loads.get(details.browser?.browserId)?.get(details.frameId);
+    if (!load) {
+      return;
+    }
+    if (Number(String(details.error).replace(/^\D+/, "")) === RETARGETED_STATUS) {
+      load.retargeted = true;
+    } else {
+      loadEnded(details);
+    }
+  };
+
+  const downloadBegan = browserId => {
+    state.started.set(browserId, ChromeUtils.now());
+    const loads = state.loads.get(browserId);
+    for (const [frameId, load] of loads ?? []) {
+      if (load.retargeted) {
+        loads.delete(frameId);
+      }
+    }
+    loadsChanged();
+  };
+
+  const navigationListeners = [
+    ["onBeforeNavigate", loadBegan],
+    ["onCommitted", loadEnded],
+    ["onErrorOccurred", loadFailed],
+  ];
+
+  const watchNavigations = () => {
+    for (const [name, listener] of navigationListeners) {
+      modules.WebNavigation[name].addListener(listener);
+    }
+    return () => {
+      for (const [name, listener] of navigationListeners) {
+        modules.WebNavigation[name].removeListener(listener);
+      }
+    };
+  };
+
+  const awaitDownload = (browserId, since, waitMs) =>
+    new Promise(resolve => {
+      const pending = () =>
+        [...(state.loads.get(browserId)?.values() ?? [])].filter(load => load.at >= since);
+      const check = () => {
+        if ((state.started.get(browserId) ?? -Infinity) >= since) {
+          finish(true);
+        } else if (!pending().length) {
+          finish(false);
+        }
+      };
+      const finish = started => {
+        modules.clearTimeout(timer);
+        state.changed.delete(check);
+        const top = started ? undefined : pending().find(load => load.top && !load.retargeted);
+        resolve({ started, loading: top?.url ?? null });
+      };
+      const timer = modules.setTimeout(() => finish(false), waitMs);
+      state.changed.add(check);
+      check();
+    });
 
   const tabOf = browsingContextId => {
     if (!state.tabs || !state.emit) {
@@ -115,6 +217,7 @@ const betakeDownloadsModule = (() => {
       filename: String(defaultName || launcher.suggestedFileName || ""),
       declared: String(launcher.MIMEInfo.type || ""),
     });
+    downloadBegan(owner.browserId);
     for (const watcher of state.watchers) {
       watcher(owner.browserId);
     }
@@ -192,6 +295,22 @@ const betakeDownloadsModule = (() => {
         state.maxBytes = maxBytes;
         return {};
       },
+      async download_await({ tab, sinceMs, waitMs }) {
+        if (
+          !Number.isSafeInteger(sinceMs) ||
+          sinceMs < 0 ||
+          !Number.isSafeInteger(waitMs) ||
+          waitMs < 0
+        ) {
+          throw new DriverError("invalid_download_wait");
+        }
+        const { tab: nativeTab } = tabs.get(tab);
+        const browserId = nativeTab.linkedBrowser.browsingContext?.browserId;
+        if (!browserId) {
+          return { started: false, loading: null };
+        }
+        return awaitDownload(browserId, ChromeUtils.now() - sinceMs, waitMs);
+      },
       async download_discard({ download }) {
         const entry = state.entries.get(String(download));
         if (!entry || entry.discarded) {
@@ -222,6 +341,7 @@ const betakeDownloadsModule = (() => {
         this.restoreSaver = replaceSaver();
         this.restoreLaunches = refuseLaunches();
         this.unwatchList = watchList();
+        this.unwatchNavigations = watchNavigations();
       }
 
       onShutdown(isAppShutdown) {
@@ -231,6 +351,9 @@ const betakeDownloadsModule = (() => {
         this.restoreSaver?.();
         this.restoreLaunches?.();
         this.unwatchList?.then(unwatch => unwatch());
+        this.unwatchNavigations?.();
+        state.loads.clear();
+        state.started.clear();
       }
 
       getAPI() {

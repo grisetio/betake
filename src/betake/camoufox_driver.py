@@ -64,6 +64,8 @@ from .driver import (
     Crop,
     DiagnosticStage,
     DocumentChangedHandler,
+    DownloadStartedHandler,
+    DownloadWait,
     DriverBox,
     DriverChildFrame,
     DriverClickable,
@@ -4063,6 +4065,7 @@ class CamoufoxDriver:
         self._activity = PageActivityTracker()
         self._dialogs = HeldDialogs()
         self._downloads = PageDownloads()
+        self._download_started_handler: DownloadStartedHandler | None = None
         self._bodies = ResponseBodies()
         self._media = MediaResponses()
 
@@ -4080,6 +4083,9 @@ class CamoufoxDriver:
     def set_page_closed_handler(self, handler: PageClosedHandler) -> None:
 
         self._page_closed_handler = handler
+
+    def set_download_started_handler(self, handler: DownloadStartedHandler) -> None:
+        self._download_started_handler = handler
 
     async def start(self) -> None:
 
@@ -4237,6 +4243,11 @@ class CamoufoxDriver:
         self, tab_id: str, *, timeout_ms: int
     ) -> tuple[DownloadedFile, ...]:
         return await self._downloads.take(tab_id, timeout_ms / 1000)
+
+    async def await_download(
+        self, tab_id: str, *, since_ms: int, timeout_ms: int
+    ) -> DownloadWait:
+        return DownloadWait(await self._downloads.wait_started(tab_id, 0.0))
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         page = self._page(tab_id)
@@ -6424,6 +6435,8 @@ class CamoufoxDriver:
         if watch is not None:
             watch.download_started(download.url)
         self._downloads.started(tab_id, page, download)
+        if self._download_started_handler is not None:
+            self._download_started_handler(tab_id)
 
     def _on_file_chooser(self, page: CamoufoxPage) -> None:
         tab_id = self._tab_ids.get(page)

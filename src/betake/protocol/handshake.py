@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -7,6 +8,8 @@ from typing import cast
 
 from .errors import INVALID_HANDSHAKE, NOT_AN_OBJECT, ProtocolViolation
 from .session_value import validate_session
+
+_SKILL_HASH = re.compile(r"[0-9a-f]{16}")
 
 
 class ConnectionRole(Enum):
@@ -53,6 +56,8 @@ class Handshake:
     session: str | None = None
     client: str | None = None
     package_version: str | None = None
+    skill_hash: str | None = None
+    stderr_discarded: bool | None = None
 
     @classmethod
     def parse(cls, message: object) -> Handshake:
@@ -105,6 +110,19 @@ class Handshake:
                 INVALID_HANDSHAKE, "package_version must be a string"
             )
 
+        skill_hash = fields.get("skill_hash")
+        if skill_hash is not None and (
+            not isinstance(skill_hash, str) or _SKILL_HASH.fullmatch(skill_hash) is None
+        ):
+            raise ProtocolViolation(
+                INVALID_HANDSHAKE, "skill_hash must be 16 lowercase hex digits"
+            )
+        stderr_discarded = fields.get("stderr_discarded")
+        if stderr_discarded is not None and type(stderr_discarded) is not bool:
+            raise ProtocolViolation(
+                INVALID_HANDSHAKE, "stderr_discarded must be a boolean"
+            )
+
         return cls(
             major=major,
             minors=frozenset(minors_value),
@@ -112,6 +130,8 @@ class Handshake:
             session=session,
             client=client,
             package_version=package_version,
+            skill_hash=skill_hash,
+            stderr_discarded=stderr_discarded,
         )
 
 

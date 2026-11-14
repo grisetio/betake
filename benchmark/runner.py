@@ -5,8 +5,10 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,15 +17,22 @@ from benchmark.broker import IsolatedBroker
 from benchmark.checks import Evidence, judge_all
 from benchmark.claude_stream import parse_claude_events
 from benchmark.fixtures import Submission
+from benchmark.friction import measure_friction
+from benchmark.person import Attendant
 from benchmark.pi_stream import PiRun, parse_events
 from benchmark.pick_fixtures import LAYOUT_SEED, PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
+from benchmark.switch.broker_main import broker_command
 from benchmark.switch.trace import read_rows, summarize
 from benchmark.tasks import Task
+from benchmark.timeline import timeline
 from betake.installation import BrokerEngine
 from betake.machine_identity import MachineIdentity
 
 DEFAULT_TIMEOUT_SECONDS = 900
+NOTICE_PREFIX = "lwb-notice-"
+HANDOFF_NOTICE = "handoff.json"
+VIEWER_NOTICE = "viewer.json"
 
 
 class MissingUsageError(RuntimeError):
@@ -139,6 +148,7 @@ def run_pi(
     cwd: Path,
     timeout: float,
     parse: Callable[[Iterable[str]], PiRun] = parse_events,
+    transcript: Path | None = None,
 ) -> tuple[PiRun, float, int | None, bool]:
     started = time.monotonic()
     process = subprocess.Popen(
@@ -162,19 +172,39 @@ def run_pi(
             pass
         stdout, _ = process.communicate()
     elapsed = time.monotonic() - started
+    if transcript is not None:
+        transcript.write_text(stdout, encoding="utf-8")
     return parse(stdout.splitlines()), elapsed, process.returncode, timed_out
 
 
-def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, object]:
+def run_task(
+    task: Task,
+    config: RunConfig,
+    server: FixtureServer,
+    transcript: Path | None = None,
+) -> dict[str, object]:
     server.site.reset()
-    with IsolatedBroker(
-        browser_dir=config.browser_dir,
-        addon_path=config.addon_path,
-        executable_dir=config.executable_dir,
-        engine=config.engine,
-        machine_identity=config.machine_identity,
-        phishing_list=config.phishing_list,
-    ) as broker:
+    with (
+        tempfile.TemporaryDirectory(prefix=NOTICE_PREFIX) as notices,
+        IsolatedBroker(
+            browser_dir=config.browser_dir,
+            addon_path=config.addon_path,
+            executable_dir=config.executable_dir,
+            engine=config.engine,
+            machine_identity=config.machine_identity,
+            phishing_list=config.phishing_list,
+            broker_command=broker_command(
+                Path(notices) / HANDOFF_NOTICE,
+                viewer_file=Path(notices) / VIEWER_NOTICE,
+            ),
+        ) as broker,
+        nullcontext()
+        if task.person is None
+        else Attendant(
+            task.person, server.site, Path(notices) / VIEWER_NOTICE
+        ) as attendant,
+    ):
+        started = time.time()
         prompt = task.render_prompt(server.base_url)
         for name, content in task.files:
             (broker.work_dir / name).write_bytes(content)
@@ -187,6 +217,7 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
                 broker.work_dir,
                 config.timeout_seconds,
                 parse_claude_events,
+                transcript,
             )
         else:
             run, elapsed, exit_code, timed_out = run_pi(
@@ -196,14 +227,22 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
                 environment,
                 broker.work_dir,
                 config.timeout_seconds,
+                transcript=transcript,
             )
-        trace = summarize(read_rows(Path(broker.variables["BETAKE_DATA_DIR"])))
+        rows = read_rows(Path(broker.variables["BETAKE_DATA_DIR"]))
+        trace = summarize(rows)
     if run.model_calls and not run.saw_usage:
         raise MissingUsageError(f"Pi reported no token usage for {task.id}")
     submissions, requests = server.site.snapshot()
     passed, failures = judge_all(
         task.checks,
-        Evidence(run.final_answer, submissions, requests, server.site.visit_log()),
+        Evidence(
+            run.final_answer,
+            submissions,
+            requests,
+            server.site.visit_log(),
+            server.site.served_log(),
+        ),
     )
     if timed_out:
         passed, failures = False, [*failures, "timed out"]
@@ -219,6 +258,10 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         "wrong_picks": counted_wrong_picks(task, submissions),
         "pi": run.to_json(),
         "trace": trace.to_json(),
+        "friction": measure_friction(run.calls).to_json(),
+        "person": None if attendant is None else attendant.record(),
+        "transcript": None if transcript is None else str(transcript),
+        "timeline": timeline(rows, server.site.visit_log(), started),
     }
 
 
@@ -244,11 +287,13 @@ def run_suite(
     }
     config.results_dir.mkdir(parents=True, exist_ok=True)
     slug = f"{config.agent}-" + config.model.replace("/", "_").replace(":", "_")
-    path = config.results_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}-{slug}.json"
+    stem = f"{started.strftime('%Y%m%dT%H%M%SZ')}-{slug}"
+    path = config.results_dir / f"{stem}.json"
     results: list[dict[str, object]] = []
     document["results"] = results
     for task in config.tasks:
         progress(f"running {task.id}")
-        results.append(run_task(task, config, server))
+        transcript = config.results_dir / f"{stem}-{task.id}.jsonl"
+        results.append(run_task(task, config, server, transcript))
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return document, path

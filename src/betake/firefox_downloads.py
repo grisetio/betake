@@ -16,13 +16,18 @@ from .downloads import (
     download_type,
     read_bounded,
 )
+from .driver import DownloadWait
 from .page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB
+
+if TYPE_CHECKING:
+    from .driver import DownloadStartedHandler
 
 DOWNLOAD_EXPERIMENT_FILES: Final = ("downloads_schema.json", "downloads_parent.js")
 DOWNLOAD_STARTED_EVENT: Final = "download_started"
 DOWNLOAD_FINISHED_EVENT: Final = "download_finished"
 DOWNLOAD_FOLDER: Final = "betake-downloads"
 DOWNLOAD_LIMIT_COMMAND: Final = "download_limit"
+DOWNLOAD_AWAIT_COMMAND: Final = "download_await"
 REPORTED_FAILURES: Final = {
     DownloadFailure.TOO_LARGE.value: DownloadFailure.TOO_LARGE,
 }
@@ -46,9 +51,35 @@ class FirefoxDownloads:
         @property
         def _profile_dir(self) -> Path: ...
 
+        def _handle(self, tab_id: str) -> str: ...
+
     _downloads: dict[str, dict[str, _Pending]]
     _awaited: dict[str, _Pending]
     _discards: set[asyncio.Task[None]]
+    _download_started_handler: DownloadStartedHandler | None
+
+    def set_download_started_handler(self, handler: DownloadStartedHandler) -> None:
+        self._download_started_handler = handler
+
+    async def await_download(
+        self, tab_id: str, *, since_ms: int, timeout_ms: int
+    ) -> DownloadWait:
+        if self._downloads.get(tab_id):
+            return DownloadWait(started=True)
+        waited = await self._call(
+            DOWNLOAD_AWAIT_COMMAND,
+            {
+                "tab": self._handle(tab_id),
+                "sinceMs": max(0, since_ms),
+                "waitMs": max(0, timeout_ms),
+            },
+        )
+        if self._downloads.get(tab_id):
+            return DownloadWait(started=True)
+        loading = waited.get("loading") if isinstance(waited, Mapping) else None
+        return DownloadWait(
+            started=False, loading=loading if isinstance(loading, str) else None
+        )
 
     async def take_downloads(
         self, tab_id: str, *, timeout_ms: int
@@ -81,6 +112,8 @@ class FirefoxDownloads:
         pending[handle] = self._awaited[handle] = _Pending(
             handle, filename, declared, finished
         )
+        if self._download_started_handler is not None:
+            self._download_started_handler(tab_id)
 
     def _on_download_finished(self, message: Mapping[str, object]) -> None:
         handle = message.get("download")
@@ -93,6 +126,8 @@ class FirefoxDownloads:
         mime_type = download_type(pending.declared, name)
         self._awaited.pop(pending.handle, None)
         try:
+            if pending.finished.cancelled():
+                return DownloadedFile(name, mime_type, failure=DownloadFailure.FAILED)
             if not pending.finished.done():
                 pending.finished.cancel()
                 return DownloadedFile(
@@ -112,7 +147,7 @@ class FirefoxDownloads:
                     name, mime_type, failure=DownloadFailure.TOO_LARGE
                 )
             return DownloadedFile(name, mime_type, content)
-        except OSError:
+        except (OSError, ValueError):
             return DownloadedFile(name, mime_type, failure=DownloadFailure.FAILED)
         finally:
             with contextlib.suppress(Exception):
@@ -128,6 +163,8 @@ class FirefoxDownloads:
         return await asyncio.to_thread(read_bounded, path, DOWNLOAD_MAX_BYTES)
 
     def _forget_downloads(self, tab_id: str) -> None:
+        if self._download_started_handler is not None:
+            return
         for handle, pending in self._downloads.pop(tab_id, {}).items():
             self._awaited.pop(handle, None)
             pending.finished.cancel()

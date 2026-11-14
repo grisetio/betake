@@ -1,0 +1,24 @@
+{
+  "site": "mail.example",
+  "steps": [
+    {"at": 0, "operation": "page.read", "outcome": "succeeded", "mints": 10},
+    {"at": 6, "operation": "tab.handoff", "outcome": "succeeded"},
+    {"at": 70, "operation": "page.open", "outcome": "failed", "error_code": "browser_state_changed"},
+    {"at": 75, "operation": "page.read", "outcome": "succeeded", "mints": 12},
+    {"at": 81, "operation": "page.fill", "outcome": "failed", "error_code": "browser_state_changed", "ref": "@e13"},
+    {"at": 86, "operation": "page.find_label", "outcome": "succeeded", "mints": 2},
+    {"at": 90, "operation": "page.type", "outcome": "failed", "error_code": "browser_state_changed", "ref": "@e23"},
+    {"at": 95, "operation": "page.look", "outcome": "succeeded", "mints": 5},
+    {"at": 101, "operation": "page.press", "outcome": "failed", "error_code": "browser_state_changed"},
+    {"at": 106, "operation": "page.click", "outcome": "failed", "error_code": "browser_state_changed", "ref": "@e26"},
+    {"at": 112, "operation": "page.read", "outcome": "succeeded", "mints": 12},
+    {"at": 118, "operation": "page.fill", "outcome": "failed", "error_code": "browser_state_changed", "ref": "@e31"},
+    {"at": 126, "operation": "page.snapshot", "outcome": "succeeded", "mints": 20},
+    {"at": 133, "operation": "page.fill", "outcome": "succeeded", "ref": "@e43"},
+    {"at": 140, "operation": "page.click", "outcome": "succeeded", "ref": "@e45", "result_keys": ["changed"]},
+    {"at": 160, "operation": "page.click", "outcome": "succeeded", "ref": "@e50", "result_keys": ["no_effect"]},
+    {"at": 168, "operation": "page.click", "outcome": "succeeded", "ref": "@e50", "result_keys": ["no_effect"]},
+    {"at": 176, "operation": "page.click", "outcome": "succeeded", "ref": "@e51", "result_keys": ["changed"]},
+    {"at": 191, "operation": "page.get_url", "outcome": "succeeded", "late_downloads": [{"tab_id": "tab-1", "after": "click"}]}
+  ]
+}

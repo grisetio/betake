@@ -12,8 +12,9 @@ from typing import Final, TextIO, cast
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
+from .download_claims import LATE_DOWNLOADS_KEY
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
-from .driver import RELEASE_WATCH_SECONDS, ScrollStop
+from .driver import LOADING_KEY, RELEASE_WATCH_SECONDS, ScrollStop
 from .reference import (
     dismissed_notice,
     format_recovery,
@@ -337,9 +338,28 @@ def _help_prefix(tokens: Sequence[str]) -> tuple[str, ...]:
     return tuple(tokens)
 
 
+def stderr_discarded(descriptor: int = 2) -> bool | None:
+    try:
+        stderr = os.fstat(descriptor)
+        null = os.stat(os.devnull)
+    except OSError:
+        return None
+    return (stderr.st_dev, stderr.st_ino) == (null.st_dev, null.st_ino)
+
+
+def usage_context() -> dict[str, object]:
+    from .skill import skill_hash
+
+    discarded = stderr_discarded()
+    return {
+        "skill_hash": skill_hash(),
+        **({} if discarded is None else {"stderr_discarded": discarded}),
+    }
+
+
 def _default_dispatch(command: ParsedCommand) -> ClientResult:
     try:
-        return dispatch_client(command)
+        return dispatch_client(command, usage_context())
     except ClientOperationError as error:
         raise OperationError(
             error.code,
@@ -400,6 +420,16 @@ def _render_truncation(result: Mapping[str, object], err: TextIO) -> None:
     if recovery:
         err.write("Try:\n")
         err.writelines(f"  {invocation}\n" for invocation in recovery)
+
+
+def _render_next_steps(result: Mapping[str, object], out: TextIO) -> None:
+    recovery = result.get("recovery")
+    if not isinstance(recovery, list) or not all(
+        isinstance(item, str) and item for item in recovery
+    ):
+        raise RuntimeError("broker returned invalid next steps")
+    out.write("Next:\n")
+    out.writelines(f"  {invocation}\n" for invocation in recovery)
 
 
 def _render_log_continuation(result: Mapping[str, object], err: TextIO) -> None:
@@ -485,6 +515,133 @@ def _render_detection_report(result: Mapping[str, object], out: TextIO) -> None:
         f"pacing\t{waited['site']}\t{waited['waits']}\t{waited['wait_ms']}\n"
         for waited in pacing
     )
+
+
+def _command_name(operation: object) -> str:
+    command = command_for_operation(operation) if isinstance(operation, str) else None
+    return "-" if command is None else " ".join(command.path)
+
+
+def _counted(bucket: object, noun: str) -> str:
+    return f"{bucket} {noun}" if bucket == "1" else f"{bucket} {noun}s"
+
+
+def _outcome_phrase(outcome: object, error_code: object) -> str:
+    if outcome == "succeeded":
+        return "succeeded"
+    return f"{outcome} {error_code}" if error_code else str(outcome)
+
+
+_HINT_PHRASES: Final[Mapping[object, str]] = {
+    "yes": "followed the hint",
+    "no": "did not follow the hint",
+    "n/a": "no hint shown",
+    "unknown": "hint unknown",
+}
+_STDERR_PHRASES: Final[Mapping[object, str]] = {
+    "yes": "stderr discarded",
+    "no": "stderr kept",
+    "unknown": "stderr unknown",
+}
+_USAGE_SECTIONS: Final[
+    Mapping[str, tuple[str, Callable[[Mapping[str, object]], str]]]
+] = {
+    "loops": (
+        "retry loops",
+        lambda row: (
+            f"{row['kind']} commands failed {row['error_code'] or 'without a code'} "
+            f"3+ times in a row"
+        ),
+    ),
+    "after_error": (
+        "after an error, the next command on the tab",
+        lambda row: (
+            f"{_command_name(row['operation'])} failed {row['error_code'] or '-'}, "
+            f"then {_command_name(row['next_operation'])} "
+            f"{_outcome_phrase(row['next_outcome'], row['next_error_code'])}, "
+            f"{_HINT_PHRASES.get(row['hint_followed'], '-')}"
+        ),
+    ),
+    "recovery": (
+        "tries until a command of the same kind succeeded",
+        lambda row: (
+            f"{row['kind']} after {row['error_code'] or '-'}: {row['tries']} tries, "
+            f"then {_command_name(row['recovered_by'])} succeeded after "
+            f"{_command_name(row['preceded_by'])}"
+        ),
+    ),
+    "flags": (
+        "result flags",
+        lambda row: (
+            f"{_command_name(row['operation']) if row['operation'] else 'no action'}: "
+            f"{str(row['flag']).replace('_', ' ')}"
+        ),
+    ),
+    "handoff": (
+        "first successful action after a handoff",
+        lambda row: (
+            f"{_command_name(row['first_action'])} after {row['gap']}, "
+            f"{_counted(row['refused'], 'action')} refused before it"
+        ),
+    ),
+    "refs": (
+        "refs used, by the command that minted them",
+        lambda row: (
+            f"{_command_name(row['operation'])} with a ref from "
+            f"{_command_name(row['ref_origin'])} "
+            f"{_counted(row['ref_age'], 'command')} back: "
+            f"{_outcome_phrase(row['outcome'], row['error_code'])}"
+        ),
+    ),
+    "sites": (
+        "failures by site (local only)",
+        lambda row: (
+            f"{row['site']}: {_command_name(row['operation'])} "
+            f"{_outcome_phrase(row['outcome'], row['error_code'])}"
+        ),
+    ),
+    "gaps": (
+        "time since the previous command",
+        lambda row: (
+            f"{row['gap']}, {_STDERR_PHRASES.get(row['stderr_discarded'], '-')}"
+        ),
+    ),
+    "skills": (
+        "commands by betake version and skill",
+        lambda row: f"betake {row['betake_version']}, skill {row['skill_hash']}",
+    ),
+}
+
+
+def _render_usage_report(result: Mapping[str, object], out: TextIO) -> None:
+    sections = result.get("sections")
+    days = result.get("days")
+    if not isinstance(sections, list) or not isinstance(days, int):
+        raise RuntimeError("broker returned an invalid usage report result")  # noqa: TRY004
+    shown = False
+    for section in sections:
+        rows = section.get("rows") if isinstance(section, Mapping) else None
+        if not isinstance(section, Mapping) or not isinstance(rows, list):
+            raise RuntimeError("broker returned an invalid usage report result")  # noqa: TRY004
+        name = section.get("name")
+        known = _USAGE_SECTIONS.get(name) if isinstance(name, str) else None
+        if known is None or not rows:
+            continue
+        title, describe = known
+        out.write(f"{title}\n")
+        for row in rows:
+            if not isinstance(row, Mapping) or not isinstance(row.get("count"), int):
+                raise RuntimeError("broker returned an invalid usage report result")  # noqa: TRY004
+            try:
+                line = describe(row)
+            except KeyError as error:
+                raise RuntimeError(
+                    "broker returned an invalid usage report result"
+                ) from error
+            out.write(f"  {line}: {row['count']}\n")
+        shown = True
+    if not shown:
+        out.write(f"no commands recorded in the last {days} days\n")
 
 
 def _quoted(value: object) -> str:
@@ -1051,22 +1208,36 @@ _DOWNLOAD_FAILURES = MappingProxyType(
 )
 
 
-def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
-    for download in _mappings(result, "downloads"):
-        name, kind = download.get("name"), download.get("type")
-        if not isinstance(name, str) or not isinstance(kind, str):
-            raise RuntimeError("broker returned an invalid download result")  # noqa: TRY004
-        error = download.get("error")
-        if error is not None:
-            if error not in _DOWNLOAD_FAILURES:
-                raise RuntimeError("broker returned an invalid download result")
-            reason = _DOWNLOAD_FAILURES[DownloadFailure(error)]
-            out.write(f"download failed:{_quoted(name)} {kind}: {reason}\n")
-            continue
-        path, size = download.get("path"), download.get("size")
-        if not isinstance(path, str) or type(size) is not int:
+def _download_line(download: Mapping[str, object], kept: str, failed: str) -> str:
+    name, kind = download.get("name"), download.get("type")
+    if not isinstance(name, str) or not isinstance(kind, str):
+        raise RuntimeError("broker returned an invalid download result")  # noqa: TRY004
+    error = download.get("error")
+    if error is not None:
+        if error not in _DOWNLOAD_FAILURES:
             raise RuntimeError("broker returned an invalid download result")
-        out.write(f"downloaded: {path}{_quoted(name)} {kind} {size} bytes\n")
+        reason = _DOWNLOAD_FAILURES[DownloadFailure(error)]
+        return f"{failed}:{_quoted(name)} {kind}: {reason}\n"
+    path, size = download.get("path"), download.get("size")
+    if not isinstance(path, str) or type(size) is not int:
+        raise RuntimeError("broker returned an invalid download result")
+    return f"{kept}: {path}{_quoted(name)} {kind} {size} bytes\n"
+
+
+def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
+    out.writelines(
+        _download_line(download, "downloaded", "download failed")
+        for download in _mappings(result, "downloads")
+    )
+
+
+def _render_late_downloads(result: Mapping[str, object], stream: TextIO) -> None:
+    for download in _mappings(result, LATE_DOWNLOADS_KEY):
+        tab_id, after = download.get("tab_id"), download.get("after", "command")
+        if not isinstance(tab_id, str) or not isinstance(after, str):
+            raise RuntimeError("broker returned an invalid late download result")  # noqa: TRY004
+        arrival = f"late download on {tab_id}, started after an earlier {after}"
+        stream.write(_download_line(download, arrival, f"{arrival}, failed"))
 
 
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
@@ -1097,6 +1268,12 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         if not isinstance(url, str) or not isinstance(title, str):
             raise RuntimeError("broker returned an invalid action result")
         out.write(f"navigated: {url}{_quoted(title or None)}\n")
+    loading = result.get(LOADING_KEY)
+    if loading is not None:
+        url = loading.get("url") if isinstance(loading, Mapping) else None
+        if not isinstance(url, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"loading: {url} (the page has not answered yet)\n")
     for dialog in _mappings(result, "dialogs"):
         kind, message = dialog.get("kind"), dialog.get("message")
         if not isinstance(kind, str) or not isinstance(message, str):
@@ -1332,6 +1509,8 @@ def _render_success(
         out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
     err.writelines(_warning_message(warning) for warning in response.warnings)
+    late_downloads_shown = parsed.command.plain_result is PlainResult.LATE_DOWNLOADS
+    _render_late_downloads(response.result, out if late_downloads_shown else err)
     _render_truncation(response.result, err)
     if parsed.debug and response.debug is not None:
         _render_debug(response.debug, err)
@@ -1355,6 +1534,8 @@ def _render_success(
             out.write(f"{field}: {value}\n")
         _render_downloads(response.result, out)
         return
+    if late_downloads_shown:
+        return
     if parsed.command.plain_result is PlainResult.HANDOFF:
         fields = ("outcome", "tab_id", "url", "title")
         values = [response.result.get(field) for field in fields]
@@ -1365,6 +1546,7 @@ def _render_success(
         fallback = response.result.get("view_fallback")
         if isinstance(fallback, str):
             out.write(f"view_fallback: {fallback}\n")
+        _render_next_steps(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)
@@ -1506,6 +1688,9 @@ def _render_success(
             unloaded = "" if loaded else "\t(not loaded)"
             privacy = "\t(private)" if private else ""
             out.write(f"{marker}{tab_id}\t{url}{suffix}{privacy}{unloaded}\n")
+        return
+    if parsed.command.plain_result is PlainResult.USAGE_REPORT:
+        _render_usage_report(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.DETECTION_REPORT:
         _render_detection_report(response.result, out)

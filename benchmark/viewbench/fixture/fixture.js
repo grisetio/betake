@@ -18,6 +18,7 @@ let eventSeq = 0;
 let lastTarget = 0;
 let frame = 0;
 let animate = true;
+let delegated = false;
 let drawn = null;
 
 function epochNow() {
@@ -135,6 +136,28 @@ field.addEventListener("input", (event) => {
   record("input", event, { length: field.value.length, seq: eventSeq, ev: eventValue() });
 });
 
+const DELEGATED_EVENTS = [
+  "wheel", "touchstart", "touchmove", "touchend", "touchcancel",
+  "pointerdown", "pointermove", "pointerup", "pointercancel", "pointerover", "pointerout",
+  "mousedown", "mousemove", "mouseup", "mouseover", "mouseout",
+];
+const PASSIVE_EVENTS = new Set(["wheel", "touchstart", "touchmove"]);
+const delegateRoot = document.getElementById("prose");
+
+function ignore() {}
+
+function delegate(on) {
+  for (const kind of DELEGATED_EVENTS) {
+    for (const capture of [true, false]) {
+      if (on) {
+        delegateRoot.addEventListener(kind, ignore, { capture, passive: PASSIVE_EVENTS.has(kind) });
+      } else {
+        delegateRoot.removeEventListener(kind, ignore, { capture });
+      }
+    }
+  }
+}
+
 function measureClock() {
   const perfSteps = new Set();
   const dateSteps = new Set();
@@ -207,6 +230,11 @@ async function flush() {
     if (animate !== state.animate) {
       animate = state.animate;
       log.push({ k: "animate", t: epochNow(), animate });
+    }
+    if (delegated !== state.delegated) {
+      delegated = state.delegated;
+      delegate(delegated);
+      log.push({ k: "delegated", t: epochNow(), delegated });
     }
   } catch {
     log.unshift(...batch);

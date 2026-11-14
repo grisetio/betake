@@ -7,6 +7,7 @@ import random
 import subprocess
 import tempfile
 import unittest
+import urllib.request
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from io import StringIO
@@ -26,6 +27,7 @@ from benchmark.viewbench import (
     stack,
     strips,
 )
+from benchmark.viewbench.fixture_server import FixtureServer, PageLog
 from benchmark.viewbench.metrics import (
     Frame,
     decode_levels,
@@ -350,12 +352,44 @@ class PanTests(unittest.TestCase):
         self.assertEqual(2, moved["tracking_lag_ms"]["n"])
         self.assertEqual(1.0, moved["scroll_ratio"]["p50"])
 
+    def test_delegated_drags_are_summarised_as_their_own_group(self) -> None:
+        gestures = [
+            Gesture("drag", 10_000.0, 60.0, 8.0, 0),
+            Gesture("moved", 20_000.0, 70.0, 10.0, 300, 120.0),
+            Gesture("delegated", 30_000.0, 600.0, 550.0, 600, 80.0),
+            Gesture("delegated", 40_000.0, 800.0, 750.0, 900, 100.0),
+        ]
+        pans = analysis.pans(
+            pan_timeline(gestures), [gesture.mark() for gesture in gestures], 1.0
+        )
+        self.assertEqual(set(pans["moved"]), set(pans["delegated"]))
+        self.assertEqual(1, pans["moved"]["pan_start_ms"]["n"])
+        delegated = pans["delegated"]
+        self.assertEqual(2, delegated["pan_start_ms"]["n"])
+        self.assertEqual(
+            [590.0, 790.0],
+            [r["pan_start_ms"] for r in pans["records"] if r["kind"] == "delegated"],
+        )
+        self.assertEqual(
+            [550.0, 750.0],
+            [
+                r["touchmove_to_page_wheel_ms"]
+                for r in pans["records"]
+                if r["kind"] == "delegated"
+            ],
+        )
+        self.assertEqual(2, delegated["shift_px"]["n"])
+        self.assertEqual(2, delegated["tracking_lag_ms"]["n"])
+        self.assertEqual(1.0, delegated["scroll_ratio"]["p50"])
+        self.assertEqual(1, pans["drags"]["pan_start_ms"]["n"])
+
     def test_a_run_without_moved_drags_reports_no_moved_group(self) -> None:
         gestures = [Gesture("drag", 10_000.0, 60.0, 8.0, 0)]
         pans = analysis.pans(
             pan_timeline(gestures), [gesture.mark() for gesture in gestures], 1.0
         )
         self.assertNotIn("moved", pans)
+        self.assertNotIn("delegated", pans)
 
     def test_each_moved_drag_starts_away_from_the_last_gesture_on_the_surface(
         self,
@@ -381,6 +415,116 @@ class PanTests(unittest.TestCase):
             self.assertTrue(box[0] < x < box[0] + box[2])
             self.assertTrue(box[1] < y - scenarios.DRAG_PX)
             self.assertTrue(y < box[1] + box[3])
+
+
+class DelegatingFixture:
+    def __init__(self, confirms: bool = True) -> None:
+        self.log = PageLog()
+        self.confirms = confirms
+        self.switches: list[bool] = []
+        self._delegated = False
+
+    @property
+    def delegated(self) -> bool:
+        return self._delegated
+
+    @delegated.setter
+    def delegated(self, on: bool) -> None:
+        self._delegated = on
+        self.switches.append(on)
+        if self.confirms:
+            self.log.extend([{"k": "delegated", "t": 0.0, "delegated": on}])
+
+
+class DraggingViewer:
+    def __init__(self, fixture: DelegatingFixture) -> None:
+        self.fixture = fixture
+        self.drags: list[tuple[tuple[float, float], bool]] = []
+
+    def drain(self) -> None:
+        pass
+
+    def drag(self, path: list[tuple[float, float]], hz: float, hold: float) -> None:
+        self.drags.append((path[0], self.fixture.delegated))
+
+
+SURFACE = (0.0, 40.0, 475.0, 560.0)
+
+
+def pan_session(fixture: DelegatingFixture) -> tuple[Any, DraggingViewer]:
+    viewer = DraggingViewer(fixture)
+    session = mock.Mock(
+        stack=mock.Mock(fixture=fixture),
+        viewer=viewer,
+        log=fixture.log,
+        pace=scenarios.Pace(0.2, 0.0),
+        notes=[],
+    )
+    return session, viewer
+
+
+class DelegatedPanTests(unittest.TestCase):
+    def setUp(self) -> None:
+        for name, value in (
+            ("_surface_box", lambda session: SURFACE),
+            ("wait_quiet", lambda *args: True),
+        ):
+            patcher = mock.patch.object(scenarios, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_drags_under_delegated_listeners_follow_the_others_from_the_moved_starts(
+        self,
+    ) -> None:
+        fixture = DelegatingFixture()
+        session, viewer = pan_session(fixture)
+        scenarios.pans(session)
+        origin = (SURFACE[0] + SURFACE[2] * 0.5, SURFACE[1] + SURFACE[3] * 0.85)
+        starts = scenarios.moved_starts(origin, SURFACE)
+        earlier = scenarios.DRAGS + scenarios.FLINGS + len(starts)
+        self.assertEqual(earlier + len(starts), len(viewer.drags))
+        self.assertEqual([False] * earlier, [on for _, on in viewer.drags[:earlier]])
+        self.assertEqual([(start, True) for start in starts], viewer.drags[earlier:])
+        self.assertEqual([True, False], fixture.switches)
+        self.assertFalse(fixture.delegated)
+        kinds = [call.args[0] for call in session.mark.call_args_list]
+        self.assertEqual(
+            ["drag"] * scenarios.DRAGS
+            + ["fling"] * scenarios.FLINGS
+            + ["moved"] * len(starts)
+            + ["delegated"] * len(starts),
+            [call.kwargs["kind"] for call in session.mark.call_args_list],
+        )
+        self.assertEqual({"pans"}, set(kinds))
+        first = session.mark.call_args_list[earlier].kwargs
+        self.assertEqual(round(math.dist(starts[-1], starts[0]), 1), first["shift_px"])
+        self.assertEqual([], session.notes)
+
+    def test_a_fixture_that_does_not_confirm_its_listeners_runs_no_delegated_drags(
+        self,
+    ) -> None:
+        fixture = DelegatingFixture(confirms=False)
+        session, viewer = pan_session(fixture)
+        scenarios.pans(session)
+        self.assertNotIn(
+            "delegated",
+            [call.kwargs["kind"] for call in session.mark.call_args_list],
+        )
+        self.assertFalse(any(on for _, on in viewer.drags))
+        self.assertFalse(fixture.delegated)
+        self.assertEqual(1, len(session.notes))
+
+    def test_the_fixture_server_tells_the_page_whether_to_delegate(self) -> None:
+        server = FixtureServer()
+        server.start()
+        self.addCleanup(server.stop)
+        for on in (False, True):
+            server.delegated = on
+            request = urllib.request.Request(
+                f"{server.url}log", data=b"[]", method="POST"
+            )
+            with urllib.request.urlopen(request, timeout=5) as reply:
+                self.assertIs(on, json.loads(reply.read())["delegated"])
 
 
 class PrecisionTests(unittest.TestCase):

@@ -47,6 +47,7 @@ class FixtureServer:
     def __init__(self) -> None:
         self.log = PageLog()
         self.animate = True
+        self.delegated = False
         log = self.log
         server = self
         files = resources.files("benchmark.viewbench") / "fixture"
@@ -80,7 +81,9 @@ class FixtureServer:
                     return
                 if isinstance(batch, list):
                     log.extend([entry for entry in batch if isinstance(entry, dict)])
-                body = json.dumps({"animate": server.animate}).encode()
+                body = json.dumps(
+                    {"animate": server.animate, "delegated": server.delegated}
+                ).encode()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))

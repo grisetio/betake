@@ -31,7 +31,8 @@ LAG_LIMIT_MS: Final = 4000.0
 SETTLE_STABLE_MS: Final = 500.0
 SEQ_MODULUS: Final = 4096
 PAN_SLOP_PX: Final = 10.0
-DRAG_KINDS: Final = frozenset({"drag", "moved"})
+SHIFTED_KINDS: Final = ("moved", "delegated")
+DRAG_KINDS: Final = frozenset({"drag", *SHIFTED_KINDS})
 TEXT_PX: Final = 16.0
 ARRIVAL_SLACK_MS: Final = 1.0
 RECEIVE_MATCH_MS: Final = 8.0
@@ -1040,7 +1041,6 @@ def pans(
     records = [pan_record(timeline, mark, page_per_viewer) for mark in marks]
     drags = [r for r in records if r["kind"] == "drag"]
     flings = [r for r in records if r["kind"] == "fling"]
-    moved = [r for r in records if r["kind"] == "moved"]
     keys = [
         "viewer_touchmove_hz",
         "pan_start_ms",
@@ -1065,11 +1065,14 @@ def pans(
     out["drags"]["message_delay_ms"] = summary(
         d for r in drags for d in r.get("message_delay_ms", [])
     )
-    if moved:
-        out["moved"] = {key: summary(r.get(key) for r in moved) for key in keys}
-        out["moved"]["shift_px"] = summary(r.get("shift_px") for r in moved)
-        out["moved"]["message_delay_ms"] = summary(
-            d for r in moved for d in r.get("message_delay_ms", [])
+    for kind in SHIFTED_KINDS:
+        chosen = [r for r in records if r["kind"] == kind]
+        if not chosen:
+            continue
+        out[kind] = {key: summary(r.get(key) for r in chosen) for key in keys}
+        out[kind]["shift_px"] = summary(r.get("shift_px") for r in chosen)
+        out[kind]["message_delay_ms"] = summary(
+            d for r in chosen for d in r.get("message_delay_ms", [])
         )
     out["flings"] = {
         key: summary(r.get(key) for r in flings)

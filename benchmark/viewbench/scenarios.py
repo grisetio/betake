@@ -443,14 +443,44 @@ def moved_starts(
     ]
 
 
+def delegating(session: Session, on: bool) -> bool:
+    session.stack.fixture.delegated = on
+    return wait_for(
+        lambda: (session.log.latest("delegated") or {}).get("delegated") is on,
+        session.pace.completion_seconds,
+        0.05,
+    )
+
+
 def pans(session: Session, drags: int = DRAGS, flings: int = FLINGS) -> None:
     origin = _surface_point(session, 0.5, 0.85)
+    starts = moved_starts(origin, _surface_box(session))
     gestures = [
         *(("drag", origin) for _ in range(drags)),
         *(("fling", origin) for _ in range(flings)),
-        *(("moved", point) for point in moved_starts(origin, _surface_box(session))),
+        *(("moved", point) for point in starts),
     ]
-    previous = origin
+    previous = _drags(session, gestures, origin)
+    if not delegating(session, True):
+        session.notes.append(
+            "the fixture did not confirm its delegated listeners; drags under them skipped"
+        )
+        delegating(session, False)
+        return
+    try:
+        _drags(session, [("delegated", point) for point in starts], previous)
+    finally:
+        if not delegating(session, False):
+            session.notes.append(
+                "the fixture did not confirm removing its delegated listeners"
+            )
+
+
+def _drags(
+    session: Session,
+    gestures: list[tuple[str, tuple[float, float]]],
+    previous: tuple[float, float],
+) -> tuple[float, float]:
     for kind, start_point in gestures:
         seconds = FLING_SECONDS if kind == "fling" else DRAG_SECONDS
         steps = max(2, round(seconds * GESTURE_HZ))
@@ -481,6 +511,7 @@ def pans(session: Session, drags: int = DRAGS, flings: int = FLINGS) -> None:
         )
         previous = start_point
         session.viewer.drain()
+    return previous
 
 
 def sharpness(session: Session, rounds: int = SHARPNESS_ROUNDS) -> None:

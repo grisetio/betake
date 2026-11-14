@@ -78,6 +78,7 @@ class Handoff(FirefoxHandoffOperations):
         self.source = source
         self.started = {} if started is None else started
         self.field: object = None
+        self.alike: object = False
         self.viewports: list[dict[str, object]] = []
         self.window: object = {}
 
@@ -105,6 +106,8 @@ class Handoff(FirefoxHandoffOperations):
             return self.started
         if method == "field_focused":
             return self.field
+        if method == "pan_alike":
+            return self.alike
         return {}
 
     def methods(self) -> list[str]:
@@ -786,6 +789,120 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
             settle = cast("float", pan["at"]) - cast("float", glide_end["at"])
             self.assertGreaterEqual(settle, low)
             self.assertLessEqual(settle, high)
+
+    async def pan(self, handoff: Handoff, point: DriverPoint, updates: int = 2) -> None:
+        await handoff.forward_input(
+            TAB, PanGesture(point, PanPhase.BEGIN, DriverPoint(0, 0))
+        )
+        for _ in range(updates):
+            await handoff.forward_input(
+                TAB, PanGesture(point, PanPhase.UPDATE, DriverPoint(-4, 120))
+            )
+        await handoff.forward_input(
+            TAB, PanGesture(point, PanPhase.END, DriverPoint(0, 0))
+        )
+
+    def asked(self, handoff: Handoff) -> list[dict[str, object]]:
+        return [params for method, params in handoff.calls if method == "pan_alike"]
+
+    async def test_a_pan_the_page_scrolls_alike_runs_at_the_pointer_without_moving_it(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        handoff.alike = True
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+        await self.pan(handoff, DriverPoint(40, 30))
+
+        self.assertEqual(
+            [{"tab": HANDLE, "pointer": [300.0, 200.0], "finger": [40.0, 30.0]}],
+            self.asked(handoff),
+        )
+        runs = [cast("list[dict[str, object]]", run["steps"]) for run in handoff.runs()]
+        self.assertEqual([["pan"]] * 4, [self.kinds(run) for run in runs[1:]])
+        self.assertEqual(
+            [("begin", 400.0, 240.0)]
+            + [("update", 400.0, 240.0)] * 2
+            + [("end", 400.0, 240.0)],
+            [(step["phase"], step["x"], step["y"]) for run in runs[1:] for step in run],
+        )
+        self.assertEqual(0.0, runs[1][0]["at"])
+        self.assertEqual(Point(400.0, 240.0), handoff._input.pointers[TAB])
+
+    async def test_a_pan_the_page_would_scroll_differently_reaches_the_finger_first(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+        await self.pan(handoff, DriverPoint(40, 30))
+
+        self.assertEqual(1, len(self.asked(handoff)))
+        begin, *rest = (
+            cast("list[dict[str, object]]", run["steps"]) for run in handoff.runs()[1:]
+        )
+        self.assertGreater(self.kinds(begin).count("move"), 1)
+        self.assertEqual((140.0, 70.0), (begin[-2]["x"], begin[-2]["y"]))
+        self.assertEqual(
+            {(140.0, 70.0)},
+            {(step["x"], step["y"]) for run in (begin[-1:], *rest) for step in run},
+        )
+
+    async def test_a_pan_whose_query_fails_reaches_the_finger_first(self) -> None:
+        handoff = Handoff(fails={"pan_alike"})
+        handoff.alike = True
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+        await self.pan(handoff, DriverPoint(40, 30), updates=0)
+
+        begin = cast("list[dict[str, object]]", handoff.runs()[1]["steps"])
+        self.assertGreater(self.kinds(begin).count("move"), 1)
+        self.assertEqual((140.0, 70.0), (begin[-1]["x"], begin[-1]["y"]))
+
+    async def test_a_first_pan_with_no_pointer_yet_runs_at_the_finger_without_asking(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        handoff.alike = True
+
+        await self.pan(handoff, DriverPoint(40, 30), updates=1)
+
+        self.assertEqual([], self.asked(handoff))
+        self.assertEqual(
+            [["pan"]] * 3,
+            [
+                self.kinds(cast("list[dict[str, object]]", run["steps"]))
+                for run in handoff.runs()
+            ],
+        )
+        self.assertEqual(
+            {(140.0, 70.0)}, {(step["x"], step["y"]) for step in handoff.steps()}
+        )
+
+    async def test_each_gesture_asks_once_and_ends_its_anchor(self) -> None:
+        handoff = Handoff()
+        handoff.alike = True
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+        await self.pan(handoff, DriverPoint(40, 30), updates=3)
+        handoff.alike = False
+
+        await self.pan(handoff, DriverPoint(60, 50), updates=1)
+
+        self.assertEqual(
+            [[300.0, 200.0], [300.0, 200.0]],
+            [params["pointer"] for params in self.asked(handoff)],
+        )
+        second = cast("list[dict[str, object]]", handoff.runs()[6]["steps"])
+        self.assertGreater(self.kinds(second).count("move"), 1)
+        self.assertEqual(
+            {(160.0, 90.0)},
+            {
+                (step["x"], step["y"])
+                for run in handoff.runs()[6:]
+                for step in cast("list[dict[str, object]]", run["steps"])
+                if step["kind"] == "pan"
+            },
+        )
 
     async def test_a_key_stroke_presses_and_releases_its_key_count_times(
         self,

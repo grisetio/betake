@@ -39,6 +39,106 @@ const caretOf = (element, window) => {
   return shown(rect) ? box(rect) : null;
 };
 
+const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
+const OUT_OF_FLOW = new Set(["absolute", "fixed"]);
+const OWN_INPUT = new Set([
+  "iframe",
+  "frame",
+  "object",
+  "embed",
+  "input",
+  "textarea",
+  "select",
+  "video",
+  "audio",
+]);
+const POINTING = /^(?:wheel|mousewheel|dommousescroll|mozmousepixelscroll|scroll|pointer|mouse|touch|gesture|moz\w*gesture)/i;
+const ELEMENT_NODE = 1;
+const DOCUMENT_FRAGMENT_NODE = 11;
+
+const deepestAt = (document, [x, y]) => {
+  let found = document.elementFromPoint(x, y);
+  while (found?.openOrClosedShadowRoot) {
+    const inner = found.openOrClosedShadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === found) {
+      break;
+    }
+    found = inner;
+  }
+  return found;
+};
+
+const eventParent = node => {
+  if (node.nodeType === DOCUMENT_FRAGMENT_NODE) {
+    return node.host ?? null;
+  }
+  return node.assignedSlot ?? node.parentNode;
+};
+
+const scrollsItself = (element, window) => {
+  const { documentElement, body } = element.ownerDocument;
+  if (element === body) {
+    const root = window.getComputedStyle(documentElement);
+    if (root.overflowX === "visible" && root.overflowY === "visible") {
+      return false;
+    }
+  }
+  const style = window.getComputedStyle(element);
+  return SCROLLABLE.has(style.overflowX) || SCROLLABLE.has(style.overflowY);
+};
+
+const scrollRoute = (hit, window) => {
+  const passed = [];
+  const root = hit.ownerDocument.documentElement;
+  for (let node = hit; node && node !== root; node = eventParent(node)) {
+    if (node.nodeType === ELEMENT_NODE) {
+      if (OWN_INPUT.has(node.localName)) {
+        return null;
+      }
+      if (scrollsItself(node, window)) {
+        return { scroller: node, passed };
+      }
+    }
+    passed.push(node);
+  }
+  return { scroller: root, passed };
+};
+
+const pointedAt = node =>
+  Services.els.getListenerInfoFor(node).some(info => POINTING.test(info.type));
+
+const outOfFlow = (node, window) =>
+  node.nodeType === ELEMENT_NODE &&
+  OUT_OF_FLOW.has(window.getComputedStyle(node).position);
+
+const panAlike = (document, window, points) => {
+  const inside = ([x, y]) =>
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    x >= 0 &&
+    y >= 0 &&
+    x < window.innerWidth &&
+    y < window.innerHeight;
+  if (points.length !== 2 || !points.every(inside)) {
+    return false;
+  }
+  const routes = points.map(point => {
+    const hit = deepestAt(document, point);
+    return hit ? scrollRoute(hit, window) : null;
+  });
+  if (routes.some(route => route === null)) {
+    return false;
+  }
+  const [{ scroller }, other] = routes;
+  if (scroller !== other.scroller) {
+    return false;
+  }
+  const viewport = scroller === document.documentElement;
+  return routes.every(({ passed }) =>
+    passed.every(node => !pointedAt(node) && (viewport || !outOfFlow(node, window)))
+  );
+};
+
 export class BetakeFieldParent extends JSWindowActorParent {}
 
 export class BetakeFieldChild extends JSWindowActorChild {
@@ -53,6 +153,9 @@ export class BetakeFieldChild extends JSWindowActorChild {
         rect: box(element.getBoundingClientRect()),
         caret: caretOf(element, this.contentWindow),
       };
+    }
+    if (name === "pan") {
+      return panAlike(this.document, this.contentWindow, data.points);
     }
     if (name === "frame") {
       const element = BrowsingContext.get(data.id)?.embedderElement;

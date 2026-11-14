@@ -241,6 +241,7 @@ class StreamState:
     views: dict[str, View] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
     keys: dict[str, dict[str, Key]] = field(default_factory=dict)
+    pans: dict[str, Point] = field(default_factory=dict)
 
     def reset(self) -> None:
         self.handlers.clear()
@@ -249,6 +250,7 @@ class StreamState:
         self.views.clear()
         self.sources.clear()
         self.keys.clear()
+        self.pans.clear()
 
 
 class FirefoxHandoffOperations(FirefoxInputOperations):
@@ -325,6 +327,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             self._streams.encoded.pop(tab_id, None)
             self._streams.views.pop(tab_id, None)
             self._streams.sources.pop(tab_id, None)
+            self._streams.pans.pop(tab_id, None)
             with contextlib.suppress(Exception):
                 await self._call("stream_stop", {"stream": stream})
             with contextlib.suppress(Exception):
@@ -394,6 +397,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             self._streams.views.pop(tab_id, None)
             self._streams.sources.pop(tab_id, None)
             self._streams.keys.pop(tab_id, None)
+            self._streams.pans.pop(tab_id, None)
             with contextlib.suppress(Exception):
                 await self._call("stream_stop", {"stream": stream})
             with contextlib.suppress(Exception):
@@ -500,9 +504,13 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             plan.wait(plan.rng.uniform(*PRESS_DELAY_SECONDS))
             plan.add("up", x=point.x, y=point.y, button=button)
         elif isinstance(event, PanGesture):
-            point = clamped(await self._stream_view(tab_id), event.point)
+            view = await self._stream_view(tab_id)
+            point = clamped(view, event.point)
             if event.phase is PanPhase.BEGIN:
-                self._plan_reach(tab_id, plan, point, VIEWER_SETTLE_SECONDS)
+                await self._plan_pan_start(tab_id, plan, point, view)
+            point = self._streams.pans.get(tab_id, point)
+            if event.phase is PanPhase.END:
+                self._streams.pans.pop(tab_id, None)
             plan.add(
                 "pan",
                 phase=event.phase.value,
@@ -515,6 +523,29 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             point = clamped(await self._stream_view(tab_id), event.point)
             plan.add("wheel", x=point.x, y=point.y, dx=event.delta.x, dy=event.delta.y)
         await self._forward(tab_id, plan)
+
+    async def _plan_pan_start(
+        self, tab_id: str, plan: Plan, finger: Point, view: View
+    ) -> None:
+        self._streams.pans.pop(tab_id, None)
+        pointer = self._input.pointers.get(tab_id)
+        if pointer is not None and not same_point(pointer, finger):
+            with contextlib.suppress(Exception):
+                alike = await self._call(
+                    "pan_alike",
+                    {
+                        "tab": self._handle(tab_id),
+                        "pointer": [
+                            pointer.x - view.screen.x,
+                            pointer.y - view.screen.y,
+                        ],
+                        "finger": [finger.x - view.screen.x, finger.y - view.screen.y],
+                    },
+                )
+                if alike is True:
+                    self._streams.pans[tab_id] = pointer
+                    return
+        self._plan_reach(tab_id, plan, finger, VIEWER_SETTLE_SECONDS)
 
     def _plan_reach(
         self,

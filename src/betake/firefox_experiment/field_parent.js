@@ -31,6 +31,10 @@ const betakeFieldModule = (() => {
   };
 
   const commandsFor = tabs => ({
+    async pan_alike({ tab, pointer, finger }) {
+      const top = tabs.get(tab).tab.linkedBrowser.browsingContext;
+      return Boolean(top) && (await ask(top, "pan", { points: [pointer, finger] })) === true;
+    },
     async field_focused({ tab }) {
       const top = tabs.get(tab).tab.linkedBrowser.browsingContext;
       let context = Services.focus.focusedContentBrowsingContext;

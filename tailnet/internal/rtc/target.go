@@ -10,6 +10,7 @@ const (
 	appLimitedLoss    = 0.02
 	appLimitedBackoff = 0.85
 	backoffInterval   = 300 * time.Millisecond
+	increaseHeadroom  = 1.5
 )
 
 type estimate struct {
@@ -35,7 +36,9 @@ func (g *targetGuard) next(e estimate, sent int, now time.Time) int {
 	defer g.mu.Unlock()
 	limited := float64(sent) < appLimitedShare*float64(g.current) && e.loss < appLimitedLoss
 	switch {
-	case e.bitrate >= g.current || !limited:
+	case e.bitrate >= g.current:
+		g.current = min(e.bitrate, max(g.current, int(increaseHeadroom*float64(sent))))
+	case !limited:
 		g.current = e.bitrate
 	case e.overuse && now.Sub(g.backedOff) >= backoffInterval:
 		g.current = max(e.bitrate, int(appLimitedBackoff*float64(g.current)))

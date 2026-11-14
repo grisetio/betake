@@ -5,10 +5,24 @@ import (
 	"time"
 )
 
-func TestGuardFollowsARisingEstimate(t *testing.T) {
+func TestGuardFollowsARisingEstimateTheSenderCanUse(t *testing.T) {
 	g := &targetGuard{current: 2_500_000}
-	if got := g.next(estimate{bitrate: 3_000_000}, 0, time.Unix(0, 0)); got != 3_000_000 {
-		t.Fatalf("target %d after the estimate rose to 3 Mbit/s", got)
+	if got := g.next(estimate{bitrate: 3_000_000}, 2_500_000, time.Unix(0, 0)); got != 3_000_000 {
+		t.Fatalf("target %d after the estimate rose to 3 Mbit/s while sending 2.5 Mbit/s", got)
+	}
+}
+
+func TestGuardRaisesTheTargetNoFurtherThanItsHeadroomOverWhatTheSenderSends(t *testing.T) {
+	g := &targetGuard{current: 2_500_000}
+	if got := g.next(estimate{bitrate: 8_000_000}, 3_000_000, time.Unix(0, 0)); got != int(increaseHeadroom*3_000_000) {
+		t.Fatalf("target %d after the estimate rose to 8 Mbit/s while sending 3 Mbit/s", got)
+	}
+}
+
+func TestGuardHoldsTheTargetWhenAnIdleSenderSeesTheEstimateRise(t *testing.T) {
+	g := &targetGuard{current: 2_500_000}
+	if got := g.next(estimate{bitrate: 8_000_000}, 200_000, time.Unix(0, 0)); got != 2_500_000 {
+		t.Fatalf("target %d after the estimate rose to 8 Mbit/s while sending 200 kbit/s", got)
 	}
 }
 

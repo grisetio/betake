@@ -200,3 +200,46 @@ func TestTargetHoldsWhenAnIdleStreamStartsMovingOnAFastLink(t *testing.T) {
 		t.Fatalf("the target fell to %d bit/s on a link with room for %d", low, 50_000_000)
 	}
 }
+
+func highestUntil(m *mediaSession, until time.Duration, initial int) func() int {
+	var highest atomic.Int64
+	highest.Store(int64(initial))
+	start := time.Now()
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-done:
+				return
+			case bitrate := <-m.bitrates:
+				if time.Since(start) < until && int64(bitrate) > highest.Load() {
+					highest.Store(int64(bitrate))
+				}
+			}
+		}
+	}()
+	return func() int {
+		close(done)
+		<-stopped
+		return int(highest.Load())
+	}
+}
+
+func TestIdleStreamKeepsItsTargetWithinReachOfWhatItSends(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs an emulated link for several seconds")
+	}
+	caps := rtc.Caps{Min: 150_000, Initial: 2_500_000, Max: 8_000_000}
+	link := rtctest.NewLink(6_000_000, 35*time.Millisecond, 200*time.Millisecond)
+	m := connect(t, rtctest.Shaped(listen(t), link), rtctest.Options{}, caps)
+	idle := phase{until: 10 * time.Second, every: 1, size: func(int) int { return 450 }}
+	highest := highestUntil(m, idle.until, caps.Initial)
+	play(t, m, []phase{idle})
+	high := highest()
+	t.Logf("while idle on a 6 Mbit/s link the target rose to %d bit/s", high)
+	if high > caps.Initial {
+		t.Fatalf("an idle stream sending about %d bit/s had its target raised to %d", 450*60*8, high)
+	}
+}

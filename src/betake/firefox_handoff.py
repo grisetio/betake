@@ -502,7 +502,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         elif isinstance(event, PanGesture):
             point = clamped(await self._stream_view(tab_id), event.point)
             if event.phase is PanPhase.BEGIN:
-                self._plan_reach(tab_id, plan, point)
+                self._plan_reach(tab_id, plan, point, VIEWER_SETTLE_SECONDS)
             plan.add(
                 "pan",
                 phase=event.phase.value,

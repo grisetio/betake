@@ -763,6 +763,30 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
             self.kinds(cast("list[dict[str, object]]", handoff.runs()[1]["steps"])),
         )
 
+    async def test_a_pan_reach_settles_as_briefly_as_a_viewer_tap(self) -> None:
+        low, high = (limit * 1000 for limit in VIEWER_SETTLE_SECONDS)
+
+        def jump(plan: Plan, start: Point, end: Point) -> None:
+            plan.add("move", x=end.x, y=end.y)
+
+        for seed in range(40):
+            handoff = Handoff()
+            handoff._input = InputState(random.Random(seed))
+            await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+
+            with mock.patch.object(Plan, "glide", jump):
+                await handoff.forward_input(
+                    TAB,
+                    PanGesture(DriverPoint(40, 30), PanPhase.BEGIN, DriverPoint(0, 0)),
+                )
+
+            steps = cast("list[dict[str, object]]", handoff.runs()[1]["steps"])
+            glide_end, pan = steps[-2:]
+            self.assertEqual(("move", "pan"), (glide_end["kind"], pan["kind"]))
+            settle = cast("float", pan["at"]) - cast("float", glide_end["at"])
+            self.assertGreaterEqual(settle, low)
+            self.assertLessEqual(settle, high)
+
     async def test_a_key_stroke_presses_and_releases_its_key_count_times(
         self,
     ) -> None:

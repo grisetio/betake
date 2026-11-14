@@ -25,6 +25,15 @@ TAP_PAIRS: Final = (
 TAP_ROUNDS: Final = 2
 DRAGS: Final = 10
 FLINGS: Final = 5
+MOVED_DRAG_OFFSETS: Final = (
+    (-90.0, -30.0),
+    (100.0, 20.0),
+    (-60.0, -80.0),
+    (120.0, -40.0),
+    (-40.0, 15.0),
+    (-10.0, -35.0),
+)
+SURFACE_MARGIN_PX: Final = 8.0
 DRAG_PX: Final = 300.0
 DRAG_SECONDS: Final = 0.4
 DRAG_HOLD_SECONDS: Final = 0.3
@@ -404,25 +413,53 @@ def tap_targets(
         session.viewer.drain()
 
 
-def _surface_point(session: Session, fx: float, fy: float) -> tuple[float, float]:
-    box = session.viewer.page.evaluate(
+def _surface_box(session: Session) -> tuple[float, float, float, float]:
+    left, top, width, height = session.viewer.page.evaluate(
         "() => { const b = document.getElementById('surface').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }"
     )
-    return box[0] + box[2] * fx, box[1] + box[3] * fy
+    return left, top, width, height
+
+
+def _surface_point(session: Session, fx: float, fy: float) -> tuple[float, float]:
+    left, top, width, height = _surface_box(session)
+    return left + width * fx, top + height * fy
+
+
+def moved_starts(
+    origin: tuple[float, float],
+    box: tuple[float, float, float, float],
+    offsets: tuple[tuple[float, float], ...] = MOVED_DRAG_OFFSETS,
+) -> list[tuple[float, float]]:
+    left, top, width, height = box
+    low_x, high_x = left + SURFACE_MARGIN_PX, left + width - SURFACE_MARGIN_PX
+    low_y = top + SURFACE_MARGIN_PX + DRAG_PX
+    high_y = top + height - SURFACE_MARGIN_PX
+    return [
+        (
+            min(max(origin[0] + dx, low_x), high_x),
+            min(max(origin[1] + dy, low_y), high_y),
+        )
+        for dx, dy in offsets
+    ]
 
 
 def pans(session: Session, drags: int = DRAGS, flings: int = FLINGS) -> None:
-    for index in range(drags + flings):
-        kind = "drag" if index < drags else "fling"
-        seconds = DRAG_SECONDS if kind == "drag" else FLING_SECONDS
-        start_point = _surface_point(session, 0.5, 0.85)
+    origin = _surface_point(session, 0.5, 0.85)
+    gestures = [
+        *(("drag", origin) for _ in range(drags)),
+        *(("fling", origin) for _ in range(flings)),
+        *(("moved", point) for point in moved_starts(origin, _surface_box(session))),
+    ]
+    previous = origin
+    for kind, start_point in gestures:
+        seconds = FLING_SECONDS if kind == "fling" else DRAG_SECONDS
         steps = max(2, round(seconds * GESTURE_HZ))
         path = linear_path(
             start_point, (start_point[0], start_point[1] - DRAG_PX), steps
         )
         session.viewer.drain()
         start = now_ms()
-        hold = DRAG_HOLD_SECONDS if kind == "drag" else 0.0
+        hold = 0.0 if kind == "fling" else DRAG_HOLD_SECONDS
         session.viewer.drag(path, GESTURE_HZ, hold)
         lift = now_ms()
         wait_quiet(
@@ -430,8 +467,19 @@ def pans(session: Session, drags: int = DRAGS, flings: int = FLINGS) -> None:
         )
         time.sleep(session.pace.settle_seconds)
         session.mark(
-            "pans", kind=kind, start=start, lift=lift, end=now_ms(), hold_ms=hold * 1000
+            "pans",
+            kind=kind,
+            start=start,
+            lift=lift,
+            end=now_ms(),
+            hold_ms=hold * 1000,
+            start_point=start_point,
+            shift_px=round(
+                math.hypot(start_point[0] - previous[0], start_point[1] - previous[1]),
+                1,
+            ),
         )
+        previous = start_point
         session.viewer.drain()
 
 

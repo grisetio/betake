@@ -31,6 +31,7 @@ LAG_LIMIT_MS: Final = 4000.0
 SETTLE_STABLE_MS: Final = 500.0
 SEQ_MODULUS: Final = 4096
 PAN_SLOP_PX: Final = 10.0
+DRAG_KINDS: Final = frozenset({"drag", "moved"})
 TEXT_PX: Final = 16.0
 ARRIVAL_SLACK_MS: Final = 1.0
 RECEIVE_MATCH_MS: Final = 8.0
@@ -928,6 +929,8 @@ def pan_record(
         and start - 5 <= e["t"] <= lift + 5
     ]
     record: dict[str, Any] = {"kind": mark["kind"]}
+    if "shift_px" in mark:
+        record["shift_px"] = mark["shift_px"]
     if not touches:
         return record
     x0, y0 = touches[0]["x"], touches[0]["y"]
@@ -957,7 +960,7 @@ def pan_record(
     record["touchmove_to_page_wheel_ms"] = _span(slop, wheel)
     finger = implied[-1][1]
     record["finger_page_px"] = round(finger, 1)
-    if mark["kind"] == "drag":
+    if mark["kind"] in DRAG_KINDS:
         record["tracking_lag_ms"] = tracking_lag(
             displayed, implied, slop["t"], lift + mark.get("hold_ms", 0)
         )
@@ -1037,6 +1040,7 @@ def pans(
     records = [pan_record(timeline, mark, page_per_viewer) for mark in marks]
     drags = [r for r in records if r["kind"] == "drag"]
     flings = [r for r in records if r["kind"] == "fling"]
+    moved = [r for r in records if r["kind"] == "moved"]
     keys = [
         "viewer_touchmove_hz",
         "pan_start_ms",
@@ -1061,6 +1065,12 @@ def pans(
     out["drags"]["message_delay_ms"] = summary(
         d for r in drags for d in r.get("message_delay_ms", [])
     )
+    if moved:
+        out["moved"] = {key: summary(r.get(key) for r in moved) for key in keys}
+        out["moved"]["shift_px"] = summary(r.get("shift_px") for r in moved)
+        out["moved"]["message_delay_ms"] = summary(
+            d for r in moved for d in r.get("message_delay_ms", [])
+        )
     out["flings"] = {
         key: summary(r.get(key) for r in flings)
         for key in [

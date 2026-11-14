@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from typing import Any, ClassVar
@@ -21,6 +22,7 @@ from benchmark.viewbench import (
     report,
     runner,
     sanity,
+    scenarios,
     stack,
     strips,
 )
@@ -237,6 +239,148 @@ class MotionTests(unittest.TestCase):
         events = [{"t": 1000.0 + 12.5 * i} for i in range(9)]
         self.assertEqual(analysis.input_rate_hz(events), 80.0)
         self.assertIsNone(analysis.input_rate_hz(events[:2]))
+
+
+@dataclass(frozen=True)
+class Gesture:
+    kind: str
+    start: float
+    lag_ms: float
+    wheel_after_ms: float
+    base: int
+    shift_px: float = 0.0
+
+    @property
+    def lift(self) -> float:
+        return self.start + PAN_TRAVEL_PX
+
+    def mark(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "start": self.start,
+            "lift": self.lift,
+            "end": self.start + 1500,
+            "hold_ms": 0.0,
+            "shift_px": self.shift_px,
+        }
+
+
+PAN_TRAVEL_PX = 300
+
+
+def pan_timeline(gestures: list[Gesture]) -> analysis.Timeline:
+    events: list[dict[str, Any]] = []
+    page: list[dict[str, Any]] = []
+    frames: list[Frame] = []
+    for gesture in gestures:
+        events.append(
+            {
+                "k": "pointerdown",
+                "type": "touch",
+                "t": gesture.start,
+                "x": 200.0,
+                "y": 500.0,
+            }
+        )
+        events += [
+            {
+                "k": "pointermove",
+                "type": "touch",
+                "t": gesture.start + step,
+                "x": 200.0,
+                "y": 500.0 - step,
+            }
+            for step in range(10, PAN_TRAVEL_PX + 1, 10)
+        ]
+        page.append({"k": "wheel", "t": gesture.start + 20 + gesture.wheel_after_ms})
+        frames += [
+            Frame(
+                gesture.start + at,
+                None,
+                None,
+                None,
+                gesture.base
+                + min(PAN_TRAVEL_PX, max(0, 10 * ((at - round(gesture.lag_ms)) // 10))),
+                None,
+                0,
+                0,
+            )
+            for at in range(-100, 1500, 10)
+        ]
+    view = timeline(frames=frames, page=page)
+    view.events.extend(events)
+    return view
+
+
+class PanTests(unittest.TestCase):
+    def test_moved_drags_are_summarised_apart_from_the_drags_at_one_point(
+        self,
+    ) -> None:
+        gestures = [
+            Gesture("drag", 10_000.0, 60.0, 8.0, 0),
+            Gesture("fling", 20_000.0, 60.0, 8.0, 300),
+            Gesture("moved", 30_000.0, 500.0, 450.0, 600, 120.0),
+            Gesture("moved", 40_000.0, 700.0, 640.0, 900, 80.0),
+        ]
+        pans = analysis.pans(
+            pan_timeline(gestures), [gesture.mark() for gesture in gestures], 1.0
+        )
+        self.assertEqual(1, pans["drags"]["pan_start_ms"]["n"])
+        self.assertEqual(50.0, pans["drags"]["pan_start_ms"]["p50"])
+        self.assertEqual(8.0, pans["drags"]["touchmove_to_page_wheel_ms"]["p50"])
+        self.assertEqual(1, pans["flings"]["pan_start_ms"]["n"])
+        moved = pans["moved"]
+        self.assertEqual(2, moved["pan_start_ms"]["n"])
+        self.assertEqual(
+            [490.0, 690.0],
+            [r["pan_start_ms"] for r in pans["records"] if r["kind"] == "moved"],
+        )
+        self.assertEqual(
+            [450.0, 640.0],
+            [
+                r["touchmove_to_page_wheel_ms"]
+                for r in pans["records"]
+                if r["kind"] == "moved"
+            ],
+        )
+        self.assertEqual(
+            [120.0, 80.0],
+            [r["shift_px"] for r in pans["records"] if r["kind"] == "moved"],
+        )
+        self.assertEqual(2, moved["tracking_lag_ms"]["n"])
+        self.assertEqual(1.0, moved["scroll_ratio"]["p50"])
+
+    def test_a_run_without_moved_drags_reports_no_moved_group(self) -> None:
+        gestures = [Gesture("drag", 10_000.0, 60.0, 8.0, 0)]
+        pans = analysis.pans(
+            pan_timeline(gestures), [gesture.mark() for gesture in gestures], 1.0
+        )
+        self.assertNotIn("moved", pans)
+
+    def test_each_moved_drag_starts_away_from_the_last_gesture_on_the_surface(
+        self,
+    ) -> None:
+        box = (0.0, 40.0, 475.0, 560.0)
+        origin = (box[0] + box[2] * 0.5, box[1] + box[3] * 0.85)
+        starts = scenarios.moved_starts(origin, box)
+        self.assertGreaterEqual(len(starts), 5)
+        for previous, start in zip([origin, *starts], starts, strict=False):
+            dx, dy = start[0] - previous[0], start[1] - previous[1]
+            self.assertNotEqual(0.0, dx)
+            self.assertNotEqual(0.0, dy)
+            self.assertGreaterEqual(math.hypot(dx, dy), 20.0)
+            self.assertLessEqual(math.hypot(dx, dy), 250.0)
+        for x, y in starts:
+            self.assertTrue(box[0] < x < box[0] + box[2])
+            self.assertTrue(box[1] < y - scenarios.DRAG_PX < y < box[1] + box[3])
+
+    def test_moved_drags_stay_on_a_surface_too_small_for_their_offsets(self) -> None:
+        box = (10.0, 20.0, 200.0, 340.0)
+        starts = scenarios.moved_starts((110.0, 300.0), box)
+        for x, y in starts:
+            self.assertTrue(box[0] < x < box[0] + box[2])
+            self.assertTrue(box[1] < y - scenarios.DRAG_PX)
+            self.assertTrue(y < box[1] + box[3])
 
 
 class PrecisionTests(unittest.TestCase):

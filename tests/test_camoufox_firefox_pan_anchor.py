@@ -44,8 +44,10 @@ overflow:auto}
 const post = body => fetch("/report", {method: "POST", body: JSON.stringify(
   {page: location.pathname, ...body})});
 let moved = null;
-addEventListener("mousemove", event => { moved = [event.clientX, event.clientY]; },
-  true);
+addEventListener("mousemove", event => {
+  if (!moved) post({kind: "moved"});
+  moved = [event.clientX, event.clientY];
+}, true);
 addEventListener("wheel", event => post({kind: "wheel",
   at: [event.clientX, event.clientY], moved, trusted: event.isTrusted}),
   {capture: true, passive: true});
@@ -164,6 +166,7 @@ class FirefoxPanAnchorTests(FirefoxCase):
         await self.eventually(case, "loaded")
         moving = len(self.calls)
         await self.driver.forward_input(tab, PointerMove(case.pointer))
+        await self.eventually(case, "moved")
         start = len(self.calls)
         [move] = [
             step
@@ -229,6 +232,7 @@ class FirefoxPanAnchorTests(FirefoxCase):
         tab = (await self.driver.create_tab(f"{self.server.url}{case.name}")).tab_id
         await self.eventually(case, "loaded")
         await self.driver.forward_input(tab, PointerMove(case.pointer))
+        await self.eventually(case, "moved")
         start = len(self.calls)
         await self.driver.forward_input(tab, PointerAim(case.finger))
         await asyncio.sleep(MID_AIM_SECONDS)

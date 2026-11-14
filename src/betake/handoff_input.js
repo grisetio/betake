@@ -46,6 +46,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let gesture = null;
   let lastTap = null;
   let touchReleased = -Infinity;
+  let clipboardRead = null;
   let fling = null;
   let rightArmed = false;
   let field = null;
@@ -211,6 +212,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   surface.addEventListener("mousedown", (event) => {
     if (fromTouch()) {
+      readClipboard();
       return;
     }
     keys.focus({ preventScroll: true });
@@ -358,10 +360,22 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     return field !== null && field.editable;
   }
 
-  function pasteClipboard() {
-    if (navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then(paste, () => {});
+  function readClipboard() {
+    const read = clipboardRead;
+    if (read === null || !navigator.clipboard || !navigator.clipboard.readText) {
+      return;
     }
+    navigator.clipboard.readText().then((text) => {
+      if (clipboardRead === read) {
+        clipboardRead = null;
+        paste(text);
+      }
+    }, () => {});
+  }
+
+  function pasteClipboard() {
+    clipboardRead = {};
+    readClipboard();
   }
 
   function startDrag() {
@@ -397,6 +411,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     event.preventDefault();
     surface.setPointerCapture(event.pointerId);
     stopFling();
+    clipboardRead = null;
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (touches.size === 1) {
       gesture = {

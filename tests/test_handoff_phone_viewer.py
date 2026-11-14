@@ -360,10 +360,28 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         text = "first line\nsecond line"
         self.hold_clipboard(text)
         self.count_clipboard_reads()
-        self.long_press(self.surface_point(0.7, 0.7))
+        point = self.surface_point(0.7, 0.7)
+        self.long_press(point)
         self.wait_for(PastedText)
+        self.touch_mouse(point)
         self.assertEqual([PastedText(text)], self.sent_since(start))
         self.assertEqual(1, self.clipboard_reads())
+
+    def test_a_read_refused_at_the_release_is_retried_from_the_derived_mousedown(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        text = "pasted once"
+        self.hold_clipboard(text)
+        self.count_clipboard_reads("NotAllowedError", failures=1)
+        point = self.surface_point(0.7, 0.7)
+        self.long_press(point)
+        self.until("window.__reads === 1")
+        self.page.wait_for_timeout(100)
+        self.touch_mouse(point)
+        self.wait_for(PastedText)
+        self.assertEqual([PastedText(text)], self.sent_since(start))
+        self.assertEqual(2, self.clipboard_reads())
 
     def test_a_long_press_that_drags_on_a_text_field_drags_without_pasting(
         self,

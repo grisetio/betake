@@ -297,7 +297,9 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         )
         with connection:
             self.assertEqual("accepted", receive_message(connection)["type"])
-            return result_of(receive_message(connection))
+            message = receive_message(connection)
+            self.assertIn("result", message, message.get("error"))
+            return result_of(message)
 
     def viewer(self, url: str) -> ScriptedViewer:
         viewer = ScriptedViewer.connect(url)

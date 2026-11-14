@@ -20,6 +20,7 @@ from betake.driver import (
     DriverBox,
     DriverControlMark,
     DriverElementMatch,
+    DriverFrame,
     DriverPageSnapshot,
     DriverPoint,
     DriverRenderedText,
@@ -73,6 +74,8 @@ FOLDED_WINDOW = WindowSize(600, 840)
 VIEWER_A = "0123456789abcdef0123456789abcdef"
 VIEWER_B = "fedcba9876543210fedcba9876543210"
 STARTED_AT = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
+STALLED_FRAME_BYTES = 32 * 1024 * 1024
+STALLED_TAKE_BACK_SECONDS = 9.0
 
 
 def _gone(url: str) -> bool:
@@ -148,7 +151,7 @@ class HandoffBrokerTests(unittest.TestCase):
             "tab.handoff",
             {"reason": "Sign in with your password", **(arguments or {})},
         )
-        self.assertEqual("succeeded", terminal.get("status"), terminal)
+        self.assertEqual("succeeded", terminal.get("status"), terminal.get("error"))
         return result_of(terminal)
 
     def begin_handoff(self, arguments: Mapping[str, object] | None = None) -> str:
@@ -660,6 +663,27 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertEqual(
             "succeeded", self.command("page.click", {"ref": "@e2"})["status"]
         )
+
+    def test_a_viewer_that_stops_reading_does_not_hold_up_the_take_back(
+        self,
+    ) -> None:
+        self.driver.streamed_frame = DriverFrame(
+            b"\xff\xd8" + bytes(STALLED_FRAME_BYTES) + b"\xff\xd9", 1440, 814
+        )
+        viewer = self.viewer(self.begin_handoff())
+        wait_until(lambda: ("start", self.tab_id) in self.driver.stream_events)
+        with open_command_request(
+            self.broker.socket_path,
+            session="agent",
+            request_id="stalled-take-back",
+            operation="tab.take_back",
+            arguments={},
+            timeout=STALLED_TAKE_BACK_SECONDS,
+        ) as connection:
+            self.assertEqual("accepted", receive_message(connection)["type"])
+            terminal = receive_message(connection)
+        self.assertEqual("taken_back", result_of(terminal)["outcome"])
+        viewer.close()
 
     def hand_back(self) -> dict[str, object]:
         self.begin_handoff()

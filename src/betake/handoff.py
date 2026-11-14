@@ -718,8 +718,12 @@ class HandoffServer:
                 await self._respond(reader, writer)
         finally:
             writer.close()
-            with contextlib.suppress(ConnectionError):
-                await writer.wait_closed()
+            try:
+                async with asyncio.timeout(_VIEWER_CLOSE_SECONDS):
+                    with contextlib.suppress(ConnectionError):
+                        await writer.wait_closed()
+            except TimeoutError:
+                writer.transport.abort()
 
     async def _respond(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter

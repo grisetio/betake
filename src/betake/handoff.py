@@ -452,7 +452,14 @@ async def _report_field(
             await report(message)
 
 
-async def _traverse(driver: SemanticDriver, tab_id: str, step: HistoryStep) -> None:
+async def _traverse(
+    driver: SemanticDriver,
+    tab_id: str,
+    step: HistoryStep,
+    previous: asyncio.Task[None] | None,
+) -> None:
+    if previous is not None and not previous.done():
+        await asyncio.wait({previous})
     with contextlib.suppress(Exception):
         await driver.traverse_history(
             tab_id, step.direction, wait_until=LoadState.DOM_CONTENT_LOADED
@@ -468,6 +475,7 @@ async def forward_viewer_input(
     held: list[ViewerEvent] = []
     reported: list[object] = []
     traversals: set[asyncio.Task[None]] = set()
+    traversal: asyncio.Task[None] | None = None
     unreported = False
     try:
         while True:
@@ -482,7 +490,7 @@ async def forward_viewer_input(
                 return
             if isinstance(event, HistoryStep):
                 traversal = asyncio.Task(
-                    _traverse(driver, handoff.tab_id, event),
+                    _traverse(driver, handoff.tab_id, event, traversal),
                     loop=asyncio.get_running_loop(),
                     eager_start=True,
                 )

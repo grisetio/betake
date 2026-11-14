@@ -491,11 +491,24 @@ class HistoryDriver:
         self.error = error
         self.hangs = hangs
         self.cancelled = asyncio.Event()
+        self.gate = asyncio.Event()
+        self.gate.set()
+        self.active = 0
+        self.most_active = 0
 
     async def traverse_history(
         self, tab_id: str, direction: HistoryDirection, *, wait_until: object
     ) -> DriverTab:
         self.calls.append((tab_id, direction))
+        self.active += 1
+        self.most_active = max(self.most_active, self.active)
+        try:
+            return await self._traversed(tab_id)
+        finally:
+            self.active -= 1
+
+    async def _traversed(self, tab_id: str) -> DriverTab:
+        await self.gate.wait()
         if self.error is not None:
             raise self.error
         if self.hangs:
@@ -553,6 +566,34 @@ class ViewerHistoryTests(unittest.IsolatedAsyncioTestCase):
             driver.calls,
         )
         self.assertFalse(handoff.ending.done())
+
+    async def test_rapid_steps_reach_the_tab_one_at_a_time_in_order(self) -> None:
+        driver = HistoryDriver()
+        driver.gate.clear()
+        handoff = Handoff("tab-1", "example.com", "Sign in")
+        pending: asyncio.Queue[ViewerEvent] = asyncio.Queue()
+        directions = [
+            HistoryDirection.BACK,
+            HistoryDirection.BACK,
+            HistoryDirection.FORWARD,
+        ]
+        for direction in directions:
+            pending.put_nowait(HistoryStep(direction))
+        forwarding = asyncio.create_task(
+            forward_viewer_input(cast("SemanticDriver", driver), handoff, pending)
+        )
+        for _ in range(10):
+            await asyncio.sleep(0)
+        self.assertEqual([("tab-1", HistoryDirection.BACK)], driver.calls)
+        driver.gate.set()
+        while len(driver.calls) < len(directions) or driver.active:
+            await asyncio.sleep(0)
+        pending.put_nowait(None)
+        await asyncio.wait_for(forwarding, FORWARD_SECONDS)
+        self.assertEqual(
+            [("tab-1", direction) for direction in directions], driver.calls
+        )
+        self.assertEqual(1, driver.most_active)
 
     async def test_a_step_the_browser_refuses_leaves_the_handoff_open_and_silent(
         self,

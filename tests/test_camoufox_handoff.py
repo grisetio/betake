@@ -575,6 +575,46 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
                 (result["outcome"], result["tab_id"], result["url"], result["title"]),
             )
 
+    def test_rapid_steps_from_the_viewer_each_reach_the_tab_in_order(self) -> None:
+        pages = self.root / "fixture-pages"
+        (pages / "rapid-b.html").write_text(
+            history_page("B", '<a href="rapid-c.html">Next</a>'), encoding="utf-8"
+        )
+        (pages / "rapid-c.html").write_text(history_page("C"), encoding="utf-8")
+        page_a = history_page("A", '<a href="rapid-b.html">Next</a>')
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened("rapid-a.html", page_a, "length:A:")
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            for title in "BC":
+                viewer.send({"type": "tap", "x": 100, "y": 100})
+                self.assert_event(f"shown:{title}:navigate")
+
+            for direction, titles in (("back", "BA"), ("forward", "BC")):
+                start = len(self.pages.input_events())
+                for _ in titles:
+                    viewer.send({"type": "history", "direction": direction})
+                wanted = [f"shown:{title}:history" for title in titles]
+
+                def shown(start: int = start) -> list[str]:
+                    return [
+                        event
+                        for event in self.events_since(start)
+                        if event.startswith("shown:")
+                    ]
+
+                wait_until(
+                    lambda shown=shown, wanted=wanted: shown() == wanted, EVENT_TIMEOUT
+                )
+                time.sleep(QUIET_SECONDS)
+                self.assertEqual(wanted, shown())
+
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+            result = result_of(receive_message(connection))
+            self.assertEqual("C", result["title"])
+
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=FIREFOX_POINTER_TESTS)
 class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):

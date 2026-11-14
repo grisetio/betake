@@ -45,6 +45,7 @@ from tests.phone_viewer_support import (
     CONTROLS_ENABLED,
     ENDED,
     ENDED_SECONDS,
+    FIELD_WANTED,
     FITTED,
     INPUT_TIMEOUT,
     PhoneBrowser,
@@ -314,6 +315,98 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.paste("after")
         self.assertEqual([PastedText("after")], self.wait_for(PastedText))
         self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
+
+    def focus_text_field(self) -> int:
+        self.driver.focused = FocusedField(
+            editable=True,
+            password=False,
+            box=DriverBox(400, 300, 300, 40),
+            caret=DriverBox(410, 310, 0, 20),
+        )
+        self.tap_at(self.surface_point(0.4, 0.45))
+        self.until(FIELD_WANTED)
+        return len(self.forwarded())
+
+    def sent_since(self, start: int) -> list[object]:
+        self.page.wait_for_timeout(300)
+        return [
+            event
+            for event in self.forwarded()[start:]
+            if not isinstance(event, PointerAim)
+        ]
+
+    def test_a_still_long_press_on_a_text_field_pastes_the_clipboard_once(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        text = "first line\nsecond line"
+        self.hold_clipboard(text)
+        self.count_clipboard_reads()
+        self.long_press(self.surface_point(0.7, 0.7))
+        self.wait_for(PastedText)
+        self.assertEqual([PastedText(text)], self.sent_since(start))
+        self.assertEqual(1, self.clipboard_reads())
+
+    def test_a_long_press_that_drags_on_a_text_field_drags_without_pasting(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        self.hold_clipboard("not pasted")
+        self.count_clipboard_reads()
+        self.long_press(self.surface_point(0.5, 0.6), dragged=120)
+        wait_until(
+            lambda: (
+                sum(
+                    isinstance(event, PointerPress)
+                    for event in self.forwarded()[start:]
+                )
+                == 2
+            ),
+            INPUT_TIMEOUT,
+        )
+        sent = self.sent_since(start)
+        presses = [event for event in sent if isinstance(event, PointerPress)]
+        self.assertEqual([True, False], [press.pressed for press in presses])
+        self.assertIs(presses[0], sent[0])
+        self.assertIs(presses[1], sent[-1])
+        self.assertTrue(all(isinstance(event, PointerPath) for event in sent[1:-1]))
+        self.assertGreater(presses[0].point.y - presses[1].point.y, 100)
+        self.assertEqual(0, self.clipboard_reads())
+
+    def test_a_long_press_without_a_text_field_clicks_without_reading_the_clipboard(
+        self,
+    ) -> None:
+        self.tap_at(self.surface_point(0.4, 0.45))
+        self.wait_for(PointerTap)
+        start = len(self.forwarded())
+        self.hold_clipboard("not pasted")
+        self.count_clipboard_reads()
+        self.long_press(self.surface_point(0.5, 0.6))
+        self.wait_for(PointerPress, 2)
+        sent = self.sent_since(start)
+        presses = [event for event in sent if isinstance(event, PointerPress)]
+        self.assertEqual([True, False], [press.pressed for press in presses])
+        self.assertFalse(any(isinstance(event, PastedText) for event in sent))
+        self.assertEqual(0, self.clipboard_reads())
+
+    def test_a_clipboard_that_cannot_be_read_pastes_nothing(self) -> None:
+        start = self.focus_text_field()
+        cases: list[tuple[str, str, str | None]] = [
+            ("denied", "kept", "NotAllowedError"),
+            ("empty", "", None),
+            ("too long", "x" * 2049, None),
+        ]
+        for name, text, failure in cases:
+            with self.subTest(name):
+                self.hold_clipboard(text)
+                self.count_clipboard_reads(failure)
+                self.long_press(self.surface_point(0.7, 0.7))
+                self.until("window.__reads === 1")
+        self.page.evaluate(
+            "Object.defineProperty(navigator, 'clipboard', {value: undefined})"
+        )
+        self.long_press(self.surface_point(0.7, 0.7))
+        self.assertEqual([], self.sent_since(start))
 
     def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:
         self.driver.focused = FocusedField(

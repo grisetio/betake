@@ -18,6 +18,7 @@ from tests.phone_viewer_support import (
     CONTROLS_ENABLED,
     ENDED,
     ENDED_SECONDS,
+    FIELD_WANTED,
     FITTED,
     INPUT_TIMEOUT,
     PhoneBrowser,
@@ -228,6 +229,30 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
                 entry
                 for entry in self.received()
                 if entry["type"] in {"paste", "text", "key", "keydown"}
+            ],
+        )
+
+    def test_a_still_long_press_on_a_text_field_pastes_the_clipboard_once(
+        self,
+    ) -> None:
+        self.report(
+            editable=True,
+            password=False,
+            rect={"x": 400, "y": 300, "width": 300, "height": 40},
+            caret={"x": 410, "y": 310, "width": 0, "height": 20},
+        )
+        self.until(FIELD_WANTED)
+        text = "first line\nsecond line"
+        self.hold_clipboard(text)
+        self.long_press(self.surface_point(0.7, 0.7))
+        self.assertEqual([text], [entry["text"] for entry in self.wait_for("paste")])
+        self.page.wait_for_timeout(300)
+        self.assertEqual(
+            [{"type": "paste", "text": text}],
+            [
+                entry
+                for entry in self.received()
+                if entry["type"] not in {"aim", "area"}
             ],
         )
 

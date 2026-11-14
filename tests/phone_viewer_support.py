@@ -113,6 +113,21 @@ FITTED = (
     " - innerWidth) < 2"
 )
 ENDED_SECONDS = 20.0
+FIELD_WANTED = "document.getElementById('keyboard').classList.contains('wanted')"
+LONG_PRESS_SECONDS = 0.7
+READ_COUNT_SCRIPT = """
+(failure) => {
+  const clipboard = navigator.clipboard;
+  window.__read = window.__read || clipboard.readText.bind(clipboard);
+  window.__reads = 0;
+  clipboard.readText = () => {
+    window.__reads += 1;
+    return failure === null
+      ? window.__read()
+      : Promise.reject(new DOMException("", failure));
+  };
+}
+"""
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
@@ -265,6 +280,29 @@ class PhoneBrowser:
             self.touch("touchMove", (x, y - step * DRAG_STEP_PIXELS), at)
         self.touch("touchEnd", None, began + (DRAG_STEPS + 1) * DRAG_STEP_SECONDS)
         return DRAG_STEPS * DRAG_STEP_PIXELS
+
+    def hold_clipboard(self, text: str) -> None:
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        self.page.evaluate("(text) => navigator.clipboard.writeText(text)", text)
+
+    def count_clipboard_reads(self, failure: str | None = None) -> None:
+        self.page.evaluate(READ_COUNT_SCRIPT, failure)
+
+    def clipboard_reads(self) -> int:
+        return int(self.page.evaluate("window.__reads"))
+
+    def long_press(self, start: tuple[float, float], dragged: float = 0) -> None:
+        x, y = start
+        began = time.time()
+        self.touch("touchStart", (x, y), began)
+        self.page.wait_for_timeout(LONG_PRESS_SECONDS * 1000)
+        held = began + LONG_PRESS_SECONDS
+        self.touch("touchMove", (x + 3, y + 3), held)
+        if dragged:
+            for step in range(1, DRAG_STEPS + 1):
+                at = held + step * DRAG_STEP_SECONDS
+                self.touch("touchMove", (x, y - step * dragged / DRAG_STEPS), at)
+        self.touch("touchEnd", None, held + (DRAG_STEPS + 1) * DRAG_STEP_SECONDS)
 
     def android_type(self, text: str) -> None:
         unidentified = {"key": "Unidentified", "windowsVirtualKeyCode": 229}

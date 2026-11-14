@@ -282,6 +282,8 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       } else {
         send({ type: "pan", phase: "end", ...gesture.anchor, dx: 0, dy: 0 });
       }
+    } else if (gesture.kind === "hold" && lifted) {
+      pasteClipboard();
     } else if (gesture.kind === "drag" && heldButtons.delete("left")) {
       const point = pagePoint(gesture.last);
       if (point !== null) {
@@ -339,18 +341,37 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     armRight(false);
   }
 
-  function longPress() {
-    if (gesture === null || gesture.kind !== "pending") {
-      return;
+  function takesText() {
+    return field !== null && field.editable;
+  }
+
+  function pasteClipboard() {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(paste, () => {});
     }
+  }
+
+  function startDrag() {
     const point = pagePoint({ clientX: gesture.start.x, clientY: gesture.start.y });
     if (point === null) {
-      return;
+      return false;
     }
     gesture.kind = "drag";
     gesture.last = { clientX: gesture.start.x, clientY: gesture.start.y };
     heldButtons.add("left");
     send({ type: "down", ...point, button: "left", clicks: 1 });
+    return true;
+  }
+
+  function longPress() {
+    if (gesture === null || gesture.kind !== "pending") {
+      return;
+    }
+    if (takesText()) {
+      gesture.kind = "hold";
+    } else if (!startDrag()) {
+      return;
+    }
     if (navigator.vibrate) {
       navigator.vibrate(10);
     }
@@ -424,6 +445,14 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
         samples: [{ dx: 0, dy: 0, t: event.timeStamp }],
       };
       send({ type: "pan", phase: "begin", ...anchor, dx: 0, dy: 0 });
+    } else if (gesture.kind === "hold") {
+      if (distance(gesture.start, touch) <= tapSlopPx) {
+        return;
+      }
+      if (!startDrag()) {
+        gesture = null;
+        return;
+      }
     }
     if (gesture.kind === "pan") {
       const { dx, dy } = pageDelta(from.x - touch.x, from.y - touch.y);

@@ -37,6 +37,7 @@ from tests.handoff_live_support import (
     EVENT_TIMEOUT,
     READY_PREFIX,
     REASON,
+    TAKEN_BACK,
     HandoffLiveHarness,
 )
 from tests.handoff_viewer_support import (
@@ -533,6 +534,7 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
             url = self.begin_handoff(session)
             with self.viewer_browser(url) as viewer:
                 wait_until(lambda: bool(self.frames), EVENT_TIMEOUT)
+                self.assertFalse(viewer.has_ending_controls())
                 hover = 0
 
                 def hovered() -> bool:
@@ -566,11 +568,11 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
                     EVENT_TIMEOUT,
                 )
                 time.sleep(0.5)
+                self.assertEqual("taken_back", self.take_back(session)["outcome"])
+                wait_until(lambda: viewer.status() == TAKEN_BACK, EVENT_TIMEOUT)
             forwarded = path_points(paths[sent:])
             target_runs = self.target_runs(runs, ran)
             received = self.inputs_since(start)
-            wait_until(lambda: not self.viewing())
-            self.take_back_from(session, self.viewer(url))
 
         self.assertEqual(BURST_POINTS, len(forwarded), paths[sent:])
         self.assertLess(len(paths) - sent, BURST_POINTS, paths[sent:])

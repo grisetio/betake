@@ -83,7 +83,13 @@ RECORD_SCRIPT = """
 })();
 """
 CONNECTED = "document.getElementById('status').textContent.startsWith('Connected')"
-CONTROLS_ENABLED = "!document.getElementById('done').disabled"
+ENDING_CONTROLS = (
+    "['done', 'cancel'].some((id) => document.getElementById(id) !== null)"
+)
+TAKEN_BACK = (
+    "document.getElementById('status').textContent"
+    ".startsWith('The agent took the tab back')"
+)
 ENDED = "document.getElementById('status').textContent.startsWith('Ended')"
 FITTED = (
     "Math.abs(document.getElementById('stage').getBoundingClientRect().width"
@@ -144,7 +150,6 @@ class PhoneBrowser:
         self.page.evaluate("window.__sockets.at(-1).close()")
         self.until(f"window.__sockets.length > {sockets}")
         self.until(CONNECTED)
-        self.until(CONTROLS_ENABLED)
         return self.page.evaluate("window.__statuses")
 
     def lose_socket_and_stay_away(self) -> tuple[str, bool]:
@@ -155,7 +160,9 @@ class PhoneBrowser:
         self.until(f"window.__sockets.length > {sockets + 2}")
         return (
             str(self.page.evaluate("document.getElementById('status').textContent")),
-            bool(self.page.evaluate(CONTROLS_ENABLED)),
+            bool(
+                self.page.evaluate("document.body.classList.contains('reconnecting')")
+            ),
         )
 
     def stage(self) -> dict[str, float]:

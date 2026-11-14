@@ -42,11 +42,12 @@ from tests.broker_test_support import (
 from tests.handoff_viewer_support import wait_until
 from tests.phone_viewer_support import (
     CONNECTED,
-    CONTROLS_ENABLED,
     ENDED,
     ENDED_SECONDS,
+    ENDING_CONTROLS,
     FITTED,
     INPUT_TIMEOUT,
+    TAKEN_BACK,
     PhoneBrowser,
 )
 
@@ -97,6 +98,21 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
 
         self.open_phone(self._stack, self.url)
 
+    def take_back(self) -> None:
+        connection = open_command_request(
+            self.running.broker.socket_path,
+            session="agent",
+            request_id="phone-take-back",
+            operation="tab.take_back",
+            arguments={},
+            timeout=30,
+        )
+        with connection:
+            self.assertEqual("accepted", receive_message(connection)["type"])
+            self.assertEqual(
+                "taken_back", result_of(receive_message(connection))["outcome"]
+            )
+
     def close_tab(self) -> None:
         asyncio.run_coroutine_threadsafe(
             self.driver.emit_page_closed(self.tab), self.running.loop
@@ -117,11 +133,19 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.tap_at(self.surface_point(0.5, 0.5))
         self.wait_for(PointerTap)
 
+    def test_an_open_view_without_ending_controls_says_the_agent_took_the_tab(
+        self,
+    ) -> None:
+        self.until(CONNECTED)
+        self.assertFalse(self.page.evaluate(ENDING_CONTROLS))
+        self.take_back()
+        wait_until(lambda: self.page.evaluate(TAKEN_BACK), ENDED_SECONDS)
+
     def test_a_view_away_when_the_handoff_ends_says_it_ended(self) -> None:
-        self.assertEqual(("Reconnecting…", False), self.lose_socket_and_stay_away())
+        self.assertEqual(("Reconnecting…", True), self.lose_socket_and_stay_away())
         self.close_tab()
         wait_until(lambda: self.page.evaluate(ENDED), ENDED_SECONDS)
-        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+        self.assertFalse(self.page.evaluate(ENDING_CONTROLS))
 
     def test_a_replaced_view_stops_until_it_is_reloaded(self) -> None:
         self.until(CONNECTED)
@@ -130,7 +154,7 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.until(
             "document.getElementById('status').textContent.startsWith('Opened in another')"
         )
-        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+        self.assertFalse(self.page.evaluate(ENDING_CONTROLS))
         sockets = self.page.evaluate("window.__sockets.length")
         self.page.wait_for_timeout(3000)
         self.assertEqual(sockets, self.page.evaluate("window.__sockets.length"))

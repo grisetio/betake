@@ -8,8 +8,6 @@ const framesCanvas = document.getElementById("frames");
 const framesDrawing = framesCanvas.getContext("2d");
 const keys = document.getElementById("keys");
 const statusLine = document.getElementById("status");
-const doneButton = document.getElementById("done");
-const cancelButton = document.getElementById("cancel");
 const placeholderAddresses = new Set(["0.0.0.0", "::", "[::]"]);
 const closeReplaced = 4002;
 const reconnectStepMs = 500;
@@ -97,15 +95,11 @@ function ready() {
     stillCanvas.hidden = false;
     input.refit();
   }
-  doneButton.disabled = false;
-  cancelButton.disabled = false;
   showStatus();
 }
 
 function recovering() {
   open = false;
-  doneButton.disabled = true;
-  cancelButton.disabled = true;
   statusLine.textContent = "Reconnecting…";
   document.body.classList.add("reconnecting");
 }
@@ -113,8 +107,6 @@ function recovering() {
 function finish(text) {
   open = false;
   ended = true;
-  doneButton.disabled = true;
-  cancelButton.disabled = true;
   statusLine.textContent = text;
   document.body.classList.remove("reconnecting");
   clearTimeout(connectTimer);
@@ -321,8 +313,7 @@ function control(message) {
 
 function end(outcome) {
   const endings = {
-    done: "Handed back. You can close this tab.",
-    cancelled: "Cancelled. You can close this tab.",
+    taken_back: "The agent took the tab back. You can close this tab.",
     timed_out: "The handoff timed out. You can close this tab.",
     closed: "The tab closed. You can close this tab.",
   };
@@ -684,9 +675,6 @@ const input = handoffInput({
   toPage,
   toFrame,
 });
-
-doneButton.addEventListener("click", () => send({ type: "done" }));
-cancelButton.addEventListener("click", () => send({ type: "cancel" }));
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {

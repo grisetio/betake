@@ -28,6 +28,11 @@ from tests.handoff_viewer_support import (
 )
 
 EVENT_TIMEOUT: Final = 10.0
+ENDING_CONTROLS: Final = (
+    "() => ['done', 'cancel'].some((id) => document.getElementById(id) !== null)"
+)
+STATUS: Final = "() => document.getElementById('status').textContent"
+TAKEN_BACK: Final = "The agent took the tab back. You can close this tab."
 REASON: Final = "Enter the code we texted you"
 JPEG_START: Final = b"\xff\xd8\xff"
 SEEN_PREFIX: Final = "seen:"
@@ -187,6 +192,12 @@ class ViewerBrowser:
             self.close()
             raise
         return self
+
+    def has_ending_controls(self) -> bool:
+        return bool(self.run(self.driver.run_page_script(self.tab_id, ENDING_CONTROLS)))
+
+    def status(self) -> str:
+        return str(self.run(self.driver.run_page_script(self.tab_id, STATUS)))
 
     def close(self) -> None:
         try:

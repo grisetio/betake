@@ -220,6 +220,24 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         right = cast("PointerTap", self.wait_for(PointerTap, 3)[2])
         self.assertEqual(PointerButton.RIGHT, right.button)
 
+    def test_mouse_events_a_browser_derives_from_a_tap_are_not_sent_again(
+        self,
+    ) -> None:
+        point = self.surface_point(0.5, 0.5)
+        self.tap_at(point)
+        self.touch_mouse(point)
+        self.wait_for(PointerTap)
+        self.page.wait_for_timeout(300)
+        self.assertEqual(
+            [PointerTap],
+            [
+                type(event)
+                for event in self.forwarded()
+                if not isinstance(event, PointerAim)
+            ],
+        )
+        self.assertFalse(self.keyboard_focused())
+
     def test_a_one_finger_drag_pans_the_page_with_momentum(self) -> None:
         dragged = self.drag_up(self.surface_point(0.5, 0.8))
         wait_until(

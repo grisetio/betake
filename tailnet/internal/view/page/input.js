@@ -7,6 +7,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const tapSlopPx = 10;
   const doubleTapMs = 300;
   const doubleTapSlopPx = 24;
+  const touchMouseMs = 1000;
   const flingWindowMs = 100;
   const flingMinimum = 0.05;
   const flingStop = 0.02;
@@ -44,6 +45,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let size = { width: 0, height: 0 };
   let gesture = null;
   let lastTap = null;
+  let touchReleased = -Infinity;
   let fling = null;
   let rightArmed = false;
   let field = null;
@@ -203,11 +205,22 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       pathOf(event);
     }
   });
+  function fromTouch() {
+    return performance.now() - touchReleased < touchMouseMs;
+  }
+
   surface.addEventListener("mousedown", (event) => {
+    if (fromTouch()) {
+      return;
+    }
     keys.focus({ preventScroll: true });
     press("down", event);
   });
-  window.addEventListener("mouseup", (event) => press("up", event));
+  window.addEventListener("mouseup", (event) => {
+    if (!fromTouch()) {
+      press("up", event);
+    }
+  });
   surface.addEventListener("contextmenu", (event) => event.preventDefault());
   surface.addEventListener(
     "wheel",
@@ -469,6 +482,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   for (const name of ["pointerup", "pointercancel"]) {
     surface.addEventListener(name, (event) => {
+      if (event.pointerType === "touch") {
+        touchReleased = performance.now();
+      }
       if (event.pointerType !== "touch" || !touches.delete(event.pointerId)) {
         return;
       }

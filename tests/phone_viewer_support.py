@@ -113,6 +113,15 @@ FITTED = (
     " - innerWidth) < 2"
 )
 ENDED_SECONDS = 20.0
+TOUCH_MOUSE_SCRIPT = """
+([x, y]) => {
+  const surface = document.getElementById("surface");
+  const at = {clientX: x, clientY: y, button: 0, detail: 1, bubbles: true, cancelable: true};
+  for (const type of ["mousedown", "mouseup", "click"]) {
+    surface.dispatchEvent(new MouseEvent(type, at));
+  }
+}
+"""
 FIELD_WANTED = "document.getElementById('keyboard').classList.contains('wanted')"
 LONG_PRESS_SECONDS = 0.7
 READ_COUNT_SCRIPT = """
@@ -280,6 +289,9 @@ class PhoneBrowser:
             self.touch("touchMove", (x, y - step * DRAG_STEP_PIXELS), at)
         self.touch("touchEnd", None, began + (DRAG_STEPS + 1) * DRAG_STEP_SECONDS)
         return DRAG_STEPS * DRAG_STEP_PIXELS
+
+    def touch_mouse(self, point: tuple[float, float]) -> None:
+        self.page.evaluate(TOUCH_MOUSE_SCRIPT, list(point))
 
     def hold_clipboard(self, text: str) -> None:
         self.page.context.grant_permissions(["clipboard-read", "clipboard-write"])

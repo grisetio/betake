@@ -127,6 +127,30 @@ SLOW_FORWARD_SECONDS: Final = 0.04
 TIMER_PRECISION_MS: Final = 1.0
 POLL_SECONDS: Final = 0.001
 CATCH_UP_FRAMES: Final = 2
+HISTORY_SCRIPT: Final = (
+    "<script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value),"
+    "{keepalive:true});"
+    "addEventListener('pageshow',(event)=>{"
+    "const entry=performance.getEntriesByType('navigation')[0];"
+    "const kind=event.persisted||entry.type==='back_forward'?'history':entry.type;"
+    "report('shown:'+document.title+':'+kind);"
+    "report('length:'+document.title+':'+history.length);});"
+    "addEventListener('pagehide',()=>report('hidden:'+document.title));"
+    "</script>"
+)
+QUIET_SECONDS: Final = 1.0
+
+
+def history_page(title: str, link: str = "") -> str:
+    return (
+        f"<html><head><title>{title}</title><style>body{{margin:0}}"
+        "a{position:absolute;left:0;top:0;width:400px;height:200px;display:block;"
+        "background:#9ad}</style></head><body>"
+        f"{link}{HISTORY_SCRIPT}</body></html>"
+    )
+
+
 FIREFOX_POINTER_TESTS: Final = (
     "tests.test_handoff.HandoffBrokerTests"
     ".test_moves_queued_behind_a_slow_forward_go_together_in_order"
@@ -493,6 +517,63 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
             )
             viewer.send({"type": "cancel"})
             viewer.receive_message("ended")
+
+
+@engine_neutral
+class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
+    def count(self, event: str) -> int:
+        return self.pages.input_events().count(event)
+
+    def step(self, viewer: ScriptedViewer, direction: str, event: str) -> None:
+        seen = self.count(event)
+        viewer.send({"type": "history", "direction": direction})
+        wait_until(lambda: self.count(event) > seen, EVENT_TIMEOUT)
+
+    def step_into_nothing(self, viewer: ScriptedViewer, direction: str) -> None:
+        seen = len(self.pages.input_events())
+        viewer.send({"type": "history", "direction": direction})
+        time.sleep(QUIET_SECONDS)
+        self.assertEqual([], self.pages.input_events()[seen:])
+
+    def test_back_and_forward_from_the_viewer_walk_the_tabs_own_history(
+        self,
+    ) -> None:
+        (self.root / "fixture-pages" / "history-b.html").write_text(
+            history_page("B"), encoding="utf-8"
+        )
+        page_a = history_page("A", '<a href="history-b.html">Next</a>')
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, tab_id = self.opened("history-a.html", page_a, "length:A:")
+            length = next(
+                int(event.removeprefix("length:A:"))
+                for event in self.pages.input_events()
+                if event.startswith("length:A:")
+            )
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send({"type": "tap", "x": 100, "y": 100})
+            self.assert_event("shown:B:navigate")
+
+            self.step(viewer, "back", "shown:A:history")
+            self.step(viewer, "forward", "shown:B:history")
+            self.step_into_nothing(viewer, "forward")
+            self.step(viewer, "back", "shown:A:history")
+            for _ in range(length - 1):
+                self.step(viewer, "back", "hidden:A")
+            self.step_into_nothing(viewer, "back")
+            for _ in range(length - 1):
+                self.step(viewer, "forward", "shown:A:history")
+            self.assertEqual(1, self.count("shown:A:navigate"))
+            self.assertEqual(1, self.count("shown:B:navigate"))
+
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+            result = result_of(receive_message(connection))
+            self.assertEqual(
+                ("done", tab_id, self.page_url("history-a.html"), "A"),
+                (result["outcome"], result["tab_id"], result["url"], result["title"]),
+            )
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=FIREFOX_POINTER_TESTS)

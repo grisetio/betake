@@ -48,10 +48,10 @@ from benchmark.switch.soak import (
     soak_findings,
     summary,
 )
-from betake import installation
 from betake.browser_processes import ProcessRecord
 from betake.challenges import ChallengeHandler
-from betake.handoff_notice import HandoffNotice, desktop_handoff_notifier
+from betake.handoff import Handoff, HandoffServer
+from tests.broker_test_support import FakeDriver
 from tests.handoff_viewer_support import ScriptedViewer
 
 A = "camoufox"
@@ -329,23 +329,30 @@ class TerminationTests(unittest.TestCase):
 
 
 class BrokerMainTests(unittest.TestCase):
-    def test_replaces_the_desktop_alert_with_a_private_file(self) -> None:
+    def test_records_each_admitted_handoff_in_a_private_file(self) -> None:
+        admit = HandoffServer.admit
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             path = Path(directory) / "notice" / "handoff.json"
             viewer = Path(directory) / "viewer" / "handoff-url.json"
             path.parent.mkdir()
             viewer.parent.mkdir()
             broker_main.patched(stack, path, strict=False, viewer_file=viewer)
-            notifier = installation.desktop_handoff_notifier()
-            assert notifier is not None
-            asyncio.run(notifier(HandoffNotice("example.test", "r", 60, "http://v/")))
+            server = HandoffServer(FakeDriver())
+
+            async def admitted() -> str:
+                try:
+                    return await server.admit(Handoff("tab-1", "example.test", "r"))
+                finally:
+                    await server.close()
+
+            url = asyncio.run(admitted())
 
             self.assertEqual(
                 {"count": 1, "site": "example.test"}, json.loads(path.read_text())
             )
-            self.assertEqual({"url": "http://v/"}, json.loads(viewer.read_text()))
+            self.assertEqual({"url": url}, json.loads(viewer.read_text()))
             self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
-        self.assertIs(desktop_handoff_notifier, installation.desktop_handoff_notifier)
+        self.assertIs(admit, HandoffServer.admit)
 
     def test_strict_mode_never_clicks_a_challenge(self) -> None:
         original = ChallengeHandler._click
@@ -386,7 +393,8 @@ class SerialViewer:
             self.site.events.append((time.monotonic(), value))
 
     def apply(self) -> None:
-        while (payload := self.inputs.get())["type"] != "done":
+        while True:
+            payload = self.inputs.get()
             if payload["type"] == "text":
                 time.sleep(TYPING_SECONDS)
                 self.report(f"filled:{len(str(payload['text']))}:")
@@ -397,6 +405,7 @@ class SerialViewer:
                     self.report("ready:code")
             elif payload == {"type": "keyup", "key": "Enter"}:
                 self.report("ready:done")
+                return
 
 
 class HandoffTests(unittest.TestCase):

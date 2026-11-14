@@ -6,7 +6,12 @@ import os
 import sys
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
+from contextlib import (
+    AbstractAsyncContextManager,
+    AbstractContextManager,
+    ExitStack,
+    asynccontextmanager,
+)
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -33,7 +38,7 @@ from betake.firefox_driver import (
     FirefoxDriver,
 )
 from betake.firefox_signals import FirefoxPageLoads
-from betake.handoff_notice import HandoffNotice
+from betake.handoff import Handoff, HandoffServer
 from betake.installation import BROKER_ENGINE_ENV, BrokerEngine
 from betake.journal import JournalEvent, PageLoadEvent
 from betake.machine_identity import (
@@ -67,12 +72,22 @@ class FileNotice:
         self.viewer = viewer
         self.count = 0
 
-    async def __call__(self, notice: HandoffNotice) -> None:
+    def record(self, site: str, url: str) -> None:
         self.count += 1
-        record = {"count": self.count, "site": notice.site}
+        record = {"count": self.count, "site": site}
         replace_private_file(self.path, json.dumps(record).encode())
         if self.viewer is not None:
-            replace_private_file(self.viewer, json.dumps({"url": notice.url}).encode())
+            replace_private_file(self.viewer, json.dumps({"url": url}).encode())
+
+    def observing(self) -> AbstractContextManager[object]:
+        admit = HandoffServer.admit
+
+        async def admitted(server: HandoffServer, handoff: Handoff) -> str:
+            url = await admit(server, handoff)
+            self.record(handoff.site, url)
+            return url
+
+        return mock.patch.object(HandoffServer, "admit", admitted)
 
 
 @dataclass(frozen=True)
@@ -295,10 +310,7 @@ def patched(
     viewer_file: Path | None = None,
 ) -> None:
     if handoff_file is not None:
-        notice = FileNotice(handoff_file, viewer_file)
-        stack.enter_context(
-            mock.patch.object(installation, "desktop_handoff_notifier", lambda: notice)
-        )
+        stack.enter_context(FileNotice(handoff_file, viewer_file).observing())
     if strict:
         stack.enter_context(mock.patch.object(ChallengeHandler, "_click", never_click))
     if identity is not None:

@@ -3,9 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import struct
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -31,10 +29,8 @@ TOTP_SECRET: Final = base64.b32encode(b"betake-381-totp").decode().rstrip("=")
 TOTP_STEP: Final = 30
 TOTP_DIGITS: Final = 6
 REASON: Final = "Sign in with your password and the code from your authenticator"
-HANDOFF_COMMAND_SECONDS: Final = 660.0
-DONE_WAIT_SECONDS: Final = 60.0
+HANDOFF_COMMAND_SECONDS: Final = 60.0
 REPETITIONS: Final = 5
-URL_WAIT_SECONDS: Final = 60.0
 EVENT_WAIT_SECONDS: Final = 20.0
 RATIO_MARGIN: Final = 0.10
 LATENCY_FLOOR_SECONDS: Final = 0.05
@@ -287,20 +283,6 @@ def click(viewer: ScriptedViewer, point: tuple[int, int]) -> None:
         viewer.send({"type": kind, "x": x, "y": y, "button": "left", "clicks": 1})
 
 
-def wait_for_url(path: Path, timeout: float = URL_WAIT_SECONDS) -> str | None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if path.is_file():
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                record = {}
-            if isinstance(record, dict) and isinstance(record.get("url"), str):
-                return record["url"]
-        time.sleep(0.05)
-    return None
-
-
 @dataclass
 class ScriptedRun:
     latencies: list[float] = field(default_factory=list)
@@ -344,23 +326,11 @@ def scripted_user(
     viewer.send({"type": "keydown", "key": "Enter"})
     viewer.send({"type": "keyup", "key": "Enter"})
     waited("ready:done", "ready:done", since)
-    viewer.send({"type": "done"})
     return run
 
 
-def run_handoff(client: Client, holder: list[str | None]) -> None:
-    reply = client("handoff", REASON, timeout=HANDOFF_COMMAND_SECONDS)
-    outcome = reply.result.get("outcome")
-    holder.append(outcome if isinstance(outcome, str) else reply.code)
-
-
 def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResult:
-    with (
-        SignInServer() as server,
-        tempfile.TemporaryDirectory(prefix="lw381-handoff-") as scratch,
-    ):
-        handoff_file = Path(scratch) / "handoff.json"
-        viewer_file = Path(scratch) / "viewer.json"
+    with SignInServer() as server:
         broker = IsolatedBroker(
             browser_dir=arm.browser_dir,
             addon_path=arm.addon_value,
@@ -368,7 +338,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
             engine=arm.engine,
             machine_identity=arm.machine_identity,
             phishing_list=arm.phishing_list,
-            broker_command=broker_command(handoff_file, viewer_file=viewer_file),
+            broker_command=broker_command(),
         )
         try:
             broker.start()
@@ -379,32 +349,32 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
             client("tab", "new", server.base_url + "/sign-in")
             site.wait_for("ready:sign-in", 0)
             started = time.monotonic()
-            holder: list[str | None] = []
-            command = threading.Thread(target=run_handoff, args=(client, holder))
-            command.start()
-            url = wait_for_url(viewer_file)
+            link = client(
+                "handoff", REASON, timeout=HANDOFF_COMMAND_SECONDS
+            ).result.get("link")
             scripted = ScriptedRun()
             first_frame = None
             frames: list[float] = []
-            if url is not None:
-                viewer = ScriptedViewer.connect(url)
+            if isinstance(link, str):
+                viewer = ScriptedViewer.connect(link)
                 if isinstance(viewer, ScriptedViewer):
                     reader = ViewerReader(viewer)
                     opened = time.monotonic()
                     shown = reader.wait_frame()
                     first_frame = None if shown is None else shown - opened
                     scripted = scripted_user(viewer, site)
-                    command.join(DONE_WAIT_SECONDS)
                     frames = list(reader.frames)
                     viewer.close()
-            command.join(DONE_WAIT_SECONDS)
-            outcome = holder[0] if holder else None
+            taken_back = client("takeback")
+            outcome = taken_back.result.get("outcome")
+            if not isinstance(outcome, str):
+                outcome = taken_back.code
             span = frames[-1] - frames[0] if len(frames) > 1 else 0.0
             return HandoffResult(
                 engine=arm.engine.value,
                 repetition=repetition,
                 outcome=outcome,
-                completed=outcome == "done" and site.verified,
+                completed=outcome == "taken_back" and site.verified,
                 first_frame_seconds=None
                 if first_frame is None
                 else round(first_frame, 3),

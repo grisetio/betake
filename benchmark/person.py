@@ -30,20 +30,15 @@ SIGN_IN_ATTEMPTS: Final = 2
 SITE_POLL_SECONDS: Final = 0.05
 
 
-class Ending(StrEnum):
-    DONE = "done"
-    CANCEL = "cancel"
-
-
 class Attendance(StrEnum):
-    DONE = "done"
-    CANCELLED = "cancelled"
+    SIGNED_IN = "signed_in"
+    GAVE_UP = "gave_up"
     VIEW_REFUSED = "view_refused"
     NO_FRAME = "no_frame"
 
 
 class Person(Protocol):
-    def attend(self, viewer: ScriptedViewer, site: FixtureSite) -> Ending: ...
+    def attend(self, viewer: ScriptedViewer, site: FixtureSite) -> Attendance: ...
 
 
 def click(viewer: ScriptedViewer, point: tuple[int, int], clicks: int = 1) -> None:
@@ -96,9 +91,9 @@ class MailboxPerson:
     password: str = MAIL_PASSWORD
     signed_in_seconds: float = SIGNED_IN_SECONDS
 
-    def attend(self, viewer: ScriptedViewer, site: FixtureSite) -> Ending:
+    def attend(self, viewer: ScriptedViewer, site: FixtureSite) -> Attendance:
         if any(signed_in(visit) for visit in site.visit_log()):
-            return Ending.DONE
+            return Attendance.SIGNED_IN
         for _attempt in range(SIGN_IN_ATTEMPTS):
             since = len(site.visit_log())
             click(viewer, PASSWORD_BOX.centre, clicks=3)
@@ -106,8 +101,8 @@ class MailboxPerson:
             press(viewer, "Enter")
             if wait_for_visit(site, signed_in, since, self.signed_in_seconds):
                 time.sleep(LOOK_SECONDS)
-                return Ending.DONE
-        return Ending.CANCEL
+                return Attendance.SIGNED_IN
+        return Attendance.GAVE_UP
 
 
 def open_view(url: str) -> ScriptedViewer | None:
@@ -136,10 +131,7 @@ def attend_once(url: str, person: Person, site: FixtureSite) -> Attendance:
         if reader.wait_frame(FIRST_FRAME_SECONDS) is None:
             return Attendance.NO_FRAME
         time.sleep(LOOK_SECONDS)
-        ending = person.attend(viewer, site)
-        viewer.send({"type": ending.value})
-        reader.thread.join(FIRST_FRAME_SECONDS)
-    return Attendance.DONE if ending is Ending.DONE else Attendance.CANCELLED
+        return person.attend(viewer, site)
 
 
 @dataclass

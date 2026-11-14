@@ -23,6 +23,7 @@ from betake.journal import SQLiteJournal
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    error_of,
     open_command_request,
     open_initial_tab,
     receive_message,
@@ -86,7 +87,9 @@ class AttendantTests(unittest.TestCase):
             self.root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
-            handoff_notifier=FileNotice(self.root / "handoff.json", self.viewer_file),
+        )
+        self._stack.enter_context(
+            FileNotice(self.root / "handoff.json", self.viewer_file).observing()
         )
         self._stack.enter_context(RunningBroker(broker))
         self.socket_path = broker.socket_path
@@ -96,26 +99,41 @@ class AttendantTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._stack.close()
 
+    def command(
+        self, operation: str, arguments: dict[str, object]
+    ) -> dict[str, object]:
+        with open_command_request(
+            self.socket_path,
+            session="agent",
+            request_id=operation,
+            operation=operation,
+            arguments=arguments,
+            timeout=HANDOFF_SECONDS,
+        ) as connection:
+            receive_message(connection)
+            return receive_message(connection)
+
     def hand_off(self, person: MailboxPerson) -> tuple[dict[str, object], Attendant]:
         with Attendant(person, self.site, self.viewer_file) as attendant:
-            with open_command_request(
-                self.socket_path,
-                session="agent",
-                request_id="handoff",
-                operation="tab.handoff",
-                arguments={"reason": "Sign in to your mailbox"},
-                timeout=HANDOFF_SECONDS,
-            ) as connection:
-                receive_message(connection)
-                terminal = receive_message(connection)
+            started = self.command("tab.handoff", {"reason": "Sign in to your mailbox"})
+            self.assertEqual("succeeded", started["status"])
             wait_until(lambda: bool(attendant.attended), HANDOFF_SECONDS)
+            self.assertEqual(
+                "tab_handed_over",
+                error_of(self.command("page.get_url", {}))["code"],
+            )
+            terminal = self.command("tab.take_back", {})
         return terminal, attendant
 
-    def test_the_person_types_the_password_in_the_view_and_presses_done(self) -> None:
+    def test_the_person_types_the_password_in_the_view_and_the_agent_takes_it_back(
+        self,
+    ) -> None:
         terminal, attendant = self.hand_off(MailboxPerson())
 
-        self.assertEqual(("succeeded", "done"), (terminal["status"], outcome(terminal)))
-        self.assertEqual([Attendance.DONE], attendant.attended)
+        self.assertEqual(
+            ("succeeded", "taken_back"), (terminal["status"], outcome(terminal))
+        )
+        self.assertEqual([Attendance.SIGNED_IN], attendant.attended)
         events = [event for _tab, event in self.driver.forwarded_inputs]
         centre = DriverPoint(*PASSWORD_BOX.centre)
         self.assertEqual(
@@ -136,24 +154,24 @@ class AttendantTests(unittest.TestCase):
         ]
         self.assertEqual([*MAIL_PASSWORD, "Enter"], typed)
 
-    def test_a_password_the_site_refuses_ends_in_cancel(self) -> None:
+    def test_a_password_the_site_refuses_leaves_the_person_giving_up(self) -> None:
         terminal, attendant = self.hand_off(
             MailboxPerson(password="wrong", signed_in_seconds=0.5)
         )
 
-        self.assertEqual("cancelled", outcome(terminal))
-        self.assertEqual([Attendance.CANCELLED], attendant.attended)
+        self.assertEqual("taken_back", outcome(terminal))
+        self.assertEqual([Attendance.GAVE_UP], attendant.attended)
 
-    def test_a_tab_already_signed_in_is_handed_straight_back(self) -> None:
+    def test_a_tab_already_signed_in_needs_nothing_from_the_person(self) -> None:
         self.site.handle(
             "GET", MAIL_PATH, headers={"Cookie": f"{MAIL_SESSION_COOKIE}=signed-in"}
         )
 
         terminal, attendant = self.hand_off(MailboxPerson())
 
-        self.assertEqual("done", outcome(terminal))
+        self.assertEqual("taken_back", outcome(terminal))
         self.assertEqual([], self.driver.forwarded_inputs)
-        self.assertEqual({"handoffs": 1, "attended": ["done"]}, attendant.record())
+        self.assertEqual({"handoffs": 1, "attended": ["signed_in"]}, attendant.record())
 
 
 if __name__ == "__main__":

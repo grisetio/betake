@@ -422,9 +422,10 @@ def internet_sockets() -> set[str]:
         text=True,
         check=False,
     )
-    return {line for line in listed.stdout.splitlines() if line[:1] in {"P", "n"}} - {
-        "PTCP",
-        "PUDP",
+    return {
+        line
+        for line in listed.stdout.splitlines()
+        if line[:1] == "n" and "->" not in line
     }
 
 

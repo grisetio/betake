@@ -46,6 +46,7 @@ from tests.phone_viewer_support import (
     ENDED_SECONDS,
     FITTED,
     INPUT_TIMEOUT,
+    Box,
     PhoneBrowser,
 )
 
@@ -68,6 +69,8 @@ def _jpeg() -> bytes:
     importlib.util.find_spec("playwright"), "playwright is not installed"
 )
 class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
+    frame_width = FRAME_WIDTH
+
     def setUp(self) -> None:
         self._stack = ExitStack()
         self.addCleanup(self._stack.close)
@@ -97,6 +100,14 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.url = notifier.wait_for_url()
 
         self.open_phone(self._stack, self.url)
+
+    def place_field(self, box: Box, caret: Box) -> None:
+        self.driver.focused = FocusedField(
+            editable=True, password=False, box=DriverBox(*box), caret=DriverBox(*caret)
+        )
+
+    def answer(self, kind: str) -> None:
+        return
 
     def close_tab(self) -> None:
         asyncio.run_coroutine_threadsafe(
@@ -308,6 +319,15 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             self.stage()["width"],
             delta=1,
         )
+
+    def test_a_scroll_with_the_keyboard_open_leaves_the_zoom_alone(self) -> None:
+        self.assert_a_scroll_leaves_the_zoom_alone(self)
+
+    def test_a_tap_after_a_scroll_zooms_to_the_tapped_field(self) -> None:
+        self.assert_a_tap_after_a_scroll_zooms_to_the_field(self)
+
+    def test_typing_follows_the_caret_at_the_zoom_the_person_chose(self) -> None:
+        self.assert_typing_follows_the_caret_at_the_chosen_zoom(self)
 
 
 if __name__ == "__main__":

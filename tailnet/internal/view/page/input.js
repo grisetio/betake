@@ -46,6 +46,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let fling = null;
   let rightArmed = false;
   let field = null;
+  let fieldMove = "stay";
   let composed = null;
   let reportedArea = null;
   let areaTimer = 0;
@@ -204,6 +205,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   });
   surface.addEventListener("mousedown", (event) => {
     keys.focus({ preventScroll: true });
+    fieldMove = "zoom";
     press("down", event);
   });
   window.addEventListener("mouseup", (event) => press("up", event));
@@ -216,6 +218,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
         return;
       }
       event.preventDefault();
+      fieldMove = "stay";
       const unit =
         event.deltaMode === 1 ? wheelLinePixels : event.deltaMode === 2 ? pageHeight() : 1;
       send({ type: "wheel", ...point, dx: event.deltaX * unit, dy: event.deltaY * unit });
@@ -327,6 +330,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       return;
     }
     ripple(start);
+    fieldMove = "zoom";
     if (doublesLastTap(start, time)) {
       send({ type: "tap", ...lastTap.point, button: "left", clicks: 2 });
       lastTap = null;
@@ -347,6 +351,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       return;
     }
     gesture.kind = "drag";
+    fieldMove = "zoom";
     gesture.last = { clientX: gesture.start.x, clientY: gesture.start.y };
     heldButtons.add("left");
     send({ type: "down", ...point, button: "left", clicks: 1 });
@@ -375,6 +380,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       endOneFinger(false, event);
       const pinch = pinchOf();
       gesture = { kind: "pinch", ...pinch, view: { ...view } };
+      fieldMove = "stay";
     }
   });
 
@@ -422,6 +428,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
         anchor,
         samples: [{ dx: 0, dy: 0, t: event.timeStamp }],
       };
+      fieldMove = "stay";
       send({ type: "pan", phase: "begin", ...anchor, dx: 0, dy: 0 });
     }
     if (gesture.kind === "pan") {
@@ -462,9 +469,16 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     return text.replace(/[\u0000-\u001f\u007f]+/g, " ");
   }
 
+  function typed(message) {
+    if (fieldMove !== "zoom") {
+      fieldMove = "caret";
+    }
+    send(message);
+  }
+
   function stroke(key, count = 1) {
     if (count > 0) {
-      send({ type: "key", key, count });
+      typed({ type: "key", key, count });
     }
   }
 
@@ -474,9 +488,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       if (index) {
         stroke("Enter");
       }
-      const typed = typedText(line);
-      for (let start = 0; start < typed.length; start += maxTypedChars) {
-        send({ type: "text", text: typed.slice(start, start + maxTypedChars) });
+      const clean = typedText(line);
+      for (let start = 0; start < clean.length; start += maxTypedChars) {
+        typed({ type: "text", text: clean.slice(start, start + maxTypedChars) });
       }
     });
   }
@@ -516,16 +530,16 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     event.preventDefault();
     if (forwardable(event.key)) {
       heldKeys.add(event.key);
-      send({ type: "keydown", key: event.key });
+      typed({ type: "keydown", key: event.key });
     } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
-      send({ type: "text", text: event.key });
+      typed({ type: "text", text: event.key });
     }
   });
 
   keys.addEventListener("keyup", (event) => {
     if (heldKeys.delete(event.key)) {
       event.preventDefault();
-      send({ type: "keyup", key: event.key });
+      typed({ type: "keyup", key: event.key });
     }
   });
 
@@ -558,7 +572,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (composed !== null) {
       retype(composed, data);
     } else if (data) {
-      send({ type: "text", text: typedText(data) });
+      typed({ type: "text", text: typedText(data) });
     }
     composed = null;
     keys.value = "";
@@ -568,7 +582,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     event.preventDefault();
     const text = typedText(event.clipboardData.getData("text/plain")).trim();
     if (text) {
-      send({ type: "text", text });
+      typed({ type: "text", text });
     }
   });
 
@@ -646,6 +660,17 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     apply();
   }
 
+  function sameSpot(before, now) {
+    return (
+      before !== null &&
+      before.editable &&
+      before.rect !== null &&
+      now.rect !== null &&
+      Math.abs(before.rect.x - now.rect.x) < 1 &&
+      Math.abs(before.rect.y - now.rect.y) < 1
+    );
+  }
+
   function report(message) {
     const before = field;
     field = {
@@ -661,16 +686,10 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (!field.editable && keyboardOpen() && touchFirst.matches) {
       keys.blur();
     }
-    if (field.editable && keyboardOpen()) {
-      const same =
-        before !== null &&
-        before.editable &&
-        before.rect !== null &&
-        field.rect !== null &&
-        Math.abs(before.rect.x - field.rect.x) < 1 &&
-        Math.abs(before.rect.y - field.rect.y) < 1;
-      zoomToField(same);
+    if (field.editable && keyboardOpen() && fieldMove !== "stay") {
+      zoomToField(fieldMove === "caret" || sameSpot(before, field));
     }
+    fieldMove = "stay";
     showKeyboardState();
   }
 
@@ -685,6 +704,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     } else {
       keys.focus({ preventScroll: true });
       zoomToField(false);
+      fieldMove = "zoom";
     }
     showKeyboardState();
   });

@@ -20,6 +20,7 @@ from tests.phone_viewer_support import (
     ENDED_SECONDS,
     FITTED,
     INPUT_TIMEOUT,
+    Box,
     PhoneBrowser,
 )
 
@@ -43,6 +44,8 @@ def _lines(stream: IO[str], into: queue.Queue[dict[str, object]]) -> None:
     importlib.util.find_spec("playwright"), "playwright is not installed"
 )
 class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
+    frame_width = FRAME_WIDTH
+
     def setUp(self) -> None:
         self._stack = ExitStack()
         self.addCleanup(self._stack.close)
@@ -73,6 +76,8 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         serving = self.lines.get(timeout=INPUT_TIMEOUT)
         self.assertEqual("serving", serving["type"])
         self.inputs: list[dict[str, object]] = []
+        self.answered: dict[str, int] = {}
+        self.placed: tuple[Box, Box] | None = None
         self.url = str(serving["url"])
         self.open_phone(
             self._stack,
@@ -109,6 +114,35 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         assert self.server.stdin is not None
         self.server.stdin.write(json.dumps({"type": "field", **field}) + "\n")
         self.server.stdin.flush()
+
+    def place_field(self, box: Box, caret: Box) -> None:
+        self.placed = (box, caret)
+
+    def answer(self, kind: str) -> None:
+        seen = self.answered.get(kind, 0) + 1
+        self.answered[kind] = seen
+        if kind == "pan":
+            wait_until(
+                lambda: (
+                    sum(
+                        entry["type"] == "pan" and entry["phase"] == "end"
+                        for entry in self.received()
+                    )
+                    >= seen
+                ),
+                INPUT_TIMEOUT,
+            )
+        else:
+            self.wait_for(kind, seen)
+        assert self.placed is not None
+        box, caret = self.placed
+        names = ("x", "y", "width", "height")
+        self.report(
+            editable=True,
+            password=False,
+            rect=dict(zip(names, box, strict=True)),
+            caret=dict(zip(names, caret, strict=True)),
+        )
 
     def test_the_view_reconnects_by_itself_after_its_socket_drops(self) -> None:
         self.assertIn("Reconnecting…", self.drop_socket_and_reconnect())
@@ -238,6 +272,15 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.report(editable=False, password=False, rect=None, caret=None)
         self.until("document.activeElement.id !== 'keys'")
         self.until("document.getElementById('keys').type === 'text'")
+
+    def test_a_scroll_with_the_keyboard_open_leaves_the_zoom_alone(self) -> None:
+        self.assert_a_scroll_leaves_the_zoom_alone(self)
+
+    def test_a_tap_after_a_scroll_zooms_to_the_tapped_field(self) -> None:
+        self.assert_a_tap_after_a_scroll_zooms_to_the_field(self)
+
+    def test_typing_follows_the_caret_at_the_zoom_the_person_chose(self) -> None:
+        self.assert_typing_follows_the_caret_at_the_chosen_zoom(self)
 
 
 if __name__ == "__main__":

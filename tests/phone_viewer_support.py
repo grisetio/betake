@@ -65,9 +65,21 @@ RECORD_SCRIPT = """
   window.__sockets = [];
   window.__statuses = [];
   window.__away = false;
+  window.__fields = 0;
+  function counted(event) {
+    if (typeof event.data !== "string") {
+      return;
+    }
+    const message = JSON.parse(event.data);
+    const field = message.type === "control" ? message.message : message;
+    if (field && field.type === "field") {
+      setTimeout(() => { window.__fields += 1; });
+    }
+  }
   function Recorded(url, ...args) {
     const target = window.__away ? String(url).replace("/ws?", "/away?") : url;
     const socket = new Native(target, ...args);
+    socket.addEventListener("message", counted);
     window.__sockets.push(socket);
     return socket;
   }
@@ -93,6 +105,20 @@ ENDED_SECONDS = 20.0
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
+FIELD_LINE_PX = 28
+FIELD_MARGIN_PX = 12
+ZOOMED = (
+    "document.getElementById('stage').getBoundingClientRect().width > innerWidth + 1"
+)
+Box = tuple[float, float, float, float]
+FIELD: Box = (400, 300, 300, 40)
+CARET: Box = (410, 310, 0, 20)
+SCROLLED_FIELD: Box = (400, 100, 300, 40)
+SCROLLED_CARET: Box = (410, 110, 0, 20)
+OTHER_FIELD: Box = (200, 500, 300, 40)
+OTHER_CARET: Box = (210, 510, 0, 20)
+TYPED_FIELD: Box = (400, 250, 300, 40)
+TYPED_CARET: Box = (650, 260, 0, 20)
 
 
 class PhoneBrowser:
@@ -100,6 +126,13 @@ class PhoneBrowser:
     cdp: CDPSession
     browser: Browser
     context_options: dict[str, Any]
+    frame_width: float
+
+    def place_field(self, box: Box, caret: Box) -> None:
+        raise NotImplementedError
+
+    def answer(self, kind: str) -> None:
+        raise NotImplementedError
 
     def open_phone(
         self,
@@ -282,3 +315,99 @@ class PhoneBrowser:
 
     def keyboard_focused(self) -> bool:
         return bool(self.page.evaluate("document.activeElement.id === 'keys'"))
+
+    def reported(self, count: int) -> None:
+        self.until(f"window.__fields >= {count}")
+
+    def middle(self, fy: float = 0.5) -> tuple[float, float]:
+        surface = self.surface()
+        return (
+            surface["x"] + surface["width"] / 2,
+            surface["y"] + surface["height"] * fy,
+        )
+
+    def scale(self) -> float:
+        return self.stage()["width"] / self.frame_width
+
+    def on_screen(self, box: Box) -> dict[str, float]:
+        stage = self.stage()
+        scale = self.scale()
+        x, y, width, height = box
+        return {
+            "x": stage["x"] + x * scale,
+            "y": stage["y"] + y * scale,
+            "width": width * scale,
+            "height": height * scale,
+        }
+
+    def zoom_to_a_tapped_field(self) -> None:
+        self.place_field(FIELD, CARET)
+        self.page.click("#keyboard")
+        self.tap_at(self.middle())
+        self.answer("tap")
+        self.reported(1)
+        self.until(ZOOMED)
+
+    def scroll_the_tab(self, reports: int) -> None:
+        self.place_field(SCROLLED_FIELD, SCROLLED_CARET)
+        self.drag_up(self.middle(0.8))
+        self.answer("pan")
+        self.reported(reports)
+
+    def assert_same_view(
+        self, case: unittest.TestCase, before: dict[str, float]
+    ) -> None:
+        after = self.stage()
+        for name in ("x", "y", "width", "height"):
+            case.assertAlmostEqual(before[name], after[name], delta=1, msg=name)
+
+    def assert_a_scroll_leaves_the_zoom_alone(self, case: unittest.TestCase) -> None:
+        self.zoom_to_a_tapped_field()
+        before = self.stage()
+        self.scroll_the_tab(2)
+        case.assertTrue(self.keyboard_focused())
+        self.assert_same_view(case, before)
+
+    def assert_a_tap_after_a_scroll_zooms_to_the_field(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.zoom_to_a_tapped_field()
+        before = self.stage()
+        self.scroll_the_tab(2)
+        self.assert_same_view(case, before)
+        self.place_field(OTHER_FIELD, OTHER_CARET)
+        self.tap_at(self.middle(0.3))
+        self.answer("tap")
+        self.reported(3)
+        case.assertAlmostEqual(FIELD_LINE_PX / OTHER_CARET[3], self.scale(), delta=0.01)
+        shown = self.on_screen(OTHER_FIELD)
+        surface = self.surface()
+        case.assertGreaterEqual(shown["y"], surface["y"])
+        case.assertLessEqual(
+            shown["y"] + shown["height"], surface["y"] + surface["height"]
+        )
+        case.assertGreaterEqual(shown["x"], surface["x"])
+
+    def assert_typing_follows_the_caret_at_the_chosen_zoom(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.zoom_to_a_tapped_field()
+        self.pinch_out(self.middle())
+        self.page.wait_for_timeout(200)
+        chosen = self.scale()
+        case.assertGreater(chosen, FIELD_LINE_PX / CARET[3] + 0.1)
+        self.place_field(TYPED_FIELD, TYPED_CARET)
+        self.android_type("hello")
+        self.answer("text")
+        self.reported(2)
+        case.assertAlmostEqual(chosen, self.scale(), delta=0.01)
+        caret = self.on_screen(TYPED_CARET)
+        surface = self.surface()
+        case.assertGreaterEqual(caret["x"], surface["x"] + FIELD_MARGIN_PX - 1)
+        case.assertLessEqual(
+            caret["x"], surface["x"] + surface["width"] - FIELD_MARGIN_PX + 1
+        )
+        case.assertGreaterEqual(caret["y"], surface["y"])
+        case.assertLessEqual(
+            caret["y"] + caret["height"], surface["y"] + surface["height"]
+        )

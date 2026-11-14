@@ -14,9 +14,11 @@ from betake.driver import (
     DriverBox,
     DriverFrame,
     DriverPoint,
+    FilledLogin,
     FocusedField,
     KeyPress,
     KeyStroke,
+    LoginRole,
     PanGesture,
     PanPhase,
     PastedText,
@@ -463,6 +465,42 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
                 (step["kind"], step["key"])
                 for step in cast("list[dict[str, object]]", enter["steps"])
             ],
+        )
+
+    async def test_a_fill_reaches_the_tab_as_one_call_with_only_its_values(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
+        await handoff.forward_input(TAB, FilledLogin("ada@example.com", "hunter2"))
+        await handoff.forward_input(TAB, FilledLogin(password="hunter3"))
+        await handoff.forward_input(TAB, FilledLogin(code="482193"))
+
+        self.assertEqual(
+            ["input_run", "field_fill", "field_fill", "field_fill"], handoff.methods()
+        )
+        self.assertEqual(
+            [
+                {"tab": HANDLE, "username": "ada@example.com", "password": "hunter2"},
+                {"tab": HANDLE, "password": "hunter3"},
+                {"tab": HANDLE, "code": "482193"},
+            ],
+            [params for method, params in handoff.calls if method == "field_fill"],
+        )
+
+    async def test_a_tap_a_fill_and_enter_reach_the_tab_in_that_order(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, PointerTap(DriverPoint(20, 30)))
+        await handoff.forward_input(TAB, FilledLogin("ada", "hunter2"))
+        await handoff.forward_input(TAB, KeyStroke("Enter"))
+
+        self.assertEqual(
+            ["input_run", "field_fill", "input_run"],
+            [method for method in handoff.methods() if method != "input_read"],
         )
 
     async def test_a_browser_shortcut_from_the_viewer_never_reaches_the_tab(
@@ -1125,6 +1163,28 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(
             cast("float", steps[-1]["at"]) - cast("float", steps[-2]["at"]),
             SETTLE_DELAY_SECONDS[0] * 1000,
+        )
+
+    async def test_the_focused_fields_login_role_is_read_from_the_tab(self) -> None:
+        handoff = Handoff()
+        handoff.field = {
+            "password": True,
+            "rect": [1, 2, 3, 4],
+            "caret": None,
+            "login": "current-password",
+            "paired": True,
+        }
+
+        self.assertEqual(
+            FocusedField(
+                True,
+                True,
+                DriverBox(1, 2, 3, 4),
+                None,
+                LoginRole.CURRENT_PASSWORD,
+                paired=True,
+            ),
+            await handoff.focused_field(TAB),
         )
 
     async def test_the_focused_field_is_read_from_the_tab(self) -> None:

@@ -7,9 +7,11 @@ from betake.driver import (
     NO_FOCUSED_FIELD,
     DriverBox,
     DriverPoint,
+    FilledLogin,
     FocusedField,
     KeyPress,
     KeyStroke,
+    LoginRole,
     PanGesture,
     PanPhase,
     PastedText,
@@ -26,6 +28,7 @@ from betake.driver import (
 )
 from betake.handoff import (
     FAST_POINTER_GAP_MS,
+    MAX_FILL_CHARS,
     MAX_KEY_STROKES,
     MAX_PASTE_CHARS,
     MAX_PATH_POINTS,
@@ -349,6 +352,8 @@ class ViewerMessageTests(unittest.TestCase):
                 "password": True,
                 "rect": {"x": 1, "y": 2, "width": 300, "height": 40},
                 "caret": {"x": 5, "y": 6, "width": 0, "height": 20},
+                "login": "none",
+                "paired": False,
             },
             field_message(field),
         )
@@ -359,6 +364,8 @@ class ViewerMessageTests(unittest.TestCase):
                 "password": False,
                 "rect": None,
                 "caret": None,
+                "login": "none",
+                "paired": False,
             },
             field_message(NO_FOCUSED_FIELD),
         )
@@ -366,6 +373,43 @@ class ViewerMessageTests(unittest.TestCase):
         self.assertEqual(
             FocusedField(True, False, DriverBox(0, 0, 1, 1), None),
             focused_field_of({"password": False, "rect": [0, 0, 1, 1], "caret": None}),
+        )
+
+    def test_a_focused_field_report_carries_its_login_role_and_pairing(
+        self,
+    ) -> None:
+        for role in LoginRole:
+            for paired in (True, False):
+                with self.subTest(role=role, paired=paired):
+                    field = focused_field_of(
+                        {
+                            "password": False,
+                            "rect": [1, 2, 3, 4],
+                            "caret": None,
+                            "login": role.value,
+                            "paired": paired,
+                        }
+                    )
+                    shown = paired and role is not LoginRole.NONE
+                    self.assertEqual((role, shown), (field.login, field.paired))
+                    message = field_message(field)
+                    self.assertEqual(
+                        (role.value, shown), (message["login"], message["paired"])
+                    )
+
+    def test_an_unknown_login_role_reports_a_field_outside_any_login(self) -> None:
+        for login in ("password", "", None, 1, ["username"], {"role": "username"}):
+            with self.subTest(login=login):
+                field = focused_field_of(
+                    {"rect": [1, 2, 3, 4], "login": login, "paired": True}
+                )
+                self.assertEqual(
+                    FocusedField(True, False, DriverBox(1, 2, 3, 4), None), field
+                )
+        self.assertFalse(
+            focused_field_of(
+                {"rect": [1, 2, 3, 4], "login": "username", "paired": "yes"}
+            ).paired
         )
 
     def test_malformed_focused_field_reads_report_no_field_or_no_caret(
@@ -518,6 +562,78 @@ class PastedTextMessageTests(unittest.TestCase):
 
     def test_a_paste_keeps_its_text_out_of_its_repr(self) -> None:
         self.assertNotIn("hunter2", repr(PastedText("hunter2")))
+
+
+class FilledLoginMessageTests(unittest.TestCase):
+    def test_a_fill_carries_any_of_its_values_up_to_their_bound(self) -> None:
+        for message, login in (
+            (
+                {"username": "ada@example.com", "password": "c0rrect horse é"},
+                FilledLogin("ada@example.com", "c0rrect horse é"),
+            ),
+            ({"username": "ada"}, FilledLogin(username="ada")),
+            ({"password": " spaced 🔑 "}, FilledLogin(password=" spaced 🔑 ")),
+            ({"code": "482193"}, FilledLogin(code="482193")),
+            (
+                {"password": "x" * MAX_FILL_CHARS, "selector": "#password"},
+                FilledLogin(password="x" * MAX_FILL_CHARS),
+            ),
+        ):
+            with self.subTest(message=sorted(message)):
+                self.assertEqual(
+                    login, parse_viewer_message(json.dumps({"type": "fill", **message}))
+                )
+
+    def test_a_fill_with_a_bad_or_no_value_is_refused_whole(self) -> None:
+        for message in (
+            {},
+            {"selector": "#password", "x": 1, "y": 2},
+            {"username": "ada", "password": ""},
+            {"username": "ada", "password": "x" * (MAX_FILL_CHARS + 1)},
+            {"username": "ada", "password": "tab\tbed"},
+            {"username": "line\nbreak"},
+            {"password": "nul\x00"},
+            {"password": "rub\x7fout"},
+            {"password": "next\x85line"},
+            {"code": "\x1b[2J"},
+            {"username": None},
+            {"username": "ada", "password": 12345},
+            {"password": ["hunter2"]},
+            {"password": {"value": "hunter2"}},
+        ):
+            with self.subTest(message=sorted(message)):
+                self.assertIsNone(
+                    parse_viewer_message(json.dumps({"type": "fill", **message}))
+                )
+
+    def test_a_fill_is_one_input_never_merged_or_replaced(self) -> None:
+        point = DriverPoint(5, 6)
+        login = FilledLogin("ada", "hunter2")
+        for neighbour in (
+            login,
+            FilledLogin(password="hunter3"),
+            PastedText("a"),
+            TextEntry("a"),
+            KeyStroke("Enter"),
+            KeyPress("Enter", True),
+            PointerTap(point),
+            PointerMove(point),
+            path(1, 2),
+            turn(4),
+            pan(PanPhase.UPDATE, 4),
+        ):
+            with self.subTest(neighbour=neighbour):
+                self.assertFalse(joins_run([login], neighbour))
+                self.assertFalse(joins_run([neighbour], login))
+                self.assertFalse(replaces_aim(login, neighbour))
+        self.assertFalse(replaces_aim(PointerAim(point), login))
+        self.assertIs(login, merged_run([login]))
+        self.assertTrue(moves_focus(login))
+
+    def test_a_fill_keeps_its_values_out_of_its_repr(self) -> None:
+        shown = repr(FilledLogin("ada@example.com", "hunter2", "482193"))
+        for secret in ("ada@example.com", "hunter2", "482193"):
+            self.assertNotIn(secret, shown)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from .driver import (
     EncodedCodec,
     EncodedHandler,
     EncodedProfile,
+    FilledLogin,
     FocusedField,
     ForwardedInput,
     FrameHandler,
@@ -494,6 +495,9 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         if isinstance(event, PastedText):
             await self._paste(tab_id, event.text, plan)
             return
+        if isinstance(event, FilledLogin):
+            await self._fill(tab_id, event)
+            return
         if isinstance(event, KeyStroke):
             steps = stroke_steps(handoff_key(event.key), event.count)
             await self._type(tab_id, steps, plan, held)
@@ -644,6 +648,19 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         async with self._exclusive():
             await self._forward(tab_id, plan)
             await self._call("field_paste", {"tab": self._handle(tab_id), "text": text})
+
+    async def _fill(self, tab_id: str, login: FilledLogin) -> None:
+        values = {
+            slot: value
+            for slot, value in (
+                ("username", login.username),
+                ("password", login.password),
+                ("code", login.code),
+            )
+            if value is not None
+        }
+        async with self._exclusive():
+            await self._call("field_fill", {"tab": self._handle(tab_id), **values})
 
     async def _forward(self, tab_id: str, plan: Plan, stop: Stop | None = None) -> None:
         budget_ms = engine_timeout_ms()

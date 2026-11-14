@@ -17,7 +17,7 @@ from betake.deadlines import (
     EventLoopClock,
     engine_deadline,
 )
-from betake.driver import DriverFailureError, PastedText, TextEntry
+from betake.driver import DriverFailureError, FilledLogin, PastedText, TextEntry
 from betake.protocol import ProtocolError
 from tests.playwright_fakes import (
     PlaywrightError,
@@ -1013,6 +1013,17 @@ class CamoufoxForwardedTextTests(DriverTargetFixture):
             [("insert_text", "typed"), ("insert_text", "first\nsecond")],
             element.events,
         )
+
+    async def test_a_login_fill_does_nothing_and_raises_nothing(self) -> None:
+        element = FakeElement([])
+        driver, tab_id, _ = self.driver_with_target(
+            element, page=TypingPage(element.events)
+        )
+
+        await driver.forward_input(tab_id, FilledLogin("ada", "c0rrect horse"))
+        await driver.forward_input(tab_id, TextEntry("typed"))
+
+        self.assertEqual([("insert_text", "typed")], element.events)
 
 
 if __name__ == "__main__":

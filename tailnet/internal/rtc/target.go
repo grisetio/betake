@@ -25,22 +25,30 @@ func estimateOf(bitrate int, stats map[string]any) estimate {
 	return estimate{bitrate: bitrate, overuse: usage == "overuse", loss: loss}
 }
 
+type sent struct {
+	recent    int
+	sustained int
+}
+
 type targetGuard struct {
 	mu        sync.Mutex
 	current   int
 	backedOff time.Time
 }
 
-func (g *targetGuard) next(e estimate, sent int, now time.Time) int {
+func (g *targetGuard) next(e estimate, s sent, now time.Time) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	limited := float64(sent) < appLimitedShare*float64(g.current) && e.loss < appLimitedLoss
+	limited := float64(s.sustained) < appLimitedShare*float64(g.current)
 	switch {
 	case e.bitrate >= g.current:
-		g.current = min(e.bitrate, max(g.current, int(increaseHeadroom*float64(sent))))
+		g.current = min(e.bitrate, max(g.current, int(increaseHeadroom*float64(s.recent))))
+	case e.loss >= appLimitedLoss:
+		g.current = e.bitrate
+	case !e.overuse:
 	case !limited:
 		g.current = e.bitrate
-	case e.overuse && now.Sub(g.backedOff) >= backoffInterval:
+	case now.Sub(g.backedOff) >= backoffInterval:
 		g.current = max(e.bitrate, int(appLimitedBackoff*float64(g.current)))
 		g.backedOff = now
 	}

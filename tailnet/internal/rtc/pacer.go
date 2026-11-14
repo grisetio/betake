@@ -17,6 +17,7 @@ const (
 	releaseSpacing = 10 * time.Millisecond
 	sentWindow     = time.Second
 	sentSlots      = 10
+	sentHistory    = 2 * sentSlots
 )
 
 type bucket struct {
@@ -58,7 +59,7 @@ func (b *bucket) next() time.Time {
 }
 
 type sentRate struct {
-	slots [sentSlots]int
+	slots [sentHistory]int
 	slot  int64
 }
 
@@ -68,24 +69,33 @@ func (r *sentRate) slotOf(now time.Time) int64 {
 
 func (r *sentRate) advance(now time.Time) {
 	slot := r.slotOf(now)
-	for gap := min(slot-r.slot, sentSlots); gap > 0; gap-- {
-		r.slots[(slot-gap+1)%sentSlots] = 0
+	for gap := min(slot-r.slot, sentHistory); gap > 0; gap-- {
+		r.slots[(slot-gap+1)%sentHistory] = 0
 	}
 	r.slot = max(r.slot, slot)
 }
 
 func (r *sentRate) add(now time.Time, bytes int) {
 	r.advance(now)
-	r.slots[r.slot%sentSlots] += bytes
+	r.slots[r.slot%sentHistory] += bytes
+}
+
+func (r *sentRate) window(back int64) int {
+	total := 0
+	for slot := r.slot - back - sentSlots + 1; slot <= r.slot-back; slot++ {
+		total += r.slots[(slot%sentHistory+sentHistory)%sentHistory]
+	}
+	return int(float64(total*8) / sentWindow.Seconds())
 }
 
 func (r *sentRate) bitrate(now time.Time) int {
 	r.advance(now)
-	total := 0
-	for _, bytes := range r.slots {
-		total += bytes
-	}
-	return int(float64(total*8) / sentWindow.Seconds())
+	return r.window(0)
+}
+
+func (r *sentRate) sustained(now time.Time) int {
+	r.advance(now)
+	return min(r.window(0), r.window(sentSlots))
 }
 
 type resendOwner interface {
@@ -155,10 +165,10 @@ func (p *pacer) pace(bitrate int) {
 	p.bucket.tokens = min(p.bucket.tokens, p.bucket.depth())
 }
 
-func (p *pacer) sentBitrate(now time.Time) int {
+func (p *pacer) sentBitrate(now time.Time) sent {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.sent.bitrate(now)
+	return sent{recent: p.sent.bitrate(now), sustained: p.sent.sustained(now)}
 }
 
 func (p *pacer) Write(header *rtp.Header, payload []byte, attributes interceptor.Attributes) (int, error) {

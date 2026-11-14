@@ -24,12 +24,18 @@ body{margin:0;height:5000px}
 overflow:auto}
 #inner{height:2000px}#innerA,#innerB{height:80px}#innerB{margin-top:20px}
 #escape{position:fixed;left:460px;top:20px;width:120px;height:80px}
+#still,#held,#sideways{left:460px;width:120px;overflow:auto}
+#still{top:120px}#held{top:220px;overscroll-behavior:contain}#sideways{top:320px}
+#still div,#held div{height:40px}#sideways div{width:600px;height:40px}
 </style>
 <div id="plainA" class="box"></div>
 <div id="plainB" class="box"></div>
 <div id="wheely" class="box"></div>
 <iframe id="framed" class="box" srcdoc="<body style='height:3000px'>"></iframe>
 <div id="host" class="box"></div>
+<div id="still" class="box"><div></div></div>
+<div id="held" class="box"><div></div></div>
+<div id="sideways" class="box"><div></div></div>
 <div id="root"><div id="rootA" class="box"></div><div id="rootB" class="box"></div>
 <div id="rootC" class="box"></div></div>
 <div id="nested"><div id="inner"><div id="innerA"></div><div id="innerB"></div>
@@ -71,6 +77,9 @@ ESCAPED: Final = DriverPoint(520, 60)
 ROOT_A: Final = DriverPoint(300, 360)
 ROOT_B: Final = DriverPoint(300, 460)
 ROOT_C: Final = DriverPoint(300, 560)
+STILL: Final = DriverPoint(520, 160)
+HELD: Final = DriverPoint(520, 260)
+SIDEWAYS: Final = DriverPoint(520, 360)
 BELOW: Final = DriverPoint(100, 540)
 MID_AIM_SECONDS: Final = 0.1
 PAN_DELTA: Final = DriverPoint(0, 30)
@@ -97,6 +106,9 @@ CASES: Final = (
     Case("wheel-listener", PLAIN_A, WHEELY, alike=False),
     Case("frame", PLAIN_A, FRAMED, alike=False, page_sees_wheel=False),
     Case("shadow-listener", PLAIN_A, SHADOWED, alike=False),
+    Case("unscrollable", PLAIN_A, STILL, alike=True),
+    Case("unscrollable-contained", PLAIN_A, HELD, alike=False),
+    Case("sideways", PLAIN_A, SIDEWAYS, alike=False),
     Case("delegated-root", ROOT_A, ROOT_B, alike=True),
     Case("delegated-root-child-listener", ROOT_A, ROOT_C, alike=False),
 )

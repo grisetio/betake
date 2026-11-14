@@ -75,6 +75,16 @@ const eventParent = node => {
   return node.assignedSlot ?? node.parentNode;
 };
 
+const scrollContainer = style =>
+  SCROLLABLE.has(style.overflowX) || SCROLLABLE.has(style.overflowY);
+
+const hasScrollRange = (element, style) =>
+  (SCROLLABLE.has(style.overflowY) && element.scrollTopMax > element.scrollTopMin) ||
+  (SCROLLABLE.has(style.overflowX) && element.scrollLeftMax > element.scrollLeftMin);
+
+const chainsScroll = style =>
+  style.overscrollBehaviorX === "auto" && style.overscrollBehaviorY === "auto";
+
 const scrollsItself = (element, window) => {
   const { documentElement, body } = element.ownerDocument;
   if (element === body) {
@@ -84,7 +94,7 @@ const scrollsItself = (element, window) => {
     }
   }
   const style = window.getComputedStyle(element);
-  return SCROLLABLE.has(style.overflowX) || SCROLLABLE.has(style.overflowY);
+  return hasScrollRange(element, style) || (scrollContainer(style) && !chainsScroll(style));
 };
 
 const scrollRoute = (hit, window) => {

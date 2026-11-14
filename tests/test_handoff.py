@@ -27,8 +27,10 @@ from betake.driver import (
     DriverSnapshotDocument,
     DriverTextChunk,
     FocusedField,
+    HistoryDirection,
     KeyPress,
     KeyStroke,
+    LoadState,
     PanGesture,
     PanPhase,
     PathPoint,
@@ -171,6 +173,17 @@ class HandoffBrokerTests(unittest.TestCase):
                 "SELECT event_type, workspace_id FROM journal_events "
                 "WHERE event_type LIKE 'handoff.%' ORDER BY sequence"
             ).fetchall()
+
+    def journal_types(self) -> list[str]:
+        with sqlite3.connect(
+            self.root / "journal" / "operational-journal.sqlite3"
+        ) as database:
+            return [
+                event_type
+                for (event_type,) in database.execute(
+                    "SELECT event_type FROM journal_events ORDER BY sequence"
+                )
+            ]
 
     def test_url_is_loopback_with_a_fresh_long_token_per_handoff(self) -> None:
         connection, url = self.begin_handoff()
@@ -429,6 +442,47 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertTrue(set(self.driver.field_queries) <= {self.tab_id})
         viewer.send({"type": "done"})
         self.assertEqual("succeeded", receive_message(connection)["status"])
+
+    def test_back_and_forward_traverse_the_tab_and_journal_nothing_new(
+        self,
+    ) -> None:
+        recorded = len(self.journal_types())
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        for message in (
+            {"type": "history", "direction": "back"},
+            {"type": "history", "direction": "sideways"},
+            {"type": "history"},
+            {"type": "history", "direction": "forward"},
+            {"type": "tap", "x": 5, "y": 6},
+        ):
+            viewer.send(message)
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        self.assertEqual(
+            [
+                (self.tab_id, HistoryDirection.BACK, LoadState.DOM_CONTENT_LOADED),
+                (self.tab_id, HistoryDirection.FORWARD, LoadState.DOM_CONTENT_LOADED),
+            ],
+            self.driver.history_calls,
+        )
+        viewer.send({"type": "done"})
+        self.assertEqual(
+            {"type": "ended", "outcome": "done"}, viewer.receive_message("ended")
+        )
+        result = result_of(receive_message(connection))
+        self.assertEqual(
+            ("done", SIGN_IN_URL, "Sign in"),
+            (result["outcome"], result["url"], result["title"]),
+        )
+        self.assertEqual(
+            ["handoff.started", "handoff.done"],
+            [
+                event_type
+                for event_type in self.journal_types()[recorded:]
+                if not event_type.startswith("request.")
+            ],
+        )
 
     def test_moves_queued_behind_a_slow_forward_go_together_in_order(self) -> None:
         connection, url = self.begin_handoff()

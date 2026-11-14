@@ -134,7 +134,8 @@ main {
   display: none !important;
 }
 
-#keys {
+#keys,
+.pair {
   position: absolute;
   left: 0;
   top: 0;

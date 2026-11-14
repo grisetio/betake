@@ -256,6 +256,61 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.until("document.activeElement.id !== 'keys'")
         self.until("document.getElementById('keys').type === 'text'")
 
+    def test_a_login_report_shows_a_login_form_whose_fill_is_one_message(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        self.report(
+            editable=True,
+            password=True,
+            rect={"x": 400, "y": 300, "width": 300, "height": 40},
+            caret={"x": 410, "y": 310, "width": 0, "height": 20},
+            login="current-password",
+            paired=True,
+        )
+        self.until(
+            "document.getElementById('keys').getAttribute('autocomplete')"
+            " === 'current-password'"
+        )
+        surface = self.login_surface()
+        self.assertEqual(("form", True), (surface["form"], surface["focused"]))
+        self.assertEqual(
+            [
+                ("username", "text", "username", True),
+                ("keys", "password", "current-password", True),
+                ("password", "password", "current-password", False),
+            ],
+            [
+                (f["name"], f["type"], f["autocomplete"], f["enabled"])
+                for f in surface["fields"]
+            ],
+        )
+        self.fill([("username", "ada@example.com"), ("keys", "c0rrect horse é")])
+        self.assertEqual(
+            [
+                {
+                    "type": "fill",
+                    "username": "ada@example.com",
+                    "password": "c0rrect horse é",
+                }
+            ],
+            self.wait_for("fill"),
+        )
+        self.android_type("hello")
+        self.assertEqual("hello", self.wait_for("text")[0]["text"])
+        self.page.wait_for_timeout(200)
+        self.assertEqual(
+            ["fill", "text"],
+            [
+                entry["type"]
+                for entry in self.received()
+                if entry["type"] in {"fill", "paste", "text", "key", "keydown"}
+            ],
+        )
+        self.assertEqual(
+            ["", "", ""], [f["value"] for f in self.login_surface()["fields"]]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -143,6 +143,65 @@ class PictureAgeTests(unittest.TestCase):
         )
 
 
+def rtp(t: float, arrive: float, size: int = 1200) -> dict[str, Any]:
+    return {"t": t, "arrive": arrive, "up": False, "kind": "rtp", "bytes": size}
+
+
+class SenderShareTests(unittest.TestCase):
+    def built(self) -> tuple[analysis.Timeline, list[dict[str, Any]]]:
+        frames = [
+            Frame(1020.0, 1010.0, None, 990, None, None, 0, 0),
+            Frame(1060.0, 1050.0, None, 1000, None, None, 0, 0),
+            Frame(1100.0, 1090.0, None, 1040, None, None, 0, 0),
+            Frame(1140.0, 1130.0, None, 1080, None, None, 0, 0),
+        ]
+        datagrams = [
+            rtp(1004.0, 1009.0),
+            rtp(1010.0, 1020.0),
+            rtp(1020.0, 1030.0, 2000),
+            rtp(1035.0, 1049.0, 3000),
+            rtp(1060.0, 1089.5),
+            {"t": 1061.0, "up": True, "kind": "rtp", "bytes": 100, "arrive": 1070},
+            {"t": 1062.0, "up": False, "kind": "rtp", "bytes": 1200, "verdict": "lost"},
+        ]
+        return timeline(frames=frames), datagrams
+
+    def test_a_frame_owns_the_packets_that_arrived_since_the_previous_frame(
+        self,
+    ) -> None:
+        built, datagrams = self.built()
+        bitrates = [(900.0, 2_500_000.0), (1030.0, 600_000.0)]
+        sent = analysis.sent_frames(built, 0.0, 2000.0, datagrams, bitrates)
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0].page_to_first_sent_ms, 10.0)
+        self.assertEqual(sent[0].page_to_last_sent_ms, 35.0)
+        self.assertEqual(sent[0].first_to_last_sent_ms, 25.0)
+        self.assertEqual(sent[0].bytes, 6200)
+        self.assertEqual(sent[0].target_kbps, 2500.0)
+        self.assertEqual(sent[1].page_to_last_sent_ms, 20.0)
+        self.assertEqual(sent[1].target_kbps, 600.0)
+
+    def test_a_frame_whose_packets_never_arrived_near_it_breaks_the_chain(
+        self,
+    ) -> None:
+        built, datagrams = self.built()
+        sent = analysis.sent_frames(built, 0.0, 2000.0, datagrams[:4], [])
+        self.assertEqual([frame.bytes for frame in sent], [6200])
+        self.assertIsNone(sent[0].target_kbps)
+
+    def test_the_share_summarises_large_frames_and_the_low_target(self) -> None:
+        built, datagrams = self.built()
+        bitrates = [(900.0, 2_500_000.0), (1030.0, 600_000.0)]
+        out = analysis.sender_share(
+            built, {"pans": [{"start": 0.0, "end": 2000.0}]}, datagrams, bitrates
+        )
+        self.assertEqual(out["pans"]["frames"], 2)
+        self.assertEqual(out["pans"]["large_frames"], 1)
+        self.assertEqual(out["pans"]["large_first_to_last_sent_ms"]["p50"], 25.0)
+        self.assertEqual(out["pans"]["target_kbps_p5"], 695.0)
+        self.assertEqual(out["pans"]["target_kbps_p50"], 1550.0)
+
+
 class MotionTests(unittest.TestCase):
     def test_tracking_lag_finds_a_known_delay(self) -> None:
         implied = [(float(t), t * 0.5) for t in range(0, 1001, 10)]

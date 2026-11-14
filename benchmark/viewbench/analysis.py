@@ -15,9 +15,11 @@ from benchmark.viewbench.metrics import (
     decode_frames,
     glass_to_glass,
     picture_age,
+    quantile,
     stat_deltas,
     summary,
     video_window,
+    wrapped_ms,
 )
 from benchmark.viewbench.profiles import CSS_PX_MM
 
@@ -30,6 +32,10 @@ SETTLE_STABLE_MS: Final = 500.0
 SEQ_MODULUS: Final = 4096
 PAN_SLOP_PX: Final = 10.0
 TEXT_PX: Final = 16.0
+ARRIVAL_SLACK_MS: Final = 1.0
+RECEIVE_MATCH_MS: Final = 8.0
+FRAME_PACKET_LIMIT: Final = 400
+LARGE_FRAME_BYTES: Final = 4000
 
 
 def drifting_offset(samples: Sequence[Sequence[float]]) -> Callable[[float], float]:
@@ -593,6 +599,94 @@ def video(timeline: Timeline, start: float, end: float) -> dict[str, Any]:
         **video_window(timeline.frames, start, end),
         **stat_deltas(timeline.stats, start, end),
     }
+
+
+@dataclass(frozen=True)
+class SentFrame:
+    page_to_first_sent_ms: float
+    page_to_last_sent_ms: float
+    first_to_last_sent_ms: float
+    bytes: int
+    target_kbps: float | None
+
+
+def sent_frames(
+    timeline: Timeline,
+    start: float,
+    end: float,
+    datagrams: Sequence[Entry],
+    bitrates: Sequence[tuple[float, float]],
+) -> list[SentFrame]:
+    media = sorted(
+        (
+            d
+            for d in datagrams
+            if d.get("kind") == "rtp" and not d["up"] and "arrive" in d
+        ),
+        key=lambda d: float(d["arrive"]),
+    )
+    arrivals = [float(d["arrive"]) for d in media]
+    changes = [t for t, _ in bitrates]
+    out: list[SentFrame] = []
+    previous: int | None = None
+    for frame in timeline.frames_between(start, end):
+        if frame.clock is None or frame.received is None:
+            continue
+        last = bisect.bisect_right(arrivals, frame.received + ARRIVAL_SLACK_MS) - 1
+        if last < 0 or frame.received - arrivals[last] > RECEIVE_MATCH_MS:
+            previous = None
+            continue
+        if previous is not None and 0 < last - previous <= FRAME_PACKET_LIMIT:
+            group = media[previous + 1 : last + 1]
+            sent = [float(d["t"]) for d in group]
+            change = bisect.bisect_right(changes, min(sent)) - 1
+            out.append(
+                SentFrame(
+                    page_to_first_sent_ms=wrapped_ms(min(sent), frame.clock),
+                    page_to_last_sent_ms=wrapped_ms(max(sent), frame.clock),
+                    first_to_last_sent_ms=max(sent) - min(sent),
+                    bytes=sum(int(d["bytes"]) for d in group),
+                    target_kbps=bitrates[change][1] / 1000 if change >= 0 else None,
+                )
+            )
+        previous = last
+    return out
+
+
+def sender_share(
+    timeline: Timeline,
+    marks: Mapping[str, Sequence[Entry]],
+    datagrams: Sequence[Entry],
+    bitrates: Sequence[tuple[float, float]],
+) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name, windows in marks.items():
+        frames = [
+            frame
+            for window in windows
+            for frame in sent_frames(
+                timeline, window["start"], window["end"], datagrams, bitrates
+            )
+        ]
+        if not frames:
+            continue
+        large = [frame for frame in frames if frame.bytes >= LARGE_FRAME_BYTES]
+        targets = [f.target_kbps for f in frames if f.target_kbps is not None]
+        out[name] = {
+            "frames": len(frames),
+            "page_to_first_sent_ms": summary(f.page_to_first_sent_ms for f in frames),
+            "page_to_last_sent_ms": summary(f.page_to_last_sent_ms for f in frames),
+            "large_frames": len(large),
+            "large_page_to_last_sent_ms": summary(
+                f.page_to_last_sent_ms for f in large
+            ),
+            "large_first_to_last_sent_ms": summary(
+                f.first_to_last_sent_ms for f in large
+            ),
+            "target_kbps_p5": round(quantile(targets, 0.05), 1) if targets else None,
+            "target_kbps_p50": round(quantile(targets, 0.5), 1) if targets else None,
+        }
+    return out
 
 
 @dataclass(frozen=True)

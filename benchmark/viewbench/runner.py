@@ -39,6 +39,7 @@ from benchmark.viewbench.viewer import Viewer, playwright_session
 SETS: Final = ("short", "full")
 FITTED: Final = "fitted"
 SCALED: Final = "scaled"
+SENDER_MARKS: Final = ("idle", "taps", "pans", "wheel")
 SIGNALING_NOTE: Final = (
     "The HTTPS page and WebSocket signalling take each direction's delay, plus one round trip per new connection, but no jitter, loss or rate limit; UDP (ICE, RTP, SCTP) is fully shaped."
     if SHAPE_SIGNALLING
@@ -90,6 +91,21 @@ def datagram_series(run_dir: Path) -> list[dict[str, Any]]:
         if entry.get("kind") != "rtcp":
             kept.append(entry)
     return kept
+
+
+def bitrate_series(run_dir: Path) -> list[tuple[float, float]]:
+    path = run_dir / "broker-messages.jsonl"
+    if not path.exists():
+        return []
+    found: list[tuple[float, float]] = []
+    for line in path.read_text().splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("type") == "bitrate":
+            found.append((float(entry["t"]), float(entry["bitrate"])))
+    return sorted(found)
 
 
 def shaper_counts(run_dir: Path) -> dict[str, Any] | None:
@@ -336,7 +352,9 @@ def run_scenarios(session: scenarios.Session, link: str, scenario_set: str) -> N
 
 
 def analyse_run(raw: dict[str, Any], run_dir: Path) -> dict[str, Any]:
-    return analyse(raw, shaper_series(run_dir), datagram_series(run_dir))
+    return analyse(
+        raw, shaper_series(run_dir), datagram_series(run_dir), bitrate_series(run_dir)
+    )
 
 
 def clock_offsets(raw: dict[str, Any]) -> dict[str, float]:
@@ -415,6 +433,7 @@ def analyse(
     raw: dict[str, Any],
     series: list[dict[str, Any]],
     datagrams: Sequence[Mapping[str, Any]] = (),
+    bitrates: Sequence[tuple[float, float]] = (),
 ) -> dict[str, Any]:
     counts = series[-1] if series else None
     meta = raw["meta"]
@@ -476,6 +495,13 @@ def analyse(
     if "mouse_drag" in marks:
         metrics["mouse_drag"] = analysis.mouse_drag(timeline, marks["mouse_drag"][0])
     metrics["E_input_channel"] = input_channel(timeline, marks, metrics, touch)
+    if datagrams:
+        metrics["S_sender"] = analysis.sender_share(
+            timeline,
+            {name: marks[name] for name in SENDER_MARKS if name in marks},
+            datagrams,
+            bitrates,
+        )
     if "typing" in marks:
         metrics["F_typing"] = analysis.typing(timeline, marks["typing"], touch)
     if "sharpness" in marks:
@@ -547,6 +573,11 @@ def reanalyse(run_dir: Path) -> dict[str, Any]:
 
         result = recovery.analyse(raw, run_dir)
     else:
-        result = analyse(raw, shaper_series(run_dir), datagram_series(run_dir))
+        result = analyse(
+            raw,
+            shaper_series(run_dir),
+            datagram_series(run_dir),
+            bitrate_series(run_dir),
+        )
     write_private(run_dir / "result.json", json.dumps(result, indent=1, default=str))
     return result

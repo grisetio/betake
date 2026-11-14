@@ -428,6 +428,30 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                 },
             )
 
+    def test_a_paste_from_the_viewer_lands_in_the_field_as_one_input(self) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened_sign_in()
+            _connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            start = len(self.pages.input_events())
+
+            self.click(viewer, 140, 55)
+            viewer.send({"type": "paste", "text": "otp 4821"})
+            viewer.send({"type": "keydown", "key": "Enter"})
+            viewer.send({"type": "keyup", "key": "Enter"})
+            self.assert_event("enter:true")
+            self.assertEqual(
+                ["input:true:otp 4821", "enter:true"],
+                [
+                    event
+                    for event in self.events_since(start)
+                    if event.startswith(("input:", "enter:"))
+                ],
+            )
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+
     def test_cancel_and_timeout_return_the_tab_and_end_the_token(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, tab_id = self.opened_sign_in()

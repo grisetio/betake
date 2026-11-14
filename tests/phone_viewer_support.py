@@ -29,6 +29,29 @@ INPUT_EVENT_SCRIPT = """
   new InputEvent("beforeinput", {inputType, bubbles: true, cancelable: true})
 )
 """
+PASTE_SCRIPT = """
+([text, inputType]) => {
+  const transfer = new DataTransfer();
+  transfer.setData("text/plain", text);
+  const keys = document.getElementById("keys");
+  return keys.dispatchEvent(
+    inputType === null
+      ? new ClipboardEvent("paste", {
+          clipboardData: transfer, bubbles: true, cancelable: true
+        })
+      : new InputEvent("beforeinput", {
+          inputType, dataTransfer: transfer, bubbles: true, cancelable: true
+        })
+  );
+}
+"""
+SHORTCUT_SCRIPT = """
+(modifier) => document.getElementById("keys").dispatchEvent(
+  new KeyboardEvent("keydown", {
+    key: "v", code: "KeyV", [modifier]: true, bubbles: true, cancelable: true
+  })
+)
+"""
 RIPPLE_SCRIPT = """
 () => {
   window.__ripples = [];
@@ -279,6 +302,12 @@ class PhoneBrowser:
         self.page.set_viewport_size(
             {"width": portrait["height"], "height": portrait["width"]}
         )
+
+    def paste(self, text: str, input_type: str | None = None) -> bool:
+        return bool(self.page.evaluate(PASTE_SCRIPT, [text, input_type]))
+
+    def paste_shortcut(self, modifier: str) -> bool:
+        return bool(self.page.evaluate(SHORTCUT_SCRIPT, modifier))
 
     def keyboard_focused(self) -> bool:
         return bool(self.page.evaluate("document.activeElement.id === 'keys'"))

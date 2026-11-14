@@ -21,6 +21,7 @@ from betake.driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PointerAim,
     PointerButton,
     PointerPath,
@@ -278,6 +279,41 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertEqual(
             "", self.page.evaluate("document.getElementById('keys').value")
         )
+
+    def test_a_paste_reaches_the_broker_as_one_paste_with_its_line_breaks(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        text = "first line\r\nsecond\tline\n"
+        self.assertFalse(self.paste(text))
+        self.assertFalse(self.paste("x" * 2049))
+        self.assertFalse(self.paste("hunter2", "insertFromPaste"))
+        self.assertEqual(
+            [PastedText(text), PastedText("hunter2")], self.wait_for(PastedText, 2)
+        )
+        self.page.wait_for_timeout(200)
+        self.assertEqual(
+            [PastedText(text), PastedText("hunter2")],
+            [
+                event
+                for event in self.forwarded()
+                if isinstance(event, (PastedText, TextEntry, KeyStroke, KeyPress))
+            ],
+        )
+        self.assertEqual(
+            "", self.page.evaluate("document.getElementById('keys').value")
+        )
+
+    def test_the_paste_chord_is_left_to_the_viewer_and_never_reaches_the_tab(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        for modifier in ("metaKey", "ctrlKey"):
+            with self.subTest(modifier=modifier):
+                self.assertTrue(self.paste_shortcut(modifier))
+        self.paste("after")
+        self.assertEqual([PastedText("after")], self.wait_for(PastedText))
+        self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
 
     def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:
         self.driver.focused = FocusedField(

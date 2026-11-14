@@ -214,6 +214,23 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
             cast("int", rotated["height"]), cast("int", connected["height"])
         )
 
+    def test_a_paste_reaches_the_broker_as_one_paste_with_its_line_breaks(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        text = "first line\r\nsecond\tline\n"
+        self.assertFalse(self.paste(text))
+        self.assertEqual([text], [entry["text"] for entry in self.wait_for("paste")])
+        self.page.wait_for_timeout(200)
+        self.assertEqual(
+            [{"type": "paste", "text": text}],
+            [
+                entry
+                for entry in self.received()
+                if entry["type"] in {"paste", "text", "key", "keydown"}
+            ],
+        )
+
     def test_typing_and_field_reports_work_through_the_frames_view(self) -> None:
         self.page.click("#keyboard")
         self.assertTrue(self.keyboard_focused())

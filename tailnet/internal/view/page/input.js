@@ -17,6 +17,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const textLinePx = 28;
   const fieldMarginPx = 12;
   const maxTypedChars = 2048;
+  const maxPastedChars = 2048;
   const areaSettleMs = 250;
   const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
@@ -481,6 +482,12 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     });
   }
 
+  function paste(text) {
+    if (text && text.length <= maxPastedChars) {
+      send({ type: "paste", text });
+    }
+  }
+
   function retype(from, to) {
     let same = 0;
     while (same < from.length && same < to.length && from[same] === to[same]) {
@@ -546,6 +553,8 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       typeText(text || "");
     } else if (Object.hasOwn(strokes, type)) {
       stroke(strokes[type], Math.max(replacedLength(event), 1));
+    } else if (type === "insertFromPaste") {
+      paste(event.dataTransfer ? event.dataTransfer.getData("text/plain") : event.data);
     }
   });
 
@@ -566,10 +575,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   keys.addEventListener("paste", (event) => {
     event.preventDefault();
-    const text = typedText(event.clipboardData.getData("text/plain")).trim();
-    if (text) {
-      send({ type: "text", text });
-    }
+    paste(event.clipboardData.getData("text/plain"));
   });
 
   keys.addEventListener("input", (event) => {

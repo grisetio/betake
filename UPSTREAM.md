@@ -145,6 +145,28 @@ with its license, source repository, pinned version, and local changes.
   - it reads an image the page drew from the image memory cache from the HTTP
     cache with `OPEN_READONLY | OPEN_SECRETLY`, which devtools does not do.
 
+## mozilla-firefox/firefox Login Manager field pairing and fill
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`
+- Pinned version: the patched rapid-release build, 160.0
+  (`2887d9de1f69c0e9776413da80e7ba0d1225dd9b`),
+  `toolkit/components/passwordmgr/LoginManagerChild.sys.mjs`
+  (`LoginFormState.getUserNameAndPasswordFields`, `LoginFormState._highlightFilledField`,
+  `LoginManagerChild._fillForm`) and `LoginManager.shared.sys.mjs`
+  (`Logic.isProbablyANewPasswordField`)
+- Followed, not copied: `src/betake/firefox_experiment/field_actor.sys.mjs`
+  calls Firefox's own pairing and new-password heuristics at run time and
+  fills each field with the same two steps `_fillForm` uses: `setUserInput`
+  when the value differs, then `_highlightFilledField`. No upstream text is
+  copied. Local differences:
+  - it fills only the focused element's login form, from values the viewer
+    sends, and never stores or captures a login;
+  - it skips a disabled or read-only password field as well as such a
+    username field, and does not keep a username typed in another case;
+  - it treats a field whose autocomplete token is `one-time-code` as a code
+    field, which the Login Manager does not fill.
+
 ## mozilla-firefox/firefox HPACK Huffman code and RFC 7541 static table
 
 - Source repository: https://github.com/mozilla-firefox/firefox and

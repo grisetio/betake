@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Final, cast
 from unittest import mock
 
-from betake.driver import DriverPoint, PanGesture, PanPhase, PointerMove
+from betake.driver import DriverPoint, PanGesture, PanPhase, PointerAim, PointerMove
 from betake.firefox_driver import FirefoxDriver
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
 from tests.live_engines import engine_specific
@@ -54,6 +54,8 @@ SHADOWED: Final = DriverPoint(100, 460)
 INNER_A: Final = DriverPoint(320, 60)
 INNER_B: Final = DriverPoint(320, 160)
 ESCAPED: Final = DriverPoint(520, 60)
+BELOW: Final = DriverPoint(100, 540)
+MID_AIM_SECONDS: Final = 0.1
 PAN_DELTA: Final = DriverPoint(0, 30)
 WAIT_SECONDS: Final = 15.0
 POLL_SECONDS: Final = 0.02
@@ -69,6 +71,7 @@ class Case:
     page_sees_wheel: bool = True
 
 
+INTERRUPTED: Final = Case("interrupted", PLAIN_A, BELOW, alike=True)
 CASES: Final = (
     Case("plain", PLAIN_A, PLAIN_B, alike=True),
     Case("nested", INNER_A, INNER_B, alike=True),
@@ -87,7 +90,9 @@ CASES: Final = (
 class FirefoxPanAnchorTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(
-            FixtureServer(pages={f"/{case.name}": PAGE for case in CASES})
+            FixtureServer(
+                pages={f"/{case.name}": PAGE for case in (*CASES, INTERRUPTED)}
+            )
         )
         self.driver = await self.started()
         self.calls: list[tuple[str, dict[str, object], object]] = []
@@ -185,3 +190,50 @@ class FirefoxPanAnchorTests(FirefoxCase):
                 self.assertEqual(wheel["moved"], at, case.name)
                 self.assertAlmostEqual(expected.x, at[0], delta=SAME_PX, msg=case.name)
                 self.assertAlmostEqual(expected.y, at[1], delta=SAME_PX, msg=case.name)
+
+    async def test_a_pan_begun_mid_aim_stops_the_glide_and_scrolls_where_it_stopped(
+        self,
+    ) -> None:
+        case = INTERRUPTED
+        tab = (await self.driver.create_tab(f"{self.server.url}{case.name}")).tab_id
+        await self.eventually(case, "loaded")
+        await self.driver.forward_input(tab, PointerMove(case.pointer))
+        start = len(self.calls)
+        await self.driver.forward_input(tab, PointerAim(case.finger))
+        await asyncio.sleep(MID_AIM_SECONDS)
+        for phase, delta in (
+            (PanPhase.BEGIN, DriverPoint(0, 0)),
+            (PanPhase.UPDATE, PAN_DELTA),
+            (PanPhase.END, DriverPoint(0, 0)),
+        ):
+            await self.driver.forward_input(tab, PanGesture(case.finger, phase, delta))
+
+        calls = self.calls[start:]
+        [(aim, ran)] = [
+            (params, result)
+            for method, params, result in calls
+            if method == "input_run" and "stop" in params
+        ]
+        self.assertIn(("input_stop", {"token": aim["stop"]}), [c[:2] for c in calls])
+        reply = cast("dict[str, object]", ran)
+        self.assertIs(True, reply["stopped"])
+        stopped = cast("list[float]", reply["pointer"])
+        steps = cast("list[dict[str, object]]", aim["steps"])
+        top, bottom = (cast("float", steps[i]["y"]) for i in (0, -1))
+        self.assertLess(top, stopped[1])
+        self.assertLess(stopped[1], bottom)
+        self.assertEqual(
+            [True], [result for method, _, result in calls if method == "pan_alike"]
+        )
+        pans = [
+            step
+            for method, params, _ in calls
+            if method == "input_run" and "stop" not in params
+            for step in cast("list[dict[str, object]]", params["steps"])
+        ]
+        self.assertEqual(["pan"] * 3, [step["kind"] for step in pans])
+        for step in pans:
+            self.assert_at(step, DriverPoint(stopped[0], stopped[1]))
+        for wheel in await self.eventually(case, "wheel"):
+            self.assertTrue(wheel["trusted"])
+            self.assertEqual(wheel["moved"], wheel["at"])

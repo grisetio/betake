@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import math
 import random
 import unittest
 from collections.abc import Mapping
@@ -79,6 +81,9 @@ class Handoff(FirefoxHandoffOperations):
         self.started = {} if started is None else started
         self.field: object = None
         self.alike: object = False
+        self.aim_stops_at: Point | None = None
+        self.stop_asked = asyncio.Event()
+        self.aim_sent = asyncio.Event()
         self.viewports: list[dict[str, object]] = []
         self.window: object = {}
 
@@ -108,6 +113,16 @@ class Handoff(FirefoxHandoffOperations):
             return self.field
         if method == "pan_alike":
             return self.alike
+        if method == "input_stop":
+            self.stop_asked.set()
+        if method == "input_run" and "stop" in (params or {}):
+            self.aim_sent.set()
+            if self.aim_stops_at is not None:
+                await self.stop_asked.wait()
+                return {
+                    "stopped": True,
+                    "pointer": [self.aim_stops_at.x, self.aim_stops_at.y],
+                }
         return {}
 
     def methods(self) -> list[str]:
@@ -216,6 +231,18 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
                 if method == "stream_start"
             ],
         )
+
+    async def test_an_aim_still_running_when_the_stream_ends_is_stopped(self) -> None:
+        handoff = Handoff()
+        handoff.aim_stops_at = Point(350.0, 210.0)
+
+        async with handoff.stream_tab(TAB, lambda frame: None):
+            await handoff.forward_input(TAB, PointerAim(DriverPoint(40, 30)))
+            await handoff.aim_sent.wait()
+
+        self.assertIn("input_stop", handoff.methods())
+        self.assertEqual({}, handoff._streams.aims)
+        self.assertEqual(Point(350.0, 210.0), handoff._input.pointers[TAB])
 
     async def test_held_input_is_released_even_when_stopping_fails(self) -> None:
         handoff = Handoff(fails={"stream_stop"})
@@ -640,11 +667,15 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(cast("float", down["at"]), cast("float", glide_end["at"]))
         self.assertGreater(cast("float", up["at"]), cast("float", down["at"]))
 
+    async def aimed(self, handoff: Handoff) -> None:
+        await handoff._streams.aims[TAB].run
+
     async def test_an_aim_glides_to_its_point_without_pressing(self) -> None:
         handoff = Handoff()
         await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
 
         await handoff.forward_input(TAB, PointerAim(DriverPoint(40.5, 30)))
+        await self.aimed(handoff)
 
         steps = cast("list[dict[str, object]]", handoff.runs()[1]["steps"])
         self.assertGreater(len(steps), 1)
@@ -902,6 +933,113 @@ class TouchPlanTests(unittest.IsolatedAsyncioTestCase):
                 for step in cast("list[dict[str, object]]", run["steps"])
                 if step["kind"] == "pan"
             },
+        )
+
+    async def test_a_pan_that_begins_during_an_aim_stops_it_and_scrolls_where_it_stopped(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        handoff.alike = True
+        handoff.aim_stops_at = Point(350.0, 210.0)
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+        await handoff.forward_input(TAB, PointerAim(DriverPoint(40, 30)))
+        await handoff.aim_sent.wait()
+
+        await self.pan(handoff, DriverPoint(40, 30), updates=1)
+
+        aim = handoff.runs()[1]
+        self.assertIn(("input_stop", {"token": aim["stop"]}), handoff.calls)
+        self.assertEqual(
+            [[250.0, 170.0]], [params["pointer"] for params in self.asked(handoff)]
+        )
+        self.assertEqual(
+            [("pan", 350.0, 210.0)] * 3,
+            [
+                (step["kind"], step["x"], step["y"])
+                for run in handoff.runs()[2:]
+                for step in cast("list[dict[str, object]]", run["steps"])
+            ],
+        )
+
+    async def test_a_pan_that_begins_during_an_aim_reaches_on_from_where_it_stopped(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        handoff.aim_stops_at = Point(350.0, 210.0)
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+        await handoff.forward_input(TAB, PointerAim(DriverPoint(40, 30)))
+        await handoff.aim_sent.wait()
+
+        await self.pan(handoff, DriverPoint(40, 30), updates=0)
+
+        begin = cast("list[dict[str, object]]", handoff.runs()[2]["steps"])
+        self.assertGreater(self.kinds(begin).count("move"), 1)
+        self.assertEqual(
+            ("pan", 140.0, 70.0), tuple(begin[-1][k] for k in ("kind", "x", "y"))
+        )
+        first = begin[0]
+        self.assertLess(
+            math.hypot(
+                cast("float", first["x"]) - 350, cast("float", first["y"]) - 210
+            ),
+            math.hypot(
+                cast("float", first["x"]) - 400, cast("float", first["y"]) - 240
+            ),
+        )
+
+    async def test_a_tap_lets_its_aim_finish_before_it_presses(self) -> None:
+        handoff = Handoff()
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+        await handoff.forward_input(TAB, PointerAim(DriverPoint(40, 30)))
+
+        await handoff.forward_input(TAB, PointerTap(DriverPoint(40, 30)))
+
+        self.assertNotIn("input_stop", handoff.methods())
+        aim, tap = handoff.runs()[1:]
+        self.assertIn("stop", aim)
+        self.assertNotIn("stop", tap)
+        self.assertEqual(
+            ["down", "up"], self.kinds(cast("list[dict[str, object]]", tap["steps"]))
+        )
+        self.assertEqual(Point(140.0, 70.0), handoff._input.pointers[TAB])
+
+    async def test_an_aim_stopped_before_it_moved_keeps_the_pointer(self) -> None:
+        handoff = Handoff()
+        handoff.aim_stops_at = Point(400.0, 240.0)
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+        await handoff.forward_input(TAB, PointerAim(DriverPoint(40, 30)))
+        await handoff.aim_sent.wait()
+
+        await handoff.forward_input(
+            TAB, PanGesture(DriverPoint(40, 30), PanPhase.BEGIN, DriverPoint(0, 0))
+        )
+
+        self.assertEqual(
+            [[300.0, 200.0]], [params["pointer"] for params in self.asked(handoff)]
+        )
+
+    async def test_an_aim_still_waiting_for_input_when_a_pan_begins_never_runs(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        handoff.alike = True
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(300, 200)))
+        async with handoff._exclusive():
+            await handoff.forward_input(TAB, PointerAim(DriverPoint(40, 30)))
+            begin = asyncio.create_task(
+                handoff.forward_input(
+                    TAB,
+                    PanGesture(DriverPoint(40, 30), PanPhase.BEGIN, DriverPoint(0, 0)),
+                )
+            )
+            await handoff.stop_asked.wait()
+
+        await begin
+
+        self.assertEqual([], [run for run in handoff.runs() if "stop" in run])
+        self.assertEqual(
+            ("pan", 400.0, 240.0),
+            tuple(handoff.steps()[-1][k] for k in ("kind", "x", "y")),
         )
 
     async def test_a_key_stroke_presses_and_releases_its_key_count_times(

@@ -232,9 +232,42 @@ def clamped(view: View, point: DriverPoint) -> Point:
     )
 
 
+@dataclass(frozen=True)
+class Stop:
+    token: str
+    asked: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+@dataclass(frozen=True)
+class Aim:
+    stop: Stop
+    run: asyncio.Task[None]
+
+
+def stopped_at(reply: object, planned: Point | None) -> Point | None:
+    if not isinstance(reply, Mapping) or reply.get("stopped") is not True:
+        return planned
+    pointer = reply.get("pointer")
+    if (
+        not isinstance(pointer, list)
+        or len(pointer) != 2
+        or not all(
+            isinstance(value, (int, float)) and not isinstance(value, bool)
+            for value in pointer
+        )
+    ):
+        return None
+    return Point(float(pointer[0]), float(pointer[1]))
+
+
+def begins_pan(event: ForwardedInput) -> bool:
+    return isinstance(event, PanGesture) and event.phase is PanPhase.BEGIN
+
+
 @dataclass
 class StreamState:
     numbers: Iterator[int] = field(default_factory=lambda: itertools.count(1))
+    aim_numbers: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     handlers: dict[int, FrameHandler] = field(default_factory=dict)
     encoded_handlers: dict[int, EncodedHandler] = field(default_factory=dict)
     encoded: dict[str, int] = field(default_factory=dict)
@@ -242,6 +275,7 @@ class StreamState:
     sources: dict[str, str] = field(default_factory=dict)
     keys: dict[str, dict[str, Key]] = field(default_factory=dict)
     pans: dict[str, Point] = field(default_factory=dict)
+    aims: dict[str, Aim] = field(default_factory=dict)
 
     def reset(self) -> None:
         self.handlers.clear()
@@ -251,6 +285,7 @@ class StreamState:
         self.sources.clear()
         self.keys.clear()
         self.pans.clear()
+        self.aims.clear()
 
 
 class FirefoxHandoffOperations(FirefoxInputOperations):
@@ -323,6 +358,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             self._streams.sources[tab_id] = COMPOSITOR_SOURCE
             yield
         finally:
+            await self._finish_aim(tab_id, stop=True)
             self._streams.encoded_handlers.pop(stream, None)
             self._streams.encoded.pop(tab_id, None)
             self._streams.views.pop(tab_id, None)
@@ -393,6 +429,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             )
             yield
         finally:
+            await self._finish_aim(tab_id, stop=True)
             self._streams.handlers.pop(stream, None)
             self._streams.views.pop(tab_id, None)
             self._streams.sources.pop(tab_id, None)
@@ -447,6 +484,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         return view
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
+        await self._finish_aim(tab_id, stop=begins_pan(event))
         plan = Plan(self._input.rng)
         held = self._streams.keys.setdefault(tab_id, {})
         if isinstance(event, TextEntry):
@@ -489,8 +527,11 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         elif isinstance(event, PointerAim):
             view = await self._stream_view(tab_id)
             self._plan_glide(tab_id, plan, clamped(view, event.point), view)
-            if not plan.steps:
-                return
+            if plan.steps:
+                stop = Stop(f"aim-{next(self._streams.aim_numbers)}")
+                run = asyncio.create_task(self._forward(tab_id, plan, stop))
+                self._streams.aims[tab_id] = Aim(stop, run)
+            return
         elif isinstance(event, PointerTap):
             view = await self._stream_view(tab_id)
             point = clamped(view, event.point)
@@ -523,6 +564,17 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             point = clamped(await self._stream_view(tab_id), event.point)
             plan.add("wheel", x=point.x, y=point.y, dx=event.delta.x, dy=event.delta.y)
         await self._forward(tab_id, plan)
+
+    async def _finish_aim(self, tab_id: str, *, stop: bool) -> None:
+        aim = self._streams.aims.pop(tab_id, None)
+        if aim is None:
+            return
+        if stop:
+            aim.stop.asked.set()
+            with contextlib.suppress(Exception):
+                await self._call("input_stop", {"token": aim.stop.token})
+        with contextlib.suppress(Exception):
+            await aim.run
 
     async def _plan_pan_start(
         self, tab_id: str, plan: Plan, finger: Point, view: View
@@ -584,13 +636,16 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                 restored.key("keydown", modifier)
             await self._forward(tab_id, restored)
 
-    async def _forward(self, tab_id: str, plan: Plan) -> None:
+    async def _forward(self, tab_id: str, plan: Plan, stop: Stop | None = None) -> None:
         budget_ms = engine_timeout_ms()
         if admitted_ms(plan) >= budget_ms:
             raise DeadlineExpired
+        stoppable = {} if stop is None else {"stop": stop.token}
         async with self._exclusive():
+            if stop is not None and stop.asked.is_set():
+                return
             try:
-                await self._call(
+                ran = await self._call(
                     "input_run",
                     {
                         "tab": self._handle(tab_id),
@@ -600,10 +655,12 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                         "check": None,
                         "hold": True,
                         "queue": True,
+                        **stoppable,
                     },
                 )
             except Exception:
                 await self._recover_pointer(tab_id)
                 raise
-            if plan.pointer is not None:
-                self._input.pointers[tab_id] = plan.pointer
+            pointer = plan.pointer if stop is None else stopped_at(ran, plan.pointer)
+            if pointer is not None:
+                self._input.pointers[tab_id] = pointer

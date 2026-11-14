@@ -845,6 +845,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       historyOwed = 0;
       moved = 0;
     }
+    if (!historyArmed) {
+      moved = Math.sign(moved);
+    }
     for (let step = 0; step < Math.abs(moved); step += 1) {
       send({ type: "history", direction: moved < 0 ? "back" : "forward" });
     }

@@ -347,6 +347,21 @@ class PhoneBrowser:
         case.assertEqual(expected, directions())
         case.assertEqual(url, self.page.url)
 
+    def assert_a_jump_before_the_first_touch_is_one_step(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        self.until_without_a_gesture(f"{CONNECTED} && {UNARMED}", self.page)
+        length = self.without_a_gesture("history.length", self.page)
+        expected: list[str] = []
+        for jump, direction in ((3, "forward"), (-2, "back")):
+            self.without_a_gesture(f"history.go({jump})", self.page)
+            expected.append(direction)
+            wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+            self.until_without_a_gesture(UNARMED, self.page)
+            time.sleep(QUIET_SECONDS)
+            case.assertEqual(expected, directions())
+        case.assertEqual(length, self.without_a_gesture("history.length", self.page))
+
     def assert_a_desktop_close_request_steps_nothing(
         self, case: unittest.TestCase, directions: Callable[[], list[str]]
     ) -> None:

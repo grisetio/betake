@@ -176,6 +176,11 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             self, self.directions
         )
 
+    def test_before_the_first_touch_a_jump_over_the_views_entries_is_one_step(
+        self,
+    ) -> None:
+        self.assert_a_jump_before_the_first_touch_is_one_step(self, self.directions)
+
     def test_a_desktop_close_request_before_the_first_click_steps_nothing(
         self,
     ) -> None:

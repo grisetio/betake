@@ -753,6 +753,23 @@ class BaselineTests(unittest.TestCase):
             cli.main(["baseline", "--only", "recovery", "--no-load-gate", *flags])
         return ran
 
+    def exit_status(self, command: list[str], error: str | None) -> int:
+        with (
+            tempfile.TemporaryDirectory() as scratch,
+            mock.patch.object(cli, "RESULTS", Path(scratch)),
+            mock.patch.object(cli, "run_one", lambda *_: {"meta": {"error": error}}),
+            redirect_stdout(StringIO()),
+        ):
+            return cli.main([*command, "--no-load-gate"])
+
+    def test_a_run_that_recorded_an_error_exits_with_a_failure(self) -> None:
+        run = ["run", "--network", "wifi", "--device", "desktop", "--set", "short"]
+        baseline = ["baseline", "--only", "recovery"]
+        for command in (run, baseline):
+            with self.subTest(command=command[0]):
+                self.assertEqual(self.exit_status(command, None), 0)
+                self.assertEqual(self.exit_status(command, "the broker exited"), 1)
+
     def finish(self, root: Path, name: str, meta: dict[str, Any]) -> None:
         run = root / "baseline" / f"{name}--recovery"
         run.mkdir(parents=True)

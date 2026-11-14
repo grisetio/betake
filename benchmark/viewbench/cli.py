@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -96,6 +96,10 @@ def run_one(
         flush=True,
     )
     return result
+
+
+def failed(result: Mapping[str, Any]) -> bool:
+    return bool(result.get("meta", {}).get("error"))
 
 
 def complete(path: Path, keep_loaded: bool) -> bool:
@@ -249,10 +253,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "run":
         label = args.label or f"run-{stamp()}"
-        run_one(args, label, args.network, args.device, args.scenario_set)
+        result = run_one(args, label, args.network, args.device, args.scenario_set)
         print(report.render_label(RESULTS / label))
-        return 0
+        return 1 if failed(result) else 0
     if args.command == "baseline":
+        failures = 0
         for label, network, device, scenario_set in plan(args.only, args.label):
             if complete(
                 run_dir(label, device, network, scenario_set, args.no_fit),
@@ -263,9 +268,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     flush=True,
                 )
                 continue
-            run_one(args, label, network, device, scenario_set)
+            failures += failed(run_one(args, label, network, device, scenario_set))
         print(report.render_label(RESULTS / args.label))
-        return 0
+        return 1 if failures else 0
     if args.command == "compare":
         print(
             report.render_compare(

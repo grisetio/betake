@@ -46,7 +46,8 @@ func encode(t *testing.T, m *mediaSession, initial int) *encoder {
 			case bitrate := <-m.bitrates:
 				e.target.Store(int64(bitrate))
 				continue
-			case now := <-ticker.C:
+			case <-ticker.C:
+				now := time.Now()
 				unit := units[1+i%(mediatest.FixtureKeyGap-1)].Payload
 				if i == 0 {
 					unit = units[0].Payload
@@ -132,7 +133,8 @@ func play(t *testing.T, m *mediaSession, phases []phase) {
 	start := time.Now()
 	current := 0
 	for i := 0; ; i++ {
-		now := <-ticker.C
+		<-ticker.C
+		now := time.Now()
 		for current < len(phases) && now.Sub(start) >= phases[current].until {
 			current++
 		}

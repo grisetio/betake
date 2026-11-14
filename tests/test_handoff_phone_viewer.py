@@ -5,6 +5,7 @@ import importlib.util
 import io
 import os
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -46,6 +47,7 @@ from tests.phone_viewer_support import (
     ENDED_SECONDS,
     FITTED,
     INPUT_TIMEOUT,
+    QUIET_SECONDS,
     PhoneBrowser,
 )
 
@@ -157,6 +159,32 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             self.assertTrue(self.page.is_visible(f"#{control}"), control)
         self.page.click("#dismiss")
         self.assertFalse(self.page.is_visible(".limits"))
+
+    def directions(self) -> list[str]:
+        return [direction.value for _, direction, _ in self.driver.history_calls]
+
+    def test_the_browsers_back_and_forward_step_the_tab_and_keep_the_view(
+        self,
+    ) -> None:
+        self.arm_history_with_a_tap()
+        self.assert_browser_history_steps_the_tab(self, self.directions)
+
+    def test_a_desktop_browsers_history_steps_the_tab_and_its_chord_is_not_typed(
+        self,
+    ) -> None:
+        page = self.open_desktop()
+        self.assertEqual([False], self.press_history_chord(page))
+        time.sleep(QUIET_SECONDS)
+        self.assertFalse(
+            any(
+                isinstance(event, KeyPress) and event.key in {"[", "ArrowLeft"}
+                for event in self.forwarded()
+            )
+        )
+        chorded = len(self.directions())
+        self.assert_browser_history_steps_the_tab(
+            self, lambda: self.directions()[chorded:], page
+        )
 
     def test_the_fitted_page_ends_inside_the_phone_screen(self) -> None:
         wait_until(lambda: len(self.driver.window_sizes) == 1, INPUT_TIMEOUT)

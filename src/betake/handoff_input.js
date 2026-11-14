@@ -20,6 +20,8 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const areaSettleMs = 250;
   const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
+  const historyReach = 4;
+  const appleKeys = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
   const strokes = {
     deleteContentBackward: "Backspace",
     deleteWordBackward: "Backspace",
@@ -49,6 +51,10 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let composed = null;
   let reportedArea = null;
   let areaTimer = 0;
+  let historyAt = 0;
+  let historyMiddle = 0;
+  let historyOwed = 0;
+  let historyArmed = false;
 
   function box() {
     return surface.getBoundingClientRect();
@@ -500,8 +506,22 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     return Math.max((keys.selectionEnd || 0) - (keys.selectionStart || 0), 0);
   }
 
+  function browserHistoryKey(event) {
+    if (event.key === "BrowserBack" || event.key === "BrowserForward") {
+      return true;
+    }
+    if (event.shiftKey || event.ctrlKey) {
+      return false;
+    }
+    if (appleKeys) {
+      return event.metaKey && !event.altKey && (event.key === "[" || event.key === "]");
+    }
+    return event.altKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+  }
+
   keys.addEventListener("keydown", (event) => {
     if (
+      browserHistoryKey(event) ||
       event.isComposing ||
       event.keyCode === 229 ||
       event.key === "Process" ||
@@ -737,6 +757,85 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     clearTimeout(areaTimer);
     areaTimer = setTimeout(() => sendArea(false), areaSettleMs);
   }
+
+  function historyEntry(state) {
+    return state !== null &&
+      typeof state === "object" &&
+      Number.isSafeInteger(state.handoffAt) &&
+      Number.isSafeInteger(state.handoffMiddle)
+      ? state
+      : null;
+  }
+
+  function stepHistory(delta) {
+    historyOwed += delta;
+    history.go(delta);
+  }
+
+  function settleHistory() {
+    if (historyOwed === 0 && historyAt !== historyMiddle) {
+      stepHistory(historyMiddle - historyAt);
+    }
+  }
+
+  function buildHistory(armed) {
+    const middle = historyAt + historyReach;
+    history.replaceState({ handoffAt: historyAt, handoffMiddle: middle, handoffArmed: armed }, "");
+    for (let at = historyAt + 1; at <= middle + historyReach; at += 1) {
+      history.pushState({ handoffAt: at, handoffMiddle: middle, handoffArmed: armed }, "");
+    }
+    historyAt = middle + historyReach;
+    historyMiddle = middle;
+    historyArmed = armed;
+    stepHistory(-historyReach);
+  }
+
+  function takeHistory() {
+    const entry = historyEntry(history.state);
+    historyOwed = 0;
+    if (entry === null) {
+      historyAt = 0;
+      buildHistory(false);
+      return;
+    }
+    historyAt = entry.handoffAt;
+    historyMiddle = entry.handoffMiddle;
+    historyArmed = entry.handoffArmed === true;
+    settleHistory();
+  }
+
+  function armHistory() {
+    const active = navigator.userActivation ? navigator.userActivation.isActive : true;
+    if (active && !historyArmed && historyOwed === 0 && historyAt === historyMiddle) {
+      buildHistory(true);
+    }
+  }
+
+  window.addEventListener("popstate", (event) => {
+    const entry = historyEntry(event.state);
+    if (entry === null) {
+      return;
+    }
+    let moved = entry.handoffAt - historyAt;
+    historyAt = entry.handoffAt;
+    if (historyOwed !== 0 && moved === historyOwed) {
+      historyOwed = 0;
+      moved = 0;
+    }
+    for (let step = 0; step < Math.abs(moved); step += 1) {
+      send({ type: "history", direction: moved < 0 ? "back" : "forward" });
+    }
+    settleHistory();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      takeHistory();
+    }
+  });
+  for (const name of ["pointerup", "touchend", "mousedown", "keydown"]) {
+    window.addEventListener(name, armHistory, true);
+  }
+  takeHistory();
 
   window.addEventListener("resize", resized);
   window.addEventListener("resize", areaChanged);

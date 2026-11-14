@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import unittest
+from collections.abc import Callable
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any
 
@@ -90,6 +91,23 @@ FITTED = (
     " - innerWidth) < 2"
 )
 ENDED_SECONDS = 20.0
+PARKED = (
+    "history.state !== null && history.state.handoffAt === history.state.handoffMiddle"
+)
+ARMED = f"{PARKED} && history.state.handoffArmed === true"
+RAPID_STEPS = 3
+QUIET_SECONDS = 0.5
+DESKTOP: ViewportSize = {"width": 1440, "height": 900}
+HISTORY_CHORD_SCRIPT = """
+(() => {
+  window.__chords = [];
+  addEventListener("keydown", (event) => {
+    if (event.key === "[" || event.key === "ArrowLeft") {
+      window.__chords.push(event.defaultPrevented);
+    }
+  });
+})();
+"""
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
@@ -232,6 +250,72 @@ class PhoneBrowser:
         faded = self.ripple_of_tap((center[0] + 60, center[1] - 60))
         case.assertEqual("tap-fade", faded["animation"])
         self.until(NO_RIPPLE)
+
+    def assert_browser_history_steps_the_tab(
+        self,
+        case: unittest.TestCase,
+        directions: Callable[[], list[str]],
+        page: Page | None = None,
+    ) -> None:
+        shown = page or self.page
+        self.until(CONNECTED, shown)
+        self.until(PARKED, shown)
+        url = shown.url
+        armed_length = shown.evaluate("history.length")
+        expected: list[str] = []
+
+        def stepped(step: Callable[[], object], direction: str) -> None:
+            step()
+            expected.append(direction)
+            wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+            self.until(PARKED, shown)
+            case.assertEqual(url, shown.url)
+            case.assertEqual(armed_length, shown.evaluate("history.length"))
+
+        stepped(lambda: shown.go_back(wait_until="commit"), "back")
+        stepped(lambda: shown.go_forward(wait_until="commit"), "forward")
+        stepped(lambda: shown.evaluate("history.back()"), "back")
+        stepped(lambda: shown.evaluate("history.forward()"), "forward")
+        for _ in range(RAPID_STEPS):
+            shown.evaluate("history.back()")
+        expected.extend(["back"] * RAPID_STEPS)
+        wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+        self.until(PARKED, shown)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(expected, directions())
+        case.assertEqual(armed_length, shown.evaluate("history.length"))
+        shown.reload()
+        self.until(CONNECTED, shown)
+        self.until(PARKED, shown)
+        case.assertEqual(armed_length, shown.evaluate("history.length"))
+        stepped(lambda: shown.go_back(wait_until="commit"), "back")
+
+    def arm_history_with_a_tap(self) -> None:
+        self.until(PARKED)
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.until(ARMED)
+
+    def open_desktop(self) -> Page:
+        context = self.browser.new_context(
+            viewport=DESKTOP,
+            ignore_https_errors=self.context_options["ignore_https_errors"],
+        )
+        context.add_init_script(RECORD_SCRIPT)
+        context.add_init_script(HISTORY_CHORD_SCRIPT)
+        page = context.new_page()
+        page.goto(self.page.url)
+        self.until(CONNECTED, page)
+        self.until(PARKED, page)
+        box = page.evaluate(SURFACE_SCRIPT)
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.until(ARMED, page)
+        return page
+
+    def press_history_chord(self, page: Page) -> list[bool]:
+        apple = page.evaluate("/Mac|iPhone|iPad|iPod/.test(navigator.platform)")
+        page.keyboard.press("Meta+BracketLeft" if apple else "Alt+ArrowLeft")
+        wait_until(lambda: page.evaluate("window.__chords.length") > 0, INPUT_TIMEOUT)
+        return page.evaluate("window.__chords")
 
     def drag_up(self, start: tuple[float, float]) -> float:
         x, y = start

@@ -500,6 +500,9 @@ class FirefoxPageReads:
     def _handle(self, tab_id: str) -> str:
         raise NotImplementedError
 
+    def _requests_holding(self, tab_id: str) -> int:
+        raise NotImplementedError
+
     async def _run(
         self,
         tab_id: str,
@@ -1216,6 +1219,9 @@ class FirefoxPageReads:
             remaining_ms = int((deadline - loop.time()) * 1000)
             if remaining_ms <= 0:
                 return
+            if self._requests_holding(tab_id):
+                await asyncio.sleep(min(WAIT_POLL_SECONDS, remaining_ms / 1000))
+                continue
             try:
                 await self._run(
                     tab_id,
@@ -1233,7 +1239,8 @@ class FirefoxPageReads:
             except Exception:  # noqa: BLE001
                 await asyncio.sleep(WAIT_POLL_SECONDS)
                 continue
-            return
+            if not self._requests_holding(tab_id):
+                return
 
     async def inspect_element(
         self,

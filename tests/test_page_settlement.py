@@ -10,7 +10,12 @@ from typing import cast
 
 from betake.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from betake.driver import DriverDialog
-from betake.page_activity import MAX_PENDING_DIALOGS_PER_TAB, PageActivityTracker
+from betake.page_activity import (
+    MAX_PENDING_DIALOGS_PER_TAB,
+    SETTLE_REQUEST_HOLD_SECONDS,
+    PageActivityTracker,
+    RequestsInFlight,
+)
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, NOT_FOUND
 from tests.test_camoufox_driver import (
@@ -107,6 +112,47 @@ class PageActivityTrackerTests(unittest.TestCase):
 
         self.assertEqual(0, tracker.pending_requests(page))
         self.assertEqual((), tracker.take_dialogs("tab-1"))
+
+
+class RequestsInFlightTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.now = 100.0
+        self.requests = RequestsInFlight(lambda: self.now)
+
+    def test_a_request_holds_until_it_ends(self) -> None:
+        self.requests.started("tab-1", "1")
+        self.requests.started("tab-1", "2")
+        self.requests.ended("tab-1", "1")
+
+        self.assertEqual(1, self.requests.holding("tab-1"))
+        self.assertEqual(0, self.requests.holding("tab-2"))
+
+    def test_a_request_older_than_the_hold_no_longer_holds(self) -> None:
+        self.requests.started("tab-1", "long poll")
+        self.now += SETTLE_REQUEST_HOLD_SECONDS / 2
+        self.requests.started("tab-1", "fresh")
+        self.now += SETTLE_REQUEST_HOLD_SECONDS / 2
+
+        self.assertEqual(1, self.requests.holding("tab-1"))
+        self.now += SETTLE_REQUEST_HOLD_SECONDS / 2
+        self.assertEqual(0, self.requests.holding("tab-1"))
+
+    def test_a_repeated_start_keeps_the_first_start(self) -> None:
+        self.requests.started("tab-1", "1")
+        self.now += SETTLE_REQUEST_HOLD_SECONDS
+        self.requests.started("tab-1", "1")
+
+        self.assertEqual(0, self.requests.holding("tab-1"))
+
+    def test_forgetting_an_owner_drops_its_requests(self) -> None:
+        self.requests.started("tab-1", "1")
+        self.requests.started("tab-2", "1")
+        self.requests.forget("tab-1")
+
+        self.assertEqual(0, self.requests.holding("tab-1"))
+        self.assertEqual(1, self.requests.holding("tab-2"))
+        self.requests.reset()
+        self.assertEqual(0, self.requests.holding("tab-2"))
 
 
 class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):

@@ -44,6 +44,7 @@ class ScriptedPage(FirefoxPageReads):
     def __init__(self, runner: Runner) -> None:
         self.runner = runner
         self.calls: list[tuple[int, str, object, object]] = []
+        self.in_flight = 0
         self.frames: list[dict[str, object]] = [
             {"frame": 0, "parent": None, "url": URL},
             {"frame": CHILD_FRAME, "parent": 0, "url": FRAME_URL},
@@ -51,6 +52,9 @@ class ScriptedPage(FirefoxPageReads):
 
     def _handle(self, tab_id: str) -> str:
         return tab_id
+
+    def _requests_holding(self, tab_id: str) -> int:
+        return self.in_flight
 
     async def _call(
         self, method: str, params: Mapping[str, object] | None = None
@@ -369,6 +373,29 @@ class FirefoxSettleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertGreaterEqual(loop.time() - started, REPLACEMENT_POLL_SECONDS)
         self.assertEqual(3, len(page.calls))
+
+    async def test_settle_holds_while_the_page_has_requests_in_flight(self) -> None:
+        page = ScriptedPage(lambda *_: {"value": None})
+        page.in_flight = 1
+
+        settling = asyncio.ensure_future(
+            page.settle("tab", quiet_ms=50, timeout_ms=5_000)
+        )
+        await asyncio.sleep(WAIT_POLL_SECONDS * 3)
+        self.assertFalse(settling.done())
+        page.in_flight = 0
+
+        await asyncio.wait_for(settling, WAIT_POLL_SECONDS * 2)
+
+    async def test_requests_that_never_end_hold_a_settle_only_to_its_timeout(
+        self,
+    ) -> None:
+        page = ScriptedPage(lambda *_: {"value": None})
+        page.in_flight = 1
+
+        await asyncio.wait_for(
+            page.settle("tab", quiet_ms=50, timeout_ms=300), WAIT_POLL_SECONDS * 5
+        )
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any, Final
 
 from .driver import DriverDialog
@@ -10,6 +12,42 @@ MAX_EXTERNAL_APP_SCHEMES_PER_TAB: Final[int] = 8
 TRACKED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
     {"document", "fetch", "script", "stylesheet", "xhr"}
 )
+
+SETTLE_REQUEST_HOLD_SECONDS: Final[float] = 1.5
+
+
+class RequestsInFlight:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        hold_s: float = SETTLE_REQUEST_HOLD_SECONDS,
+    ) -> None:
+        self._clock = clock
+        self._hold_s = hold_s
+        self._started: dict[object, dict[object, float]] = {}
+
+    def started(self, owner: object, request: object) -> None:
+        self._started.setdefault(owner, {}).setdefault(request, self._clock())
+
+    def ended(self, owner: object, request: object) -> None:
+        started = self._started.get(owner)
+        if started is not None:
+            started.pop(request, None)
+
+    def holding(self, owner: object) -> int:
+        started = self._started.get(owner)
+        if not started:
+            return 0
+        expired = self._clock() - self._hold_s
+        for request in [request for request, at in started.items() if at <= expired]:
+            del started[request]
+        return len(started)
+
+    def forget(self, owner: object) -> None:
+        self._started.pop(owner, None)
+
+    def reset(self) -> None:
+        self._started.clear()
 
 
 class PageActivityTracker:

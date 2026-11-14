@@ -91,6 +91,16 @@ class PageActivityTrackerTests(unittest.TestCase):
         tracker.request_ended(page, fetch)
         self.assertEqual(0, tracker.pending_requests(page))
 
+    def test_a_request_older_than_the_hold_is_no_longer_pending(self) -> None:
+        now = [0.0]
+        tracker = PageActivityTracker(RequestsInFlight(lambda: now[0]))
+        page = object()
+
+        tracker.request_started(page, request("xhr"))
+        now[0] += SETTLE_REQUEST_HOLD_SECONDS
+
+        self.assertEqual(0, tracker.pending_requests(page))
+
     def test_dialogs_are_taken_once_and_bounded(self) -> None:
         tracker = PageActivityTracker()
         for index in range(MAX_PENDING_DIALOGS_PER_TAB + 3):

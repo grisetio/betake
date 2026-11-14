@@ -51,12 +51,12 @@ class RequestsInFlight:
 
 
 class PageActivityTracker:
-    def __init__(self) -> None:
+    def __init__(self, requests: RequestsInFlight | None = None) -> None:
         self._dialogs: dict[str, deque[DriverDialog]] = {}
         self._unanswered_file_choosers: set[str] = set()
         self._external_apps: dict[str, list[str]] = {}
         self._prints: set[str] = set()
-        self._requests: dict[object, set[object]] = {}
+        self._requests = RequestsInFlight() if requests is None else requests
 
     def request_started(self, page: object, request: Any) -> None:
         try:
@@ -64,15 +64,13 @@ class PageActivityTracker:
                 return
         except Exception:  # noqa: BLE001
             return
-        self._requests.setdefault(page, set()).add(request)
+        self._requests.started(page, request)
 
     def request_ended(self, page: object, request: Any) -> None:
-        pending = self._requests.get(page)
-        if pending is not None:
-            pending.discard(request)
+        self._requests.ended(page, request)
 
     def pending_requests(self, page: object) -> int:
-        return len(self._requests.get(page, ()))
+        return self._requests.holding(page)
 
     def dialog_opened(self, tab_id: str, kind: str, message: str) -> None:
         self._dialogs.setdefault(
@@ -107,7 +105,7 @@ class PageActivityTracker:
         return requested
 
     def forget(self, page: object, tab_id: str | None) -> None:
-        self._requests.pop(page, None)
+        self._requests.forget(page)
         if tab_id is not None:
             self._dialogs.pop(tab_id, None)
             self._unanswered_file_choosers.discard(tab_id)
@@ -119,4 +117,4 @@ class PageActivityTracker:
         self._unanswered_file_choosers.clear()
         self._external_apps.clear()
         self._prints.clear()
-        self._requests.clear()
+        self._requests.reset()

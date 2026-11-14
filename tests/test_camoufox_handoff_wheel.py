@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import socket
 import statistics
 import time
 import unittest
@@ -12,13 +11,13 @@ from typing import Final
 from unittest import mock
 
 from betake.driver import DriverPoint, ForwardedInput, PointerPress, WheelTurn
-from tests.broker_test_support import RunningBroker, receive_message, result_of
+from tests.broker_test_support import RunningBroker
 from tests.handoff_live_support import (
     EVENT_TIMEOUT,
     READY_PREFIX,
     HandoffLiveHarness,
 )
-from tests.handoff_viewer_support import ScriptedViewer, wait_until
+from tests.handoff_viewer_support import wait_until
 from tests.live_engines import engine_neutral
 
 SCROLL_PREFIX: Final = "scroll:"
@@ -181,9 +180,7 @@ class Flick:
 @engine_neutral
 class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
     @contextmanager
-    def scrolled_handoff(
-        self, forwards: list[Forward]
-    ) -> Iterator[tuple[socket.socket, str]]:
+    def scrolled_handoff(self, forwards: list[Forward]) -> Iterator[tuple[str, str]]:
         broker = self.counted_broker()
         forward = broker._driver.forward_input
 
@@ -199,24 +196,17 @@ class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
             RunningBroker(broker, start_browser=False),
         ):
             session, _tab_id = self.opened("scrolled.html", SCROLLED, READY_PREFIX)
-            yield self.begin_handoff(session)
+            yield session, self.begin_handoff(session)
 
     def page_since(self, start: int) -> list[PageEntry]:
         return page_entries(self.pages.input_events())[start:]
 
-    def cancel(self, connection: socket.socket, viewer: ScriptedViewer) -> None:
-        viewer.send({"type": "cancel"})
-        viewer.receive_message("ended")
-        self.assertEqual("cancelled", result_of(receive_message(connection))["outcome"])
-
     def flick_then_click(self) -> Flick:
         forwards: list[Forward] = []
-        with self.scrolled_handoff(forwards) as (connection, url):
-            return self.flicked(forwards, connection, url)
+        with self.scrolled_handoff(forwards) as (session, url):
+            return self.flicked(forwards, session, url)
 
-    def flicked(
-        self, forwards: list[Forward], connection: socket.socket, url: str
-    ) -> Flick:
+    def flicked(self, forwards: list[Forward], session: str, url: str) -> Flick:
         viewer = self.viewer(url)
         viewer.receive_message("handoff")
         viewer.receive_frame()
@@ -242,7 +232,7 @@ class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
         )
         time.sleep(SETTLE_SECONDS)
         flick = Flick(len(deltas), last_sent_ms, forwards[ran:], self.page_since(start))
-        self.cancel(connection, viewer)
+        self.take_back_from(session, viewer)
         return flick
 
     def test_a_trackpad_flick_scrolls_promptly_and_a_click_after_it_lands_after(
@@ -291,8 +281,8 @@ class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
         self,
     ) -> None:
         forwards: list[Forward] = []
-        with self.scrolled_handoff(forwards) as (connection, url):
-            page, turns = self.ticked(forwards, connection, url)
+        with self.scrolled_handoff(forwards) as (session, url):
+            page, turns = self.ticked(forwards, session, url)
         total = VIEWER_TICKS * VIEWER_TICK_PIXELS
         self.assertEqual(total, sum(turn.delta.y for turn in turns), turns)
         self.assertEqual(0, sum(turn.delta.x for turn in turns), turns)
@@ -303,7 +293,7 @@ class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
         self.assertEqual(total, scrolls[-1].scroll.y, page)
 
     def ticked(
-        self, forwards: list[Forward], connection: socket.socket, url: str
+        self, forwards: list[Forward], session: str, url: str
     ) -> tuple[list[PageEntry], list[WheelTurn]]:
         with self.viewer_browser(url) as viewer:
             wait_until(lambda: bool(self.frames), EVENT_TIMEOUT)
@@ -334,5 +324,5 @@ class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
                 if isinstance(each.event, WheelTurn)
             ]
         wait_until(lambda: not self.viewing())
-        self.cancel(connection, self.viewer(url))
+        self.take_back_from(session, self.viewer(url))
         return page, turns

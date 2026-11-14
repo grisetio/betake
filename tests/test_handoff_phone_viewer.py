@@ -37,8 +37,9 @@ from tests.broker_test_support import (
     open_command_request,
     open_initial_tab,
     receive_message,
+    result_of,
 )
-from tests.handoff_viewer_support import RecordingNotifier, wait_until
+from tests.handoff_viewer_support import wait_until
 from tests.phone_viewer_support import (
     CONNECTED,
     CONTROLS_ENABLED,
@@ -75,12 +76,10 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.driver = FakeDriver(url="https://accounts.example.com/login")
         self.driver.streamed_frame = DriverFrame(_jpeg(), FRAME_WIDTH, FRAME_HEIGHT)
         self.driver.room = ROOM
-        notifier = RecordingNotifier()
         broker = Broker(
             root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(root / "journal"),
-            handoff_notifier=notifier,
         )
         self.running = self._stack.enter_context(RunningBroker(broker))
         self.tab = open_initial_tab(broker.socket_path, session="agent")
@@ -94,7 +93,7 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         )
         self._stack.callback(connection.close)
         self.assertEqual("accepted", receive_message(connection)["type"])
-        self.url = notifier.wait_for_url()
+        self.url = cast("str", result_of(receive_message(connection))["link"])
 
         self.open_phone(self._stack, self.url)
 

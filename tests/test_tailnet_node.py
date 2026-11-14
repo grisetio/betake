@@ -11,7 +11,6 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Iterator, Mapping
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -49,7 +48,6 @@ from tests.broker_test_support import (
     result_of,
     run_cli,
 )
-from tests.handoff_viewer_support import RecordingNotifier
 from tests.tailnet_helper_support import (
     HELPER_TIMEOUT,
     HOST,
@@ -452,13 +450,11 @@ def captured_descriptors(path: Path) -> Iterator[None]:
 class TailnetBrokerTests(unittest.TestCase):
     def broker(self, spawn: HelperSpawner) -> Broker:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.notifier = RecordingNotifier()
         self.view = TailnetView(FakeDriver(), spawn, CAPS, clock=lambda: NOW)
         return Broker(
             self.root / "broker.sock",
             driver=FakeDriver(),
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
-            handoff_notifier=self.notifier,
             handoff_view=self.view,
         )
 
@@ -488,47 +484,74 @@ class TailnetBrokerTests(unittest.TestCase):
             wait_until(lambda: self.view.report.state is NodeState.STARTING)
             self.assertIs(self.view, broker._handoff_server)
             tab_id = open_initial_tab(broker.socket_path, session="agent")
-            with ThreadPoolExecutor(1) as pool:
-                unavailable = pool.submit(
-                    run_cli,
-                    self.root,
-                    ("handoff", "Sign in", "--timeout", "3s"),
-                    session="agent",
-                )
-                wait_until(lambda: bool(broker._handoffs))
-                self.assertEqual(set(), internet_sockets() - before)
-                self.assertEqual(NODE_OFFLINE, self.view_status()["unavailable"])
-                completed = unavailable.result()
-            self.assertEqual(0, completed.returncode, completed.stderr)
-            self.assertTrue(completed.stdout.startswith("outcome: timed_out\n"))
-            self.assertEqual([], self.notifier.notices)
+            unavailable = run_cli(
+                self.root, ("handoff", "Sign in", "--timeout", "1s"), session="agent"
+            )
+            self.assertEqual(0, unavailable.returncode, unavailable.stderr)
+            self.assertIn(f"unavailable: {NODE_OFFLINE}\n", unavailable.stdout)
+            self.assertNotIn("link:", unavailable.stdout)
+            self.assertTrue(
+                unavailable.stdout.endswith(
+                    "  betake handoff REASON\n  betake takeback\n"
+                ),
+                unavailable.stdout,
+            )
+            self.assertEqual(set(), internet_sockets() - before)
+            self.assertEqual(NODE_OFFLINE, self.view_status()["unavailable"])
+            wait_until(lambda: not broker._handoffs)
+            timed_out = run_cli(self.root, ("takeback",), session="agent")
+            self.assertTrue(timed_out.stdout.startswith("outcome: timed_out\n"))
 
+            waiting = run_cli(self.root, ("handoff", "Sign in"), session="agent")
+            self.assertIn(f"unavailable: {NODE_OFFLINE}\n", waiting.stdout)
+            self.assertEqual(set(), internet_sockets() - before)
             helper.send(RUNNING)
             helper.send(READY)
-            wait_until(lambda: self.view.serving)
-            with ThreadPoolExecutor(1) as pool:
-                served = pool.submit(
-                    run_cli, self.root, ("handoff", "Sign in"), session="agent"
-                )
-                opening = helper.expect_message("open")
-                link = f"https://{HOST}/h/{opening['handoff']}/"
-                helper.send(
-                    {"type": "opened", "handoff": opening["handoff"], "link": link}
-                )
-                self.assertEqual(link, self.notifier.wait_for_url())
-                self.assertEqual(set(), internet_sockets() - before)
-                helper.send(
-                    {
-                        "type": "input",
-                        "handoff": opening["handoff"],
-                        "message": '{"type":"done"}',
-                    }
-                )
-                completed = served.result()
-            self.assertEqual(0, completed.returncode, completed.stderr)
-            self.assertTrue(completed.stdout.startswith("outcome: done\n"))
-            self.assertIn(f"tab_id: {tab_id}\n", completed.stdout)
+            opening = helper.expect_message("open")
+            link = f"https://{HOST}/h/{opening['handoff']}/"
+            helper.send({"type": "opened", "handoff": opening["handoff"], "link": link})
+            (handed_over,) = broker._handoffs.values()
+            wait_until(lambda: self.view.entry(handed_over.handoff).link is not None)
+            served = run_cli(self.root, ("handoff", "Sign in"), session="agent")
+            self.assertEqual(0, served.returncode, served.stderr)
+            self.assertIn(f"link: {link}\n", served.stdout)
+            self.assertTrue(served.stdout.startswith("already handed over:"))
             self.assertEqual(set(), internet_sockets() - before)
+            returned = run_cli(self.root, ("takeback",), session="agent")
+            self.assertEqual(0, returned.returncode, returned.stderr)
+            self.assertTrue(returned.stdout.startswith("outcome: taken_back\n"))
+            self.assertIn(f"tab_id: {tab_id}\n", returned.stdout)
+            self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
+            self.assertEqual(set(), internet_sockets() - before)
+
+    def test_the_start_names_why_a_tagged_or_expired_node_cannot_open_the_view(
+        self,
+    ) -> None:
+        helpers = InProcessHelpers()
+        broker = self.broker(helpers.spawn)
+        with RunningBroker(broker):
+            helper = helpers.accept()
+            self.addCleanup(helper.close)
+            open_initial_tab(broker.socket_path, session="agent")
+            for report, reason in (
+                (node("running", tagged=True), NODE_TAGGED),
+                (
+                    node("running", key_expiry=(NOW - timedelta(days=1)).isoformat()),
+                    NODE_KEY_EXPIRED,
+                ),
+                (node("starting"), NODE_OFFLINE),
+            ):
+                with self.subTest(reason=reason):
+                    helper.send(report)
+                    expected = NodeReport.parse(report)
+                    wait_until(lambda expected=expected: self.view.report == expected)
+                    started = run_cli(
+                        self.root, ("handoff", "Sign in", "--json"), session="agent"
+                    )
+                    result = json.loads(started.stdout)["result"]
+                    self.assertEqual(reason, result["unavailable"])
+                    self.assertNotIn("link", result)
+                    run_cli(self.root, ("takeback",), session="agent")
 
     def test_no_sign_in_link_reaches_output_results_the_journal_or_logs(
         self,
@@ -564,21 +587,18 @@ class TailnetBrokerTests(unittest.TestCase):
         with captured_descriptors(descriptors), RunningBroker(broker):
             wait_until(lambda: self.view.report.state is NodeState.NEEDS_LOGIN)
             open_initial_tab(broker.socket_path, session="agent")
-            handoff = run_cli(
-                self.root, ("handoff", "Sign in", "--timeout", "3s"), session="agent"
-            )
+            handoff = run_cli(self.root, ("handoff", "Sign in"), session="agent")
             status = self.view_status()
             printed = run_cli(self.root, ("view", "status"))
             logs = run_cli(self.root, ("logs", "export"), session="agent")
         self.assertEqual(0, handoff.returncode, handoff.stderr)
-        self.assertTrue(handoff.stdout.startswith("outcome: timed_out\n"))
+        self.assertIn(f"unavailable: {NODE_NEEDS_LOGIN}\n", handoff.stdout)
         self.assertEqual(NODE_NEEDS_LOGIN, status["unavailable"])
         self.assertEqual(0, printed.returncode, printed.stderr)
         self.assertIn("node: needs_login\n", printed.stdout)
         self.assertEqual(0, logs.returncode, logs.stderr)
         self.assertIn("handoff", logs.stdout)
         self.assertGreaterEqual(marker.read_text().count("ran"), 2)
-        self.assertEqual([], self.notifier.notices)
         journal = b"".join(
             path.read_bytes()
             for path in (self.root / "journal").rglob("*")

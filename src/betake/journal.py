@@ -112,6 +112,7 @@ class BrowserPhase(StrEnum):
 
 class HandoffPhase(StrEnum):
     STARTED = "started"
+    TAKEN_BACK = "taken_back"
     DONE = "done"
     CANCELLED = "cancelled"
     TIMED_OUT = "timed_out"

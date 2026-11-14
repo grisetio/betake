@@ -43,6 +43,7 @@ from .handoff_window import VIEWER_GRACE_SECONDS, WindowFit, parse_viewer_report
 from .registry import POINTER_COORDINATE_LIMIT
 
 LOOPBACK_HOST: Final = "127.0.0.1"
+LOCAL_VIEW_HOST: Final = "localhost"
 TOKEN_BYTES: Final = 32
 HANDOFF_PATH: Final = re.compile(
     r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|input\.js|viewer\.css|ws)"
@@ -112,8 +113,7 @@ _REASONS: Final[dict[int, str]] = {
 
 
 class HandoffOutcome(StrEnum):
-    DONE = "done"
-    CANCELLED = "cancelled"
+    TAKEN_BACK = "taken_back"
     TIMED_OUT = "timed_out"
     CLOSED = "closed"
 
@@ -344,7 +344,7 @@ def _key_stroke(message: dict[str, object]) -> KeyStroke | None:
     return KeyStroke(key, count)
 
 
-def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None:
+def parse_viewer_message(payload: str) -> ForwardedInput | None:
     try:
         message = json.loads(payload)
     except ValueError:
@@ -352,10 +352,6 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
     if not isinstance(message, dict):
         return None
     kind = message.get("type")
-    if kind == "done":
-        return HandoffOutcome.DONE
-    if kind == "cancel":
-        return HandoffOutcome.CANCELLED
     if kind == "text":
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
@@ -421,7 +417,7 @@ def moves_focus(event: ForwardedInput) -> bool:
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]
 
 
-ViewerEvent = ForwardedInput | HandoffOutcome | None
+ViewerEvent = ForwardedInput | None
 
 
 async def _report_field(
@@ -450,24 +446,13 @@ async def forward_viewer_input(
         event = held.pop() if held else await pending.get()
         if event is None:
             return
-        if isinstance(event, HandoffOutcome):
-            handoff.finish(event)
-            return
         run: list[ForwardedInput] = [event]
         while not pending.empty():
             queued = pending.get_nowait()
-            if (
-                queued is not None
-                and not isinstance(queued, HandoffOutcome)
-                and replaces_aim(run[0], queued)
-            ):
+            if queued is not None and replaces_aim(run[0], queued):
                 run = [queued]
                 continue
-            if (
-                queued is None
-                or isinstance(queued, HandoffOutcome)
-                or not joins_run(run, queued)
-            ):
+            if queued is None or not joins_run(run, queued):
                 held.append(queued)
                 break
             run.append(queued)
@@ -701,7 +686,7 @@ class HandoffServer:
 
     @property
     def _authority(self) -> str:
-        return f"{LOOPBACK_HOST}:{self._port}"
+        return f"{LOCAL_VIEW_HOST}:{self._port}"
 
     @property
     def _origin(self) -> str:
@@ -875,8 +860,6 @@ class HandoffServer:
                     parsed = parse_viewer_message(payload)
                     if parsed is not None:
                         await pending.put(parsed)
-                    if isinstance(parsed, HandoffOutcome):
-                        return
             await pending.put(None)
 
         await socket.send_text(

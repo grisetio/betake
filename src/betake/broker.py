@@ -238,11 +238,13 @@ from .registry import (
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
     DOWNLOAD_START_WAIT_MS,
+    HANDOFF_OPERATION,
     LATE_DOWNLOAD_FINISH_MS,
     POINTER_COORDINATE_LIMIT,
     SEARCH_ENGINES,
     SESSION_FORGET_SECONDS,
     SESSION_TABS_RECLAIM_SECONDS,
+    TAKE_BACK_OPERATION,
     AfterHandoff,
     ArgumentType,
     Audience,
@@ -268,6 +270,7 @@ from .site_pacing import (
 )
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
+from .tailnet_view import ViewFallback
 from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
 from .usage import NO_CLIENT_USAGE, ClientUsage, CommandStep, UsageTracker
@@ -284,7 +287,6 @@ def _betake_version() -> str:
         return UNKNOWN_VALUE
 
 
-_HANDOFF_RETURN_SECONDS = 2.0
 _MAX_WORKSPACE_TABS = 8
 _TAB_LOAD_BY_OPERATION = {
     "page.open": TabLoad.BLANK,
@@ -312,6 +314,37 @@ _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
 _PAGE_LEFT_KEYS: Final = frozenset({"navigated", "dialog", LOADING_KEY})
+_HANDOFF_OPERATIONS: Final = frozenset({HANDOFF_OPERATION, TAKE_BACK_OPERATION})
+_VIEW_UNAVAILABLE: Final = "the live view is unavailable"
+_HANDOFF_LINK_NEXT: Final = (
+    "put the link in your reply with what the person must do there, and end "
+    "your turn; when they answer, take the tab back"
+)
+_HANDOFF_UNAVAILABLE_NEXT: Final = (
+    "tell the person in your reply why the view cannot open and what to do "
+    "there, and end your turn; once they say it is fixed, run handoff again "
+    "for the link, and when they answer, take the tab back"
+)
+_VIEW_FALLBACK_DETAILS: Final[dict[str, str]] = {
+    ViewFallback.NO_CANDIDATES: (
+        "the view fell back to frames over its WebSocket because the person's "
+        "browser blocks WebRTC; tell them that allowing WebRTC in that browser, "
+        "in its settings or an extension that blocks it, makes the view "
+        "sharper and quicker after they reopen the link"
+    ),
+    ViewFallback.ICE_TIMEOUT: (
+        "the view fell back to frames over its WebSocket because the person's "
+        "browser could not connect over WebRTC in time, as when a browser "
+        "setting, extension, firewall or VPN blocks it; tell them that "
+        "allowing WebRTC there makes the view sharper and quicker after they "
+        "reopen the link"
+    ),
+    ViewFallback.NO_H264: (
+        "the view fell back to frames over its WebSocket because betake's "
+        "browser could not encode H.264 for it; nothing in the person's "
+        "browser needs to change"
+    ),
+}
 _HANDED_BACK_TAB_DETAIL = (
     f"the tab changed during its handoff; run {command_invocation('page.read')} "
     "on it first, or act on a ref from that tab's latest read, find, or look"
@@ -492,6 +525,32 @@ def _page_offset(scale: float, value: object) -> tuple[DriverPoint, bool]:
 
 def _whole(point: DriverPoint) -> DriverPoint:
     return DriverPoint(round(point.x), round(point.y))
+
+
+@dataclass(eq=False)
+class _HandedOver:
+    handoff: Handoff
+    ends_at: datetime
+    returned: asyncio.Future[None]
+    context: EventContext | None
+    notice: asyncio.Future[None] | None = None
+
+
+@dataclass(frozen=True)
+class _EndedHandoff:
+    outcome: HandoffOutcome
+    view_fallback: str | None = None
+
+
+def _view_fallback_fields(view_fallback: str | None) -> dict[str, object]:
+    if view_fallback is None:
+        return {}
+    return {
+        "view_fallback": view_fallback,
+        "view_fallback_detail": _VIEW_FALLBACK_DETAILS.get(
+            view_fallback, _VIEW_FALLBACK_DETAILS[ViewFallback.NO_CANDIDATES]
+        ),
+    }
 
 
 class _VisibleInputCall(TypedDict):
@@ -764,7 +823,8 @@ class Broker:
         self._probe_task: asyncio.Task[bool] | None = None
         self._handed_back_tabs: set[WorkspaceTabKey] = set()
         self._usage = UsageTracker(_betake_version())
-        self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
+        self._handoffs: dict[WorkspaceTabKey, _HandedOver] = {}
+        self._ended_handoffs: dict[WorkspaceTabKey, _EndedHandoff] = {}
         self._handoff_server: HandoffView = (
             HandoffServer(driver) if handoff_view is None else handoff_view
         )
@@ -1234,6 +1294,7 @@ class Broker:
                 self._desired_running = False
                 self._failure_streak = 0
             self._end_handoffs()
+            await self._settle_handoffs()
             await self._browser_requests_idle.wait()
             page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
@@ -1695,6 +1756,11 @@ class Broker:
         self._handed_back_tabs = {
             key for key in self._handed_back_tabs if key.workspace_id != session_id
         }
+        self._ended_handoffs = {
+            key: ended
+            for key, ended in self._ended_handoffs.items()
+            if key.workspace_id != session_id
+        }
         self._claims.forget_workspace(session_id)
         if self._session_activity.busy(session_id):
             return
@@ -1877,7 +1943,9 @@ class Broker:
         cancelled = False
         self._closing = True
         self._end_handoffs()
-        cancelled = await self._stop_supervisor()
+        _, cancelled = await self._await_cleanup(self._settle_handoffs())
+        was_stopped = await self._stop_supervisor()
+        cancelled = cancelled or was_stopped
         starting, self._on_demand_start = self._on_demand_start, None
         if starting is not None and not starting.done():
             starting.cancel()
@@ -2438,6 +2506,7 @@ class Broker:
 
     async def _close_browser_after_journal_failure(self) -> None:
         self._end_handoffs()
+        await self._settle_handoffs()
         await self._browser_requests_idle.wait()
         async with self._browser_lifecycle_lock:
             if self._browser_state is BrowserState.STOPPED:
@@ -3856,76 +3925,155 @@ class Broker:
     def _refuse_handed_over_tab(
         self, workspace_id: str, command: Command, arguments: Mapping[str, object]
     ) -> None:
-        if not self._handoffs:
+        if not self._handoffs or command.operation in _HANDOFF_OPERATIONS:
             return
         requested = arguments.get("tab_id")
         if requested is None and CommonOption.TAB in command.accepted_common_options:
             requested = self._tabs.current_tab_id(workspace_id)
-        if (
-            requested is not None
-            and WorkspaceTabKey(workspace_id, str(requested)) in self._handoffs
-        ):
+        if requested is None:
+            return
+        key = WorkspaceTabKey(workspace_id, str(requested))
+        handed_over = self._handoffs.get(key)
+        if handed_over is not None:
             raise ProtocolError(
                 TAB_HANDED_OVER,
-                f"tab {requested} is with the user until its handoff command "
-                "returns; work in another tab meanwhile",
+                f"tab {key.tab_id} is with the person until you take it back, or "
+                f"until its timeout ends the handoff {self._ending_time(handed_over)}"
+                f"; when the person answers, run {self._take_back_invocation(key)}"
+                ", and work in another tab meanwhile",
             )
 
     def _end_handoffs(
         self, matches: Callable[[WorkspaceTabKey], bool] = lambda key: True
     ) -> None:
-        for key, handoff in tuple(self._handoffs.items()):
+        for key, handed_over in tuple(self._handoffs.items()):
             if matches(key):
-                handoff.finish(HandoffOutcome.CLOSED)
+                handed_over.handoff.finish(HandoffOutcome.CLOSED)
+        for key in tuple(self._ended_handoffs):
+            if matches(key):
+                self._ended_handoffs[key] = _EndedHandoff(HandoffOutcome.CLOSED)
+
+    async def _settle_handoffs(self) -> None:
+        returns = [handed_over.returned for handed_over in self._handoffs.values()]
+        await asyncio.gather(*returns, return_exceptions=True)
 
     async def _hand_off(
         self,
         target: _WorkspaceActionTarget,
         reason: str,
+        timeout_ms: int,
         event_context: EventContext | None,
-        progress: _RequestProgress | None,
     ) -> Mapping[str, object]:
         key = target.key
+        already = self._handoffs.get(key)
+        if already is not None:
+            return self._handoff_report(key, already, repeated=True)
+        if self._driver.held_pointer(key.tab_id) is not None:
+            raise ProtocolError(INVALID_TARGET, _HELD_BUTTON_DETAIL)
         url = await self._driver.get_url(key.tab_id)
         handoff = Handoff(key.tab_id, _handoff_site(url), reason)
-        self._handoffs[key] = handoff
+        ends_at = self._wall_clock() + timedelta(milliseconds=timeout_ms)
+        self._ended_handoffs.pop(key, None)
         self._record_handoff(HandoffPhase.STARTED, event_context, key.workspace_id)
-        notice: asyncio.Future[None] | None = None
+        handed_over = _HandedOver(
+            handoff,
+            ends_at,
+            asyncio.ensure_future(
+                self._return_after_handoff(key, handoff, timeout_ms / 1000)
+            ),
+            event_context,
+        )
+        self._handoffs[key] = handed_over
         try:
             address = await self._handoff_server.admit(handoff)
-            wait_seconds = max(
-                0.0, engine_timeout_ms() / 1000 - _HANDOFF_RETURN_SECONDS
-            )
-            if self._handoff_notifier is not None and address is not None:
-                notice = asyncio.ensure_future(
-                    self._handoff_notifier(
-                        HandoffNotice(
-                            handoff.site, reason, round(wait_seconds), address
-                        )
-                    )
+        except BaseException:
+            handoff.finish(HandoffOutcome.CLOSED)
+            await asyncio.gather(handed_over.returned, return_exceptions=True)
+            self._ended_handoffs.pop(key, None)
+            raise
+        if self._handoff_notifier is not None and address is not None:
+            handed_over.notice = asyncio.ensure_future(
+                self._handoff_notifier(
+                    HandoffNotice(handoff.site, reason, timeout_ms // 1000, address)
                 )
-            if progress is not None and progress.session_turn is not None:
-                progress.session_turn.release()
+            )
+        return self._handoff_report(key, handed_over, repeated=False)
+
+    async def _return_after_handoff(
+        self, key: WorkspaceTabKey, handoff: Handoff, seconds: float
+    ) -> None:
+        try:
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(handoff.ending), wait_seconds)
+                await asyncio.wait_for(asyncio.shield(handoff.ending), seconds)
             handoff.finish(HandoffOutcome.TIMED_OUT)
         finally:
             handoff.finish(HandoffOutcome.CLOSED)
-            if notice is not None:
-                notice.cancel()
-                await asyncio.gather(notice, return_exceptions=True)
-            del self._handoffs[key]
+            handed_over = self._handoffs[key]
+            if handed_over.notice is not None:
+                handed_over.notice.cancel()
+                await asyncio.gather(handed_over.notice, return_exceptions=True)
             await self._handoff_server.revoke(handoff)
+            del self._handoffs[key]
             self._return_handed_over_tab(key)
             outcome = handoff.ending.result()
+            if outcome is not HandoffOutcome.TAKEN_BACK:
+                self._ended_handoffs[key] = _EndedHandoff(
+                    outcome, handoff.view_fallback
+                )
             self._record_handoff(
-                HandoffPhase(outcome.value), event_context, key.workspace_id
+                HandoffPhase(outcome.value), handed_over.context, key.workspace_id
             )
-        if outcome is HandoffOutcome.CLOSED:
+
+    def _handoff_target(
+        self, workspace_id: str, requested: object | None
+    ) -> WorkspaceTabKey:
+        if requested is not None:
+            return WorkspaceTabKey(workspace_id, str(requested))
+        current = self._tabs.current_tab_id(workspace_id)
+        if current is not None:
+            key = WorkspaceTabKey(workspace_id, current)
+            if key in self._handoffs or key in self._ended_handoffs:
+                return key
+        held = {
+            key
+            for key in (*self._handoffs, *self._ended_handoffs)
+            if key.workspace_id == workspace_id
+        }
+        if len(held) == 1:
+            return held.pop()
+        return WorkspaceTabKey(workspace_id, current or "")
+
+    async def _take_back(
+        self,
+        caller: SessionIdentity,
+        requested: object | None,
+        event_context: EventContext | None,
+    ) -> Mapping[str, object]:
+        key = self._handoff_target(caller.workspace_id, requested)
+        handed_over = self._handoffs.get(key)
+        if handed_over is not None:
+            handed_over.context = event_context
+            handed_over.handoff.finish(HandoffOutcome.TAKEN_BACK)
+            await asyncio.shield(handed_over.returned)
+        ended = self._ended_handoffs.pop(key, None)
+        if handed_over is not None:
+            ended = _EndedHandoff(
+                handed_over.handoff.ending.result(), handed_over.handoff.view_fallback
+            )
+        if ended is None:
             raise ProtocolError(
-                BROWSER_STATE_CHANGED,
-                "the tab closed or the browser stopped during the handoff",
+                NOT_FOUND,
+                f"tab {key.tab_id or 'current'} is not handed over and no handoff "
+                "of it is left to take back",
             )
+        outcome = ended.outcome
+        if outcome is HandoffOutcome.CLOSED:
+            return {
+                "tab_id": key.tab_id,
+                "outcome": outcome.value,
+                "detail": "the tab closed or the browser stopped during the handoff",
+                "recovery": [command_invocation("tab.list")],
+            }
         returned = DriverTab(
             key.tab_id,
             await self._driver.get_url(key.tab_id),
@@ -3940,8 +4088,50 @@ class Broker:
             "title": returned.title,
             "recovery": [tab_invocation("page.read", None if current else key.tab_id)],
         }
-        if handoff.view_fallback is not None:
-            result["view_fallback"] = handoff.view_fallback
+        result.update(_view_fallback_fields(ended.view_fallback))
+        return result
+
+    def _ending_time(self, handed_over: _HandedOver) -> str:
+        left = handed_over.ends_at - self._wall_clock()
+        minutes = math.ceil(max(0.0, left.total_seconds()) / 60)
+        stamp = handed_over.ends_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return f"at {stamp}, in {minutes} minute{'' if minutes == 1 else 's'}"
+
+    def _take_back_invocation(self, key: WorkspaceTabKey) -> str:
+        current = self._tabs.current_tab_id(key.workspace_id) == key.tab_id
+        return tab_invocation(TAKE_BACK_OPERATION, None if current else key.tab_id)
+
+    def _handoff_report(
+        self, key: WorkspaceTabKey, handed_over: _HandedOver, *, repeated: bool
+    ) -> Mapping[str, object]:
+        handoff = handed_over.handoff
+        entry = self._handoff_server.entry(handoff)
+        take_back = self._take_back_invocation(key)
+        result: dict[str, object] = {
+            "tab_id": key.tab_id,
+            "ends_at": handed_over.ends_at.astimezone(UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "ends": self._ending_time(handed_over),
+            "viewing": self._handoff_server.viewing(handoff),
+        }
+        if repeated:
+            result["already_handed_over"] = True
+        if entry.link is not None:
+            result["link"] = entry.link
+            result["next"] = _HANDOFF_LINK_NEXT
+            result["recovery"] = [take_back]
+        else:
+            result["unavailable"] = entry.unavailable or _VIEW_UNAVAILABLE
+            result["next"] = _HANDOFF_UNAVAILABLE_NEXT
+            current = self._tabs.current_tab_id(key.workspace_id) == key.tab_id
+            result["recovery"] = [
+                tab_invocation(HANDOFF_OPERATION, None if current else key.tab_id),
+                take_back,
+            ]
+        if entry.warning is not None:
+            result["view_warning"] = entry.warning
+        result.update(_view_fallback_fields(handoff.view_fallback))
         return result
 
     def _view_status(self) -> Mapping[str, object]:
@@ -6031,19 +6221,16 @@ class Broker:
             return await self._with_downloads(
                 tab.tab_id, {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
             )
-        if operation == "tab.handoff":
+        if operation == HANDOFF_OPERATION:
             assert workspace_action_target is not None
-            if (
-                self._driver.held_pointer(workspace_action_target.tab.tab_id)
-                is not None
-            ):
-                raise ProtocolError(INVALID_TARGET, _HELD_BUTTON_DETAIL)
             return await self._hand_off(
                 workspace_action_target,
                 cast("str", arguments["reason"]),
+                cast("int", arguments["timeout_ms"]),
                 event_context,
-                progress,
             )
+        if operation == TAKE_BACK_OPERATION:
+            return await self._take_back(caller, arguments.get("tab_id"), event_context)
         if operation == "tab.select":
             assert workspace_action_target is not None
             await self._tabs.select(

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import socket
+import itertools
 import threading
 import time
 from collections.abc import AsyncIterator, Coroutine
@@ -15,10 +15,13 @@ from unittest import mock
 
 from betake.broker import Broker
 from betake.driver import DriverFrame, FrameHandler, SemanticDriver
-from tests.broker_test_support import open_command_request, receive_message
+from tests.broker_test_support import (
+    open_command_request,
+    receive_message,
+    result_of,
+)
 from tests.camoufox_live_support import BROWSER_TIMEOUT_SECONDS, CamoufoxLiveHarness
 from tests.handoff_viewer_support import (
-    RecordingNotifier,
     ScriptedViewer,
     StreamedFrame,
     wait_until,
@@ -206,15 +209,13 @@ class ViewerBrowser:
 
 
 class HandoffLiveHarness(CamoufoxLiveHarness):
-    notifier: RecordingNotifier
     frames: list[DriverFrame]
     running: Broker
 
     def setUp(self) -> None:
         super().setUp()
-        self.notifier = RecordingNotifier()
-        self.handoff_notifier = self.notifier
         self.frames = []
+        self.requests = itertools.count(1)
 
     def counted_broker(self) -> Broker:
         broker = self.broker()
@@ -253,19 +254,39 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
 
     def begin_handoff(
         self, session: str, arguments: dict[str, object] | None = None
-    ) -> tuple[socket.socket, str]:
-        count = len(self.notifier.notices) + 1
+    ) -> str:
+        return cast(
+            "str",
+            self.command(
+                session,
+                "tab.handoff",
+                {"reason": REASON, **(arguments or {})},
+            )["link"],
+        )
+
+    def take_back(self, session: str, tab_id: str | None = None) -> dict[str, object]:
+        return self.command(
+            session, "tab.take_back", {} if tab_id is None else {"tab_id": tab_id}
+        )
+
+    def take_back_from(self, session: str, viewer: ScriptedViewer) -> None:
+        self.assertEqual("taken_back", self.take_back(session)["outcome"])
+        viewer.receive_message("ended")
+
+    def command(
+        self, session: str, operation: str, arguments: dict[str, object]
+    ) -> dict[str, object]:
         connection = open_command_request(
             self.root / "broker.sock",
             session=session,
-            request_id=f"handoff-{count}",
-            operation="tab.handoff",
-            arguments={"reason": REASON, **(arguments or {})},
+            request_id=f"{operation}-{next(self.requests)}",
+            operation=operation,
+            arguments=arguments,
             timeout=60,
         )
-        self.addCleanup(connection.close)
-        self.assertEqual("accepted", receive_message(connection)["type"])
-        return connection, self.notifier.wait_for_url(count)
+        with connection:
+            self.assertEqual("accepted", receive_message(connection)["type"])
+            return result_of(receive_message(connection))
 
     def viewer(self, url: str) -> ScriptedViewer:
         viewer = ScriptedViewer.connect(url)
@@ -287,7 +308,7 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
     def viewing(self) -> bool:
         server = self.running._handoff_server
         return any(
-            server.viewing(handoff) for handoff in self.running._handoffs.values()
+            server.viewing(handed.handoff) for handed in self.running._handoffs.values()
         )
 
     def assert_event(self, event: str) -> None:

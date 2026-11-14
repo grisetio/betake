@@ -68,6 +68,7 @@ AGENT_SYNTAXES = {
     "betake tab close TAB_ID",
     "betake request status REQUEST_ID",
     "betake handoff REASON",
+    "betake takeback",
     "betake logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
     "betake logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
 }
@@ -227,6 +228,7 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.select",
                 "tab.close",
                 "tab.handoff",
+                "tab.take_back",
             },
             actions,
         )
@@ -242,7 +244,7 @@ class RegistryContractTests(unittest.TestCase):
                 if command.audience is Audience.MODEL
                 and command.kind is CommandKind.ACTION
             }
-            - {"tab.new"},
+            - {"tab.new", "tab.take_back"},
             existing_tab_actions,
         )
 
@@ -282,6 +284,7 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.select",
                 "tab.close",
                 "tab.handoff",
+                "tab.take_back",
             },
             AfterHandoff.NEEDS_REF_OR_VIEW: {
                 "page.back",
@@ -672,7 +675,8 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.list": (PlainResult.TAB_LIST, None),
                 "tab.new": (PlainResult.FIELD, "tab_id"),
                 "tab.select": (PlainResult.FIELD, "tab_id"),
-                "tab.handoff": (PlainResult.HANDOFF, None),
+                "tab.handoff": (PlainResult.HANDOFF_STARTED, None),
+                "tab.take_back": (PlainResult.HANDOFF, None),
                 "page.wait_download": (PlainResult.LATE_DOWNLOADS, None),
                 "logs.list": (PlainResult.LOG_LIST, None),
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
@@ -775,6 +779,7 @@ class RegistryContractTests(unittest.TestCase):
         browser_independent = {
             "request.status",
             "page.wait_download",
+            "tab.take_back",
             "logs.list",
             "logs.export",
             "detection.report",

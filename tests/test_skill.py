@@ -8,7 +8,7 @@ from betake.cli import render_help
 from betake.registry import HANDOFF_REASON_CHARS
 from betake.skill import SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 9717
+MAX_SKILL_BYTES = 9861
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -82,10 +82,14 @@ class GeneratedSkillTests(unittest.TestCase):
         )
 
         self.assertIn("take them without asking", handoff)
-        self.assertIn("do all you can around it, then run handoff once", handoff)
-        self.assertIn("unasked and unannounced", handoff)
+        self.assertIn(
+            "do all you can around it, then run handoff once, unasked.", handoff
+        )
         self.assertIn("naming all that is left for them", handoff)
-        self.assertTrue(handoff.endswith("Then read again and finish."))
+        self.assertTrue(handoff.endswith("but not use passkeys or browser pop-ups."))
+        for gone in ("unannounced", "Done", "Cancel", "alert", "read again and"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, render_skill())
         self.assertIn(
             f"REASON says what to do in at most {HANDOFF_REASON_CHARS} characters",
             render_skill(),

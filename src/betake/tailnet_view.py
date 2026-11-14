@@ -168,6 +168,7 @@ class _Viewing:
     )
     tasks: list[asyncio.Task[None]] = field(default_factory=list)
     encoded: bool = False
+    watched: bool = False
 
 
 class TailnetView:
@@ -209,14 +210,16 @@ class TailnetView:
         return self._report
 
     def viewing(self, handoff: Handoff) -> bool:
-        return handoff.name in self._viewings
+        viewing = self._viewings.get(handoff.name)
+        return viewing is not None and viewing.watched
 
     def start(self) -> None:
         if self._closing or (
             self._supervisor is not None and not self._supervisor.done()
         ):
             return
-        self._report = NodeReport(NodeState.STARTING)
+        if not self._report.needs_person:
+            self._report = NodeReport(NodeState.STARTING)
         self._supervisor = asyncio.ensure_future(self._supervise())
 
     async def admit(self, handoff: Handoff) -> str | None:
@@ -332,6 +335,7 @@ class TailnetView:
             self._ready = False
             self._host = None
             for viewing in tuple(self._viewings.values()):
+                viewing.watched = False
                 viewing.fit.viewer_gone()
                 await self._stop_viewing(viewing)
                 viewing.link = None
@@ -486,8 +490,10 @@ class TailnetView:
                 viewing.transports.put_nowait(
                     ViewTransport(str(message.get("transport")))
                 )
+                viewing.watched = True
                 viewing.fit.viewer_present()
         elif kind == "viewer_gone":
+            viewing.watched = False
             viewing.transports.put_nowait(None)
             viewing.fit.viewer_gone()
         elif kind == "fallback":

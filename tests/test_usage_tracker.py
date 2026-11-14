@@ -51,7 +51,7 @@ def step(
         error_code=error_code,
         tab_id=tab_id,
         site="mail.example",
-        hands_off=operation == "tab.handoff",
+        hands_off=operation == "tab.take_back",
         result=result,
         warning_codes=warning_codes,
         ref=ref,
@@ -271,6 +271,7 @@ class UsageTrackerTests(unittest.TestCase):
         self,
     ) -> None:
         self.finish(step("tab.handoff"))
+        self.finish(step("tab.take_back"), after=600)
         self.finish(failed("page.click"), after=10)
         self.finish(step("page.read"), after=5)
         self.finish(failed("page.fill"), after=5)

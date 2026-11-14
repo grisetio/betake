@@ -206,14 +206,13 @@ class TouchHarness(HandoffLiveHarness):
                 ),
                 EVENT_TIMEOUT,
             )
-            _connection, url = self.begin_handoff(session)
-            viewer = self.viewer(url)
+            viewer = self.viewer(self.begin_handoff(session))
             viewer.receive_message("handoff")
             viewer.receive_frame()
             try:
                 yield TouchHandoff(self, viewer)
             finally:
-                viewer.send({"type": "cancel"})
+                self.take_back(session)
             viewer.receive_message("ended")
 
 

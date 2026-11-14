@@ -112,9 +112,12 @@ class ViewerMessageTests(unittest.TestCase):
             TextEntry("code 1234 é"),
             parse_viewer_message('{"type": "text", "text": "code 1234 é"}'),
         )
-        self.assertIs(HandoffOutcome.DONE, parse_viewer_message('{"type": "done"}'))
-        self.assertIs(
-            HandoffOutcome.CANCELLED, parse_viewer_message('{"type": "cancel"}')
+        for ending in ("done", "cancel", "cancelled", "ended", "close"):
+            with self.subTest(ending=ending):
+                self.assertIsNone(parse_viewer_message(f'{{"type": "{ending}"}}'))
+        self.assertEqual(
+            {"taken_back", "timed_out", "closed"},
+            {outcome.value for outcome in HandoffOutcome},
         )
 
     def test_coalesced_points_keep_the_viewers_timestamps(self) -> None:

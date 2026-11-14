@@ -42,6 +42,7 @@ from betake.tailnet_view import (
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    error_of,
     open_command_request,
     open_initial_tab,
     receive_message,
@@ -158,7 +159,7 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertIn("Enter", cast("list[str]", opening["named_keys"]))
         helper.send(input_message(opening, {"type": "cancel"}))
         helper.send(input_message(opening, {"type": "done"}))
-        self.assertEqual("tab_handed_over", self.command("page.read")["error"]["code"])
+        self.assertEqual("tab_handed_over", error_of(self.command("page.read"))["code"])
         self.assertEqual("taken_back", self.take_back()["outcome"])
         self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
 

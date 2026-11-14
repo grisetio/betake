@@ -21,6 +21,7 @@ from .diagnostics import DiagnosticStage, SanitizedCause
 from .driver import (
     DriverFailureError,
     NavigationFailureReason,
+    UnsupportedCodecError,
     invalid_target,
     navigation_failure,
 )
@@ -490,6 +491,8 @@ def driver_error(payload: object) -> Exception:
         return invalid_target(COVERED_DETAIL.format(by=payload.get("by")))
     if error_class == "content_unavailable":
         return browser_page()
+    if error_class == "unsupported_codec":
+        return UnsupportedCodecError()
     if error_class == "unsupported":
         return ProtocolError(
             UNSUPPORTED_OPERATION, "the browser's driver does not support this request"

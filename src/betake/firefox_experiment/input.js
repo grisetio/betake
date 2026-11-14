@@ -30,7 +30,8 @@ var betakeInput = (() => {
   const PRESS_CHECK_LEAD_MS = 20;
   const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27, location: 0 };
   const KEY_STARTS = new Set(["keydown", "compose"]);
-  const POINTER_STEPS = new Set(["move", "down", "up", "wheel"]);
+  const POINTER_STEPS = new Set(["move", "down", "up", "wheel", "pan"]);
+  const PAN_PHASES = new Set(["begin", "update", "end"]);
   const FRAME_STEPS = new Set(["copy", "clear"]);
   const PLAN_STEP_KINDS = new Set([
     ...POINTER_STEPS,
@@ -137,7 +138,10 @@ var betakeInput = (() => {
         !Number.isFinite(step.at) ||
         step.at < previous ||
         (FRAME_STEPS.has(step.kind) && !Number.isInteger(step.frame)) ||
-        (step.kind === "copy" && typeof step.text !== "string")
+        (step.kind === "copy" && typeof step.text !== "string") ||
+        (step.kind === "pan" &&
+          (!PAN_PHASES.has(step.phase) ||
+            ![step.x, step.y, step.dx, step.dy].every(Number.isFinite)))
       ) {
         return false;
       }
@@ -326,6 +330,7 @@ var betakeInput = (() => {
     const devicePointers = new WeakMap();
     const closeChoosersOnPress = new WeakMap();
     const heldInput = new WeakMap();
+    const stops = new Map();
     const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
     const clickableUrl = extension.baseURI.resolve(CLICKABLE_FILE);
     let busy = Promise.resolve();
@@ -663,7 +668,8 @@ var betakeInput = (() => {
       check,
       hold = false,
       queue = false,
-      dropdown = false
+      dropdown = false,
+      stop = null
     ) {
       const { win } = entry;
       const utils = win.windowUtils;
@@ -679,8 +685,13 @@ var betakeInput = (() => {
       let begun = ChromeUtils.now();
       let previous = null;
       let dropdownChecked = false;
+      let stopped = false;
       try {
         for (const step of steps) {
+          if (stop !== null && stops.get(stop) === true) {
+            stopped = true;
+            break;
+          }
           if (step.kind !== "move") {
             await dispatchedAll(queued);
           }
@@ -719,6 +730,10 @@ var betakeInput = (() => {
             await pressable(entry, check, [step.x, step.y], deadline);
           }
           await untilDue(due);
+          if (stop !== null && stops.get(stop) === true) {
+            stopped = true;
+            break;
+          }
           if (free) {
             checkDeadline(deadline);
             if (KEY_STARTS.has(step.kind)) {
@@ -757,6 +772,25 @@ var betakeInput = (() => {
                 0,
                 0,
                 null,
+                { onCompleteDispatch: resolve }
+              )
+            );
+          } else if (step.kind === "pan") {
+            const [x, y] = devicePoint(scale, step.x, step.y);
+            devicePointers.set(entry.tab, [x, y]);
+            const phase = {
+              begin: utils.PHASE_BEGIN,
+              update: utils.PHASE_UPDATE,
+              end: utils.PHASE_END,
+            }[step.phase];
+            sent = new Promise(resolve =>
+              utils.sendNativeTouchpadPan(
+                phase,
+                x,
+                y,
+                step.dx * scale,
+                step.dy * scale,
+                0,
                 { onCompleteDispatch: resolve }
               )
             );
@@ -813,12 +847,17 @@ var betakeInput = (() => {
           await release(entry, scale, held, buttons, dragged);
         }
       }
-      return {
+      const ran = {
         late,
         dispatched,
         scale,
         durationMs: ChromeUtils.now() - begun,
       };
+      if (stop !== null) {
+        ran.stopped = stopped;
+        ran.pointer = pointers.get(entry.tab) || null;
+      }
+      return ran;
     }
 
     function dropdownOf(entry) {
@@ -901,18 +940,34 @@ var betakeInput = (() => {
           return { released: persisted.keys.size + persisted.buttons.size };
         });
       },
-      async input_run({ tab, frames, steps, deadline, check, hold, queue, dropdown }) {
+      async input_stop({ token }) {
+        if (stops.has(token)) {
+          stops.set(token, true);
+        }
+        return {};
+      },
+      async input_run({ tab, frames, steps, deadline, check, hold, queue, dropdown, stop }) {
         requireHeadless();
         if (
           !Array.isArray(steps) ||
           !validPlan(steps) ||
-          !Number.isFinite(deadline)
+          !Number.isFinite(deadline) ||
+          !(
+            stop == null ||
+            (typeof stop === "string" &&
+              !stops.has(stop) &&
+              steps.every(step => step.kind === "move"))
+          )
         ) {
           throw new DriverError("invalid_plan");
         }
         tabs.get(tab);
         admit(steps, deadline);
-        return exclusive(async () => {
+        const token = stop ?? null;
+        if (token !== null) {
+          stops.set(token, false);
+        }
+        const running = exclusive(async () => {
           checkDeadline(deadline);
           const entry = tabs.get(tab);
           const targets = [...new Set([0, ...(frames || [])])];
@@ -940,11 +995,17 @@ var betakeInput = (() => {
             check,
             hold === true,
             queue === true,
-            dropdown === true
+            dropdown === true,
+            token
           );
           await barrier(entry, targets);
           return ran;
         });
+        if (token !== null) {
+          const forget = () => stops.delete(token);
+          running.then(forget, forget);
+        }
+        return running;
       },
     };
   }

@@ -17,6 +17,7 @@ _POINT = re.compile(r"(?P<x>\d+),(?P<y>\d+)")
 _OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
 _BOX = re.compile(r"(?P<x>\d+),(?P<y>\d+),(?P<width>\d+),(?P<height>\d+)")
 POINTER_COORDINATE_LIMIT: Final = 100_000
+VIEW_SETUP_OPERATION: Final = "view.setup"
 _DRAG_ENDS: Final = frozenset({"ref", "to_ref", "from_point", "to_point", "by"})
 HANDOFF_DEFAULT_TIMEOUT_MS: Final = 10 * 60_000
 HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
@@ -1565,11 +1566,28 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.USAGE_REPORT,
     ),
     _maintenance(
-        ("setup",),
+        ("machine", "identity"),
         "machine.setup",
         "Show the machine identity the browser presents, measured from this "
         "machine, and apply a change while the browser is stopped.",
         ACT,
+        plain_result=PlainResult.FIELD,
+        plain_result_field="report",
+    ),
+    _maintenance(
+        ("setup",),
+        VIEW_SETUP_OPERATION,
+        "Interactive only. Set up the live view's tailnet node when one is "
+        "configured: its name, the Tailscale sign-in, the MagicDNS and HTTPS "
+        "certificate checks, and its key expiry.",
+        ACT,
+    ),
+    _maintenance(
+        ("view", "status"),
+        "view.status",
+        "Show whether the live view can open: the mode, the tailnet node's state "
+        "and key expiry, and why the view is unavailable.",
+        OBS,
         plain_result=PlainResult.FIELD,
         plain_result_field="report",
     ),

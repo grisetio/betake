@@ -26,6 +26,7 @@ from .registry import (
     COMMON_ARGUMENTS,
     REGISTRY,
     SHARED_OPTION_SUMMARIES,
+    VIEW_SETUP_OPERATION,
     Argument,
     ArgumentType,
     Audience,
@@ -34,6 +35,12 @@ from .registry import (
     command_for_operation,
 )
 from .uploads import read_upload
+from .view_setup import (
+    LOCAL_ONLY,
+    interactive_refusal,
+    run_tailnet_setup,
+    tailnet_helper,
+)
 
 FORMER_NAME: Final = "live-web"
 FORMER_NAME_ENDS: Final = date(2026, 11, 25)
@@ -1536,6 +1543,9 @@ def _render_success(
             raise RuntimeError("broker returned an invalid handoff result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
+        fallback = response.result.get("view_fallback")
+        if isinstance(fallback, str):
+            out.write(f"view_fallback: {fallback}\n")
         _render_next_steps(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
@@ -1725,17 +1735,29 @@ def _render_failure(
         _render_debug(error.debug, err)
 
 
+def _view_setup(environ: Mapping[str, str], out: TextIO) -> int:
+    settings = tailnet_helper(environ)
+    if settings is not None:
+        return run_tailnet_setup(settings)
+    out.write(LOCAL_ONLY + "\n")
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
     dispatch: Callable[[ParsedCommand], int | ClientResult | None] | None = None,
+    stdin: TextIO | None = None,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> int:
 
     args = list(sys.argv[1:] if argv is None else argv)
+    source = sys.stdin if stdin is None else stdin
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
+    env = os.environ if environ is None else environ
     send = _default_dispatch if dispatch is None else dispatch
 
     help_topic = _help_topic(args)
@@ -1752,6 +1774,12 @@ def main(
     except ValueError as error:
         err.write(f"betake: error: {error}\n")
         return 2
+    if parsed.operation == VIEW_SETUP_OPERATION:
+        refusal = interactive_refusal(source.isatty(), out.isatty(), env)
+        if refusal is not None:
+            err.write(f"betake: error: {refusal}\n")
+            return 2
+        return _view_setup(env, out)
 
     try:
         response = send(parsed)

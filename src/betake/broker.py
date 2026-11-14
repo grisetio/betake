@@ -81,7 +81,7 @@ from .driver import (
     SemanticDriver,
     VisibleInputMarker,
 )
-from .handoff import Handoff, HandoffOutcome, HandoffServer
+from .handoff import Handoff, HandoffOutcome, HandoffServer, HandoffView
 from .handoff_notice import HandoffNotice, HandoffNotifier
 from .journal import (
     MAX_QUERY_RECORDS,
@@ -650,6 +650,7 @@ class Broker:
         download_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
         handoff_notifier: HandoffNotifier | None = None,
+        handoff_view: HandoffView | None = None,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
         search_engines: Sequence[SearchEngine] = SEARCH_ENGINES,
@@ -764,7 +765,9 @@ class Broker:
         self._handed_back_tabs: set[WorkspaceTabKey] = set()
         self._usage = UsageTracker(_betake_version())
         self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
-        self._handoff_server = HandoffServer(driver)
+        self._handoff_server: HandoffView = (
+            HandoffServer(driver) if handoff_view is None else handoff_view
+        )
         self._handoff_notifier = handoff_notifier
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
@@ -1849,6 +1852,7 @@ class Broker:
                     self._capture_retention_loop(), name="capture-retention"
                 )
             self._start_supervisor()
+            self._handoff_server.start()
         except BaseException:
             self._journal = None
             if journal is not None:
@@ -3892,7 +3896,7 @@ class Broker:
             wait_seconds = max(
                 0.0, engine_timeout_ms() / 1000 - _HANDOFF_RETURN_SECONDS
             )
-            if self._handoff_notifier is not None:
+            if self._handoff_notifier is not None and address is not None:
                 notice = asyncio.ensure_future(
                     self._handoff_notifier(
                         HandoffNotice(
@@ -3929,13 +3933,24 @@ class Broker:
         )
         await self._tabs.record_navigation(key.workspace_id, returned)
         current = self._tabs.current_tab_id(key.workspace_id) == key.tab_id
-        return {
+        result: dict[str, object] = {
             "tab_id": key.tab_id,
             "outcome": outcome.value,
             "url": returned.url,
             "title": returned.title,
             "recovery": [tab_invocation("page.read", None if current else key.tab_id)],
         }
+        if handoff.view_fallback is not None:
+            result["view_fallback"] = handoff.view_fallback
+        return result
+
+    def _view_status(self) -> Mapping[str, object]:
+        status = self._handoff_server.status()
+        report = "\n".join(
+            f"{name}: {'yes' if value is True else 'no' if value is False else value}"
+            for name, value in status.items()
+        )
+        return {**status, "report": report}
 
     def _return_handed_over_tab(self, key: WorkspaceTabKey) -> None:
         self._observations.invalidate_tab(key.workspace_id, key.tab_id)
@@ -5299,6 +5314,8 @@ class Broker:
             }
         if operation == "machine.setup":
             return {"report": await self._machine_setup_report()}
+        if operation == "view.status":
+            return self._view_status()
         if operation == "security.status":
             if self._security_hold is None:
                 return {"applies": False}

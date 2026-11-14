@@ -52,6 +52,12 @@ from betake.protocol import ProtocolError
 from betake.protocol.errors import IDENTITY_INCOMPATIBLE
 from betake.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
 from betake.security_hold import watch_state_path
+from betake.tailnet_node import (
+    TAILNET_HELPER_ENV,
+    TAILNET_STATE_FILE,
+    TailnetSettings,
+)
+from betake.tailnet_view import TailnetView
 from tests import live_engines
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
@@ -300,6 +306,54 @@ class InstallationTests(unittest.TestCase):
             self.assertEqual(
                 DEFAULT_SITE_PACING, broker._pacing.pacing_for("example.org")
             )
+
+    def test_from_environment_reads_an_optional_tailnet_helper(self) -> None:
+        root = Path("/tmp/betake-installation")
+        for value, expected in (
+            (None, None),
+            ("", None),
+            (
+                "/store/betake-tailnet",
+                TailnetSettings(
+                    Path("/store/betake-tailnet"), root / "data" / "tailnet"
+                ),
+            ),
+        ):
+            with self.subTest(value=value):
+                environment = self.environment(root)
+                if value is not None:
+                    environment[TAILNET_HELPER_ENV] = value
+                self.assertEqual(
+                    expected, InstallationPaths.from_environment(environment).tailnet
+                )
+
+    def test_the_production_broker_serves_the_view_on_the_tailnet_after_setup(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = InstallationPaths(
+                data_dir=root / "data",
+                runtime_dir=root / "runtime",
+                browser_dir=make_browser_dir(root),
+                tailnet_helper=root / "betake-tailnet",
+            )
+            state = root / "data" / "tailnet"
+            for configured in (False, True):
+                with self.subTest(configured=configured):
+                    if configured:
+                        state.mkdir(parents=True, mode=0o700)
+                        (state / TAILNET_STATE_FILE).write_bytes(b"{}")
+                    broker = create_production_broker(
+                        root / "broker.sock",
+                        paths,
+                        transport=cast("CamoufoxTransport", FakeTransport()),
+                    )
+                    self.assertEqual(
+                        configured,
+                        isinstance(broker._handoff_server, TailnetView),
+                    )
+            self.assertFalse((root / "betake-tailnet").exists())
 
     def test_setup_rejects_any_missing_or_invalid_addon_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -984,7 +1038,7 @@ class FirefoxInstallationTests(unittest.TestCase):
             self.setup()
 
         self.assertEqual(IDENTITY_INCOMPATIBLE, refused.exception.code)
-        self.assertIn("betake setup", str(refused.exception))
+        self.assertIn("betake machine identity", str(refused.exception))
 
     def test_a_launch_on_an_incomplete_build_fails_before_spawning(self) -> None:
         broker = self.broker()

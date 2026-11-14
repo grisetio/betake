@@ -27,6 +27,15 @@
         "parameters": [{ "name": "tabId", "type": "integer" }]
       },
       {
+        "name": "encode",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          { "name": "plan", "type": "object", "additionalProperties": { "type": "any" } }
+        ]
+      },
+      {
         "name": "mouse",
         "type": "function",
         "async": true,

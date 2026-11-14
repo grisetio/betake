@@ -276,8 +276,9 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             )
             self.assertEqual([], self.frames)
 
+            earlier = self.viewer(url)
             viewer = self.viewer(url)
-            self.assertEqual(409, ScriptedViewer.connect(url))
+            earlier.receive_message("replaced")
             handoff = viewer.receive_message("handoff")
             self.assertEqual(REASON, handoff["reason"])
             self.assertEqual("127.0.0.1", handoff["site"])

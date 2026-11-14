@@ -25,7 +25,10 @@ from betake.broker import Broker
 from betake.browser_processes import ShutdownPolicy
 from betake.downloads import DownloadedFile
 from betake.driver import (
+    NO_FOCUSED_FIELD,
     PAGE_ORIGIN,
+    UNSET,
+    Crop,
     DownloadWait,
     DriverBox,
     DriverClickable,
@@ -54,6 +57,11 @@ from betake.driver import (
     DriverView,
     ElementInspectionKind,
     ElementWaitState,
+    EncodedCodec,
+    EncodedHandler,
+    EncodedMessage,
+    EncodedProfile,
+    FocusedField,
     ForwardedInput,
     FrameHandler,
     HistoryDirection,
@@ -62,7 +70,11 @@ from betake.driver import (
     ObservationLookupKind,
     PageOpenedHandler,
     ScrollDirection,
+    Unset,
+    UnsupportedCodecError,
     VisibleInputMarker,
+    WindowRoom,
+    WindowSize,
     parse_observation_lookup_kind,
 )
 from betake.observation import ObservationAdapterError, ObservationAdapterFailure
@@ -245,7 +257,17 @@ class FakeDriver:
         self.dismissals: dict[object, DriverPageSnapshot] = {}
         self.stream_events: list[tuple[str, str]] = []
         self.streamed_frame = DriverFrame(b"\xff\xd8frame\xff\xd9", 1440, 814)
+        self.encoded_messages: list[EncodedMessage] = []
+        self.encodes = True
+        self.encoded_requests: list[
+            tuple[str, EncodedCodec, EncodedProfile, int | None]
+        ] = []
+        self.stream_controls: list[tuple[str, int | None, int | None, bool]] = []
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
+        self.field_queries: list[str] = []
+        self.focused = NO_FOCUSED_FIELD
+        self.room: WindowRoom | None = None
+        self.window_sizes: list[tuple[str, WindowSize | None]] = []
         self.forwarding = threading.Event()
         self.forwarding.set()
 
@@ -964,10 +986,61 @@ class FakeDriver:
         finally:
             self.stream_events.append(("stop", tab_id))
 
+    @asynccontextmanager
+    async def stream_encoded(
+        self,
+        tab_id: str,
+        on_message: EncodedHandler,
+        *,
+        codec: EncodedCodec,
+        stills: bool = True,
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> AsyncIterator[None]:
+        if not self.encodes:
+            raise UnsupportedCodecError
+        self.stream_events.append(("encoded-start", tab_id))
+        self.encoded_requests.append((tab_id, codec, profile, bitrate))
+        for message in self.encoded_messages:
+            on_message(message)
+        try:
+            yield
+        finally:
+            self.stream_events.append(("encoded-stop", tab_id))
+
+    async def stream_control(
+        self,
+        tab_id: str,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        crop: Crop | Unset | None = UNSET,
+        keyframe: bool = False,
+    ) -> Mapping[str, object]:
+        self.stream_controls.append((tab_id, bitrate, max_fps, keyframe))
+        return {"bitrate": bitrate, "max_fps": max_fps}
+
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         self.forwarded_inputs.append((tab_id, event))
         if not self.forwarding.is_set():
             await asyncio.to_thread(self.forwarding.wait)
+
+    async def focused_field(self, tab_id: str) -> FocusedField:
+        self.field_queries.append(tab_id)
+        return self.focused
+
+    async def window_room(self, tab_id: str) -> WindowRoom | None:
+        return self.room
+
+    async def size_window(self, tab_id: str, size: WindowSize | None) -> None:
+        self.window_sizes.append((tab_id, size))
+        if tab_id not in self.tabs:
+            raise ProtocolError("not_found", "tab was not found")
 
     def _new_tab(self, url: str, title: str, tab_id: str | None = None) -> DriverTab:
         if tab_id is None:

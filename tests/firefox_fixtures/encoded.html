@@ -1,0 +1,138 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Encoded</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  .flat { position: fixed; top: 0; width: 100px; height: 100px; }
+  #red { left: 0; background: rgb(200, 40, 40); }
+  #green { left: 100px; background: rgb(40, 180, 60); }
+  #blue { left: 200px; background: rgb(50, 70, 200); }
+  #grey { left: 300px; background: rgb(128, 128, 128); }
+  canvas { position: fixed; }
+  #pattern { left: 0; top: 120px; }
+  #noise { left: 420px; top: 0; }
+  #block { position: fixed; left: 0; top: 400px; width: 60px; height: 60px; background: #36c; }
+  #scroller { position: fixed; left: 700px; top: 0; width: 800px; display: none; }
+  #scroller p { margin: 0 0 12px; font: 13px sans-serif; color: #222; }
+  #scroller h2 { margin: 0 0 12px; font: 22px sans-serif; }
+  #scroller div { height: 120px; margin-bottom: 12px; background: linear-gradient(90deg, #123, #9cf, #fc9); }
+</style>
+</head>
+<body>
+<div class="flat" id="red"></div>
+<div class="flat" id="green"></div>
+<div class="flat" id="blue"></div>
+<div class="flat" id="grey"></div>
+<canvas id="pattern"></canvas>
+<canvas id="noise"></canvas>
+<div id="block"></div>
+<div id="scroller"></div>
+<script>
+(() => {
+  const PATTERN = [256, 128];
+  const NOISE = [512, 512];
+  const NOISE_CELL = 8;
+  const BLOCK_STEP = 6;
+  const SCROLL_STEP = 4;
+  const SCROLL_SPAN = 4000;
+  const SETTLE_POLL_MS = 50;
+  const SETTLED_BACKGROUND = "rgb(250, 250, 250)";
+  const load = new URLSearchParams(location.search).has("load");
+  const ratio = devicePixelRatio;
+  const sized = (canvas, [width, height]) => {
+    canvas.width = width;
+    canvas.height = height;
+    canvas.style.width = `${width / ratio}px`;
+    canvas.style.height = `${height / ratio}px`;
+    return canvas.getContext("2d");
+  };
+  const pattern = sized(document.getElementById("pattern"), PATTERN);
+  const image = pattern.createImageData(...PATTERN);
+  for (let y = 0; y < PATTERN[1]; y++) {
+    for (let x = 0; x < PATTERN[0]; x++) {
+      const at = (y * PATTERN[0] + x) * 4;
+      image.data[at] = (x * 7 + y * 13) & 255;
+      image.data[at + 1] = ((x * 3) ^ (y * 5)) & 255;
+      image.data[at + 2] = (x + y * 11) & 255;
+      image.data[at + 3] = 255;
+    }
+  }
+  pattern.putImageData(image, 0, 0);
+  const noise = sized(document.getElementById("noise"), NOISE);
+  const cells = noise.createImageData(...NOISE);
+  const block = document.getElementById("block");
+  const scroller = document.getElementById("scroller");
+  if (load) {
+    scroller.style.display = "block";
+    for (let i = 0; i < 60; i++) {
+      scroller.insertAdjacentHTML(
+        "beforeend",
+        i % 4 === 0
+          ? `<h2>Sign in to account ${i}</h2>`
+          : i % 4 === 1
+            ? "<div></div>"
+            : `<p>${"Enter your email and password to continue. ".repeat(6)}${i}</p>`
+      );
+    }
+  }
+  let seed = 1;
+  const next = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return seed >>> 0;
+  };
+  const drawNoise = () => {
+    for (let cy = 0; cy < NOISE[1]; cy += NOISE_CELL) {
+      for (let cx = 0; cx < NOISE[0]; cx += NOISE_CELL) {
+        const colour = next();
+        for (let y = cy; y < cy + NOISE_CELL; y++) {
+          for (let x = cx; x < cx + NOISE_CELL; x++) {
+            const at = (y * NOISE[0] + x) * 4;
+            cells.data[at] = colour & 255;
+            cells.data[at + 1] = (colour >>> 8) & 255;
+            cells.data[at + 2] = (colour >>> 16) & 255;
+            cells.data[at + 3] = 255;
+          }
+        }
+      }
+    }
+    noise.putImageData(cells, 0, 0);
+  };
+  let running = true;
+  let count = 0;
+  const frame = () => {
+    if (!running) {
+      return;
+    }
+    count += 1;
+    drawNoise();
+    block.style.transform = `translateX(${(count * BLOCK_STEP) % 600}px)`;
+    if (load) {
+      scroller.style.transform = `translateY(${-((count * SCROLL_STEP) % SCROLL_SPAN)}px)`;
+    }
+    requestAnimationFrame(frame);
+  };
+  const poll = setInterval(async () => {
+    const response = await fetch("/await/settle", { cache: "no-store" });
+    if (response.status === 200 && running) {
+      running = false;
+      clearInterval(poll);
+      document.documentElement.style.background = SETTLED_BACKGROUND;
+      document.body.style.background = SETTLED_BACKGROUND;
+      await fetch("/report/settled", { method: "POST", body: JSON.stringify(count) });
+    }
+  }, SETTLE_POLL_MS);
+  addEventListener("load", () => {
+    requestAnimationFrame(frame);
+    fetch("/report/ready", {
+      method: "POST",
+      body: JSON.stringify([innerWidth, innerHeight, ratio]),
+    });
+  });
+})();
+</script>
+</body>
+</html>

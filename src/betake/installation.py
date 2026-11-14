@@ -51,6 +51,8 @@ from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 from .security_hold import SecurityHold, patched_build_hold
+from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings
+from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
 
 
 class BrokerEngine(StrEnum):
@@ -79,6 +81,7 @@ CAMOUFOX_ADDON_PATH_ENV: Final = "BETAKE_CAMOUFOX_ADDON_PATH"
 CAMOUFOX_DISABLE_ADDONS_ENV: Final = "BETAKE_CAMOUFOX_DISABLE_ADDONS"
 PHISHING_LIST_ENV: Final = "BETAKE_UBLOCK_PHISHING_LIST"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
+TAILNET_CAPS: Final = BitrateCaps(150_000, 2_500_000, 8_000_000)
 
 
 def _parse_addon_paths(name: str, value: str) -> tuple[Path, ...]:
@@ -154,6 +157,7 @@ class InstallationPaths:
     account_sites: tuple[str, ...] = ()
     engine: BrokerEngine = DEFAULT_BROKER_ENGINE
     release_line: ReleaseLine = DEFAULT_RELEASE_LINE
+    tailnet_helper: Path | None = None
 
     @classmethod
     def from_environment(
@@ -200,6 +204,11 @@ class InstallationPaths:
             account_sites=_parse_account_sites(
                 environ.get("BETAKE_ACCOUNT_TIER_SITES")
             ),
+            tailnet_helper=(
+                Path(environ[TAILNET_HELPER_ENV])
+                if environ.get(TAILNET_HELPER_ENV)
+                else None
+            ),
         )
 
     @property
@@ -241,6 +250,12 @@ class InstallationPaths:
     @property
     def machine_identity_path(self) -> Path:
         return identity_path(self.data_dir)
+
+    @property
+    def tailnet(self) -> TailnetSettings | None:
+        if self.tailnet_helper is None:
+            return None
+        return TailnetSettings.under(self.data_dir, self.tailnet_helper)
 
 
 def _run_artifact_command(command: list[str]) -> None:
@@ -453,6 +468,12 @@ def create_production_broker(
             private_transport=private_transport,
         )
         prepare_launch = functools.partial(setup_installation, paths)
+    tailnet = paths.tailnet
+    tailnet_view = (
+        TailnetView(driver, tailnet_spawner(tailnet), TAILNET_CAPS)
+        if tailnet is not None and tailnet.configured
+        else None
+    )
     return Broker(
         socket_path,
         driver=driver,
@@ -466,4 +487,5 @@ def create_production_broker(
         handoff_notifier=desktop_handoff_notifier(),
         security_hold=security_hold,
         machine_setup=machine,
+        handoff_view=tailnet_view,
     )

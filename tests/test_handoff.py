@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import itertools
 import re
 import socket
@@ -15,6 +16,7 @@ from typing import cast
 
 from betake.broker import Broker
 from betake.driver import (
+    NO_FOCUSED_FIELD,
     DriverAccessibilityNode,
     DriverBox,
     DriverControlMark,
@@ -24,14 +26,22 @@ from betake.driver import (
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
+    FocusedField,
     KeyPress,
+    KeyStroke,
+    PanGesture,
+    PanPhase,
     PathPoint,
+    PointerAim,
     PointerButton,
     PointerMove,
     PointerPath,
     PointerPress,
+    PointerTap,
     TextEntry,
     WheelTurn,
+    WindowRoom,
+    WindowSize,
 )
 from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
@@ -58,6 +68,18 @@ from tests.handoff_viewer_support import (
 from tests.test_look import blank_png
 
 SIGN_IN_URL = "https://accounts.example.com/login"
+ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
+FOLDED = {"type": "area", "width": 475, "height": 605}
+FOLDED_WINDOW = WindowSize(600, 840)
+VIEWER_A = "0123456789abcdef0123456789abcdef"
+VIEWER_B = "fedcba9876543210fedcba9876543210"
+
+
+def _gone(url: str) -> bool:
+    try:
+        return http_request(url).status == 404
+    except OSError:
+        return True
 
 
 class HandoffBrokerTests(unittest.TestCase):
@@ -135,8 +157,8 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertEqual("accepted", receive_message(connection)["type"])
         return connection, self.notifier.wait_for_url(len(self.notifier.notices) + 1)
 
-    def viewer(self, url: str) -> ScriptedViewer:
-        viewer = ScriptedViewer.connect(url)
+    def viewer(self, url: str, identity: str | None = None) -> ScriptedViewer:
+        viewer = ScriptedViewer.connect(url, viewer=identity)
         assert isinstance(viewer, ScriptedViewer), viewer
         self.addCleanup(viewer.close)
         return viewer
@@ -174,9 +196,10 @@ class HandoffBrokerTests(unittest.TestCase):
         policy = page.headers["content-security-policy"]
         self.assertIn("default-src 'none'", policy)
         self.assertIn("script-src 'self'", policy)
-        self.assertIn(f"connect-src ws://{authority_of(url)}", policy)
+        self.assertIn(f"connect-src 'self' ws://{authority_of(url)}", policy)
         self.assertIn("frame-ancestors 'none'", policy)
-        for asset in ("viewer.js", "viewer.css"):
+        self.assertIn(b'src="input.js"', page.body)
+        for asset in ("viewer.js", "input.js", "viewer.css"):
             self.assertEqual(200, http_request(url + asset).status)
         token = url.split("/")[-2]
         for wrong in (
@@ -231,11 +254,98 @@ class HandoffBrokerTests(unittest.TestCase):
                 StreamedFrame(1440, 814, self.driver.streamed_frame.jpeg), frame
             )
             self.assertEqual([("start", self.tab_id)], self.driver.stream_events)
-            self.assertEqual(409, ScriptedViewer.connect(url))
         wait_until(lambda: ("stop", self.tab_id) in self.driver.stream_events)
         with self.viewer(url) as second:
             second.receive_frame()
         wait_until(lambda: len(self.driver.stream_events) == 4)
+
+    def test_a_newer_viewer_replaces_the_earlier_one(self) -> None:
+        connection, url = self.begin_handoff()
+        earlier = self.viewer(url)
+        earlier.receive_frame()
+        newer = self.viewer(url)
+        self.assertEqual({"type": "replaced"}, earlier.receive_message("replaced"))
+        while earlier.receive() is not None:
+            pass
+        newer.receive_message("handoff")
+        newer.receive_frame()
+        self.assertEqual(
+            [
+                ("start", self.tab_id),
+                ("stop", self.tab_id),
+                ("start", self.tab_id),
+            ],
+            self.driver.stream_events,
+        )
+        newer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+
+    def test_the_same_viewer_resumes_without_being_replaced(self) -> None:
+        connection, url = self.begin_handoff()
+        earlier = self.viewer(url, VIEWER_A)
+        earlier.receive_frame()
+        resumed = self.viewer(url, VIEWER_A)
+        resumed.receive_message("handoff")
+        resumed.receive_frame()
+        while (received := earlier.receive()) is not None:
+            self.assertNotEqual({"type": "replaced"}, received)
+        self.assertNotEqual(4002, earlier.close_code)
+        resumed.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+
+    def test_a_superseded_viewer_is_refused_without_disturbing_the_current_one(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        earlier = self.viewer(url, VIEWER_A)
+        earlier.receive_frame()
+        newer = self.viewer(url, VIEWER_B)
+        self.assertEqual({"type": "replaced"}, earlier.receive_message("replaced"))
+        newer.receive_frame()
+        streams = len(self.driver.stream_events)
+        stale = self.viewer(url, VIEWER_A)
+        self.assertEqual({"type": "replaced"}, stale.receive_message("replaced"))
+        self.assertIsNone(stale.receive())
+        self.assertEqual(4002, stale.close_code)
+        self.assertEqual(streams, len(self.driver.stream_events))
+        newer.send({"type": "ping"})
+        newer.receive_message("pong")
+        newer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+
+    def test_a_malformed_viewer_identity_is_refused(self) -> None:
+        _, url = self.begin_handoff()
+        for viewer in ("short", "A" * 32, "0" * 33, VIEWER_A + "&viewer=" + VIEWER_B):
+            with self.subTest(viewer=viewer):
+                self.assertEqual(400, ScriptedViewer.connect(url, viewer=viewer))
+
+    def test_a_viewer_returning_after_the_end_finds_the_link_gone(self) -> None:
+        _, url = self.begin_handoff()
+        viewer = self.viewer(url, VIEWER_A)
+        viewer.receive_frame()
+        viewer.send({"type": "cancel"})
+        self.assertEqual("cancelled", viewer.receive_message("ended")["outcome"])
+        wait_until(lambda: _gone(url))
+        with contextlib.suppress(OSError):
+            self.assertEqual(404, ScriptedViewer.connect(url, viewer=VIEWER_A))
+
+    def test_the_link_opens_the_view_on_loopback_with_no_second_factor(
+        self,
+    ) -> None:
+        _, url = self.begin_handoff()
+        self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
+        page = http_request(url)
+        self.assertEqual(200, page.status)
+        self.assertIn(b'src="viewer.js"', page.body)
+        self.assertNotIn("set-cookie", page.headers)
+        for removed in ("release", "options", "assert", "devices"):
+            with self.subTest(removed=removed):
+                self.assertEqual(404, http_request(url + removed).status)
+        self.assertEqual(404, http_request(f"http://{authority_of(url)}/add").status)
+        opening = self.viewer(url).receive_message("handoff")
+        self.assertNotIn("release", opening)
+        status = result_of(self.command("view.status"))
+        self.assertEqual({"mode": "local", "report": "mode: local"}, status)
 
     def test_viewer_input_reaches_the_handed_over_tab(self) -> None:
         connection, url = self.begin_handoff()
@@ -269,6 +379,54 @@ class HandoffBrokerTests(unittest.TestCase):
             ],
             self.driver.forwarded_inputs,
         )
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+
+    def test_touch_input_reaches_the_tab_and_the_focused_field_is_reported(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.focused = FocusedField(
+            True, True, DriverBox(10, 20, 300, 40), DriverBox(12, 30, 0, 18)
+        )
+        viewer.send({"type": "tap", "x": 50, "y": 40})
+        self.assertEqual(
+            {
+                "type": "field",
+                "editable": True,
+                "password": True,
+                "rect": {"x": 10, "y": 20, "width": 300, "height": 40},
+                "caret": {"x": 12, "y": 30, "width": 0, "height": 18},
+            },
+            viewer.receive_message("field"),
+        )
+        for message in (
+            {"type": "pan", "phase": "begin", "x": 5, "y": 6, "dx": 0, "dy": 0},
+            {"type": "pan", "phase": "update", "x": 5, "y": 6, "dx": 0, "dy": 30},
+            {"type": "pan", "phase": "end", "x": 5, "y": 6, "dx": 0, "dy": 0},
+            {"type": "key", "key": "Backspace", "count": 2},
+        ):
+            viewer.send(message)
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 5)
+        self.driver.focused = NO_FOCUSED_FIELD
+        viewer.send({"type": "tap", "x": 500, "y": 40, "clicks": 2})
+        self.assertFalse(viewer.receive_message("field")["editable"])
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 6)
+        point = DriverPoint(5, 6)
+        self.assertEqual(
+            [
+                PointerTap(DriverPoint(50, 40)),
+                PanGesture(point, PanPhase.BEGIN, DriverPoint(0, 0)),
+                PanGesture(point, PanPhase.UPDATE, DriverPoint(0, 30)),
+                PanGesture(point, PanPhase.END, DriverPoint(0, 0)),
+                KeyStroke("Backspace", 2),
+                PointerTap(DriverPoint(500, 40), clicks=2),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertTrue(set(self.driver.field_queries) <= {self.tab_id})
         viewer.send({"type": "done"})
         self.assertEqual("succeeded", receive_message(connection)["status"])
 
@@ -312,6 +470,79 @@ class HandoffBrokerTests(unittest.TestCase):
                 KeyPress("a", True),
                 PointerPath((at(7, 0.0), at(8, 4.0))),
             ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_an_aim_still_queued_gives_way_to_the_touch_that_follows_it(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "move", "x": 1, "y": 5})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+
+        def at(kind: str, x: float, **fields: object) -> dict[str, object]:
+            return {"type": kind, "x": x, "y": x, **fields}
+
+        def pan(phase: str, x: float) -> dict[str, object]:
+            return at("pan", x, phase=phase, dx=0, dy=0)
+
+        for message in (
+            at("aim", 10),
+            at("tap", 10),
+            at("aim", 30),
+            at("aim", 31),
+            pan("begin", 31),
+            pan("end", 31),
+            at("aim", 50),
+            {"type": "keydown", "key": "a"},
+            at("aim", 60),
+            at("down", 60, button="left", clicks=1),
+            at("up", 60, button="left", clicks=1),
+            at("aim", 70),
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.assertEqual(1, len(self.driver.forwarded_inputs))
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+
+        def point(x: float) -> DriverPoint:
+            return DriverPoint(x, x)
+
+        self.assertEqual(
+            [
+                PointerMove(DriverPoint(1, 5)),
+                PointerTap(point(10)),
+                PanGesture(point(31), PanPhase.BEGIN, DriverPoint(0, 0)),
+                PanGesture(point(31), PanPhase.END, DriverPoint(0, 0)),
+                PointerAim(point(50)),
+                KeyPress("a", True),
+                PointerPress(point(60), PointerButton.LEFT, True),
+                PointerPress(point(60), PointerButton.LEFT, False),
+                PointerAim(point(70)),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_a_tap_follows_an_aim_that_already_runs(self) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "aim", "x": 10, "y": 20})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        viewer.send({"type": "tap", "x": 10, "y": 20})
+        time.sleep(0.2)
+        self.driver.forwarding.set()
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 2)
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [PointerAim(DriverPoint(10, 20)), PointerTap(DriverPoint(10, 20))],
             [event for _, event in self.driver.forwarded_inputs],
         )
 
@@ -593,6 +824,105 @@ class HandoffBrokerTests(unittest.TestCase):
         )
         for notice in self.notifier.notices:
             self.assertNotIn(notice.url.split("/")[-2].encode(), journal_bytes)
+
+    def test_the_viewers_area_sizes_the_window_until_the_handoff_ends(
+        self,
+    ) -> None:
+        self.driver.room = ROOM
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send(FOLDED)
+        wait_until(lambda: len(self.driver.window_sizes) == 1)
+        viewer.send({"type": "area", "width": 470, "height": 600})
+        viewer.send({"type": "area", "width": 1e9, "height": 600})
+        viewer.send({"type": "tap", "x": 1, "y": 1})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        self.assertEqual([(self.tab_id, FOLDED_WINDOW)], self.driver.window_sizes)
+        viewer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(
+            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, None)],
+            self.driver.window_sizes,
+        )
+
+    def test_every_ending_restores_the_normal_window_before_the_result(
+        self,
+    ) -> None:
+        self.driver.room = ROOM
+
+        def resized(arguments: dict[str, object] | None = None) -> socket.socket:
+            connection, url = self.begin_handoff(arguments)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send(FOLDED)
+            wait_until(
+                lambda: self.driver.window_sizes[-1:] == [(self.tab_id, FOLDED_WINDOW)]
+            )
+            return connection
+
+        restored = [(self.tab_id, FOLDED_WINDOW), (self.tab_id, None)]
+        connection = resized()
+        self.viewer(self.notifier.notices[-1].url).send({"type": "cancel"})
+        self.assertEqual("cancelled", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(restored, self.driver.window_sizes)
+
+        self.driver.window_sizes.clear()
+        connection = resized({"timeout_ms": 2_500})
+        self.assertEqual("timed_out", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(restored, self.driver.window_sizes)
+
+        self.driver.window_sizes.clear()
+        connection = resized()
+        handler = self.driver.page_closed_handler
+        assert handler is not None
+        self.running.loop.call_soon_threadsafe(handler, self.tab_id)
+        self.assertEqual(
+            "browser_state_changed", error_of(receive_message(connection))["code"]
+        )
+        self.assertEqual(restored, self.driver.window_sizes)
+
+    def test_a_viewer_that_leaves_keeps_the_size_for_a_reconnect(self) -> None:
+        self.driver.room = ROOM
+        connection, url = self.begin_handoff()
+        with self.viewer(url) as first:
+            first.receive_frame()
+            first.send(FOLDED)
+            wait_until(lambda: len(self.driver.window_sizes) == 1)
+        wait_until(lambda: ("stop", self.tab_id) in self.driver.stream_events)
+        second = self.viewer(url)
+        second.receive_frame()
+        second.send({"type": "area", "width": 840, "height": 700})
+        wait_until(lambda: len(self.driver.window_sizes) == 2)
+        self.assertEqual(
+            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, WindowSize(840, 760))],
+            self.driver.window_sizes,
+        )
+        second.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual((self.tab_id, None), self.driver.window_sizes[-1])
+
+    def test_broker_shutdown_restores_the_normal_window(self) -> None:
+        self.driver.room = ROOM
+        _, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send(FOLDED)
+        wait_until(lambda: len(self.driver.window_sizes) == 1)
+        self._stack.close()
+        self.assertEqual(
+            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, None)],
+            self.driver.window_sizes,
+        )
+
+    def test_a_browser_that_keeps_its_window_is_never_resized(self) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send(FOLDED)
+        viewer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual([], self.driver.window_sizes)
 
     def broker_serves(self, url: str) -> bool:
         try:

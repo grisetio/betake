@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Awaitable, Callable, Sequence
+import math
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -13,6 +14,7 @@ from .protocol.errors import (
     BROWSER_CRASHED,
     INVALID_TARGET,
     NAVIGATION_FAILED,
+    UNSUPPORTED_OPERATION,
     ProtocolError,
 )
 from .uploads import UploadFile
@@ -201,6 +203,59 @@ class DriverFrame:
     height: int
 
 
+class EncodedCodec(StrEnum):
+    H264 = "h264"
+    PNG = "png"
+
+
+class EncodedProfile(StrEnum):
+    CONSTRAINED_BASELINE = "constrained-baseline"
+    CONSTRAINED_HIGH = "constrained-high"
+
+
+@dataclass(frozen=True)
+class EncodedMessage:
+    header: Mapping[str, object]
+    payload: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Crop:
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class WindowSize:
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class WindowRoom:
+    normal: WindowSize
+    chrome: WindowSize
+    available_height: int
+
+
+class Unset(StrEnum):
+    UNSET = "unset"
+
+
+UNSET: Final = Unset.UNSET
+UNSUPPORTED_CODEC_DETAIL: Final = "the browser cannot encode this stream"
+MIN_ENCODED_BITRATE: Final = 100_000
+BITRATE_FLOOR_DETAIL: Final = f"the encoder takes at least {MIN_ENCODED_BITRATE} bit/s"
+FIXED_WINDOW_DETAIL: Final = "this browser keeps its window at one size"
+
+
+class UnsupportedCodecError(ProtocolError):
+    def __init__(self) -> None:
+        super().__init__(UNSUPPORTED_OPERATION, UNSUPPORTED_CODEC_DETAIL)
+
+
 class PointerButton(StrEnum):
     LEFT = "left"
     MIDDLE = "middle"
@@ -248,9 +303,87 @@ class TextEntry:
     text: str = field(repr=False)
 
 
+@dataclass(frozen=True)
+class PointerAim:
+    point: DriverPoint
+
+
+@dataclass(frozen=True)
+class PointerTap:
+    point: DriverPoint
+    button: PointerButton = PointerButton.LEFT
+    clicks: int = 1
+
+
+class PanPhase(StrEnum):
+    BEGIN = "begin"
+    UPDATE = "update"
+    END = "end"
+
+
+@dataclass(frozen=True)
+class PanGesture:
+    point: DriverPoint
+    phase: PanPhase
+    delta: DriverPoint
+
+
+@dataclass(frozen=True)
+class KeyStroke:
+    key: str = field(repr=False)
+    count: int = 1
+
+
 ForwardedInput = (
-    PointerMove | PointerPath | PointerPress | WheelTurn | KeyPress | TextEntry
+    PointerMove
+    | PointerPath
+    | PointerPress
+    | PointerAim
+    | PointerTap
+    | WheelTurn
+    | PanGesture
+    | KeyPress
+    | KeyStroke
+    | TextEntry
 )
+
+
+@dataclass(frozen=True)
+class FocusedField:
+    editable: bool
+    password: bool
+    box: DriverBox | None
+    caret: DriverBox | None
+
+
+NO_FOCUSED_FIELD: Final = FocusedField(False, False, None, None)
+
+
+def _field_box(value: object) -> DriverBox | None:
+    if not isinstance(value, Sequence) or isinstance(value, str) or len(value) != 4:
+        return None
+    if not all(
+        isinstance(item, (int, float))
+        and not isinstance(item, bool)
+        and math.isfinite(item)
+        for item in value
+    ):
+        return None
+    x, y, width, height = (float(item) for item in value)
+    if width < 0 or height < 0:
+        return None
+    return DriverBox(x, y, width, height)
+
+
+def focused_field_of(value: object) -> FocusedField:
+    if not isinstance(value, Mapping):
+        return NO_FOCUSED_FIELD
+    box = _field_box(value.get("rect"))
+    if box is None:
+        return NO_FOCUSED_FIELD
+    return FocusedField(
+        True, value.get("password") is True, box, _field_box(value.get("caret"))
+    )
 
 
 @dataclass(frozen=True)
@@ -431,6 +564,7 @@ PageClosedHandler = Callable[[str], None]
 DownloadStartedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
 FrameHandler = Callable[[DriverFrame], None]
+EncodedHandler = Callable[[EncodedMessage], None]
 
 
 class ObservationLookupKind(StrEnum):
@@ -817,4 +951,36 @@ class SemanticDriver(Protocol):
         self, tab_id: str, on_frame: FrameHandler
     ) -> AbstractAsyncContextManager[None]: ...
 
+    def stream_encoded(
+        self,
+        tab_id: str,
+        on_message: EncodedHandler,
+        *,
+        codec: EncodedCodec,
+        stills: bool = True,
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> AbstractAsyncContextManager[None]: ...
+
+    async def stream_control(
+        self,
+        tab_id: str,
+        *,
+        bitrate: int | None = None,
+        max_fps: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        crop: Crop | Unset | None = UNSET,
+        keyframe: bool = False,
+    ) -> Mapping[str, object]: ...
+
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None: ...
+
+    async def focused_field(self, tab_id: str) -> FocusedField: ...
+
+    async def window_room(self, tab_id: str) -> WindowRoom | None: ...
+
+    async def size_window(self, tab_id: str, size: WindowSize | None) -> None: ...

@@ -95,6 +95,13 @@ async function run() {
     if (config.capture) {
       await post(config.server, "capture", await browser.probe.capture(tab.id));
     }
+    if (config.encode) {
+      await post(
+        config.server,
+        "encode",
+        await browser.probe.encode(tab.id, { ...config.encode, server: config.server })
+      );
+    }
     await post(config.server, "driver", { sent });
   } catch (error) {
     await post(config.server, "driver", { error: String(error && error.message || error) });

@@ -138,6 +138,23 @@
         ]
       }
     },
+    "betakeField": {
+      "schema": "field_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "field_parent.js",
+        "paths": [
+          [
+            "betakeField"
+          ]
+        ]
+      }
+    },
     "betakeDownloads": {
       "schema": "downloads_schema.json",
       "parent": {

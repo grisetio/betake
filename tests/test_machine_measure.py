@@ -141,7 +141,7 @@ class MacMeasureTests(unittest.TestCase):
         )
 
     def test_a_link_outside_the_zone_database_names_no_zone(self) -> None:
-        with self.assertRaisesRegex(MachineMeasureError, "betake setup"):
+        with self.assertRaisesRegex(MachineMeasureError, "betake machine identity"):
             measure_machine("darwin", run=mac_run, read_link=lambda _path: "/etc/x")
 
 
@@ -192,7 +192,9 @@ class LinuxMeasureTests(unittest.TestCase):
     ) -> None:
         self.machine.connector("HDMI-A-1", "connected")
 
-        with self.assertRaisesRegex(MachineMeasureError, "DISPLAY.*betake setup"):
+        with self.assertRaisesRegex(
+            MachineMeasureError, "DISPLAY.*betake machine identity"
+        ):
             self.machine.measure({"LANG": "en_US.UTF-8"})
         self.assertEqual(("HDMI-A-1",), connected_displays(self.machine.connectors))
 

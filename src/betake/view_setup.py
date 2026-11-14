@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Callable, Mapping
+from typing import Final
+
+from .session import SESSION_ENVIRONMENT_VARIABLE
+from .tailnet_node import TailnetSettings, tailnet_settings
+
+NOT_INTERACTIVE: Final = (
+    "setup runs only when a person types at a terminal: "
+    "stdin and stdout must both be terminals"
+)
+HARNESS_SESSION: Final = f"setup refuses to run inside an agent session: {SESSION_ENVIRONMENT_VARIABLE} is set"
+LOCAL_ONLY: Final = (
+    "No tailnet helper is configured, so the live view opens only on this "
+    "computer, from the link each handoff gives. There is nothing to set up."
+)
+
+
+def interactive_refusal(
+    stdin_tty: bool, stdout_tty: bool, environ: Mapping[str, str]
+) -> str | None:
+    if environ.get(SESSION_ENVIRONMENT_VARIABLE):
+        return HARNESS_SESSION
+    if not (stdin_tty and stdout_tty):
+        return NOT_INTERACTIVE
+    return None
+
+
+def tailnet_helper(environ: Mapping[str, str]) -> TailnetSettings | None:
+    return tailnet_settings(environ)
+
+
+def run_tailnet_setup(
+    settings: TailnetSettings, run: Callable[[list[str]], int] | None = None
+) -> int:
+    command = settings.command("setup")
+    if run is None:
+        return subprocess.run(command, check=False).returncode
+    return run(command)

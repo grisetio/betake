@@ -21,6 +21,10 @@
     };
   };
 
+  languages.go.enable = true;
+
+  env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
+
   env.UV_PYTHON_DOWNLOADS = "never";
 
   scripts.lint.exec = ''
@@ -40,6 +44,9 @@
     typecheck
     uv run python -c "import betake"
     uv run python -m unittest discover -s tests -v
+    test -z "$(gofmt -l tailnet)"
+    go -C tailnet vet ./...
+    go -C tailnet test -race ./...
     UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv uv run --no-sync python -m unittest -v tests.test_benchmark_switch_identity.CamoufoxIdentityTests
     python --version
     uv --version

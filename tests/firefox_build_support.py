@@ -581,6 +581,115 @@ def frame_capture_problems(
     return problems
 
 
+def still_problems(encode: Mapping[str, Any]) -> list[str]:
+    still = encode.get("still")
+    if still is None:
+        return ["no still after the page settled"]
+    problems: list[str] = []
+    if still["reference"]["differing"]:
+        problems.append(
+            f"still differs from drawSnapshot in {still['reference']['differing']}"
+            f" pixels, by up to {still['reference']['largest']}"
+        )
+    if still["pattern"] != {"checked": ENCODED_PATTERN_PIXELS, "differing": 0}:
+        problems.append(f"still pattern {still['pattern']}")
+    if still["bitmap"] != still["rect"][2:]:
+        problems.append(f"still PNG {still['bitmap']} for a {still['rect']} rect")
+    for name, colour in still["flat"].items():
+        if colour["pixel"] != colour["expected"]:
+            problems.append(f"still {name} {colour['pixel']}, not {colour['expected']}")
+    return problems
+
+
+def encoded_problems(
+    report: Mapping[str, Any], *, gpu_process: bool = False
+) -> list[str]:
+    encode = report.get("encode")
+    if encode is None:
+        return ["no encode report"]
+    if "error" in encode:
+        return [f"encoding failed: {encode['error']}"]
+    problems = still_problems(encode)
+    if encode["gpuProcess"] != gpu_process:
+        problems.append(f"GPU process running: {encode['gpuProcess']}")
+    interval_ms = 1000 / ENCODED_REFRESH_RATE + ENCODED_TIMING_SLACK_MS
+    units = encode["units"]
+    if not encode["firstKey"] or not encode["parameterSets"]:
+        problems.append("a key unit lacks its leading SPS and PPS, or comes late")
+    if not encode["timestampsIncrease"]:
+        problems.append("unit timestamps do not increase")
+    if encode["sizes"] != [f"{encode['frame'][0] & ~1}x{encode['frame'][1] & ~1}"]:
+        problems.append(f"unit sizes {encode['sizes']} for frame {encode['frame']}")
+    if any(not constrained_baseline(profile) for profile in encode["profiles"]):
+        problems.append(f"profiles {encode['profiles']} are not Constrained Baseline")
+    still = encode.get("still")
+    if still is not None and units and still["composite"] != units[-1]["composite"]:
+        problems.append(
+            f"still composite {still['composite']}, last unit {units[-1]['composite']}"
+        )
+    decode = encode["decode"]
+    if "error" in decode or decode["failure"] or decode["output"] != decode["fed"]:
+        problems.append(f"decoding {decode}")
+    else:
+        if decode["againstStill"]["psnr"] is not None and (
+            decode["againstStill"]["psnr"] < ENCODED_MINIMUM_PSNR
+        ):
+            problems.append(
+                f"decoded frame against the still: {decode['againstStill']}"
+            )
+        for name, colour in decode["flat"].items():
+            if max(
+                abs(a - b)
+                for a, b in zip(colour["pixel"], colour["expected"], strict=True)
+            ) > (CAPTURE_COLOUR_TOLERANCE):
+                problems.append(
+                    f"decoded {name} {colour['pixel']}, not {colour['expected']}"
+                )
+    key = encode["keyRequest"]
+    if key["key"] is None or key["capturedAfterMs"] > interval_ms:
+        problems.append(
+            f"keyframe request took effect after {key['capturedAfterMs']} ms"
+        )
+    rate = encode["rateChange"]
+    if rate["after"] is None or rate["capturedAfterMs"] > interval_ms:
+        problems.append(
+            f"bitrate change took effect after {rate['capturedAfterMs']} ms"
+        )
+    elif rate["after"]["size"] > ENCODED_NEXT_UNIT_DROP * min(rate["before"]) or (
+        rate["following"][-1] > ENCODED_SETTLED_DROP * statistics.median(rate["before"])
+    ):
+        problems.append(
+            f"units after the bitrate drop are {rate['following']} bytes,"
+            f" before {rate['before']}"
+        )
+    if still is not None and not any(
+        unit["key"] and unit["composite"] == still["composite"]
+        for unit in encode["reencoded"]
+    ):
+        problems.append(f"no key re-encode of composite {still['composite']}")
+    return problems
+
+
+def lossless_problems(report: Mapping[str, Any]) -> list[str]:
+    encode = report.get("encode")
+    if encode is None:
+        return ["no encode report"]
+    if "error" in encode:
+        return [f"encoding failed: {encode['error']}"]
+    problems = still_problems(encode)
+    if "units" in encode:
+        problems.append("the lossless preset sent video units")
+    if not any(still["at"] < encode["settledAt"] for still in encode["stills"]):
+        problems.append("no still while the page kept changing")
+    if encode["late"]:
+        problems.append(f"{encode['late']} messages after the page settled")
+    return problems
+
+
+def constrained_baseline(profile: str) -> bool:
+    return profile[:2] == "42" and bool(int(profile[2:4], 16) & 0x40)
+
+
 def cadence_problems(report: Mapping[str, Any]) -> list[str]:
     idle = report["page"]["idleFrames"]
     moves = sum(
@@ -617,6 +726,32 @@ def cadence_problems(report: Mapping[str, Any]) -> list[str]:
 
 
 CLICK_COUNT_INTERVAL_MS = 500
+DEVICE_PIXELS_PREF = "layout.css.devPixelsPerPx"
+ENCODED_PAGE = "encoded.html"
+ENCODED_RATIO = 2
+ENCODED_REFRESH_RATE = 60
+ENCODED_PATTERN_PIXELS = 256 * 128
+ENCODED_MINIMUM_PSNR = 30.0
+ENCODED_NEXT_UNIT_DROP = 0.9
+ENCODED_TIMING_SLACK_MS = 2.0
+ENCODED_SETTLED_DROP = 0.5
+ENCODED_PLAN: Mapping[str, object] = {
+    "codec": "h264",
+    "stills": True,
+    "profile": "constrained-baseline",
+    "bitrate": 20_000_000,
+    "lowBitrate": 300_000,
+    "warmupMs": 300,
+    "keyAtMs": 800,
+    "rateAtMs": 1300,
+    "durationMs": 1500,
+}
+LOSSLESS_PLAN: Mapping[str, object] = {
+    "codec": "png",
+    "stills": True,
+    "warmupMs": 0,
+    "durationMs": 1500,
+}
 CLICK_COUNT_DETAILS = [1, 2, 1, 1, 1, 1]
 CAPTURE_COLOURS: dict[str, tuple[int, int, int]] = {
     "source": (0x99, 0xCC, 0xFF),
@@ -714,16 +849,20 @@ class Behaviour:
     stock_follows_the_display: bool = False
     capture: bool = False
     prefs: Mapping[str, object] = field(default_factory=dict)
+    page: str = "input.html"
+    wait_for: str = "page"
+    probe: Mapping[str, object] = field(default_factory=dict)
 
     def report(self, app: Path, *, enabled: bool) -> dict[str, Any]:
         result = run_browser(
             app,
             variables=self.variables if enabled else {},
-            page="input.html",
-            wait_for="page",
+            page=self.page,
+            wait_for=self.wait_for,
             steps=self.steps(),
             capture=self.capture,
             prefs=self.prefs,
+            probe=self.probe,
         )
         if "error" in result.reports.get("driver", {}):
             raise AssertionError(f"probe failed: {result.reports['driver']['error']}")
@@ -758,6 +897,29 @@ GPU_PROCESS_FRAME_CAPTURE_BEHAVIOUR = replace(
     problems=functools.partial(frame_capture_problems, gpu_process=True),
     prefs=DRIVER_GPU_PROCESS,
 )
+ENCODED_BEHAVIOUR = Behaviour(
+    "0006",
+    {
+        "MOZ_HEADLESS_FRAME_CAPTURE": "1",
+        "MOZ_HEADLESS_REFRESH_RATE": str(ENCODED_REFRESH_RATE),
+    },
+    list,
+    encoded_problems,
+    prefs={DEVICE_PIXELS_PREF: str(ENCODED_RATIO)},
+    page=ENCODED_PAGE,
+    wait_for="driver",
+    probe={"encode": ENCODED_PLAN},
+)
+GPU_PROCESS_ENCODED_BEHAVIOUR = replace(
+    ENCODED_BEHAVIOUR,
+    problems=functools.partial(encoded_problems, gpu_process=True),
+    prefs={**ENCODED_BEHAVIOUR.prefs, **DRIVER_GPU_PROCESS},
+)
+LOSSLESS_BEHAVIOUR = replace(
+    ENCODED_BEHAVIOUR,
+    problems=lossless_problems,
+    probe={"encode": LOSSLESS_PLAN},
+)
 BEHAVIOURS: tuple[Behaviour, ...] = (
     Behaviour(
         "0001",
@@ -776,6 +938,9 @@ BEHAVIOURS: tuple[Behaviour, ...] = (
     CLICK_COUNT_BEHAVIOUR,
     FRAME_CAPTURE_BEHAVIOUR,
     GPU_PROCESS_FRAME_CAPTURE_BEHAVIOUR,
+    ENCODED_BEHAVIOUR,
+    GPU_PROCESS_ENCODED_BEHAVIOUR,
+    LOSSLESS_BEHAVIOUR,
 )
 
 

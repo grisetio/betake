@@ -209,3 +209,17 @@ with its license, source repository, pinned version, and local changes.
   (`generate-profile-linux64-shippable/opt`), cross-language ThinLTO and
   `--enable-profile-use=cross`. Linux packaging reads it instead of
   `PGO_PROFILE`. The profile is not stored in the repository.
+
+## tailscale/tailscale test DERP and STUN servers
+
+- Source repository: https://github.com/tailscale/tailscale
+- License: BSD-3-Clause, copied at `licenses/tailscale-BSD-3-Clause.txt`. It
+  is not included in the wheel, because the adapted code is test-only.
+- Pinned version: v1.102.2, the version `tailnet/go.mod` requires
+  (`tstest/integration/integration.go`, `RunDERPAndSTUN`)
+- Adapted into `tailnet/internal/serve/serve_test.go` (`relays`):
+  - Built from `derp/derpserver` and `net/stun/stuntest` directly, so the
+    module does not take on `tstest/integration`'s dependencies.
+  - Drops the WebSocket DERP handler, the listener address parameter and the
+    debug logging; the relay always listens on 127.0.0.1 and discards its
+    logs.

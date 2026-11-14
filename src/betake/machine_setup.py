@@ -20,7 +20,7 @@ from .machine_identity import (
     load_machine_identity,
     source_repository,
 )
-from .machine_measure import SETUP_COMMAND, MeasuredMachine, measure_machine
+from .machine_measure import MACHINE_IDENTITY_COMMAND, MeasuredMachine, measure_machine
 from .protected_fs import (
     ProtectedPathError,
     ensure_private_directory,
@@ -60,7 +60,7 @@ class SetupReport:
             return (
                 f"betake set up this machine's identity: {describe(self.identity)}"
                 f"{BUILT_IN_NOTE if self.built_in_display else ''};"
-                f" {SETUP_COMMAND} shows it"
+                f" {MACHINE_IDENTITY_COMMAND} shows it"
             )
         listed = "; ".join(
             f"{change.field.value.replace('_', ' ')} {change.old} -> {change.new}"
@@ -68,7 +68,7 @@ class SetupReport:
         )
         return (
             f"this machine changed, so the browser now presents it: {listed};"
-            f" {SETUP_COMMAND} shows it"
+            f" {MACHINE_IDENTITY_COMMAND} shows it"
         )
 
 
@@ -209,7 +209,7 @@ class MachineSetup:
         except MachineIdentityError as error:
             raise MachineSetupError(
                 f"the identity stored at {self.path} cannot be used: {error}; remove"
-                f" that file, then run {SETUP_COMMAND} to measure this machine again"
+                f" that file, then run {MACHINE_IDENTITY_COMMAND} to measure this machine again"
             ) from error
 
     def pending(self) -> SetupReport:
@@ -260,7 +260,7 @@ class MachineSetup:
             raise MachineSetupError(
                 "the data directory lies inside the betake repository, so the"
                 " identity could enter version control; set BETAKE_DATA_DIR"
-                f" elsewhere, then run {SETUP_COMMAND}"
+                f" elsewhere, then run {MACHINE_IDENTITY_COMMAND}"
             )
         try:
             ensure_private_directory(self._data_dir)
@@ -269,5 +269,5 @@ class MachineSetup:
         except (OSError, ProtectedPathError) as error:
             raise MachineSetupError(
                 f"the identity cannot be stored safely at {self.path}: {error};"
-                f" make its directory owner-only, then run {SETUP_COMMAND}"
+                f" make its directory owner-only, then run {MACHINE_IDENTITY_COMMAND}"
             ) from error

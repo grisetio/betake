@@ -83,6 +83,7 @@ class ScriptedViewer:
     def __init__(self, connection: socket.socket, leftover: bytes) -> None:
         self._connection = connection
         self._buffer = leftover
+        self.close_code: int | None = None
 
     @classmethod
     def connect(
@@ -91,11 +92,13 @@ class ScriptedViewer:
         *,
         origin: str | None = "same",
         host: str | None = None,
+        viewer: str | None = None,
     ) -> Self | int:
         parts = urlsplit(page_url)
         key = base64.b64encode(os.urandom(16)).decode("ascii")
+        query = "" if viewer is None else f"?viewer={viewer}"
         lines = [
-            f"GET {parts.path}ws HTTP/1.1",
+            f"GET {parts.path}ws{query} HTTP/1.1",
             f"Host: {host or parts.netloc}",
             "Upgrade: websocket",
             "Connection: keep-alive, Upgrade",
@@ -152,6 +155,8 @@ class ScriptedViewer:
         payload = self._read(length)
         opcode = first & 0x0F
         if opcode == 0x8:
+            if len(payload) >= 2:
+                (self.close_code,) = struct.unpack(">H", payload[:2])
             return None
         if opcode == 0x2:
             width, height = FRAME_HEADER.unpack(payload[: FRAME_HEADER.size])

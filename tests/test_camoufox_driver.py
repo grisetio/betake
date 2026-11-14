@@ -37,12 +37,14 @@ from betake.driver import (
     DriverPageOpened,
     HistoryDirection,
     LoadState,
+    WindowSize,
 )
 from betake.protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
     NOT_FOUND,
     PROFILE_IN_USE,
+    UNSUPPORTED_OPERATION,
     ProtocolError,
 )
 from betake.tab_state import TabState
@@ -2657,6 +2659,25 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
         page = driver._pages.get(tab_id)
         assert isinstance(page, FakePage)
         return page
+
+
+class CamoufoxWindowTests(unittest.IsolatedAsyncioTestCase):
+    async def test_camoufox_keeps_the_window_its_fingerprint_pins(self) -> None:
+        root = Path(tempfile.gettempdir()) / "betake-camoufox-window-tests"
+        driver = CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=root / "browser",
+                identity_path=root / "identity.json",
+                profile_authority_path=root / "profile-authority.json",
+            )
+        )
+
+        self.assertIsNone(await driver.window_room("tab-1"))
+        await driver.size_window("tab-1", None)
+        with self.assertRaises(ProtocolError) as refused:
+            await driver.size_window("tab-1", WindowSize(600, 880))
+        self.assertEqual(UNSUPPORTED_OPERATION, refused.exception.code)
 
 
 if __name__ == "__main__":

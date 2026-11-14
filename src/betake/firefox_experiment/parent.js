@@ -813,6 +813,7 @@ function connect(extension) {
         ...(typeof betakeUploadCommands === "function"
           ? betakeUploadCommands(tabs, DriverError)
           : {}),
+        ...(typeof betakeFieldCommands === "function" ? betakeFieldCommands(tabs) : {}),
         ...(typeof betakeDownloadsCommands === "function"
           ? betakeDownloadsCommands(tabs, DriverError, emit)
           : {}),

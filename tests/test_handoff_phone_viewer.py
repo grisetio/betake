@@ -1,0 +1,314 @@
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from typing import cast
+
+from PIL import Image
+
+from betake.broker import Broker
+from betake.driver import (
+    DriverBox,
+    DriverFrame,
+    FocusedField,
+    KeyPress,
+    KeyStroke,
+    PanGesture,
+    PanPhase,
+    PointerAim,
+    PointerButton,
+    PointerPath,
+    PointerPress,
+    PointerTap,
+    TextEntry,
+    WindowRoom,
+    WindowSize,
+)
+from betake.journal import SQLiteJournal
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
+    open_command_request,
+    open_initial_tab,
+    receive_message,
+)
+from tests.handoff_viewer_support import RecordingNotifier, wait_until
+from tests.phone_viewer_support import (
+    CONNECTED,
+    CONTROLS_ENABLED,
+    ENDED,
+    ENDED_SECONDS,
+    FITTED,
+    INPUT_TIMEOUT,
+    PhoneBrowser,
+)
+
+FRAME_WIDTH = 1280
+FRAME_HEIGHT = 720
+ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
+
+
+def _jpeg() -> bytes:
+    output = io.BytesIO()
+    Image.new("RGB", (FRAME_WIDTH, FRAME_HEIGHT), (40, 90, 160)).save(output, "JPEG")
+    return output.getvalue()
+
+
+@unittest.skipUnless(
+    os.environ.get("BETAKE_CHROME_PHONE") == "1",
+    "set BETAKE_CHROME_PHONE=1 to drive the viewer in Chrome as a Pixel 7",
+)
+@unittest.skipUnless(
+    importlib.util.find_spec("playwright"), "playwright is not installed"
+)
+class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
+    def setUp(self) -> None:
+        self._stack = ExitStack()
+        self.addCleanup(self._stack.close)
+        root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
+        self.driver = FakeDriver(url="https://accounts.example.com/login")
+        self.driver.streamed_frame = DriverFrame(_jpeg(), FRAME_WIDTH, FRAME_HEIGHT)
+        self.driver.room = ROOM
+        notifier = RecordingNotifier()
+        broker = Broker(
+            root / "broker.sock",
+            driver=self.driver,
+            journal_factory=lambda: SQLiteJournal.open(root / "journal"),
+            handoff_notifier=notifier,
+        )
+        self.running = self._stack.enter_context(RunningBroker(broker))
+        self.tab = open_initial_tab(broker.socket_path, session="agent")
+        connection = open_command_request(
+            broker.socket_path,
+            session="agent",
+            request_id="phone-handoff",
+            operation="tab.handoff",
+            arguments={"reason": "Sign in with your password"},
+            timeout=30,
+        )
+        self._stack.callback(connection.close)
+        self.assertEqual("accepted", receive_message(connection)["type"])
+        self.url = notifier.wait_for_url()
+
+        self.open_phone(self._stack, self.url)
+
+    def close_tab(self) -> None:
+        asyncio.run_coroutine_threadsafe(
+            self.driver.emit_page_closed(self.tab), self.running.loop
+        ).result(INPUT_TIMEOUT)
+
+    def forwarded(self) -> list[object]:
+        return [event for _, event in self.driver.forwarded_inputs]
+
+    def wait_for(self, kind: type, count: int = 1) -> list[object]:
+        wait_until(
+            lambda: sum(isinstance(event, kind) for event in self.forwarded()) >= count,
+            INPUT_TIMEOUT,
+        )
+        return [event for event in self.forwarded() if isinstance(event, kind)]
+
+    def test_the_view_reconnects_by_itself_after_its_socket_drops(self) -> None:
+        self.assertIn("Reconnecting…", self.drop_socket_and_reconnect())
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.wait_for(PointerTap)
+
+    def test_a_view_away_when_the_handoff_ends_says_it_ended(self) -> None:
+        self.assertEqual(("Reconnecting…", False), self.lose_socket_and_stay_away())
+        self.close_tab()
+        wait_until(lambda: self.page.evaluate(ENDED), ENDED_SECONDS)
+        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+
+    def test_a_replaced_view_stops_until_it_is_reloaded(self) -> None:
+        self.until(CONNECTED)
+        second = self.new_page(self.url)
+        self.until(CONNECTED, second)
+        self.until(
+            "document.getElementById('status').textContent.startsWith('Opened in another')"
+        )
+        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+        sockets = self.page.evaluate("window.__sockets.length")
+        self.page.wait_for_timeout(3000)
+        self.assertEqual(sockets, self.page.evaluate("window.__sockets.length"))
+        self.until(CONNECTED, second)
+        self.page.reload()
+        self.until(CONNECTED)
+        self.until(FITTED)
+        self.until(
+            "document.getElementById('status').textContent.startsWith('Opened in another')",
+            second,
+        )
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.wait_for(PointerTap)
+
+    def test_the_picture_fills_the_phone_width_under_a_compact_toolbar(self) -> None:
+        surface = self.surface()
+        stage = self.stage()
+        width = self.page.evaluate("innerWidth")
+        self.assertAlmostEqual(width, stage["width"], delta=1)
+        self.assertAlmostEqual(surface["y"], stage["y"], delta=1)
+        self.assertLess(surface["y"], 120)
+        for control in ("keyboard", "right", "fit", "dismiss"):
+            self.assertTrue(self.page.is_visible(f"#{control}"), control)
+        self.page.click("#dismiss")
+        self.assertFalse(self.page.is_visible(".limits"))
+
+    def test_the_fitted_page_ends_inside_the_phone_screen(self) -> None:
+        wait_until(lambda: len(self.driver.window_sizes) == 1, INPUT_TIMEOUT)
+        _, fitted = self.driver.window_sizes[0]
+        assert fitted is not None
+        surface = self.surface()
+        page_width = fitted.width - ROOM.chrome.width
+        page_height = fitted.height - ROOM.chrome.height
+        shown_height = page_height * surface["width"] / page_width
+        self.assertLessEqual(shown_height, surface["height"])
+        self.assertGreater(shown_height, surface["height"] / 2)
+
+    def test_the_window_follows_the_phone_on_rotation_but_not_its_keyboard(
+        self,
+    ) -> None:
+        wait_until(lambda: len(self.driver.window_sizes) == 1, INPUT_TIMEOUT)
+        portrait = self.open_keyboard_resizing_the_page()
+        self.close_keyboard(portrait)
+        self.assertEqual(1, len(self.driver.window_sizes))
+        self.rotate(portrait)
+        wait_until(lambda: len(self.driver.window_sizes) == 2, INPUT_TIMEOUT)
+        upright, turned = (size for _, size in self.driver.window_sizes)
+        assert upright is not None and turned is not None
+        self.assertGreater(upright.height, upright.width)
+        self.assertGreater(turned.width, turned.height)
+
+    def test_a_tap_clicks_without_raising_the_keyboard(self) -> None:
+        self.tap_at(self.surface_point(0.5, 0.5))
+        tap = cast("PointerTap", self.wait_for(PointerTap)[0])
+        self.assertEqual(PointerButton.LEFT, tap.button)
+        self.assertEqual(1, tap.clicks)
+        self.assertAlmostEqual(FRAME_WIDTH / 2, tap.point.x, delta=4)
+        self.assertAlmostEqual(FRAME_HEIGHT / 2, tap.point.y, delta=4)
+        self.assertFalse(
+            self.keyboard_focused(),
+        )
+
+    def test_a_tap_ripples_under_the_finger_without_taking_input(self) -> None:
+        self.assert_taps_ripple_under_the_finger(self)
+        self.wait_for(PointerTap, 2)
+
+    def test_one_finger_aims_on_touch_down_where_its_tap_lands(self) -> None:
+        self.touch("touchStart", self.surface_point(0.25, 0.25))
+        aim = cast("PointerAim", self.wait_for(PointerAim)[0])
+        self.touch("touchEnd", None)
+        tap = cast("PointerTap", self.wait_for(PointerTap)[0])
+        self.assertEqual(aim.point, tap.point)
+
+    def test_a_double_tap_double_clicks_and_the_toggle_right_clicks(self) -> None:
+        point = self.surface_point(0.25, 0.25)
+        self.tap_at(point)
+        self.tap_at(point)
+        taps = cast("list[PointerTap]", self.wait_for(PointerTap, 2))
+        self.assertEqual([1, 2], [tap.clicks for tap in taps])
+        self.assertEqual(taps[0].point, taps[1].point)
+        self.page.click("#right")
+        self.page.wait_for_timeout(400)
+        self.tap_at(self.surface_point(0.75, 0.75))
+        right = cast("PointerTap", self.wait_for(PointerTap, 3)[2])
+        self.assertEqual(PointerButton.RIGHT, right.button)
+
+    def test_a_one_finger_drag_pans_the_page_with_momentum(self) -> None:
+        dragged = self.drag_up(self.surface_point(0.5, 0.8))
+        wait_until(
+            lambda: any(
+                isinstance(event, PanGesture) and event.phase is PanPhase.END
+                for event in self.forwarded()
+            ),
+            INPUT_TIMEOUT,
+        )
+        pans = [event for event in self.forwarded() if isinstance(event, PanGesture)]
+        self.assertIs(PanPhase.BEGIN, pans[0].phase)
+        self.assertIs(PanPhase.END, pans[-1].phase)
+        dragged *= FRAME_WIDTH / self.stage()["width"]
+        travelled = sum(pan.delta.y for pan in pans)
+        self.assertGreater(travelled, dragged)
+        self.assertTrue(all(pan.point == pans[0].point for pan in pans))
+        self.assertFalse(
+            any(isinstance(event, PointerTap) for event in self.forwarded())
+        )
+
+    def mouse(self, kind: str, point: tuple[float, float], buttons: int) -> None:
+        self.cdp.send(
+            "Input.dispatchMouseEvent",
+            {
+                "type": kind,
+                "x": point[0],
+                "y": point[1],
+                "button": "left",
+                "buttons": buttons,
+                "clickCount": 1,
+            },
+        )
+
+    def test_a_mouse_presses_where_its_path_ends_between_whole_pixels(self) -> None:
+        x, y = self.surface_point(0.4, 0.4)
+        self.mouse("mouseMoved", (x + 0.3, y + 0.3), 0)
+        self.mouse("mouseMoved", (x + 2.7, y + 2.6), 0)
+        self.mouse("mousePressed", (x + 2.7, y + 2.6), 1)
+        self.mouse("mouseReleased", (x + 2.7, y + 2.6), 0)
+        presses = cast("list[PointerPress]", self.wait_for(PointerPress, 2))
+        paths = [event for event in self.forwarded() if isinstance(event, PointerPath)]
+        end = paths[-1].points[-1].point
+        self.assertNotEqual(round(end.x), end.x)
+        self.assertEqual([True, False], [press.pressed for press in presses])
+        self.assertEqual([end, end], [press.point for press in presses])
+
+    def test_android_typing_reaches_the_broker_as_text_and_keys(self) -> None:
+        self.page.click("#keyboard")
+        self.assertTrue(self.keyboard_focused())
+        self.android_type("hello")
+        text = cast("TextEntry", self.wait_for(TextEntry)[0])
+        self.assertEqual("hello", text.text)
+        self.input_event("deleteContentBackward")
+        self.input_event("insertLineBreak")
+        strokes = cast("list[KeyStroke]", self.wait_for(KeyStroke, 2))
+        self.assertEqual(["Backspace", "Enter"], [stroke.key for stroke in strokes])
+        self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
+        self.assertEqual(
+            "", self.page.evaluate("document.getElementById('keys').value")
+        )
+
+    def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:
+        self.driver.focused = FocusedField(
+            editable=True,
+            password=True,
+            box=DriverBox(400, 300, 300, 40),
+            caret=DriverBox(410, 310, 0, 20),
+        )
+        self.page.click("#keyboard")
+        self.tap_at(self.surface_point(0.4, 0.45))
+        self.until("document.getElementById('keys').type === 'password'")
+        self.until(
+            "document.getElementById('stage').getBoundingClientRect().width"
+            " > innerWidth + 1"
+        )
+        stage = self.stage()
+        surface = self.surface()
+        scale = stage["width"] / FRAME_WIDTH
+        self.assertAlmostEqual(28 / 20, scale, delta=0.01)
+        top = stage["y"] + 300 * scale
+        left = stage["x"] + 400 * scale
+        self.assertGreaterEqual(top, surface["y"])
+        self.assertLessEqual(top + 40 * scale, surface["y"] + surface["height"])
+        self.assertGreaterEqual(left, surface["x"])
+        self.page.click("#fit")
+        self.assertAlmostEqual(
+            self.page.evaluate("innerWidth"),
+            self.stage()["width"],
+            delta=1,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

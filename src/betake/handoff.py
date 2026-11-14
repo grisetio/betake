@@ -11,33 +11,45 @@ import math
 import re
 import secrets
 import struct
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import resources
-from typing import Final, cast
+from typing import Final, NamedTuple, Protocol, cast
 
 from .driver import (
+    DriverBox,
     DriverFrame,
     DriverPoint,
+    FocusedField,
     ForwardedInput,
     KeyPress,
+    KeyStroke,
+    PanGesture,
+    PanPhase,
     PathPoint,
+    PointerAim,
     PointerButton,
     PointerMove,
     PointerPath,
     PointerPress,
+    PointerTap,
     SemanticDriver,
     TextEntry,
     WheelTurn,
 )
+from .handoff_window import VIEWER_GRACE_SECONDS, WindowFit, parse_viewer_report
 from .registry import POINTER_COORDINATE_LIMIT
 
 LOOPBACK_HOST: Final = "127.0.0.1"
 TOKEN_BYTES: Final = 32
 HANDOFF_PATH: Final = re.compile(
-    r"/h/(?P<token>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|viewer\.css|ws)"
+    r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|input\.js|viewer\.css|ws)"
+    r"(?:\?(?P<query>[^#]*))?"
 )
+VIEWER_QUERY: Final = re.compile(r"viewer=(?P<viewer>[0-9a-f]{32})")
+MAX_SUPERSEDED: Final = 32
 NAMED_KEYS: Final[frozenset[str]] = frozenset(
     {
         "Alt",
@@ -64,11 +76,12 @@ NAMED_KEYS: Final[frozenset[str]] = frozenset(
 )
 MAX_TEXT_CHARS: Final = 2_048
 MAX_CLICKS: Final = 3
+MAX_KEY_STROKES: Final = 256
 MAX_PATH_POINTS: Final = 128
 MAX_PATH_SPAN_MS: Final = 1000 / 30
 FAST_POINTER_GAP_MS: Final = 1000 / 1000
 _TIMESTAMP_LIMIT_MS: Final = 1e12
-_PENDING_INPUTS: Final = 256
+PENDING_INPUTS: Final = 256
 _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
@@ -79,9 +92,11 @@ _CLOSE_NORMAL: Final = 1000
 _CLOSE_PROTOCOL: Final = 1002
 _CLOSE_UNSUPPORTED: Final = 1003
 _CLOSE_TOO_BIG: Final = 1009
+_CLOSE_REPLACED: Final = 4002
 _VIEWER_ASSETS: Final[dict[str, tuple[str, str]]] = {
     "": ("handoff_viewer.html", "text/html; charset=utf-8"),
     "viewer.js": ("handoff_viewer.js", "text/javascript; charset=utf-8"),
+    "input.js": ("handoff_input.js", "text/javascript; charset=utf-8"),
     "viewer.css": ("handoff_viewer.css", "text/css; charset=utf-8"),
 }
 _REASONS: Final[dict[int, str]] = {
@@ -116,7 +131,8 @@ class Handoff:
     tab_id: str
     site: str
     reason: str
-    token: str = field(default_factory=_new_token, repr=False)
+    name: str = field(default_factory=_new_token, repr=False)
+    view_fallback: str | None = None
     ending: asyncio.Future[HandoffOutcome] = field(
         default_factory=_new_ending, repr=False
     )
@@ -124,6 +140,22 @@ class Handoff:
     def finish(self, outcome: HandoffOutcome) -> None:
         if not self.ending.done():
             self.ending.set_result(outcome)
+
+
+class HandoffView(Protocol):
+    def viewing(self, handoff: Handoff) -> bool: ...
+
+    def start(self) -> None: ...
+
+    async def admit(self, handoff: Handoff) -> str | None: ...
+
+    def entry(self, handoff: Handoff) -> ViewEntry: ...
+
+    def status(self) -> dict[str, object]: ...
+
+    async def revoke(self, handoff: Handoff) -> None: ...
+
+    async def close(self) -> None: ...
 
 
 def _finite(value: object, limit: float) -> float | None:
@@ -188,24 +220,59 @@ def wheel_run(turns: Sequence[WheelTurn]) -> WheelTurn:
     )
 
 
+def pan_run(pans: Sequence[PanGesture]) -> PanGesture:
+    return PanGesture(
+        pans[0].point,
+        PanPhase.UPDATE,
+        DriverPoint(
+            math.fsum(pan.delta.x for pan in pans),
+            math.fsum(pan.delta.y for pan in pans),
+        ),
+    )
+
+
+def _within_limit(total: DriverPoint) -> bool:
+    return max(abs(total.x), abs(total.y)) <= POINTER_COORDINATE_LIMIT
+
+
 def joins_run(run: Sequence[ForwardedInput], queued: ForwardedInput) -> bool:
     head = run[0]
     if isinstance(head, (PointerMove, PointerPath)):
         return isinstance(queued, (PointerMove, PointerPath))
-    if not isinstance(head, WheelTurn) or not isinstance(queued, WheelTurn):
+    if isinstance(head, WheelTurn) and isinstance(queued, WheelTurn):
+        return queued.point == head.point and _within_limit(
+            wheel_run([*cast("Sequence[WheelTurn]", run), queued]).delta
+        )
+    if isinstance(head, PanGesture) and isinstance(queued, PanGesture):
+        return (
+            head.phase is PanPhase.UPDATE
+            and queued.phase is PanPhase.UPDATE
+            and queued.point == head.point
+            and _within_limit(
+                pan_run([*cast("Sequence[PanGesture]", run), queued]).delta
+            )
+        )
+    return False
+
+
+def replaces_aim(head: ForwardedInput, queued: ForwardedInput) -> bool:
+    if not isinstance(head, PointerAim):
         return False
-    if queued.point != head.point:
-        return False
-    total = wheel_run([*cast("Sequence[WheelTurn]", run), queued]).delta
-    return max(abs(total.x), abs(total.y)) <= POINTER_COORDINATE_LIMIT
+    if isinstance(queued, PointerPress):
+        return queued.pressed
+    if isinstance(queued, PanGesture):
+        return queued.phase is PanPhase.BEGIN
+    return isinstance(queued, (PointerAim, PointerTap))
 
 
 def merged_run(run: Sequence[ForwardedInput]) -> ForwardedInput:
     head = run[0]
     if isinstance(head, (PointerMove, PointerPath)):
         return motion_run(cast("Sequence[PointerMove | PointerPath]", run))
-    if isinstance(head, WheelTurn):
+    if len(run) > 1 and isinstance(head, WheelTurn):
         return wheel_run(cast("Sequence[WheelTurn]", run))
+    if len(run) > 1 and isinstance(head, PanGesture):
+        return pan_run(cast("Sequence[PanGesture]", run))
     assert len(run) == 1, run
     return head
 
@@ -248,6 +315,35 @@ def _entered_text(text: object) -> str | None:
     return text
 
 
+def _count(value: object, limit: int) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= limit:
+        return None
+    return value
+
+
+def _button(message: dict[str, object]) -> PointerButton | None:
+    try:
+        return PointerButton(message.get("button", PointerButton.LEFT.value))
+    except ValueError:
+        return None
+
+
+def _delta(message: dict[str, object]) -> DriverPoint | None:
+    dx = _finite(message.get("dx"), POINTER_COORDINATE_LIMIT)
+    dy = _finite(message.get("dy"), POINTER_COORDINATE_LIMIT)
+    if dx is None or dy is None:
+        return None
+    return DriverPoint(dx, dy)
+
+
+def _key_stroke(message: dict[str, object]) -> KeyStroke | None:
+    key = forwardable_key(message.get("key"))
+    count = _count(message.get("count", 1), MAX_KEY_STROKES)
+    if key is None or count is None:
+        return None
+    return KeyStroke(key, count)
+
+
 def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None:
     try:
         message = json.loads(payload)
@@ -268,31 +364,124 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
     if kind in {"keydown", "keyup"}:
         key = forwardable_key(message.get("key"))
         return None if key is None else KeyPress(key, kind == "keydown")
+    if kind == "key":
+        return _key_stroke(message)
     point = _point(message)
     if point is None:
         return None
     if kind == "move":
         return PointerMove(point)
+    if kind == "aim":
+        return PointerAim(point)
     if kind == "wheel":
-        dx = _finite(message.get("dx"), POINTER_COORDINATE_LIMIT)
-        dy = _finite(message.get("dy"), POINTER_COORDINATE_LIMIT)
-        if dx is None or dy is None:
-            return None
-        return WheelTurn(point, DriverPoint(dx, dy))
-    if kind in {"down", "up"}:
+        delta = _delta(message)
+        return None if delta is None else WheelTurn(point, delta)
+    if kind == "pan":
+        delta = _delta(message)
         try:
-            button = PointerButton(message.get("button", PointerButton.LEFT.value))
+            phase = PanPhase(message.get("phase"))
         except ValueError:
             return None
-        clicks = message.get("clicks", 1)
-        if (
-            isinstance(clicks, bool)
-            or not isinstance(clicks, int)
-            or not 1 <= clicks <= MAX_CLICKS
-        ):
+        return None if delta is None else PanGesture(point, phase, delta)
+    if kind in {"down", "up", "tap"}:
+        button = _button(message)
+        clicks = _count(message.get("clicks", 1), MAX_CLICKS)
+        if button is None or clicks is None:
             return None
+        if kind == "tap":
+            return PointerTap(point, button, clicks)
         return PointerPress(point, button, kind == "down", clicks)
     return None
+
+
+def _rect(box: DriverBox | None) -> dict[str, float] | None:
+    if box is None:
+        return None
+    return {"x": box.x, "y": box.y, "width": box.width, "height": box.height}
+
+
+def field_message(field: FocusedField) -> dict[str, object]:
+    return {
+        "type": "field",
+        "editable": field.editable,
+        "password": field.password,
+        "rect": _rect(field.box),
+        "caret": _rect(field.caret),
+    }
+
+
+def moves_focus(event: ForwardedInput) -> bool:
+    if isinstance(event, PointerPress):
+        return not event.pressed
+    if isinstance(event, PanGesture):
+        return event.phase is PanPhase.END
+    return isinstance(event, (PointerTap, TextEntry, KeyStroke, KeyPress))
+
+
+FieldReport = Callable[[dict[str, object]], Awaitable[None]]
+
+
+ViewerEvent = ForwardedInput | HandoffOutcome | None
+
+
+async def _report_field(
+    driver: SemanticDriver, handoff: Handoff, report: FieldReport, last: list[object]
+) -> None:
+    with contextlib.suppress(Exception):
+        message = field_message(await driver.focused_field(handoff.tab_id))
+        if last != [message]:
+            last[:] = [message]
+            await report(message)
+
+
+async def forward_viewer_input(
+    driver: SemanticDriver,
+    handoff: Handoff,
+    pending: asyncio.Queue[ViewerEvent],
+    report: FieldReport | None = None,
+) -> None:
+    held: list[ViewerEvent] = []
+    reported: list[object] = []
+    unreported = False
+    while True:
+        if unreported and report is not None and not held and pending.empty():
+            unreported = False
+            await _report_field(driver, handoff, report, reported)
+        event = held.pop() if held else await pending.get()
+        if event is None:
+            return
+        if isinstance(event, HandoffOutcome):
+            handoff.finish(event)
+            return
+        run: list[ForwardedInput] = [event]
+        while not pending.empty():
+            queued = pending.get_nowait()
+            if (
+                queued is not None
+                and not isinstance(queued, HandoffOutcome)
+                and replaces_aim(run[0], queued)
+            ):
+                run = [queued]
+                continue
+            if (
+                queued is None
+                or isinstance(queued, HandoffOutcome)
+                or not joins_run(run, queued)
+            ):
+                held.append(queued)
+                break
+            run.append(queued)
+        event = merged_run(run)
+        with contextlib.suppress(Exception):
+            await driver.forward_input(handoff.tab_id, event)
+        unreported = unreported or moves_focus(event)
+
+
+def _is_ping(payload: str) -> bool:
+    try:
+        return json.loads(payload) == {"type": "ping"}
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -416,13 +605,32 @@ class _ViewerSocket:
                 return None
 
 
+@dataclass(eq=False)
+class _Viewer:
+    task: asyncio.Task[None]
+    replaced: asyncio.Event
+    identity: str | None
+    resumed: bool = False
+
+
+class ViewEntry(NamedTuple):
+    link: str | None
+    unavailable: str | None
+    warning: str | None = None
+
+
 class HandoffServer:
-    def __init__(self, driver: SemanticDriver) -> None:
+    def __init__(
+        self, driver: SemanticDriver, grace_seconds: float = VIEWER_GRACE_SECONDS
+    ) -> None:
         self._driver = driver
+        self._grace_seconds = grace_seconds
         self._server: asyncio.Server | None = None
         self._port = 0
         self._handoffs: list[Handoff] = []
-        self._viewers: dict[Handoff, asyncio.Task[None]] = {}
+        self._fits: dict[Handoff, WindowFit] = {}
+        self._viewers: dict[Handoff, _Viewer] = {}
+        self._superseded: dict[Handoff, deque[str]] = {}
         self._connections: set[asyncio.Task[None]] = set()
 
     @property
@@ -432,6 +640,12 @@ class HandoffServer:
     def viewing(self, handoff: Handoff) -> bool:
         return handoff in self._viewers
 
+    def start(self) -> None:
+        pass
+
+    def status(self) -> dict[str, object]:
+        return {"mode": "local"}
+
     async def admit(self, handoff: Handoff) -> str:
         if self._server is None:
             self._server = await asyncio.start_server(
@@ -439,17 +653,30 @@ class HandoffServer:
             )
             self._port = self._server.sockets[0].getsockname()[1]
         self._handoffs.append(handoff)
-        return f"http://{self._authority}/h/{handoff.token}/"
+        self._fits[handoff] = WindowFit(
+            self._driver, handoff.tab_id, self._grace_seconds
+        )
+        return self._link(handoff)
+
+    def entry(self, handoff: Handoff) -> ViewEntry:
+        if handoff not in self._handoffs:
+            return ViewEntry(None, None)
+        return ViewEntry(self._link(handoff), None)
 
     async def revoke(self, handoff: Handoff) -> None:
         if handoff in self._handoffs:
             self._handoffs.remove(handoff)
+        self._superseded.pop(handoff, None)
         viewer = self._viewers.get(handoff)
         if viewer is not None:
-            done, _ = await asyncio.wait({viewer}, timeout=_VIEWER_CLOSE_SECONDS)
+            task = viewer.task
+            done, _ = await asyncio.wait({task}, timeout=_VIEWER_CLOSE_SECONDS)
             if not done:
-                viewer.cancel()
-                await asyncio.gather(viewer, return_exceptions=True)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        fit = self._fits.pop(handoff, None)
+        if fit is not None:
+            await fit.restore()
         if not self._handoffs:
             await self.close()
 
@@ -457,6 +684,7 @@ class HandoffServer:
         for handoff in tuple(self._handoffs):
             handoff.finish(HandoffOutcome.CLOSED)
         self._handoffs.clear()
+        self._superseded.clear()
         server, self._server = self._server, None
         if server is not None:
             server.close()
@@ -464,6 +692,10 @@ class HandoffServer:
         for connection in connections:
             connection.cancel()
         await asyncio.gather(*connections, return_exceptions=True)
+        fits = tuple(self._fits.values())
+        self._fits.clear()
+        for fit in fits:
+            await fit.restore()
         if server is not None:
             await server.wait_closed()
 
@@ -471,11 +703,18 @@ class HandoffServer:
     def _authority(self) -> str:
         return f"{LOOPBACK_HOST}:{self._port}"
 
-    def _handoff_for(self, token: str) -> Handoff | None:
+    @property
+    def _origin(self) -> str:
+        return f"http://{self._authority}"
+
+    def _link(self, handoff: Handoff) -> str:
+        return f"{self._origin}/h/{handoff.name}/"
+
+    def _handoff_named(self, name: str) -> Handoff | None:
         found: Handoff | None = None
-        presented = token.encode("ascii")
+        presented = name.encode("ascii")
         for handoff in self._handoffs:
-            if hmac.compare_digest(handoff.token.encode("ascii"), presented):
+            if hmac.compare_digest(handoff.name.encode("ascii"), presented):
                 found = handoff
         return found
 
@@ -515,7 +754,7 @@ class HandoffServer:
             await self._reply(writer, 405)
             return
         match = HANDOFF_PATH.fullmatch(request.target)
-        handoff = None if match is None else self._handoff_for(match["token"])
+        handoff = None if match is None else self._handoff_named(match["name"])
         if match is None or handoff is None:
             await self._reply(writer, 404)
             return
@@ -525,18 +764,24 @@ class HandoffServer:
             body = resources.files(__package__).joinpath(name).read_bytes()
             await self._reply(writer, 200, body, content_type)
             return
-        await self._upgrade(handoff, request, reader, writer)
+        await self._upgrade(handoff, request, match["query"], reader, writer)
 
     async def _upgrade(
         self,
         handoff: Handoff,
         request: _Request,
+        query: str | None,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
-        if request.headers.get("origin") != f"http://{self._authority}":
+        if request.headers.get("origin") != self._origin:
             await self._reply(writer, 403)
             return
+        presented = None if query is None else VIEWER_QUERY.fullmatch(query)
+        if query is not None and presented is None:
+            await self._reply(writer, 400)
+            return
+        identity = None if presented is None else presented["viewer"]
         accept = _accept_key(request.headers.get("sec-websocket-key", ""))
         if (
             accept is None
@@ -546,28 +791,59 @@ class HandoffServer:
         ):
             await self._reply(writer, 400)
             return
-        if handoff in self._viewers or handoff.ending.done():
+        if handoff.ending.done():
             await self._reply(writer, 409)
             return
-        viewer = asyncio.current_task()
-        assert viewer is not None
+        superseded = self._superseded.setdefault(handoff, deque(maxlen=MAX_SUPERSEDED))
+        if identity is not None and identity in superseded:
+            await self._switch(writer, accept)
+            refused = _ViewerSocket(reader, writer)
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await refused.send_text({"type": "replaced"})
+            await refused.close(_CLOSE_REPLACED)
+            return
+        task = asyncio.current_task()
+        assert task is not None
+        viewer = _Viewer(task, asyncio.Event(), identity)
+        earlier = self._viewers.get(handoff)
         self._viewers[handoff] = viewer
         try:
-            writer.write(
-                (
-                    "HTTP/1.1 101 Switching Protocols\r\n"
-                    "Upgrade: websocket\r\n"
-                    "Connection: Upgrade\r\n"
-                    f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
-                ).encode("ascii")
-            )
-            await writer.drain()
-            await self._view(handoff, _ViewerSocket(reader, writer))
+            if earlier is not None:
+                earlier.resumed = identity is not None and earlier.identity == identity
+                if not earlier.resumed and earlier.identity is not None:
+                    superseded.append(earlier.identity)
+                await self._replace(earlier)
+            await self._switch(writer, accept)
+            await self._view(handoff, _ViewerSocket(reader, writer), viewer)
         finally:
-            if self._viewers.get(handoff) is viewer:
+            current = self._viewers.get(handoff)
+            if current is not None and current.task is task:
                 del self._viewers[handoff]
 
-    async def _view(self, handoff: Handoff, socket: _ViewerSocket) -> None:
+    @staticmethod
+    async def _switch(writer: asyncio.StreamWriter, accept: str) -> None:
+        writer.write(
+            (
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            ).encode("ascii")
+        )
+        await writer.drain()
+
+    @staticmethod
+    async def _replace(earlier: _Viewer) -> None:
+        earlier.replaced.set()
+        done, _ = await asyncio.wait({earlier.task}, timeout=_VIEWER_CLOSE_SECONDS)
+        if not done:
+            earlier.task.cancel()
+            await asyncio.gather(earlier.task, return_exceptions=True)
+
+    async def _view(
+        self, handoff: Handoff, socket: _ViewerSocket, viewer: _Viewer
+    ) -> None:
+        replaced = viewer.replaced
         latest: list[DriverFrame] = []
         frame_ready = asyncio.Event()
 
@@ -582,43 +858,26 @@ class HandoffServer:
                 if latest:
                     await socket.send_frame(latest.pop())
 
-        pending: asyncio.Queue[ForwardedInput | HandoffOutcome | None] = asyncio.Queue(
-            _PENDING_INPUTS
-        )
+        pending: asyncio.Queue[ViewerEvent] = asyncio.Queue(PENDING_INPUTS)
+        fit = self._fits.get(handoff)
 
         async def read_input() -> None:
             with contextlib.suppress(OSError, EOFError):
                 while (payload := await socket.receive()) is not None:
+                    if _is_ping(payload):
+                        await socket.send_text({"type": "pong"})
+                        continue
+                    area = parse_viewer_report(payload)
+                    if area is not None:
+                        if fit is not None:
+                            fit.report(area)
+                        continue
                     parsed = parse_viewer_message(payload)
                     if parsed is not None:
                         await pending.put(parsed)
                     if isinstance(parsed, HandoffOutcome):
                         return
             await pending.put(None)
-
-        async def forward_input() -> None:
-            held: list[ForwardedInput | HandoffOutcome | None] = []
-            while True:
-                event = held.pop() if held else await pending.get()
-                if event is None:
-                    return
-                if isinstance(event, HandoffOutcome):
-                    handoff.finish(event)
-                    return
-                run: list[ForwardedInput] = [event]
-                while not pending.empty():
-                    queued = pending.get_nowait()
-                    if (
-                        queued is None
-                        or isinstance(queued, HandoffOutcome)
-                        or not joins_run(run, queued)
-                    ):
-                        held.append(queued)
-                        break
-                    run.append(queued)
-                event = merged_run(run)
-                with contextlib.suppress(Exception):
-                    await self._driver.forward_input(handoff.tab_id, event)
 
         await socket.send_text(
             {
@@ -629,24 +888,41 @@ class HandoffServer:
                 "path_points": MAX_PATH_POINTS,
             }
         )
-        async with self._driver.stream_tab(handoff.tab_id, on_frame):
-            sender = asyncio.ensure_future(send_frames())
-            reader = asyncio.ensure_future(read_input())
-            forwarder = asyncio.ensure_future(forward_input())
-            try:
-                await asyncio.wait(
-                    {sender, forwarder, handoff.ending},
-                    return_when=asyncio.FIRST_COMPLETED,
+        if fit is not None:
+            fit.viewer_present()
+        try:
+            async with self._driver.stream_tab(handoff.tab_id, on_frame):
+                sender = asyncio.ensure_future(send_frames())
+                reader = asyncio.ensure_future(read_input())
+                forwarder = asyncio.ensure_future(
+                    forward_viewer_input(
+                        self._driver, handoff, pending, socket.send_text
+                    )
                 )
-            finally:
-                for task in (sender, reader, forwarder):
-                    task.cancel()
-                await asyncio.gather(sender, reader, forwarder, return_exceptions=True)
+                superseded = asyncio.ensure_future(replaced.wait())
+                tasks = (sender, reader, forwarder, superseded)
+                try:
+                    await asyncio.wait(
+                        {sender, forwarder, superseded, handoff.ending},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            if fit is not None:
+                fit.viewer_gone()
         if handoff.ending.done():
             with contextlib.suppress(ConnectionError, RuntimeError):
                 await socket.send_text(
                     {"type": "ended", "outcome": handoff.ending.result().value}
                 )
+        elif replaced.is_set() and not viewer.resumed:
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await socket.send_text({"type": "replaced"})
+            await socket.close(_CLOSE_REPLACED)
+            return
         await socket.close()
 
     async def _reply(
@@ -659,7 +935,7 @@ class HandoffServer:
         payload = _REASONS[status].encode("ascii") if body is None else body
         csp = (
             "default-src 'none'; script-src 'self'; style-src 'self'; "
-            f"connect-src ws://{self._authority}; base-uri 'none'; "
+            f"connect-src 'self' ws://{self._authority}; base-uri 'none'; "
             "form-action 'none'; frame-ancestors 'none'"
         )
         headers = (

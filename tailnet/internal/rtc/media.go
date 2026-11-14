@@ -199,6 +199,7 @@ func (e *Engine) api(options SessionOptions, stamps *timestamps, estimators chan
 			gcc.SendSideBWEMinBitrate(caps.Min),
 			gcc.SendSideBWEMaxBitrate(caps.Max),
 			gcc.WithLoggerFactory(e.quiet),
+			gcc.SendSideBWEPacer(newPacer(caps.Initial)),
 		)
 	})
 	if err != nil {

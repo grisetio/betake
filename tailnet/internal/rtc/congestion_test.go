@@ -117,3 +117,86 @@ func TestCapsClamp(t *testing.T) {
 		t.Fatal("Valid")
 	}
 }
+
+type phase struct {
+	until time.Duration
+	every int
+	size  func(frame int) int
+}
+
+func play(t *testing.T, m *mediaSession, phases []phase) {
+	t.Helper()
+	units := mediatest.Units(1)
+	ticker := time.NewTicker(time.Second / 60)
+	defer ticker.Stop()
+	start := time.Now()
+	current := 0
+	for i := 0; ; i++ {
+		now := <-ticker.C
+		for current < len(phases) && now.Sub(start) >= phases[current].until {
+			current++
+		}
+		if current == len(phases) {
+			return
+		}
+		if i%phases[current].every != 0 {
+			continue
+		}
+		unit := units[1+i%(mediatest.FixtureKeyGap-1)].Payload
+		if i == 0 {
+			unit = units[0].Payload
+		}
+		if _, err := m.session.Video.WriteUnit(now.Sub(start).Microseconds(), mediatest.FixtureProfile, i == 0, padded(unit, phases[current].size(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func lowestAfter(m *mediaSession, from time.Duration, initial int) func() int {
+	var lowest atomic.Int64
+	lowest.Store(int64(initial))
+	start := time.Now()
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-done:
+				return
+			case bitrate := <-m.bitrates:
+				if time.Since(start) >= from && int64(bitrate) < lowest.Load() {
+					lowest.Store(int64(bitrate))
+				}
+			}
+		}
+	}()
+	return func() int {
+		close(done)
+		<-stopped
+		return int(lowest.Load())
+	}
+}
+
+func TestTargetHoldsWhenAnIdleStreamStartsMovingOnAFastLink(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs an emulated link for several seconds")
+	}
+	caps := rtc.Caps{Min: 150_000, Initial: 8_000_000, Max: 8_000_000}
+	link := rtctest.NewLink(50_000_000, 2*time.Millisecond, 100*time.Millisecond)
+	m := connect(t, rtctest.Shaped(listen(t), link), rtctest.Options{}, caps)
+	idle := phase{until: 3 * time.Second, every: 1, size: func(int) int { return 450 }}
+	moving := phase{until: 13 * time.Second, every: 2, size: func(frame int) int {
+		if frame%60 == 0 {
+			return 120_000
+		}
+		return 12_000 + frame*7919%28_000
+	}}
+	lowest := lowestAfter(m, idle.until, caps.Max)
+	play(t, m, []phase{idle, moving})
+	low := lowest()
+	t.Logf("while moving on a 50 Mbit/s link the target fell to %d bit/s; %d datagrams dropped at the queue", low, link.Dropped())
+	if 2*low < caps.Max {
+		t.Fatalf("the target fell to %d bit/s on a link with room for %d", low, 50_000_000)
+	}
+}

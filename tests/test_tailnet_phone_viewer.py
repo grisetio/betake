@@ -232,6 +232,26 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
             ],
         )
 
+    def test_a_clipboard_prompt_that_took_the_keyboard_leaves_it_to_reopen(
+        self,
+    ) -> None:
+        self.report(
+            editable=True,
+            password=False,
+            rect={"x": 400, "y": 300, "width": 300, "height": 40},
+            caret={"x": 410, "y": 310, "width": 0, "height": 20},
+        )
+        self.until(FIELD_WANTED)
+        self.page.click("#keyboard")
+        self.hold_clipboard("pasted")
+        self.prompt_for_clipboard()
+        self.long_press(self.surface_middle())
+        self.assertEqual(
+            ["pasted"], [entry["text"] for entry in self.wait_for("paste")]
+        )
+        self.assert_the_keyboard_is_shown_closed_until_reopened(self)
+        self.assertEqual("Backspace", self.wait_for("key")[0]["key"])
+
     def test_a_still_long_press_on_a_text_field_pastes_the_clipboard_once(
         self,
     ) -> None:

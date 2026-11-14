@@ -138,6 +138,24 @@ READ_COUNT_SCRIPT = """
   };
 }
 """
+PROMPT_SCRIPT = """
+(answerMs) => {
+  const clipboard = navigator.clipboard;
+  window.__read = window.__read || clipboard.readText.bind(clipboard);
+  clipboard.readText = () => {
+    const keys = document.getElementById("keys");
+    keys.blur();
+    window.dispatchEvent(new Event("blur"));
+    return new Promise((resolve) => setTimeout(resolve, answerMs)).then(() => {
+      window.dispatchEvent(new Event("focus"));
+      keys.focus();
+      return window.__read();
+    });
+  };
+}
+"""
+PROMPT_ANSWER_MS = 200
+KEYBOARD_PRESSED = "document.getElementById('keyboard').getAttribute('aria-pressed')"
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
@@ -305,6 +323,28 @@ class PhoneBrowser:
         answer_ms: int = 0,
     ) -> None:
         self.page.evaluate(READ_COUNT_SCRIPT, [failure, failures, answer_ms])
+
+    def surface_middle(self) -> tuple[float, float]:
+        surface = self.surface()
+        return (
+            surface["x"] + surface["width"] / 2,
+            surface["y"] + surface["height"] / 2,
+        )
+
+    def prompt_for_clipboard(self) -> None:
+        self.page.evaluate(PROMPT_SCRIPT, PROMPT_ANSWER_MS)
+
+    def assert_the_keyboard_is_shown_closed_until_reopened(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.page.wait_for_timeout(PROMPT_ANSWER_MS)
+        case.assertFalse(self.keyboard_focused())
+        case.assertEqual("false", self.page.evaluate(KEYBOARD_PRESSED))
+        case.assertTrue(self.page.evaluate(FIELD_WANTED))
+        self.page.click("#keyboard")
+        case.assertTrue(self.keyboard_focused())
+        case.assertEqual("true", self.page.evaluate(KEYBOARD_PRESSED))
+        self.input_event("deleteContentBackward")
 
     def clipboard_reads(self) -> int:
         return int(self.page.evaluate("window.__reads"))

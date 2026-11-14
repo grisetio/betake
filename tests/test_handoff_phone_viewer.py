@@ -445,6 +445,21 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertFalse(any(isinstance(event, PastedText) for event in sent))
         self.assertEqual(0, self.clipboard_reads())
 
+    def test_a_clipboard_prompt_that_took_the_keyboard_leaves_it_to_reopen(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        self.page.click("#keyboard")
+        self.hold_clipboard("pasted")
+        self.prompt_for_clipboard()
+        self.long_press(self.surface_middle())
+        self.wait_for(PastedText)
+        self.assert_the_keyboard_is_shown_closed_until_reopened(self)
+        self.wait_for(KeyStroke)
+        self.assertEqual(
+            [PastedText("pasted"), KeyStroke("Backspace")], self.sent_since(start)
+        )
+
     def test_a_clipboard_that_cannot_be_read_pastes_nothing(self) -> None:
         start = self.focus_text_field()
         cases: list[tuple[str, str, str | None]] = [

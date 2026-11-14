@@ -53,6 +53,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let field = null;
   let composed = null;
   let reportedArea = null;
+  let focusAsked = false;
   let areaTimer = 0;
 
   function box() {
@@ -216,7 +217,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       readClipboard();
       return;
     }
-    keys.focus({ preventScroll: true });
+    focusKeys();
     press("down", event);
   });
   window.addEventListener("mouseup", (event) => {
@@ -664,6 +665,12 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     heldKeys.clear();
   });
 
+  function focusKeys() {
+    focusAsked = true;
+    keys.focus({ preventScroll: true });
+    focusAsked = false;
+  }
+
   function keyboardOpen() {
     return document.activeElement === keys;
   }
@@ -762,12 +769,18 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (keyboardOpen()) {
       keys.blur();
     } else {
-      keys.focus({ preventScroll: true });
+      focusKeys();
       zoomToField(false);
     }
     showKeyboardState();
   });
-  keys.addEventListener("focus", showKeyboardState);
+  keys.addEventListener("focus", () => {
+    if (!focusAsked && touchFirst.matches) {
+      keys.blur();
+      return;
+    }
+    showKeyboardState();
+  });
   keys.addEventListener("blur", () => {
     if (touchFirst.matches) {
       fit();

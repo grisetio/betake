@@ -18,6 +18,8 @@ body{margin:0;height:5000px}
 .box{position:absolute;left:20px;width:160px;height:80px;margin:0;border:0}
 #plainA{top:20px}#plainB{top:120px}#wheely{top:220px}#framed{top:320px}
 #host{top:420px}
+#rootA,#rootB,#rootC{left:220px;width:160px}
+#rootA{top:320px}#rootB{top:420px}#rootC{top:520px}
 #nested{position:absolute;left:220px;top:20px;width:200px;height:200px;
 overflow:auto}
 #inner{height:2000px}#innerA,#innerB{height:80px}#innerB{margin-top:20px}
@@ -28,6 +30,8 @@ overflow:auto}
 <div id="wheely" class="box"></div>
 <iframe id="framed" class="box" srcdoc="<body style='height:3000px'>"></iframe>
 <div id="host" class="box"></div>
+<div id="root"><div id="rootA" class="box"></div><div id="rootB" class="box"></div>
+<div id="rootC" class="box"></div></div>
 <div id="nested"><div id="inner"><div id="innerA"></div><div id="innerB"></div>
 <div id="escape"></div></div></div>
 <script>
@@ -41,6 +45,16 @@ addEventListener("wheel", event => post({kind: "wheel",
   {capture: true, passive: true});
 document.getElementById("wheely").addEventListener("wheel", () => {},
   {passive: true});
+const root = document.getElementById("root");
+for (const capture of [true, false]) {
+  for (const type of ["wheel", "touchstart", "touchmove"]) {
+    root.addEventListener(type, () => {}, {capture, passive: true});
+  }
+  for (const type of ["pointerdown", "pointermove", "mousedown", "mousemove"]) {
+    root.addEventListener(type, () => {}, {capture});
+  }
+}
+document.getElementById("rootC").addEventListener("pointerdown", () => {});
 const shadow = document.getElementById("host").attachShadow({mode: "closed"});
 shadow.innerHTML = "<div style='width:160px;height:80px'></div>";
 shadow.firstChild.addEventListener("pointerdown", () => {});
@@ -54,6 +68,9 @@ SHADOWED: Final = DriverPoint(100, 460)
 INNER_A: Final = DriverPoint(320, 60)
 INNER_B: Final = DriverPoint(320, 160)
 ESCAPED: Final = DriverPoint(520, 60)
+ROOT_A: Final = DriverPoint(300, 360)
+ROOT_B: Final = DriverPoint(300, 460)
+ROOT_C: Final = DriverPoint(300, 560)
 BELOW: Final = DriverPoint(100, 540)
 MID_AIM_SECONDS: Final = 0.1
 PAN_DELTA: Final = DriverPoint(0, 30)
@@ -80,6 +97,8 @@ CASES: Final = (
     Case("wheel-listener", PLAIN_A, WHEELY, alike=False),
     Case("frame", PLAIN_A, FRAMED, alike=False, page_sees_wheel=False),
     Case("shadow-listener", PLAIN_A, SHADOWED, alike=False),
+    Case("delegated-root", ROOT_A, ROOT_B, alike=True),
+    Case("delegated-root-child-listener", ROOT_A, ROOT_C, alike=False),
 )
 
 

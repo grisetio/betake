@@ -134,8 +134,12 @@ const panAlike = (document, window, points) => {
     return false;
   }
   const viewport = scroller === document.documentElement;
+  const shared = new Set(routes[0].passed.filter(node => other.passed.includes(node)));
   return routes.every(({ passed }) =>
-    passed.every(node => !pointedAt(node) && (viewport || !outOfFlow(node, window)))
+    passed.every(
+      node =>
+        (shared.has(node) || !pointedAt(node)) && (viewport || !outOfFlow(node, window))
+    )
   );
 };
 

@@ -212,8 +212,7 @@ class TouchHarness(HandoffLiveHarness):
             try:
                 yield TouchHandoff(self, viewer)
             finally:
-                self.take_back(session)
-            viewer.receive_message("ended")
+                self.take_back_from(session, viewer)
 
 
 @engine_neutral

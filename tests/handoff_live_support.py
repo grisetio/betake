@@ -6,6 +6,7 @@ import itertools
 import threading
 import time
 from collections.abc import AsyncIterator, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -280,9 +281,17 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
             session, "tab.take_back", {} if tab_id is None else {"tab_id": tab_id}
         )
 
+    def take_back_watching(
+        self, session: str, viewer: ScriptedViewer, tab_id: str | None = None
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        with ThreadPoolExecutor(1) as pool:
+            ended = pool.submit(viewer.receive_message, "ended")
+            taken_back = self.take_back(session, tab_id)
+            return taken_back, ended.result(EVENT_TIMEOUT)
+
     def take_back_from(self, session: str, viewer: ScriptedViewer) -> None:
-        self.assertEqual("taken_back", self.take_back(session)["outcome"])
-        viewer.receive_message("ended")
+        taken_back, _ = self.take_back_watching(session, viewer)
+        self.assertEqual("taken_back", taken_back["outcome"])
 
     def command(
         self, session: str, operation: str, arguments: dict[str, object]

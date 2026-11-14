@@ -310,11 +310,8 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                 self.session_error(session, "read", "--tab", tab_id)["code"],
             )
 
-            taken_back = self.take_back(session, tab_id)
-            self.assertEqual(
-                {"type": "ended", "outcome": "taken_back"},
-                viewer.receive_message("ended"),
-            )
+            taken_back, ended = self.take_back_watching(session, viewer, tab_id)
+            self.assertEqual({"type": "ended", "outcome": "taken_back"}, ended)
             self.assertEqual(
                 {
                     "tab_id": tab_id,
@@ -342,8 +339,7 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
     def hand_back(self, session: str) -> dict[str, object]:
         viewer = self.viewer(self.begin_handoff(session))
         viewer.receive_message("handoff")
-        taken_back = self.take_back(session)
-        viewer.receive_message("ended")
+        taken_back, _ = self.take_back_watching(session, viewer)
         return taken_back
 
     def read_ref(self, session: str, needle: str) -> str:
@@ -417,11 +413,8 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             viewer.send({"type": "keyup", "key": "Meta"})
             viewer.send({"type": "text", "text": "!"})
             self.assert_event("input:true:wqMwqC!")
-            taken_back = self.take_back(session)
-            self.assertEqual(
-                {"type": "ended", "outcome": "taken_back"},
-                viewer.receive_message("ended"),
-            )
+            taken_back, ended = self.take_back_watching(session, viewer)
+            self.assertEqual({"type": "ended", "outcome": "taken_back"}, ended)
             self.assertEqual(
                 (tab_id, "taken_back"), (taken_back["tab_id"], taken_back["outcome"])
             )
@@ -480,8 +473,7 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
                     if event.startswith("click:")
                 ],
             )
-            self.take_back(session)
-            viewer.receive_message("ended")
+            self.take_back_from(session, viewer)
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=FIREFOX_POINTER_TESTS)

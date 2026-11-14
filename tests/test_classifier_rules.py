@@ -190,6 +190,16 @@ RULE_SAMPLES: dict[str, tuple[PageSignals, PageClass, str]] = {
         PageClass.CHALLENGE,
         "anubis",
     ),
+    "nginx_lua_anti_ddos_title": (
+        signals(title="www.example.fr | Anti-DDoS Flood Protection and Firewall"),
+        PageClass.CHALLENGE,
+        "nginx_lua_anti_ddos",
+    ),
+    "nginx_lua_anti_ddos_text": (
+        signals(body="Veuillez patienter jusqu'à 3 secondes ..."),
+        PageClass.CHALLENGE,
+        "nginx_lua_anti_ddos",
+    ),
     "perimeterx_press_hold": (
         signals(body="Press & Hold to confirm"),
         PageClass.CHALLENGE,
@@ -418,6 +428,8 @@ EXPECTED_KINDS: dict[str, ChallengeKind] = {
     "vercel_checkpoint": ChallengeKind.AUTOMATIC,
     "vercel_checkpoint_text": ChallengeKind.AUTOMATIC,
     "anubis_pow": ChallengeKind.AUTOMATIC,
+    "nginx_lua_anti_ddos_title": ChallengeKind.AUTOMATIC,
+    "nginx_lua_anti_ddos_text": ChallengeKind.AUTOMATIC,
     "brave_search_pow": ChallengeKind.AUTOMATIC,
     "recaptcha_challenge": ChallengeKind.CHECKBOX,
     "recaptcha_challenge_frame": ChallengeKind.CHECKBOX,
@@ -521,6 +533,29 @@ class ChallengeKindTests(unittest.TestCase):
         rule = Rule("sample", "vendor", PageClass.CHALLENGE)
         self.assertIsNone(rule.challenge_kind)
         self.assertIs(ChallengeKind.PUZZLE, challenge_kind(rule, [rule]))
+
+
+class AntiDdosCheckTests(unittest.TestCase):
+    def test_the_content_page_behind_the_check_is_ok(self) -> None:
+        body = (
+            "Aller au contenu principal\n"
+            "Accueil\n"
+            "Trouver un lieu de soins\n"
+            "Prendre rendez-vous\n"
+            "Actualités\n"
+            "Veuillez patienter pendant le chargement de la carte.\n"
+            "Le GHU Paris psychiatrie & neurosciences accueille les "
+            "patients dans plus de 100 lieux de soins à Paris."
+        )
+        result = classify(
+            signals(
+                url="https://www.example.fr/",
+                title="GHU Paris psychiatrie & neurosciences",
+                body=body,
+            )
+        )
+        self.assertEqual(PageClass.OK, result.page_class)
+        self.assertEqual((), result.flags)
 
 
 class ClassifierPrecedenceTests(unittest.TestCase):

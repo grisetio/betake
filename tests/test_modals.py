@@ -250,6 +250,94 @@ class ModalGuardTests(unittest.TestCase):
         self.assertIsNone(check.open.close)
         self.assertEqual([], page.actions)
 
+    def test_close_controls_are_recognized_in_the_languages_betake_meets(
+        self,
+    ) -> None:
+        for name in (
+            "Fermer",
+            "fermer la fenêtre",
+            "Fermer la boîte de dialogue",
+            "Non merci",
+            "Non, merci",
+            "Plus tard",
+            "Pas maintenant",
+            "Schließen",
+            "Fenster schließen",
+            "Nein danke",
+            "Vielleicht später",
+            "Jetzt nicht",
+            "Cerrar",
+            "Cerrar ventana",
+            "No, gracias",
+            "Ahora no",
+            "Más tarde",
+            "Chiudi",
+            "Chiudi la finestra",
+            "No grazie",
+            "Non ora",
+            "Più tardi",
+        ):
+            with self.subTest(name=name):
+                page = ModalPage(
+                    node("heading", "Télécharger l'application"),
+                    node("button", name),
+                )
+                modals, _, _ = guard(page)
+
+                check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                self.assertIsNone(check.open)
+                self.assertEqual(
+                    [("click", page.dialog.children[1].target)], page.actions
+                )
+
+    def test_a_control_that_acts_before_closing_is_not_a_close_control(
+        self,
+    ) -> None:
+        for name in (
+            "Enregistrer et fermer",
+            "Accepter et fermer",
+            "Accepter & Fermer",
+            "Fermer le compte",
+            "Speichern und schließen",
+            "Akzeptieren und schließen",
+            "Guardar y cerrar",
+            "Aceptar y cerrar",
+            "Cerrar sesión",
+            "Salva e chiudi",
+            "Accetta e chiudi",
+        ):
+            with self.subTest(name=name):
+                page = ModalPage(
+                    node("heading", "Télécharger l'application"),
+                    node("button", name),
+                )
+                modals, _, _ = guard(page)
+
+                check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                assert check.open is not None
+                self.assertIsNone(check.open.close)
+                self.assertEqual([], page.actions)
+
+    def test_a_consent_dialog_offers_a_close_named_in_french(self) -> None:
+        page = ModalPage(
+            node("heading", "Vos préférences de consentement"),
+            node("button", "Accepter"),
+            node("button", "fermer et revenir à la vue de gestion de consentement"),
+        )
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertTrue(check.open.consent)
+        self.assertIs(
+            page.dialog.children[2].target,
+            cast("DescribedElement", check.open.close).target,
+        )
+        self.assertEqual([], page.actions)
+
     def test_a_consent_dialog_is_left_to_the_consent_handler(self) -> None:
         page = ModalPage(
             node("heading", "We value your privacy"),

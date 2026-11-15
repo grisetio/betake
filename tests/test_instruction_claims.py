@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import posixpath
+import unittest
+from functools import cache
+
+from tests.instruction_claims import (
+    INSTRUCTIONS_NAME,
+    REPOSITORY_ROOT,
+    Repository,
+    claims,
+    link_problems,
+    linked_paths,
+    load_repository,
+    span_problem,
+    span_problems,
+)
+
+SAMPLE = Repository(
+    tracked=frozenset(
+        {
+            "AGENTS.md",
+            "helper/go.mod",
+            "pkg/tool.py",
+            "pkg/sub/__main__.py",
+            "scripts/check",
+            "tests/test_alpha.py",
+            "tests/support.py",
+        }
+    ),
+    executables=frozenset({"scripts/check"}),
+    ignored=frozenset({".work/"}),
+    devenv_scripts=frozenset({"lint"}),
+    devenv_test=True,
+    console_scripts=frozenset({"tool"}),
+    extras=frozenset({"browser"}),
+    code='SAMPLE_VARIABLE = "x"\nclass AlphaTests: ...\nadd_argument("--report")\nfast',
+)
+
+ACCEPTED_SPANS = (
+    "pkg/tool.py",
+    "pkg/",
+    "tests/test_*.py",
+    ".work/<task>/",
+    "AGENTS.md",
+    "SAMPLE_VARIABLE",
+    "--report",
+    "lint",
+    "tool",
+    "gh",
+    "scripts/check",
+    "scripts/check fast --report",
+    "devenv test",
+    "devenv shell -- lint",
+    "devenv shell -- uv lock",
+    "devenv shell -- uv run <command>",
+    "devenv shell -- uv run --extra browser python -m pkg.tool fast",
+    "devenv shell -- uv run python -m pkg.sub",
+    "devenv shell -- uv run python -m unittest tests.test_alpha",
+    "devenv shell -- uv run python -m unittest tests.test_alpha.AlphaTests",
+    "devenv shell -- uv run python -m unittest discover -s tests",
+    "devenv shell -- uv run python -m unittest discover -s tests -p 'test_al*.py'",
+    "devenv shell -- go -C helper test -race ./...",
+    "devenv shell -- gofmt -l helper",
+    "devenv shell -- ruff format --check pkg tests",
+    "SAMPLE_VARIABLE=1 scripts/check",
+)
+
+REFUSED_SPANS = (
+    "pkg/missing.py",
+    "missing/",
+    "tests/test_beta_*.py",
+    "MISSING_VARIABLE",
+    "--missing",
+    "missing",
+    "scripts/check missing",
+    "scripts/check --missing",
+    "devenv shell -- format",
+    "devenv up",
+    "devenv shell -- uv sync",
+    "devenv shell -- uv run --extra missing python -m pkg.tool",
+    "devenv shell -- uv run python pkg/tool.py",
+    "devenv shell -- uv run python -m pkg.missing",
+    "devenv shell -- uv run python -m unittest tests.test_beta",
+    "devenv shell -- uv run python -m unittest tests.test_alpha.BetaTests",
+    "devenv shell -- uv run python -m unittest discover -s missing",
+    "devenv shell -- uv run python -m unittest discover -s tests -p 'test_beta*.py'",
+    "devenv shell -- go test ./...",
+    "devenv shell -- go -C pkg test ./...",
+    "devenv shell -- gofmt -l missing",
+    "devenv shell -- ruff check missing",
+    "MISSING_VARIABLE=1 scripts/check",
+    "make check",
+)
+
+
+class ClaimCheckTests(unittest.TestCase):
+    def test_spans_that_name_something_real_are_accepted(self) -> None:
+        for span in ACCEPTED_SPANS:
+            with self.subTest(span=span):
+                self.assertIsNone(span_problem(span, SAMPLE))
+
+    def test_spans_that_name_nothing_are_refused(self) -> None:
+        for span in REFUSED_SPANS:
+            with self.subTest(span=span):
+                self.assertIsNotNone(span_problem(span, SAMPLE))
+
+    def test_fenced_lines_are_read_as_commands(self) -> None:
+        text = "Run:\n\n```sh\ndevenv shell -- lint\ndevenv shell -- format\n```\n"
+        self.assertEqual(
+            ["`devenv shell -- format`: format is no command this repository defines"],
+            span_problems(text, SAMPLE),
+        )
+
+    def test_links_resolve_from_their_own_document(self) -> None:
+        text = (
+            "[up](../AGENTS.md) [file](tool.py) [part](tool.py#top) [web](https://x.test/a) "
+            "[here](#top) [gone](gone.md) [out](../../outside.md) `[span](ignored.md)`"
+        )
+        self.assertEqual(
+            [
+                "(gone.md): pkg/gone.md is not tracked",
+                "(../../outside.md): the link leaves the repository",
+            ],
+            link_problems("pkg/AGENTS.md", text, SAMPLE),
+        )
+
+    def test_claims_separate_spans_from_links(self) -> None:
+        found = claims("Use `lint`, then read [the map](AGENTS.md).")
+        self.assertEqual((("lint",), ("AGENTS.md",)), (found.spans, found.links))
+
+
+@cache
+def repository() -> Repository:
+    return load_repository()
+
+
+def read(name: str) -> str:
+    return (REPOSITORY_ROOT / name).read_text(encoding="utf-8")
+
+
+def instruction_files() -> list[str]:
+    return sorted(
+        name
+        for name in repository().tracked
+        if posixpath.basename(name) == INSTRUCTIONS_NAME
+    )
+
+
+class TrackedInstructionTests(unittest.TestCase):
+    def test_every_code_span_in_agent_instructions_names_something_real(self) -> None:
+        for name in instruction_files():
+            with self.subTest(document=name):
+                self.assertEqual([], span_problems(read(name), repository()))
+
+    def test_every_relative_link_in_tracked_markdown_resolves(self) -> None:
+        for name in sorted(repository().tracked):
+            if not name.endswith(".md"):
+                continue
+            with self.subTest(document=name):
+                self.assertEqual([], link_problems(name, read(name), repository()))
+
+    def test_root_instructions_link_every_local_instructions_file(self) -> None:
+        local = set(instruction_files()) - {INSTRUCTIONS_NAME}
+        self.assertTrue(local)
+        linked = linked_paths(INSTRUCTIONS_NAME, read(INSTRUCTIONS_NAME))
+        self.assertEqual(set(), local - linked)
+
+    def test_root_instructions_map_every_top_level_directory(self) -> None:
+        root = claims(read(INSTRUCTIONS_NAME))
+        mapped = {span.split("/", 1)[0] for span in root.spans if span.endswith("/")}
+        self.assertEqual(set(), repository().top_level_directories() - mapped)
+
+
+if __name__ == "__main__":
+    unittest.main()

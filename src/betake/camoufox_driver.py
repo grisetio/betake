@@ -928,6 +928,7 @@ _RENDERED_PARTS_SCRIPT = (
   let text = '';
   let marks = [];
   let previousBlock = false;
+  let joining = false;
 
   const isBlock = (element) => {
     const display = getComputedStyle(element).display;
@@ -942,6 +943,106 @@ _RENDERED_PARTS_SCRIPT = (
     return style.display !== 'none' && style.visibility !== 'hidden';
   };
   const isCell = (element) => getComputedStyle(element).display === 'table-cell';
+  const columnValueChars = 32;
+  const columnSourceChars = 8192;
+  const flowsInRow = (element) => {
+    const style = getComputedStyle(element);
+    if (style.display.endsWith('flex')) return style.flexDirection.startsWith('row');
+    if (style.display.endsWith('grid')) return true;
+    if (style.display !== 'block') return false;
+    return Array.from(element.children).every((child) => {
+      const display = getComputedStyle(child).display;
+      return display === 'none' || display.startsWith('inline-');
+    });
+  };
+  const shortValues = (element) => (element.textContent || '').length <= columnSourceChars
+    && (element.innerText || '').split('\n')
+      .every((line) => line.trim().length <= columnValueChars);
+  const stacked = (element) => {
+    const range = document.createRange();
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let first = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || !rect.height) continue;
+        if (first === null) first = rect;
+        else if (rect.top >= first.top + first.height / 2) return true;
+      }
+    }
+    return false;
+  };
+  const visualLines = (element) => {
+    const lines = [];
+    let previous = null;
+    for (const child of element.children) {
+      if (!('innerText' in child) || !(child.textContent || '').trim()) continue;
+      const rect = child.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
+      const beside = previous !== null
+        && rect.top < previous.bottom - 1 && rect.bottom > previous.top + 1
+        && (rect.left >= previous.right - 1 || rect.right <= previous.left + 1);
+      if (beside) lines[lines.length - 1].children.push(child);
+      else lines.push({ children: [child], columns: false });
+      previous = rect;
+    }
+    for (const line of lines) {
+      line.columns = line.children.length > 1
+        && line.children.every(shortValues)
+        && line.children.filter(stacked).length > 1;
+    }
+    return lines.some((line) => line.columns) ? lines : null;
+  };
+  const rows = new Map();
+  const columnChildren = new Set();
+  const insideColumn = (element) => {
+    for (let node = element.parentElement; node && node !== root; node = node.parentElement) {
+      if (columnChildren.has(node)) return true;
+    }
+    return false;
+  };
+  const rowWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  for (let element = root; element; element = rowWalker.nextNode()) {
+    if (element.childElementCount < 2 || !visible(element) || !flowsInRow(element)) continue;
+    if (insideColumn(element)) continue;
+    const lines = visualLines(element);
+    if (lines === null) continue;
+    rows.set(element, lines);
+    for (const line of lines) {
+      if (line.columns) for (const child of line.children) columnChildren.add(child);
+    }
+  }
+  const joinColumns = (values) => values
+    .map((value) => value.split('\n').map((line) => line.trim()).filter(Boolean).join(' '))
+    .join(' | ');
+  const shownText = (element) => {
+    const value = element.innerText || '';
+    if (joining || !rows.size) return value;
+    let result = '';
+    let cursor = 0;
+    for (const [row, lines] of rows) {
+      if (!element.contains(row)) continue;
+      for (const line of lines) {
+        if (!line.columns) continue;
+        const values = line.children.map((child) => child.innerText || '');
+        let start = -1;
+        let end = cursor;
+        for (const piece of values) {
+          const at = value.indexOf(piece.trim(), end);
+          if (at < 0) {
+            start = -1;
+            break;
+          }
+          if (start < 0) start = at;
+          end = at + piece.trim().length;
+        }
+        if (start < 0) continue;
+        result += value.slice(cursor, start) + joinColumns(values);
+        cursor = end;
+      }
+    }
+    return result + value.slice(cursor);
+  };
   const cellFollows = (element) => {
     for (let next = element.nextElementSibling; next; next = next.nextElementSibling) {
       if (isCell(next)) return true;
@@ -950,6 +1051,10 @@ _RENDERED_PARTS_SCRIPT = (
   };
   const markEndsText = () => marks.length > 0 && marks[marks.length - 1].at === text.length;
   const breakLine = () => {
+    if (joining) {
+      if (text && !/[ \n]$/.test(text)) text += ' ';
+      return;
+    }
     if ((!text || text.endsWith('\n')) && !markEndsText()) return;
     if (marked.length) {
       text = text.replace(/ +$/, '');
@@ -959,7 +1064,9 @@ _RENDERED_PARTS_SCRIPT = (
   };
   const append = (value, block) => {
     if (!value) return;
+    if (joining) value = value.replace(/\s*\n\s*/g, ' ');
     if (previousBlock || block) breakLine();
+    if (joining && /[ \n]$/.test(text)) value = value.replace(/^ +/, '');
     text += value;
     previousBlock = block;
   };
@@ -1072,7 +1179,7 @@ _RENDERED_PARTS_SCRIPT = (
         if (block) breakLine();
         for (const child of element.childNodes) visit(child);
       } else {
-        append(element.innerText, !cell && (block || holdsBlock(element)));
+        append(shownText(element), !cell && (block || holdsBlock(element)));
       }
       const shown = text.slice(start);
       if (!shown && (previousBlock || block)) {
@@ -1089,7 +1196,37 @@ _RENDERED_PARTS_SCRIPT = (
       if (holding && block) breakLine();
       previousBlock = block;
     } else if (!hasFrame && !containing.has(element)) {
-      append(element.innerText, !cell && (isBlock(element) || holdsBlock(element)));
+      append(shownText(element), !cell && (isBlock(element) || holdsBlock(element)));
+    } else if (!hasFrame && rows.has(element) && !joining) {
+      const block = !cell && isBlock(element);
+      if (block) breakLine();
+      const lineOf = new Map();
+      for (const line of rows.get(element)) {
+        for (const child of line.children) lineOf.set(child, line);
+      }
+      let open = null;
+      for (const child of element.childNodes) {
+        const line = lineOf.get(child);
+        if (line !== undefined && line !== open && open !== null) {
+          joining = false;
+          open = null;
+          previousBlock = true;
+        }
+        if (line !== undefined && line.columns && open === null) {
+          breakLine();
+          joining = true;
+          open = line;
+        } else if (line !== undefined && line === open) {
+          text = text.replace(/ +$/, '');
+          for (const mark of marks) mark.at = Math.min(mark.at, text.length);
+          text += ' | ';
+          previousBlock = false;
+        }
+        visit(child);
+      }
+      joining = false;
+      if (block) breakLine();
+      previousBlock = block;
     } else {
       const block = !cell && isBlock(element);
       if (block) breakLine();

@@ -77,6 +77,108 @@ TABLE = (
     "</table></body></html>"
 )
 
+AGENDA_SLOTS = (
+    ("07:40", "08:00", "08:20", "08:40", "09:00", "09:20", "09:40"),
+    ("07:40", "08:20", "09:00", "10:20", "11:00"),
+    ("08:00", "08:40", "09:20", "14:00", "14:40"),
+    ("07:40", "10:00", "15:20", "16:00"),
+)
+AGENDA = (
+    "<html><head><title>Agenda</title><style>"
+    "body{font:16px sans-serif;width:640px}"
+    ".days,.slots{display:flex;gap:8px}"
+    ".days>div,.slots>div{width:120px}"
+    ".slots>div{display:flex;flex-direction:column;gap:4px}"
+    "</style></head><body><h1>Agenda</h1>"
+    '<div class="days"><div>Dim. 15/11</div><div>Lun. 16/11</div>'
+    "<div>Mar. 17/11</div><div>Mer. 18/11</div></div>"
+    '<div class="slots">'
+    + "".join(
+        "\n  <div>"
+        + "".join(
+            f'\n    <button type="button">\n      {slot}\n    </button>'
+            for slot in column
+        )
+        + "\n  </div>"
+        for column in AGENDA_SLOTS
+    )
+    + "\n</div><div>Other dates</div></body></html>"
+)
+WEEK_DAYS = (
+    ("Lun. 16/11", "09:00", "10:00"),
+    ("Mar. 17/11", "11:00", "11:20"),
+    ("Mer. 18/11", "08:00", "09:00", "09:40"),
+    ("Jeu. 19/11", "14:00", "15:00"),
+    ("Ven. 20/11", "16:20", "17:00"),
+    ("Sam. 21/11", "10:40", "11:20"),
+)
+WEEK = (
+    "<html><head><title>Week</title><style>"
+    "body{font:16px sans-serif;width:640px}"
+    ".week{display:grid;grid-template-columns:repeat(3,120px);gap:8px}"
+    ".week span{display:block}"
+    '</style></head><body><h1>Week</h1><div class="week">'
+    + "".join(
+        "<div>" + "".join(f"<span>{value}</span>" for value in day) + "</div>"
+        for day in WEEK_DAYS
+    )
+    + "</div></body></html>"
+)
+LAYOUT_CARDS = (
+    ("Kettle", "29 €"),
+    ("Toaster", "35 €"),
+    ("Blender", "59 €"),
+    ("Juicer", "79 €"),
+    ("Grinder", "45 €"),
+)
+UNCHANGED_LAYOUTS = (
+    '<html><head><meta charset="utf-8"><title>Layouts</title><style>'
+    "body{font:16px sans-serif;width:720px}"
+    ".bar{display:flex;gap:16px;list-style:none;margin:0;padding:0}"
+    "header{display:flex;justify-content:space-between}"
+    ".cards{display:grid;grid-template-columns:repeat(3,220px);gap:12px}"
+    "</style></head><body>"
+    '<header><a href="plain.html">Shop</a>'
+    '<ul class="bar"><li><a href="plain.html">Home</a></li>'
+    '<li><a href="plain.html">Products</a></li>'
+    '<li><a href="plain.html">About</a></li></ul>'
+    '<div><span>Hello, sign in</span><br><a href="plain.html">Account</a></div>'
+    "</header>"
+    '<nav><ul class="bar"><li><a href="plain.html">News</a></li>'
+    '<li><a href="plain.html">Sport</a></li>'
+    '<li><a href="plain.html">Weather</a></li></ul></nav>'
+    '<div><button type="button">Bold</button> <button type="button">Italic</button>'
+    ' <button type="button">Save</button></div>'
+    "<table><tr><th>Item</th><th>Price</th></tr>"
+    "<tr><td>Widget</td><td>$5</td></tr><tr><td>Gadget</td><td>$7</td></tr></table>"
+    '<div class="cards">'
+    + "".join(
+        f"<div><h3>{name}</h3><p>{price}</p>"
+        f"<p>{name} keeps its promise for years of daily use.</p>"
+        f'<a href="plain.html">Buy {name}</a></div>'
+        for name, price in LAYOUT_CARDS
+    )
+    + "</div></body></html>"
+)
+LAYOUT_LINES = (
+    "Shop\nHome\nProducts\nAbout\nHello, sign in\nAccount\n"
+    "News\nSport\nWeather\nBold Italic Save\n"
+    "Item\tPrice\nWidget\t$5\nGadget\t$7\n"
+)
+
+
+def layout_reading(card_gap: str) -> str:
+    return LAYOUT_LINES + "\n".join(
+        card_gap.join(
+            (name, price, f"{name} keeps its promise for years of daily use.")
+        )
+        + f"{card_gap}Buy {name}"
+        for name, price in LAYOUT_CARDS
+    )
+
+
+AS_TEXT = re.compile(r"<(/?)(?:button|a)\b[^>]*>")
+
 TEXT_BUTTONS = (
     "<html><head><title>Text buttons</title></head><body>"
     "<p>Edit the note.</p>"
@@ -477,6 +579,81 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 {"content": re.sub(r" \[@e\d+\]", "", content)},
                 self.session_result(session, "read"),
             )
+
+    def test_side_by_side_columns_read_as_one_line_with_or_without_controls(
+        self,
+    ) -> None:
+        agenda_url = self.fixture_url("agenda.html", AGENDA)
+        text_agenda_url = self.fixture_url(
+            "text-agenda.html", AS_TEXT.sub(r"<\1span>", AGENDA)
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", agenda_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            columns = r" \| ".join(
+                " ".join(rf"{slot} \[@e\d+\]" for slot in column)
+                for column in AGENDA_SLOTS
+            )
+            self.assertRegex(
+                content,
+                rf"^Agenda\nDim\. 15/11\nLun\. 16/11\nMar\. 17/11\n"
+                rf"Mer\. 18/11\n{columns}\nOther dates$",
+            )
+            plain = re.sub(r" \[@e\d+\]", "", content)
+            self.session_result(session, "open", text_agenda_url)
+            self.assertEqual({"content": plain}, self.session_result(session, "read"))
+            [fetched] = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "fetch", text_agenda_url)["pages"],
+            )
+            self.assertEqual(plain, fetched["content"])
+
+    def test_wrapped_columns_read_one_line_per_visual_row(self) -> None:
+        week_url = self.fixture_url("week.html", WEEK)
+        rows = (
+            " | ".join(" ".join(day) for day in WEEK_DAYS[:3]),
+            " | ".join(" ".join(day) for day in WEEK_DAYS[3:]),
+        )
+        expected = "\n".join(("Week", *rows))
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", week_url)
+
+            self.assertEqual(
+                {"content": expected}, self.session_result(session, "read")
+            )
+            [fetched] = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "fetch", week_url)["pages"],
+            )
+            self.assertEqual(expected, fetched["content"])
+
+    def test_rows_of_lines_cells_and_cards_keep_their_reading(self) -> None:
+        layouts_url = self.fixture_url("layouts.html", UNCHANGED_LAYOUTS)
+        text_layouts_url = self.fixture_url(
+            "text-layouts.html", AS_TEXT.sub(r"<\1span>", UNCHANGED_LAYOUTS)
+        )
+        self.fixture_url("plain.html", PLAIN)
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", layouts_url)
+            content = str(self.session_result(session, "read")["content"])
+            self.assertEqual(layout_reading("\n"), re.sub(r" \[@e\d+\]", "", content))
+            self.session_result(session, "open", text_layouts_url)
+            self.assertEqual(
+                {"content": layout_reading("\n\n")},
+                self.session_result(session, "read"),
+            )
+            [fetched] = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "fetch", text_layouts_url)["pages"],
+            )
+            self.assertEqual(layout_reading("\n\n"), fetched["content"])
 
     def test_find_text_lists_the_text_around_each_match(self) -> None:
         find_url = self.fixture_url("find.html", FIND_TEXT)

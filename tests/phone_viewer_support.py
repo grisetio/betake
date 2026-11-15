@@ -169,37 +169,45 @@ TOUCH_MOUSE_SCRIPT = """
 """
 FIELD_WANTED = "document.getElementById('keyboard').classList.contains('wanted')"
 LONG_PRESS_SECONDS = 0.7
-READ_COUNT_SCRIPT = """
-([failure, failures, delay]) => {
-  const clipboard = navigator.clipboard;
-  window.__read = window.__read || clipboard.readText.bind(clipboard);
-  window.__reads = 0;
-  clipboard.readText = () => {
-    window.__reads += 1;
-    const refused = failure !== null && window.__reads <= failures;
-    return new Promise((resolve) => setTimeout(resolve, delay)).then(() =>
-      refused ? Promise.reject(new DOMException("", failure)) : window.__read()
-    );
+REFOCUS_SCRIPT = """
+() => {
+  const keys = document.getElementById("keys");
+  keys.blur();
+  window.dispatchEvent(new Event("blur"));
+  window.dispatchEvent(new Event("focus"));
+  keys.focus();
+}
+"""
+FIELD_INPUT_SCRIPT = """
+() => {
+  const keys = document.getElementById("keys");
+  const box = keys.getBoundingClientRect();
+  const rect = (input) => {
+    const shown = input.getBoundingClientRect();
+    return [shown.left, shown.top, shown.width, shown.height];
+  };
+  return {
+    rect: rect(keys),
+    over: keys.classList.contains("over"),
+    hit: document.elementFromPoint(
+      box.left + box.width / 2, box.top + box.height / 2
+    ) === keys,
+    partners: [...keys.form.elements]
+      .filter((input) => input !== keys && !input.disabled)
+      .map(rect),
   };
 }
 """
-PROMPT_SCRIPT = """
-(answerMs) => {
-  const clipboard = navigator.clipboard;
-  window.__read = window.__read || clipboard.readText.bind(clipboard);
-  clipboard.readText = () => {
-    const keys = document.getElementById("keys");
-    keys.blur();
-    window.dispatchEvent(new Event("blur"));
-    return new Promise((resolve) => setTimeout(resolve, answerMs)).then(() => {
-      window.dispatchEvent(new Event("focus"));
-      keys.focus();
-      return window.__read();
-    });
-  };
+NATIVE_EVENTS_SCRIPT = """
+() => {
+  window.__native = [];
+  for (const type of ["pointerdown", "mousedown"]) {
+    addEventListener(type, (event) => window.__native.push(
+      [type, event.target.id || event.target.name, event.defaultPrevented]
+    ));
+  }
 }
 """
-PROMPT_ANSWER_MS = 200
 KEYBOARD_PRESSED = "document.getElementById('keyboard').getAttribute('aria-pressed')"
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
@@ -361,14 +369,6 @@ class PhoneBrowser:
         self.page.context.grant_permissions(["clipboard-read", "clipboard-write"])
         self.page.evaluate("(text) => navigator.clipboard.writeText(text)", text)
 
-    def count_clipboard_reads(
-        self,
-        failure: str | None = None,
-        failures: float = float("inf"),
-        answer_ms: int = 0,
-    ) -> None:
-        self.page.evaluate(READ_COUNT_SCRIPT, [failure, failures, answer_ms])
-
     def surface_middle(self) -> tuple[float, float]:
         surface = self.surface()
         return (
@@ -376,13 +376,12 @@ class PhoneBrowser:
             surface["y"] + surface["height"] / 2,
         )
 
-    def prompt_for_clipboard(self) -> None:
-        self.page.evaluate(PROMPT_SCRIPT, PROMPT_ANSWER_MS)
+    def hand_focus_back_unasked(self) -> None:
+        self.page.evaluate(REFOCUS_SCRIPT)
 
     def assert_the_keyboard_is_shown_closed_until_reopened(
         self, case: unittest.TestCase
     ) -> None:
-        self.page.wait_for_timeout(PROMPT_ANSWER_MS)
         case.assertFalse(self.keyboard_focused())
         case.assertEqual("false", self.page.evaluate(KEYBOARD_PRESSED))
         case.assertTrue(self.page.evaluate(FIELD_WANTED))
@@ -391,8 +390,63 @@ class PhoneBrowser:
         case.assertEqual("true", self.page.evaluate(KEYBOARD_PRESSED))
         self.input_event("deleteContentBackward")
 
-    def clipboard_reads(self) -> int:
-        return int(self.page.evaluate("window.__reads"))
+    def field_input(self) -> dict[str, Any]:
+        return self.page.evaluate(FIELD_INPUT_SCRIPT)
+
+    def field_on_screen(
+        self, box: tuple[float, float, float, float], frame_width: int
+    ) -> list[float]:
+        stage = self.stage()
+        scale = stage["width"] / frame_width
+        x, y, width, height = box
+        return [
+            stage["x"] + x * scale,
+            stage["y"] + y * scale,
+            width * scale,
+            height * scale,
+        ]
+
+    def assert_field_input_over(
+        self,
+        case: unittest.TestCase,
+        box: tuple[float, float, float, float],
+        frame_width: int,
+    ) -> dict[str, Any]:
+        def placed() -> bool:
+            shown = self.field_input()
+            surface = self.surface()
+            x, y, width, height = self.field_on_screen(box, frame_width)
+            left = max(x, surface["x"])
+            top = max(y, surface["y"])
+            right = min(x + width, surface["x"] + surface["width"])
+            bottom = min(y + height, surface["y"] + surface["height"])
+            expected = [left, top, right - left, bottom - top]
+            return shown["over"] and all(
+                abs(got - want) < 1 for got, want in zip(shown["rect"], expected)
+            )
+
+        wait_until(placed, INPUT_TIMEOUT)
+        shown = self.field_input()
+        case.assertTrue(shown["hit"])
+        return shown
+
+    def assert_field_input_idle(self, case: unittest.TestCase) -> None:
+        surface = self.surface()
+        wait_until(lambda: not self.field_input()["over"], INPUT_TIMEOUT)
+        for want, got in zip(
+            [surface["x"], surface["y"], 1, 1], self.field_input()["rect"]
+        ):
+            case.assertAlmostEqual(want, got, delta=0.5)
+
+    def record_native_events(self) -> None:
+        self.page.evaluate(NATIVE_EVENTS_SCRIPT)
+
+    def native_events(self) -> list[list[Any]]:
+        return self.page.evaluate("window.__native")
+
+    def field_point(self, fx: float, fy: float) -> tuple[float, float]:
+        x, y, width, height = self.field_input()["rect"]
+        return (x + width * fx, y + height * fy)
 
     def long_press(self, start: tuple[float, float], dragged: float = 0) -> None:
         x, y = start

@@ -26,6 +26,8 @@ from tests.phone_viewer_support import (
 
 VIEW_PACKAGE = Path(__file__).resolve().parent.parent / "tailnet/internal/view"
 FRAME_WIDTH = 1280
+TEXT_FIELD = (400, 300, 300, 40)
+MOVED_FIELD = (200, 150, 240, 50)
 VIEW_HOST = "view.example.ts.net"
 BUILD_TIMEOUT = 600
 
@@ -232,48 +234,80 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
             ],
         )
 
-    def test_a_clipboard_prompt_that_took_the_keyboard_leaves_it_to_reopen(
-        self,
-    ) -> None:
+    def report_field(self, box: tuple[float, float, float, float]) -> None:
+        x, y, width, height = box
         self.report(
             editable=True,
             password=False,
-            rect={"x": 400, "y": 300, "width": 300, "height": 40},
-            caret={"x": 410, "y": 310, "width": 0, "height": 20},
+            rect={"x": x, "y": y, "width": width, "height": height},
+            caret={"x": x + 10, "y": y + 10, "width": 0, "height": height - 20},
         )
+
+    def sent(self) -> list[dict[str, object]]:
+        self.page.wait_for_timeout(300)
+        return [
+            entry for entry in self.received() if entry["type"] not in {"aim", "area"}
+        ]
+
+    def test_a_keyboard_the_browser_hands_back_unasked_waits_to_be_reopened(
+        self,
+    ) -> None:
+        self.report_field(TEXT_FIELD)
         self.until(FIELD_WANTED)
         self.page.click("#keyboard")
-        self.hold_clipboard("pasted")
-        self.prompt_for_clipboard()
-        self.long_press(self.surface_middle())
-        self.assertEqual(
-            ["pasted"], [entry["text"] for entry in self.wait_for("paste")]
-        )
+        self.hand_focus_back_unasked()
         self.assert_the_keyboard_is_shown_closed_until_reopened(self)
         self.assertEqual("Backspace", self.wait_for("key")[0]["key"])
 
-    def test_a_still_long_press_on_a_text_field_pastes_the_clipboard_once(
+    def test_the_field_input_follows_reports_through_the_frames_view(self) -> None:
+        self.assert_field_input_idle(self)
+        self.report_field(TEXT_FIELD)
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.report_field(MOVED_FIELD)
+        self.assert_field_input_over(self, MOVED_FIELD, FRAME_WIDTH)
+        self.pinch_out(self.field_point(0.5, 0.5))
+        self.until(
+            "document.getElementById('stage').getBoundingClientRect().width"
+            " > innerWidth * 1.5"
+        )
+        self.assert_field_input_over(self, MOVED_FIELD, FRAME_WIDTH)
+        self.report(editable=False, password=False, rect=None, caret=None)
+        self.assert_field_input_idle(self)
+
+    def test_a_long_press_on_the_field_leaves_paste_to_the_system_menu(
         self,
     ) -> None:
-        self.report(
-            editable=True,
-            password=False,
-            rect={"x": 400, "y": 300, "width": 300, "height": 40},
-            caret={"x": 410, "y": 310, "width": 0, "height": 20},
+        self.report_field(TEXT_FIELD)
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.hold_clipboard("not pasted")
+        self.record_native_events()
+        self.long_press(self.field_point(0.5, 0.5))
+        self.assertEqual([], self.sent())
+        self.assertEqual(["pointerdown", "keys", False], self.native_events()[0])
+        self.assertFalse(self.paste("pasted"))
+        self.assertEqual([{"type": "paste", "text": "pasted"}], self.sent())
+
+    def test_a_tap_on_the_field_reaches_the_tab_there_and_opens_the_keyboard(
+        self,
+    ) -> None:
+        self.report_field(TEXT_FIELD)
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        point = self.field_point(0.1, 0.5)
+        stage = self.stage()
+        scale = stage["width"] / FRAME_WIDTH
+        self.record_native_events()
+        self.tap_at(point)
+        tap = self.wait_for("tap")[0]
+        self.assertAlmostEqual(
+            (point[0] - stage["x"]) / scale, cast("float", tap["x"]), delta=2
         )
-        self.until(FIELD_WANTED)
-        text = "first line\nsecond line"
-        self.hold_clipboard(text)
-        self.long_press(self.surface_point(0.7, 0.7))
-        self.assertEqual([text], [entry["text"] for entry in self.wait_for("paste")])
-        self.page.wait_for_timeout(300)
+        self.assertAlmostEqual(
+            (point[1] - stage["y"]) / scale, cast("float", tap["y"]), delta=2
+        )
+        self.until("document.activeElement.id === 'keys'")
         self.assertEqual(
-            [{"type": "paste", "text": text}],
-            [
-                entry
-                for entry in self.received()
-                if entry["type"] not in {"aim", "area"}
-            ],
+            [["pointerdown", "keys", False], ["mousedown", "keys", False]],
+            self.native_events(),
         )
 
     def test_typing_and_field_reports_work_through_the_frames_view(self) -> None:

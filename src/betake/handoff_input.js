@@ -56,8 +56,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let gesture = null;
   let lastTap = null;
   let touchReleased = -Infinity;
-  let clipboardRead = null;
-  let clipboardAsked = { from: Infinity, to: -Infinity };
+  let fieldReleased = -Infinity;
   let fling = null;
   let rightArmed = false;
   let field = null;
@@ -118,6 +117,46 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     stage.style.width = `${size.width}px`;
     stage.style.height = `${size.height}px`;
     stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    place();
+  }
+
+  function fieldBox() {
+    if (field === null || !field.editable || field.rect === null || size.width === 0) {
+      return null;
+    }
+    const rect = box();
+    const target = frameRect(field.rect);
+    const left = Math.max(view.x + target.x * view.scale, 0);
+    const top = Math.max(view.y + target.y * view.scale, 0);
+    const right = Math.min(view.x + (target.x + target.width) * view.scale, rect.width);
+    const bottom = Math.min(view.y + (target.y + target.height) * view.scale, rect.height);
+    if (right - left < 1 || bottom - top < 1) {
+      return null;
+    }
+    return { left, top, width: right - left, height: bottom - top };
+  }
+
+  function place() {
+    const at = fieldBox();
+    for (const input of [keys, ...pair]) {
+      const over = at !== null && !input.disabled;
+      input.classList.toggle("over", over);
+      for (const side of ["left", "top", "width", "height"]) {
+        if (over) {
+          input.style[side] = `${at[side]}px`;
+        } else {
+          input.style.removeProperty(side);
+        }
+      }
+    }
+  }
+
+  function onField(event) {
+    return event.target === keys || pair.includes(event.target);
+  }
+
+  function fieldTouched() {
+    return (gesture !== null && gesture.onField) || performance.now() - fieldReleased < touchMouseMs;
   }
 
   function fit() {
@@ -133,6 +172,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       size = { width: now.width, height: now.height };
       fit();
     }
+    place();
   }
 
   function relayout() {
@@ -227,8 +267,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   surface.addEventListener("mousedown", (event) => {
     if (fromTouch()) {
-      event.preventDefault();
-      readClipboard();
+      if (!onField(event)) {
+        event.preventDefault();
+      }
       return;
     }
     focusKeys();
@@ -239,7 +280,11 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       press("up", event);
     }
   });
-  surface.addEventListener("contextmenu", (event) => event.preventDefault());
+  surface.addEventListener("contextmenu", (event) => {
+    if (gesture === null || !gesture.onField) {
+      event.preventDefault();
+    }
+  });
   surface.addEventListener(
     "wheel",
     (event) => {
@@ -307,14 +352,15 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     clearTimeout(gesture.timer);
     if (gesture.kind === "pending" && lifted) {
       tap(gesture.start, event.timeStamp);
+      if (gesture.onField) {
+        focusKeys();
+      }
     } else if (gesture.kind === "pan") {
       if (lifted) {
         startFling(gesture.anchor, gesture.samples, event.timeStamp);
       } else {
         send({ type: "pan", phase: "end", ...gesture.anchor, dx: 0, dy: 0 });
       }
-    } else if (gesture.kind === "hold" && lifted) {
-      pasteClipboard();
     } else if (gesture.kind === "drag" && heldButtons.delete("left")) {
       const point = pagePoint(gesture.last);
       if (point !== null) {
@@ -372,37 +418,6 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     armRight(false);
   }
 
-  function takesText() {
-    return field !== null && field.editable;
-  }
-
-  function readClipboard() {
-    const read = clipboardRead;
-    if (read === null || !navigator.clipboard || !navigator.clipboard.readText) {
-      return;
-    }
-    const from = performance.now();
-    const answered = () => {
-      clipboardAsked = { from, to: performance.now() };
-    };
-    navigator.clipboard.readText().then((text) => {
-      answered();
-      if (clipboardRead === read) {
-        clipboardRead = null;
-        paste(text);
-      }
-    }, answered);
-  }
-
-  function whileAsked(event) {
-    return event.timeStamp > clipboardAsked.from && event.timeStamp < clipboardAsked.to;
-  }
-
-  function pasteClipboard() {
-    clipboardRead = {};
-    readClipboard();
-  }
-
   function startDrag() {
     const point = pagePoint({ clientX: gesture.start.x, clientY: gesture.start.y });
     if (point === null) {
@@ -419,9 +434,11 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (gesture === null || gesture.kind !== "pending") {
       return;
     }
-    if (takesText()) {
+    if (gesture.onField) {
       gesture.kind = "hold";
-    } else if (!startDrag()) {
+      return;
+    }
+    if (!startDrag()) {
       return;
     }
     if (navigator.vibrate) {
@@ -433,18 +450,17 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (event.pointerType !== "touch") {
       return;
     }
-    event.preventDefault();
-    clipboardRead = null;
-    if (whileAsked(event)) {
-      return;
+    if (!onField(event)) {
+      event.preventDefault();
+      surface.setPointerCapture(event.pointerId);
     }
-    surface.setPointerCapture(event.pointerId);
     stopFling();
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (touches.size === 1) {
       gesture = {
         kind: "pending",
         id: event.pointerId,
+        onField: onField(event),
         start: { x: event.clientX, y: event.clientY },
         timer: setTimeout(longPress, longPressMs),
       };
@@ -532,6 +548,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
         return;
       }
       if (gesture !== null && gesture.kind !== "pinch" && event.pointerId === gesture.id) {
+        if (gesture.onField) {
+          fieldReleased = performance.now();
+        }
         if (gesture.kind === "drag") {
           gesture.last = event;
         }
@@ -817,6 +836,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
         Math.abs(before.rect.y - field.rect.y) < 1;
       zoomToField(same);
     }
+    place();
     showKeyboardState();
   }
 
@@ -835,7 +855,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     showKeyboardState();
   });
   keys.addEventListener("focus", () => {
-    if (!focusAsked && touchFirst.matches) {
+    if (!focusAsked && touchFirst.matches && !fieldTouched()) {
       keys.blur();
       return;
     }

@@ -148,6 +148,27 @@ main {
   caret-color: transparent;
 }
 
+#keys {
+  z-index: 1;
+}
+
+#keys.over,
+.pair.over {
+  opacity: 0.02;
+  color: transparent;
+  background: transparent;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#keys.over::selection,
+.pair.over::selection {
+  background: transparent;
+}
+
 .tap-ripple {
   position: absolute;
   width: 44px;

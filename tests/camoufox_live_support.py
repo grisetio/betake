@@ -279,6 +279,41 @@ class FixturePages:
             "}, 300);</script></body></html>",
             encoding="utf-8",
         )
+        (pages / "swapped-input.html").write_text(
+            "<html><head><title>Fixture Swapped Input</title><style>"
+            "body{margin:0}.at{position:absolute;left:40px;width:240px}"
+            "input{width:220px;height:24px}iframe{height:60px;border:0}"
+            "</style></head><body>"
+            '<p id="ready">swap ready</p>'
+            '<div class="at" style="top:60px" role="combobox" aria-label="Replaced">'
+            '<input id="replaced" aria-label="Replaced field"></div>'
+            '<div class="at" style="top:120px" role="combobox" aria-label="Handed" '
+            'aria-controls="handed-popup">'
+            '<input id="handed" aria-label="Handed field"></div>'
+            '<div class="at" style="top:180px">'
+            '<input id="leaving" aria-label="Leaving field"></div>'
+            '<div class="at" style="top:240px">'
+            '<input id="framing" aria-label="Framing field"></div>'
+            '<div id="handed-popup" class="at" style="top:300px" hidden>'
+            '<input id="handed-search" aria-label="Handed search"></div>'
+            '<div class="at" style="top:360px">'
+            '<input id="unrelated" aria-label="Unrelated field"></div>'
+            '<iframe id="frame" class="at" style="top:420px" '
+            'srcdoc="<input id=inner aria-label=Inner>"></iframe>'
+            "<script>(()=>{"
+            "const at=id=>document.getElementById(id);"
+            "at('replaced').addEventListener('focus',()=>{"
+            "const twin=document.createElement('input');"
+            "twin.setAttribute('aria-label','Replacement field');"
+            "at('replaced').replaceWith(twin);twin.focus();},{once:true});"
+            "at('handed').addEventListener('focus',()=>{"
+            "at('handed-popup').hidden=false;at('handed-search').focus();});"
+            "at('leaving').addEventListener('focus',()=>at('unrelated').focus());"
+            "at('framing').addEventListener('focus',()=>"
+            "at('frame').contentDocument.getElementById('inner').focus());"
+            "})();</script></body></html>",
+            encoding="utf-8",
+        )
         (pages / "actions.html").write_text(
             "<html><head><title>Fixture Actions</title>"
             "<style>"
@@ -955,6 +990,11 @@ class FixturePages:
     def delayed_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/delayed.html"
+
+    @property
+    def swapped_input_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/swapped-input.html"
 
     @property
     def actions_url(self) -> str:

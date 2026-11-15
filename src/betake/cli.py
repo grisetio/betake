@@ -1250,6 +1250,14 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         if not isinstance(value, str):
             raise RuntimeError("broker returned an invalid action result")
         out.write(f"value: {value}\n")
+    typed_into = result.get("typed_into")
+    if typed_into is not None:
+        if not isinstance(typed_into, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            f"typed into {typed_into}, the field the page gave focus to "
+            "in place of the ref\n"
+        )
     if result.get("no_effect") is True:
         out.write("the gesture had no effect: nothing moved\n")
     partly_in_view = result.get("partly_in_view")

@@ -477,6 +477,7 @@ class _DrivenInput:
     pixels: bytes | None = None
     nudged: bool = False
     travel: DriverPoint | None = None
+    replacement: object | None = None
 
 
 def _page_offset(scale: float, value: object) -> tuple[DriverPoint, bool]:
@@ -4126,17 +4127,20 @@ class Broker:
         if supersession is None:
             return None
         detail = f"ref is stale: a later {supersession.observation} replaced it"
-        try:
-            current = await self._current_ref_of(
-                workspace_id, tab_id, supersession.target
-            )
-        except DeadlineExpired:
-            raise
-        except Exception:  # noqa: BLE001
-            current = None
+        current = await self._ref_now(workspace_id, tab_id, supersession.target)
         if current is not None:
             detail += f"; the same element is now {current}"
         return ProtocolError(STALE_REF, detail)
+
+    async def _ref_now(
+        self, workspace_id: str, tab_id: str, target: object
+    ) -> str | None:
+        try:
+            return await self._current_ref_of(workspace_id, tab_id, target)
+        except DeadlineExpired:
+            raise
+        except Exception:  # noqa: BLE001
+            return None
 
     async def _current_ref_of(
         self, workspace_id: str, tab_id: str, target: object
@@ -4413,12 +4417,16 @@ class Broker:
         elif operation == "page.uncheck":
             await self._driver.uncheck(tab_id, **input_call)
         elif operation == "page.fill":
-            await self._driver.fill(
-                tab_id, cast("str", arguments["text"]), **input_call
+            return _DrivenInput(
+                replacement=await self._driver.fill(
+                    tab_id, cast("str", arguments["text"]), **input_call
+                )
             )
         elif operation == "page.type":
-            await self._driver.type_text(
-                tab_id, cast("str", arguments["text"]), **input_call
+            return _DrivenInput(
+                replacement=await self._driver.type_text(
+                    tab_id, cast("str", arguments["text"]), **input_call
+                )
             )
         elif operation == "page.press":
             await self._driver.press(
@@ -5693,9 +5701,10 @@ class Broker:
             watched: tuple[DriverBox, bytes] | None = None
             nudged = False
             typed_value: str | None = None
+            typed_into: str | None = None
 
             async def drive(target: object | None) -> None:
-                nonlocal baseline, scrolled, watched, nudged, typed_value
+                nonlocal baseline, scrolled, watched, nudged, typed_value, typed_into
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -5725,8 +5734,11 @@ class Broker:
                 if driven.watched is not None and driven.pixels is not None:
                     watched = (driven.watched, driven.pixels)
                 nudged = driven.nudged
-                if operation in _VALUE_REPORTING_OPERATIONS and target is not None:
-                    typed_value = await self._typed_value(key[1], target)
+                typed = target if driven.replacement is None else driven.replacement
+                if operation in _VALUE_REPORTING_OPERATIONS and typed is not None:
+                    typed_value = await self._typed_value(key[1], typed)
+                if driven.replacement is not None:
+                    typed_into = await self._ref_now(*key, driven.replacement)
 
             workspace_id = workspace_action_target.key.workspace_id
             tab_id = workspace_action_target.tab.tab_id
@@ -5795,6 +5807,8 @@ class Broker:
                     report = {**report, redrawn: changed}
             if typed_value is not None:
                 report = {**report, "value": typed_value}
+            if typed_into is not None:
+                report = {**report, "typed_into": typed_into}
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:

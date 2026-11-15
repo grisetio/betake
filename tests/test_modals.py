@@ -167,7 +167,171 @@ class ModalPage(FakeDriver):
         )
 
 
-def guard(page: ModalPage) -> tuple[ModalGuard, ObservationEngine, FakeClock]:
+PURPOSES = ("mesure d'audience", "personnalisation des contenus", "publicité")
+NOTICE_REJECT = "Refuser: Refuser notre traitement des données et fermer"
+NOTICE_ACCEPT = "Accepter: Accepter notre traitement des données et fermer"
+SAVE = "Enregistrer vos préférences et fermer"
+BACK = "fermer et revenir à la vue de gestion de consentement"
+
+
+class ConsentPage(FakeDriver):
+    def __init__(
+        self,
+        *,
+        preferences: bool = True,
+        chosen: dict[str, str] | None = None,
+        sticky: frozenset[str] = frozenset(),
+    ) -> None:
+        super().__init__()
+        self.preferences_open = preferences
+        self.notice_open = True
+        self.choices = dict(chosen or {})
+        self.sticky = sticky
+        self.saved: str | None = None
+        self.actions: list[str] = []
+        self.targets: dict[str, Target] = {}
+        self.preferences = self.target("preferences")
+        self.notice = self.target("notice")
+
+    def target(self, label: str) -> Target:
+        return self.targets.setdefault(label, Target(label))
+
+    def control(
+        self, role: str, name: str, states: tuple[str, ...] = ()
+    ) -> ObservationNode:
+        return ObservationNode(
+            role, name, states, target=self.target(name), interactive=True
+        )
+
+    def preferences_dialog(self) -> ObservationNode:
+        options: list[ObservationNode] = []
+        for purpose in PURPOSES:
+            for choice, word in (("refuse", "Refuser"), ("accept", "Accepter")):
+                checked = ("checked",) if self.choices.get(purpose) == choice else ()
+                options.append(self.control("radio", f"{word} {purpose}", checked))
+        complete = all(purpose in self.choices for purpose in PURPOSES)
+        return ObservationNode(
+            "dialog",
+            None,
+            target=self.preferences,
+            children=(
+                ObservationNode("heading", "Vos données, vos choix"),
+                self.control("button", BACK),
+                *options,
+                self.control("button", SAVE, () if complete else ("disabled",)),
+            ),
+        )
+
+    def notice_dialog(self) -> ObservationNode:
+        return ObservationNode(
+            "dialog",
+            "Gestion du consentement",
+            target=self.notice,
+            children=(
+                ObservationNode("heading", "Nous respectons votre vie privée"),
+                self.control("button", "En savoir plus"),
+                self.control("button", NOTICE_REJECT),
+                self.control("button", NOTICE_ACCEPT),
+            ),
+        )
+
+    def dialogs(self) -> list[ObservationNode]:
+        shown = []
+        if self.preferences_open:
+            shown.append(self.preferences_dialog())
+        if self.notice_open:
+            shown.append(self.notice_dialog())
+        return shown
+
+    async def capture(
+        self, tab_id: str, *, target: object | None = None
+    ) -> ObservationPage:
+        dialogs = self.dialogs()
+        parts = [dialog for dialog in dialogs if dialog.target is target] or [
+            self.control("button", "Prendre rendez-vous"),
+            *dialogs,
+        ]
+        return ObservationPage(
+            "https://example.test/", ObservationDocument(tuple(parts))
+        )
+
+    async def find(
+        self,
+        tab_id: str,
+        kind: ObservationLookupKind,
+        query: str,
+        *,
+        name: str | None = None,
+        limit: int | None = None,
+    ) -> tuple[ObservationMatch, ...]:
+        return ()
+
+    async def inertness(
+        self, tab_id: str, *, dialogs: Sequence[object] = ()
+    ) -> DriverInertness:
+        open_targets = [dialog.target for dialog in self.dialogs()]
+        cover = DriverModalCover(40, escapable=False)
+        if not dialogs:
+            return DriverInertness(
+                (cover,) if open_targets else (), 40 if open_targets else 0
+            )
+        return DriverInertness(
+            tuple(cover if item in open_targets else None for item in dialogs),
+            40 if open_targets else 0,
+        )
+
+    async def behind_dialog(
+        self, tab_id: str, dialog: object, targets: Sequence[object]
+    ) -> tuple[bool, ...]:
+        inside_notice = {
+            cast("ObservationNode", child).target
+            for child in self.notice_dialog().children
+        }
+        return tuple(
+            dialog is self.preferences
+            and self.preferences_open
+            and target in inside_notice
+            for target in targets
+        )
+
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
+    ) -> None:
+        mark_visible_input()
+        name = next(name for name, known in self.targets.items() if known is target)
+        self.actions.append(name)
+        if name in (NOTICE_REJECT, NOTICE_ACCEPT):
+            self.close("refused" if name == NOTICE_REJECT else "accepted")
+        elif name == SAVE and all(purpose in self.choices for purpose in PURPOSES):
+            accepted = "accept" in self.choices.values()
+            self.close("accepted" if accepted else "refused")
+        elif name.startswith(("Refuser ", "Accepter ")):
+            word, purpose = name.split(" ", 1)
+            if purpose not in self.sticky:
+                self.choices[purpose] = "refuse" if word == "Refuser" else "accept"
+
+    def close(self, saved: str) -> None:
+        self.saved = saved
+        self.preferences_open = False
+        self.notice_open = False
+
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]:
+        return tuple(
+            next((index for index, item in enumerate(known) if item is target), None)
+            for target in found
+        )
+
+
+def guard(
+    page: ModalPage | ConsentPage,
+) -> tuple[ModalGuard, ObservationEngine, FakeClock]:
     clock = FakeClock()
     engine = ObservationEngine(page)
     return ModalGuard(page, engine, clock, release_ms=2000, poll_ms=100), engine, clock
@@ -337,6 +501,114 @@ class ModalGuardTests(unittest.TestCase):
             cast("DescribedElement", check.open.close).target,
         )
         self.assertEqual([], page.actions)
+
+    def test_a_consent_notice_is_refused_with_its_reject_control(self) -> None:
+        page = ConsentPage(preferences=False)
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNone(check.open)
+        self.assertEqual("refused", page.saved)
+        self.assertEqual([NOTICE_REJECT], page.actions)
+        self.assertEqual(
+            [
+                {
+                    "role": "dialog",
+                    "name": "Gestion du consentement",
+                    "consent": "refused",
+                }
+            ],
+            [describe_dismissed(modal) for modal in check.dismissed],
+        )
+
+    def test_reject_controls_are_recognized_and_accepting_ones_never(self) -> None:
+        for name, pressed in (
+            ("Refuser: Refuser notre traitement des données et fermer", True),
+            ("Tout refuser", True),
+            ("Refuser et fermer", True),
+            ("Continuer sans accepter", True),
+            ("Reject all", True),
+            ("Decline optional cookies", True),
+            ("Only necessary cookies", True),
+            ("Alle ablehnen", True),
+            ("Nur notwendige Cookies", True),
+            ("Rechazar todo", True),
+            ("Rifiuta tutti", True),
+            ("Refuser et accepter les cookies essentiels", False),
+            ("Reject: accept all but advertising", False),
+            ("Accept all", False),
+            ("Refuser Cookies de mesure d'audience", False),
+            ("Tout accepter", False),
+        ):
+            with self.subTest(name=name):
+                page = ModalPage(node("heading", "Cookies"), node("button", name))
+                modals, _, _ = guard(page)
+
+                check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                self.assertEqual(pressed, bool(page.actions))
+                self.assertEqual(pressed, check.open is None)
+
+    def test_a_half_done_consent_dialog_is_finished_by_refusing_every_purpose(
+        self,
+    ) -> None:
+        page = ConsentPage(chosen={"publicité": "refuse"})
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNone(check.open)
+        self.assertEqual("refused", page.saved)
+        self.assertEqual(
+            [
+                "Refuser mesure d'audience",
+                "Refuser personnalisation des contenus",
+                SAVE,
+            ],
+            page.actions,
+        )
+        self.assertEqual(1, len(check.dismissed))
+
+    def test_an_accepted_purpose_is_switched_to_refused_before_saving(self) -> None:
+        page = ConsentPage(chosen={"publicité": "accept"})
+        modals, _, _ = guard(page)
+
+        asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertEqual("refused", page.saved)
+        self.assertNotIn(NOTICE_ACCEPT, page.actions)
+        self.assertFalse(any(action.startswith("Accepter") for action in page.actions))
+
+    def test_consent_is_never_saved_while_a_purpose_stays_accepted(self) -> None:
+        page = ConsentPage(
+            chosen={"publicité": "accept"}, sticky=frozenset({"publicité"})
+        )
+        modals, engine, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertIsNone(page.saved)
+        self.assertNotIn(SAVE, page.actions)
+        reject_ref = asyncio.run(modals.close_ref(WORKSPACE, TAB, check.open))
+        assert reject_ref is not None
+        self.assertIs(
+            page.target(NOTICE_REJECT),
+            engine.active_refs(WORKSPACE, TAB)[reject_ref],
+        )
+        self.assertEqual(
+            {
+                "role": "dialog",
+                "name": "Gestion du consentement",
+                "inert": 40,
+                "reject": reject_ref,
+            },
+            describe_modal(check.open, reject_ref),
+        )
+        again = asyncio.run(modals.before(WORKSPACE, TAB))
+        self.assertIsNotNone(again.open)
+        self.assertEqual(page.actions.count(page.actions[0]), 1)
 
     def test_a_consent_dialog_is_left_to_the_consent_handler(self) -> None:
         page = ModalPage(
@@ -546,6 +818,24 @@ class ModalNoticeTests(unittest.TestCase):
             'alertdialog "Saving" is open and 1 control behind it is inert; '
             "it has no close control",
             modal_notice({"role": "alertdialog", "name": "Saving", "inert": 1}),
+        )
+
+    def test_a_consent_dialog_names_its_reject_control(self) -> None:
+        self.assertEqual(
+            'dialog "Cookies" is open and 3 controls behind it are inert; '
+            "refuse consent with: betake click @e4",
+            modal_notice(
+                {"role": "dialog", "name": "Cookies", "inert": 3, "reject": "@e4"}
+            ),
+        )
+
+    def test_a_refused_consent_dialog_says_so(self) -> None:
+        self.assertEqual(
+            'refused consent in dialog "Cookies", which covered the page, '
+            "before running the command",
+            dismissed_notice(
+                {"role": "dialog", "name": "Cookies", "consent": "refused"}
+            ),
         )
 
     def test_a_dismissal_names_the_dialog(self) -> None:

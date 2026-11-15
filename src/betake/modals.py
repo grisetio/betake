@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections import deque
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, cast
 
 from .deadlines import DeadlineClock, engine_timeout_ms
 from .driver import DriverInertness, DriverModalCover, SemanticDriver
@@ -18,6 +19,7 @@ from .observation import (
     PreparedSnapshot,
 )
 from .page_classifier import challenge_frame_vendor
+from .protocol import ProtocolError
 from .read_refs import FIELD_ROLES
 from .registry import MODAL_POLL_MS, MODAL_RELEASE_MS
 
@@ -36,7 +38,32 @@ CLOSE_NAME: Final = re.compile(
     re.IGNORECASE,
 )
 CONSENT_WORDS: Final = re.compile(r"cookie|consent|privacy|gdpr", re.IGNORECASE)
+REFUSE_WORD: Final = r"(?:reject|decline|refuse|deny|refuser|ablehnen|rechazar|rifiuta)"
+REJECT_NAME: Final = re.compile(
+    rf"(?:{REFUSE_WORD}|tout refuser|alle ablehnen|rechazar todo|rifiuta tutto)"
+    r"(?: (?:all|tout|tous|alle|todo|todas|tutto|tutti))?"
+    r"(?: (?:(?:all |optional |non-essential |additional )?cookies|les cookies|"
+    r"tous les cookies|todas las cookies|tutti i cookie))?"
+    r"(?: and close| et fermer| und schlie(?:ß|ss)en| y cerrar| e chiudi|: .+)?|"
+    r"continue without accepting|continuer sans accepter|continua senza accettare|"
+    r"(?:use )?(?:only )?(?:necessary|essential) cookies only|"
+    r"only (?:necessary|essential)(?: cookies)?|"
+    r"nur (?:notwendige|essenzielle|erforderliche)(?: cookies)?",
+    re.IGNORECASE,
+)
+REFUSE_OPTION: Final = re.compile(rf"{REFUSE_WORD} .+", re.IGNORECASE)
+ACCEPT_WORDS: Final = re.compile(
+    r"(?<!sans )(?<!without )(?<!senza )"
+    r"\b(?:accept|akzept|acept|accett|agree|allow|autoris|zustimm)",
+    re.IGNORECASE,
+)
+SAVE_NAME: Final = re.compile(
+    r"(?:save|confirm|enregistrer|valider|confirmer|speichern|bestätigen|guardar|"
+    r"confirmar|salva|conferma)\b.*",
+    re.IGNORECASE,
+)
 CLOSE_ROLES: Final = ("button", "link")
+CONSENT_TOGGLE_ROLES: Final = ("checkbox", "switch")
 RELEASE_RESERVE_MS: Final = 500
 REMEMBERED_DISMISSALS: Final = 4
 
@@ -56,10 +83,25 @@ class Modal:
     token: tuple[int, int, int]
     inside: tuple[DescribedElement, ...] = ()
     challenge_vendor: str | None = None
+    refusal: Refusal | None = None
 
     @property
     def identity(self) -> ModalIdentity:
         return (self.dialog.descriptor.role, self.name)
+
+    @property
+    def offered(self) -> DescribedElement | None:
+        if self.refusal is not None and self.refusal.reject is not None:
+            return self.refusal.reject
+        return self.close
+
+    @property
+    def refusable(self) -> bool:
+        return (
+            self.refusal is not None
+            and self.challenge_vendor is None
+            and (self.refusal.reject is not None or bool(self.refusal.options))
+        )
 
     @property
     def dismissible(self) -> bool:
@@ -69,6 +111,15 @@ class Modal:
             and self.challenge_vendor is None
             and (self.close is not None or self.escapable)
         )
+
+
+@dataclass(frozen=True)
+class Refusal:
+    reject: DescribedElement | None
+    options: tuple[DescribedElement, ...]
+    accepting: bool
+    save: DescribedElement | None
+    layers: tuple[object, ...]
 
 
 @dataclass(frozen=True)
@@ -85,12 +136,15 @@ def describe_modal(modal: Modal, close_ref: str | None) -> dict[str, object]:
         "inert": modal.inert_controls,
     }
     if close_ref is not None:
-        row["close"] = close_ref
+        row["reject" if modal.offered is not modal.close else "close"] = close_ref
     return row
 
 
 def describe_dismissed(modal: Modal) -> dict[str, object]:
-    return {"role": modal.dialog.descriptor.role, "name": modal.name}
+    row: dict[str, object] = {"role": modal.dialog.descriptor.role, "name": modal.name}
+    if modal.refusable:
+        row["consent"] = "refused"
+    return row
 
 
 def _unmarked() -> None:
@@ -183,13 +237,16 @@ class ModalGuard:
         self._checked[workspace_id] = (tab_id, modal)
         if (
             not dismiss
-            or not modal.dismissible
+            or not (modal.dismissible or modal.refusable)
             or modal.identity in self._kept.get(key, set())
             or (acting_on is not None and await self._holds(tab_id, modal, acting_on))
         ):
             return ModalCheck(open=modal)
         self.keep(workspace_id, tab_id, modal)
-        if modal.close is not None:
+        if modal.refusable:
+            if not await self._refused(workspace_id, tab_id, modal):
+                return ModalCheck(open=modal)
+        elif modal.close is not None:
             await self._driver.click(
                 tab_id, target=modal.close.target, mark_visible_input=_unmarked
             )
@@ -212,6 +269,42 @@ class ModalGuard:
             if remaining is not None
             else await self._holder(key, acting_on),
         )
+
+    async def _refused(self, workspace_id: str, tab_id: str, modal: Modal) -> bool:
+        refusal = modal.refusal
+        assert refusal is not None
+        try:
+            if refusal.reject is not None and not await self._layered(
+                tab_id, refusal, refusal.reject
+            ):
+                await self._press(tab_id, refusal.reject)
+                return True
+            for option in refusal.options:
+                await self._press(tab_id, option)
+            current = await self.inspect(workspace_id, tab_id)
+            if current is None:
+                return True
+            left = current.refusal
+            if left is None or left.accepting or left.options or left.save is None:
+                return False
+            await self._press(tab_id, left.save)
+        except ProtocolError:
+            return False
+        return True
+
+    async def _press(self, tab_id: str, element: DescribedElement) -> None:
+        await self._driver.click(
+            tab_id, target=element.target, mark_visible_input=_unmarked
+        )
+
+    async def _layered(
+        self, tab_id: str, refusal: Refusal, element: DescribedElement
+    ) -> bool:
+        for layer in refusal.layers:
+            behind = await self._driver.behind_dialog(tab_id, layer, [element.target])
+            if behind and behind[0]:
+                return True
+        return False
 
     def _reopened(self, key: TabKey, modal: Modal) -> None:
         remembered = self._dismissed.get(key)
@@ -247,16 +340,17 @@ class ModalGuard:
     async def close_ref(
         self, workspace_id: str, tab_id: str, modal: Modal
     ) -> str | None:
-        if modal.close is None:
+        offered = modal.offered
+        if offered is None:
             return None
         active = self._observations.active_refs(workspace_id, tab_id)
-        known = await self._listed_ref(tab_id, active, modal.close)
+        known = await self._listed_ref(tab_id, active, offered)
         try:
             return self._observations.attach(
                 workspace_id,
                 tab_id,
                 modal.token,
-                [modal.close],
+                [offered],
                 None if known is None else {0: known},
             )[0]
         except ObservationEngineError:
@@ -265,12 +359,13 @@ class ModalGuard:
     async def include_close[Prepared: (PreparedSnapshot, PreparedFind)](
         self, prepared: Prepared, modal: Modal
     ) -> tuple[Prepared, str | None]:
-        if modal.close is None:
+        offered = modal.offered
+        if offered is None:
             return prepared, None
-        listed = await self._listed_ref(prepared.tab_id, prepared.refs, modal.close)
+        listed = await self._listed_ref(prepared.tab_id, prepared.refs, offered)
         if listed is not None:
             return prepared, listed
-        return self._observations.include(prepared, modal.close)
+        return self._observations.include(prepared, offered)
 
     async def _listed_ref(
         self, tab_id: str, refs: Mapping[str, object], element: DescribedElement
@@ -313,7 +408,19 @@ class ModalGuard:
         inside = await self._observations.survey(
             workspace_id, tab_id, target=dialog.target
         )
-        return _modal(dialog, cover, inside, survey)
+        modal = _modal(dialog, cover, inside, survey)
+        if not modal.consent:
+            return modal
+        layers = [
+            (
+                other,
+                await self._observations.survey(
+                    workspace_id, tab_id, target=other.target
+                ),
+            )
+            for other, _ in blocking[:-1]
+        ]
+        return dataclasses.replace(modal, refusal=_refusal([*layers, (dialog, inside)]))
 
     async def release(self, workspace_id: str, tab_id: str) -> bool:
         key = (workspace_id, tab_id)
@@ -399,3 +506,63 @@ def _modal(
             filter(None, map(challenge_frame_vendor, inside.frame_urls)), None
         ),
     )
+
+
+def _refusal(layers: list[tuple[DescribedElement, PageSurvey]]) -> Refusal:
+    controls = [
+        element
+        for _, survey in layers
+        for element in survey.elements
+        if element.target is not None
+        and element.descriptor.role not in DIALOG_ROLES
+        and element.descriptor.name is not None
+    ]
+    rejects = [
+        element
+        for element in controls
+        if element.descriptor.role in CLOSE_ROLES
+        and _names(element, REJECT_NAME)
+        and not ACCEPT_WORDS.search(cast("str", element.descriptor.name))
+    ]
+    options = tuple(
+        element
+        for element in controls
+        if element.descriptor.role == "radio"
+        and _names(element, REFUSE_OPTION)
+        and "checked" not in element.states
+        and "disabled" not in element.states
+    )
+    accepting = any(
+        "checked" in element.states
+        and "disabled" not in element.states
+        and (
+            element.descriptor.role in CONSENT_TOGGLE_ROLES
+            or (
+                element.descriptor.role == "radio"
+                and ACCEPT_WORDS.match(cast("str", element.descriptor.name)) is not None
+            )
+        )
+        for element in controls
+    )
+    save = next(
+        (
+            element
+            for element in controls
+            if element.descriptor.role == "button"
+            and _names(element, SAVE_NAME)
+            and not ACCEPT_WORDS.search(cast("str", element.descriptor.name))
+        ),
+        None,
+    )
+    return Refusal(
+        reject=rejects[0] if len(rejects) == 1 else None,
+        options=options,
+        accepting=accepting,
+        save=save,
+        layers=tuple(dialog.target for dialog, _ in layers),
+    )
+
+
+def _names(element: DescribedElement, pattern: re.Pattern[str]) -> bool:
+    name = element.descriptor.name
+    return name is not None and pattern.fullmatch(" ".join(name.split())) is not None

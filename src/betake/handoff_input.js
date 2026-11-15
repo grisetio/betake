@@ -227,6 +227,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   surface.addEventListener("mousedown", (event) => {
     if (fromTouch()) {
+      event.preventDefault();
       readClipboard();
       return;
     }

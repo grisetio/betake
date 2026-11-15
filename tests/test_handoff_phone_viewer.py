@@ -503,6 +503,16 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.long_press(self.surface_point(0.7, 0.7))
         self.assertEqual([], self.sent_since(start))
 
+    def test_a_mousedown_a_browser_derives_from_a_tap_keeps_the_keyboard_open(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        point = self.surface_point(0.5, 0.8)
+        self.tap_at(point)
+        self.wait_for(PointerTap)
+        self.assertEqual([False, True, True], self.touch_mouse(point))
+        self.assertTrue(self.keyboard_focused())
+
     desktop = False
 
     def report_login(self, login: LoginRole, *, paired: bool) -> None:

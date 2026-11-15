@@ -30,6 +30,7 @@ from .protocol.errors import (
     SITE_COOLING_DOWN,
     WAIT_TIMEOUT,
 )
+from .read_refs import shown_page_text
 from .recent_pages import LoadedPage, RecentPages
 from .reference import fetch_continuation
 from .registry import FETCH_LIMITS, SEARCH_LIMITS, SearchEngine
@@ -328,7 +329,8 @@ class WebReader:
             )
             if loaded is None:
                 return {"url": url, "downloads": self._kept(downloads)}
-            recent.put(workspace_id, (url, loaded.final_url), loaded)
+            if loaded.page_text is None:
+                recent.put(workspace_id, (url, loaded.final_url), loaded)
         text = loaded.text
         matches: int | None = None
         if find:
@@ -355,6 +357,8 @@ class WebReader:
             "returned_bytes": window.end - window.start,
             "total_bytes": window.total_bytes,
         }
+        if loaded.page_text is not None:
+            page["page_text"] = loaded.page_text.value
         if matches is not None:
             page["matches"] = matches
         if reused:
@@ -415,13 +419,15 @@ class WebReader:
         ):
             text, extraction = article.text, "article"
             title = title or article.title
+            shown = None
         else:
             rendered = await self._driver.read_rendered_text(tab.tab_id)
             text = compact_text(normalize_rendered_text(render_page_text(rendered)))
             extraction = "page"
+            shown = await shown_page_text(self._driver, tab.tab_id, text)
         downloads = await self._take_downloads(tab)
         return (
-            LoadedPage(final_url, title, text, extraction, self._clock.time()),
+            LoadedPage(final_url, title, text, extraction, self._clock.time(), shown),
             downloads,
         )
 

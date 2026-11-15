@@ -31,6 +31,12 @@ LATE_PAGE: Final = (
 LATE_DATA: Final = (
     '{"heading": "' + LATE_SECTION + '", "line": "' + LATE_LINE + '"}'
 ).encode()
+BLANK_PAGE: Final = b"<!doctype html><html><head></head><body></body></html>"
+CHROME_PAGE: Final = (
+    "<!doctype html><html><head><title>Chrome Only</title></head>"
+    f"<body>{CHROME}<div role='dialog'><p>We use cookies.</p>"
+    "<button>Accept all</button></div></body></html>"
+).encode()
 
 
 class LatePages:
@@ -48,7 +54,11 @@ class LatePages:
                         return
                     self.reply("application/json", LATE_DATA)
                     return
-                body = {"/late": LATE_PAGE}.get(self.path)
+                body = {
+                    "/late": LATE_PAGE,
+                    "/blank": BLANK_PAGE,
+                    "/chrome": CHROME_PAGE,
+                }.get(self.path)
                 if body is None:
                     self.send_error(404)
                     return
@@ -101,6 +111,7 @@ class CamoufoxLateReadTests(CamoufoxLiveHarness, unittest.TestCase):
 
         self.assertIn(LATE_SECTION, str(page["content"]))
         self.assertIn(LATE_LINE, str(page["content"]))
+        self.assertNotIn("page_text", page)
 
     def test_read_after_open_shows_a_section_a_late_request_renders(self) -> None:
         session = self.session_name()
@@ -113,6 +124,25 @@ class CamoufoxLateReadTests(CamoufoxLiveHarness, unittest.TestCase):
 
         self.assertIn(LATE_SECTION, str(read["content"]), f"open took {opened:.2f} s")
         self.assertIn(LATE_LINE, str(read["content"]))
+        self.assertNotIn("page_text", read)
+
+    def test_fetch_and_read_say_when_the_page_shows_no_text(self) -> None:
+        session = self.session_name()
+        self.session_result(session, "tab", "new")
+        self.session_result(session, "open", self.web.url("/blank"))
+
+        self.assertEqual("empty", self.fetched("/blank")["page_text"])
+        self.assertEqual("empty", self.session_result(session, "read")["page_text"])
+
+    def test_fetch_and_read_say_when_the_page_shows_only_its_chrome(self) -> None:
+        session = self.session_name()
+        self.session_result(session, "tab", "new")
+        self.session_result(session, "open", self.web.url("/chrome"))
+
+        self.assertEqual("chrome_only", self.fetched("/chrome")["page_text"])
+        self.assertEqual(
+            "chrome_only", self.session_result(session, "read")["page_text"]
+        )
 
 
 if __name__ == "__main__":

@@ -13,6 +13,9 @@ from .observation import (
     may_show_media,
 )
 from .output_bounds import normalize_rendered_text, render_page_text, rendered_controls
+from .page_content import PageText, page_text
+from .page_scripts import MAIN_TEXT_NODE_LIMIT, MAIN_TEXT_SCRIPT
+from .protocol import ProtocolError
 from .reference import command_invocation
 from .registry import READ_REF_LIMIT
 
@@ -30,6 +33,20 @@ FIELD_ROLES: Final[frozenset[str]] = frozenset(
     }
 )
 CHECK_STATES: Final[dict[str, str]] = {"checked": "checked", "checked=mixed": "mixed"}
+
+
+async def shown_page_text(
+    driver: SemanticDriver, tab_id: str, text: str
+) -> PageText | None:
+    if not text.strip():
+        return PageText.EMPTY
+    try:
+        measured = await driver.run_page_script(
+            tab_id, MAIN_TEXT_SCRIPT, MAIN_TEXT_NODE_LIMIT
+        )
+    except ProtocolError:
+        return None
+    return page_text(text, measured)
 
 
 async def read_text(

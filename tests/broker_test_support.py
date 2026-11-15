@@ -80,6 +80,7 @@ from betake.driver import (
 from betake.observation import ObservationAdapterError, ObservationAdapterFailure
 from betake.output_bounds import normalize_rendered_text, render_page_text
 from betake.page_classifier import PageSignals
+from betake.page_scripts import MAIN_TEXT_SCRIPT
 from betake.protocol import ProtocolError, decode_payload, encode_frame
 from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
 from betake.session import session_identity
@@ -241,6 +242,7 @@ class FakeDriver:
         self.download_started_handler: Callable[[str], None] | None = None
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
+        self.main_text: object = None
         self.script_results: (
             Callable[[str, str, object | None], Awaitable[object]] | None
         ) = None
@@ -624,6 +626,8 @@ class FakeDriver:
         self, tab_id: str, script: str, argument: object | None = None
     ) -> object:
         self.script_calls.append((tab_id, script, argument))
+        if script == MAIN_TEXT_SCRIPT:
+            return self.main_text
         if self.script_results is None:
             raise RuntimeError("no page script results were scripted")
         return await self.script_results(tab_id, script, argument)

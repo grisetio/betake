@@ -23,7 +23,9 @@ from betake.driver import (
 )
 from betake.journal import SQLiteJournal
 from betake.page_classifier import AbckState, PageSignals
+from betake.page_content import PageText
 from betake.protocol import ProtocolError
+from betake.reference import page_text_notice
 from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
@@ -436,6 +438,33 @@ class FetchTests(ReaderBrokerTestCase):
         for page in pages:
             self.assertEqual("page", page["extraction"])
             self.assertEqual("fallback body", page["content"])
+
+    def test_a_page_without_text_is_fetched_with_a_notice_and_not_reused(
+        self,
+    ) -> None:
+        self.driver.articles["https://a.test/empty"] = None
+        self.driver.rendered_text = DriverRenderedText(())
+        with RunningBroker(self.broker()):
+            [page] = self.pages_of(self.fetch("https://a.test/empty"))
+            plain = run_cli(
+                self.root, ("fetch", "https://a.test/empty"), session=SESSION
+            )
+
+        self.assertEqual("empty", page["page_text"])
+        self.assertEqual(
+            "== https://a.test/empty\n" + page_text_notice(PageText.EMPTY) + "\n",
+            plain.stdout,
+        )
+        self.assertEqual(2, len(self.driver.navigation_calls))
+
+    def test_a_page_showing_only_its_chrome_is_fetched_with_a_notice(self) -> None:
+        self.driver.articles["https://a.test/shell"] = None
+        self.driver.main_text = {"text": 40, "main": 0, "complete": True}
+        with RunningBroker(self.broker()):
+            [page] = self.pages_of(self.fetch("https://a.test/shell"))
+
+        self.assertEqual("chrome_only", page["page_text"])
+        self.assertEqual("fallback body", page["content"])
 
     def test_an_article_covering_little_of_the_visible_page_yields_rendered_text(
         self,

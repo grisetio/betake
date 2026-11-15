@@ -4,6 +4,8 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from .page_content import PageText
+
 
 @dataclass(frozen=True, slots=True)
 class LoadedPage:
@@ -12,6 +14,7 @@ class LoadedPage:
     text: str
     extraction: str
     loaded_at: float
+    page_text: PageText | None = None
 
 
 class RecentPages:

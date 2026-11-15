@@ -12,7 +12,9 @@ from betake.driver import (
     DriverTab,
     DriverTextChunk,
 )
+from betake.page_content import PageText
 from betake.protocol import MAX_FRAME_BYTES
+from betake.reference import page_text_notice
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -59,6 +61,33 @@ class RenderedReadContractTests(unittest.TestCase):
             json.loads(completed.stdout)["result"],
         )
         self.assertEqual(["tab-1"], driver.read_text_calls)
+
+    def test_a_page_without_text_is_read_with_a_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            with RunningBroker(self.broker(root, driver)):
+                completed = run_cli(root, ("read", "--json"))
+                plain = run_cli(root, ("read",))
+
+        self.assertEqual(
+            {"content": "", "page_text": "empty"},
+            json.loads(completed.stdout)["result"],
+        )
+        self.assertEqual(page_text_notice(PageText.EMPTY) + "\n", plain.stdout)
+
+    def test_a_page_showing_only_its_chrome_is_read_with_a_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            driver.rendered_text = DriverRenderedText((DriverTextChunk("Home\n"),))
+            driver.main_text = {"text": 4, "main": 0, "complete": True}
+            with RunningBroker(self.broker(root, driver)):
+                plain = run_cli(root, ("read",))
+
+        self.assertEqual(
+            "Home\n" + page_text_notice(PageText.CHROME_ONLY) + "\n", plain.stdout
+        )
 
     def test_default_read_truncates_at_a_complete_line_and_reports_recovery(
         self,

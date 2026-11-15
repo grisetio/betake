@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Final
 
+from .page_content import PageText
 from .registry import (
     COMMON_ARGUMENTS,
     RECOVERY_ARGUMENTS,
@@ -195,6 +197,19 @@ def dismissed_notice(row: Mapping[str, object]) -> str:
     return (
         f"dismissed {role}{named}, which covered the page, before running the command"
     )
+
+
+PAGE_TEXT_NOTICES: Final[Mapping[PageText, str]] = {
+    PageText.EMPTY: "no text: the page shows no text; it may still be loading",
+    PageText.CHROME_ONLY: (
+        "no main text: the page shows only its header, navigation, footer or "
+        "dialogs; the rest may still be loading or sit behind a dialog"
+    ),
+}
+
+
+def page_text_notice(kind: PageText) -> str:
+    return PAGE_TEXT_NOTICES[kind]
 
 
 def dismissed_holder_notice(row: Mapping[str, object]) -> str:

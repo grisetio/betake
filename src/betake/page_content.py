@@ -3,12 +3,18 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 
 from .output_bounds import bound_text
 
 _BLANK_RUNS = re.compile(r"\n{3,}")
 _CONTINUATION_BYTE_MASK = 0xC0
 _CONTINUATION_BYTE = 0x80
+
+
+class PageText(StrEnum):
+    EMPTY = "empty"
+    CHROME_ONLY = "chrome_only"
 
 
 @dataclass(frozen=True)
@@ -39,6 +45,19 @@ def parse_article(raw: object) -> Article | None:
     if isinstance(coverage, bool) or not isinstance(coverage, int | float):
         return None
     return Article(title.strip(), text, float(coverage))
+
+
+def page_text(text: str, measured: object) -> PageText | None:
+    if not text.strip():
+        return PageText.EMPTY
+    if not isinstance(measured, Mapping):
+        return None
+    shown, main = measured.get("text"), measured.get("main")
+    if type(shown) is not int or type(main) is not int:
+        return None
+    if measured.get("complete") is not True:
+        return None
+    return PageText.CHROME_ONLY if shown > 0 and main == 0 else None
 
 
 @dataclass(frozen=True)

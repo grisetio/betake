@@ -222,7 +222,7 @@ from .protocol.warning_codes import (
     POPUP_CLOSED_TAB_LIMIT,
     TABS_RECLAIMED,
 )
-from .read_refs import read_text
+from .read_refs import read_text, shown_page_text
 from .reference import (
     bounded_output_recovery,
     command_invocation,
@@ -5417,10 +5417,15 @@ class Broker:
                         target=target,
                     ),
                 )
-            return {
+            read: dict[str, object] = {
                 "content": content,
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
             }
+            if public_ref is None:
+                shown = await shown_page_text(self._driver, tab.tab_id, content)
+                if shown is not None:
+                    read["page_text"] = shown.value
+            return read
         if operation == "page.save":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

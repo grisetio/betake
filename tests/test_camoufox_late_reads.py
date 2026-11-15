@@ -31,6 +31,29 @@ LATE_PAGE: Final = (
 LATE_DATA: Final = (
     '{"heading": "' + LATE_SECTION + '", "line": "' + LATE_LINE + '"}'
 ).encode()
+RENDER_LATER_MS: Final = 2_500
+GATE_MS: Final = 400
+LISTING_MS: Final = 600
+
+
+def rendering_after(delay_ms: int) -> bytes:
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'><title>Late Listing</title>"
+        f"</head><body>{CHROME}<script>"
+        "setTimeout(() => {"
+        "  const section = document.createElement('section');"
+        f"  section.innerHTML = '<h2>{LATE_SECTION}</h2><p>{LATE_LINE}</p>';"
+        "  document.getElementById('main').append(section);"
+        f"}}, {delay_ms});"
+        "</script></body></html>"
+    ).encode()
+
+
+GATE_PAGE: Final = (
+    "<!doctype html><html><head></head><body><script>"
+    f"setTimeout(() => location.replace('/listing'), {GATE_MS});"
+    "</script></body></html>"
+).encode()
 BLANK_PAGE: Final = b"<!doctype html><html><head></head><body></body></html>"
 CHROME_PAGE: Final = (
     "<!doctype html><html><head><title>Chrome Only</title></head>"
@@ -56,6 +79,9 @@ class LatePages:
                     return
                 body = {
                     "/late": LATE_PAGE,
+                    "/later": rendering_after(RENDER_LATER_MS),
+                    "/gate": GATE_PAGE,
+                    "/listing": rendering_after(LISTING_MS),
                     "/blank": BLANK_PAGE,
                     "/chrome": CHROME_PAGE,
                 }.get(self.path)
@@ -123,6 +149,37 @@ class CamoufoxLateReadTests(CamoufoxLiveHarness, unittest.TestCase):
         read = self.session_result(session, "read")
 
         self.assertIn(LATE_SECTION, str(read["content"]), f"open took {opened:.2f} s")
+        self.assertIn(LATE_LINE, str(read["content"]))
+        self.assertNotIn("page_text", read)
+
+    def opened_and_read(self, path: str) -> dict[str, object]:
+        session = self.session_name()
+        self.session_result(session, "tab", "new")
+        self.session_result(session, "open", self.web.url(path))
+        return self.session_result(session, "read")
+
+    def test_fetch_waits_for_main_text_rendered_after_the_settle(self) -> None:
+        page = self.fetched("/later")
+
+        self.assertIn(LATE_LINE, str(page["content"]))
+        self.assertNotIn("page_text", page)
+
+    def test_read_waits_for_main_text_rendered_after_the_settle(self) -> None:
+        read = self.opened_and_read("/later")
+
+        self.assertIn(LATE_LINE, str(read["content"]))
+        self.assertNotIn("page_text", read)
+
+    def test_fetch_waits_through_a_page_that_replaces_itself(self) -> None:
+        page = self.fetched("/gate")
+
+        self.assertEqual(self.web.url("/listing"), page["final_url"])
+        self.assertIn(LATE_LINE, str(page["content"]))
+        self.assertNotIn("page_text", page)
+
+    def test_read_waits_through_a_page_that_replaces_itself(self) -> None:
+        read = self.opened_and_read("/gate")
+
         self.assertIn(LATE_LINE, str(read["content"]))
         self.assertNotIn("page_text", read)
 

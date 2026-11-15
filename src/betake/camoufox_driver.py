@@ -947,6 +947,7 @@ _RENDERED_PARTS_SCRIPT = (
   const columnSourceChars = 8192;
   const flowsInRow = (element) => {
     const style = getComputedStyle(element);
+    if (style.visibility === 'hidden') return false;
     if (style.display.endsWith('flex')) return style.flexDirection.startsWith('row');
     if (style.display.endsWith('grid')) return true;
     if (style.display !== 'block') return false;
@@ -962,9 +963,17 @@ _RENDERED_PARTS_SCRIPT = (
     }
     return false;
   };
-  const shortValues = (element) => (element.textContent || '').length <= columnSourceChars
-    && (element.innerText || '').split('\n')
+  const shortValues = (element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let total = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      total += node.data.length;
+      if (total > columnSourceChars) return false;
+      if (node.data.replace(/\s+/g, ' ').trim().length > columnValueChars) return false;
+    }
+    return (element.innerText || '').split('\n')
       .every((line) => line.trim().length <= columnValueChars);
+  };
   const stacked = (element) => {
     const range = document.createRange();
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -1015,21 +1024,22 @@ _RENDERED_PARTS_SCRIPT = (
   };
   const rows = new Map();
   const columnChildren = new Set();
-  const insideColumn = (element) => {
-    for (let node = element.parentElement; node && node !== root; node = node.parentElement) {
-      if (columnChildren.has(node)) return true;
-    }
-    return false;
-  };
-  const rowWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  for (let element = root; element; element = rowWalker.nextNode()) {
-    if (element.childElementCount < 2 || !visible(element) || !flowsInRow(element)) continue;
-    if (insideColumn(element)) continue;
+  const rowAncestors = new Set();
+  let skipped = null;
+  for (const element of [root, ...root.getElementsByTagName('*')]) {
+    if (skipped !== null && skipped.contains(element)) continue;
+    skipped = null;
+    if (columnChildren.has(element)) { skipped = element; continue; }
+    if (element.childElementCount < 2 || !flowsInRow(element)) continue;
     const lines = visualLines(element);
     if (lines === null) continue;
     rows.set(element, lines);
     for (const line of lines) {
       if (line.columns) for (const child of line.children) columnChildren.add(child);
+    }
+    for (let node = element; node && node !== root.parentNode; node = node.parentNode) {
+      if (rowAncestors.has(node)) break;
+      rowAncestors.add(node);
     }
   }
   const joinColumns = (values) => values
@@ -1049,7 +1059,7 @@ _RENDERED_PARTS_SCRIPT = (
   };
   const shownText = (element) => {
     const value = element.innerText || '';
-    if (joining || !rows.size) return value;
+    if (joining || !rowAncestors.has(element)) return value;
     let result = '';
     let cursor = 0;
     for (const [row, lines] of rows) {

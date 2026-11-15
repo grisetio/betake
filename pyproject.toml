@@ -32,6 +32,9 @@ live-web = "betake.cli:former_name_main"
 requires = ["uv_build==0.12.5"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+wheel-exclude = ["**/AGENTS.md"]
+
 [tool.ruff]
 required-version = "~=0.16.3"
 

@@ -141,6 +141,16 @@ class WheelContractTests(unittest.TestCase):
                     contains_runtime_artifact_signature(self.wheel.read(member))
                 )
 
+    def test_wheel_carries_no_agent_instructions(self) -> None:
+        self.assertEqual(
+            set(),
+            {
+                member
+                for member in self.wheel.packaged_files
+                if member.rsplit("/", 1)[-1] == "AGENTS.md"
+            },
+        )
+
     def test_wheel_contains_only_source_distribution_metadata_and_attribution(
         self,
     ) -> None:

@@ -124,6 +124,45 @@ WEEK = (
     )
     + "</div></body></html>"
 )
+REPEATED_SLOTS = (
+    "<html><head><title>Repeated slots</title><style>"
+    "body{font:16px sans-serif;width:640px}"
+    ".slots{display:flex;gap:8px}"
+    ".slots>div{display:flex;flex-direction:column;width:120px}"
+    ".unseen{position:absolute;width:1px;height:1px;overflow:hidden;"
+    "clip:rect(0 0 0 0)}"
+    "</style></head><body>"
+    "<div>Next available: 09:00</div><div>Choose a slot</div>"
+    '<div class="slots">'
+    '<div><button type="button">09:00</button></div>'
+    '<div><button type="button">09:00</button><button type="button">09:40</button>'
+    "</div>"
+    '<div><span class="unseen">Mercredi</span><button type="button">09:00</button>'
+    '<button type="button">10:20</button></div>'
+    "</div><div>Between rows</div>"
+    '<div class="slots">'
+    '<div><button type="button">08:00</button><button type="button">08:20</button>'
+    "</div>"
+    '<div style="display:contents"><button type="button">12:00</button></div>'
+    '<div><button type="button">14:00</button><button type="button">14:20</button>'
+    "</div>"
+    "</div><div>After the slots</div></body></html>"
+)
+REPEATED_SLOT_COUNTS = {
+    "Next available": 1,
+    "Choose a slot": 1,
+    "Mercredi": 1,
+    "Between rows": 1,
+    "After the slots": 1,
+    "09:00": 4,
+    "09:40": 1,
+    "10:20": 1,
+    "08:00": 1,
+    "08:20": 1,
+    "12:00": 1,
+    "14:00": 1,
+    "14:20": 1,
+}
 LAYOUT_CARDS = (
     ("Kettle", "29 €"),
     ("Toaster", "35 €"),
@@ -631,6 +670,32 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_result(session, "fetch", week_url)["pages"],
             )
             self.assertEqual(expected, fetched["content"])
+
+    def test_repeated_and_unplaced_column_text_reads_exactly_once(self) -> None:
+        slots_url = self.fixture_url("repeated.html", REPEATED_SLOTS)
+        text_slots_url = self.fixture_url(
+            "text-repeated.html", AS_TEXT.sub(r"<\1span>", REPEATED_SLOTS)
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", slots_url)
+            marked = re.sub(
+                r" \[@e\d+\]", "", str(self.session_result(session, "read")["content"])
+            )
+            self.session_result(session, "open", text_slots_url)
+            plain = str(self.session_result(session, "read")["content"])
+            [fetched] = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "fetch", text_slots_url)["pages"],
+            )
+            for content in (marked, plain, str(fetched["content"])):
+                with self.subTest(content=content):
+                    self.assertEqual(
+                        REPEATED_SLOT_COUNTS,
+                        {value: content.count(value) for value in REPEATED_SLOT_COUNTS},
+                    )
+                    self.assertIn("09:00 | 09:00 09:40 | Mercredi 09:00 10:20", content)
 
     def test_rows_of_lines_cells_and_cards_keep_their_reading(self) -> None:
         layouts_url = self.fixture_url("layouts.html", UNCHANGED_LAYOUTS)

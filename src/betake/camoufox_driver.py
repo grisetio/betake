@@ -955,6 +955,13 @@ _RENDERED_PARTS_SCRIPT = (
       return display === 'none' || display.startsWith('inline-');
     });
   };
+  const hasText = (element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.data.trim()) return true;
+    }
+    return false;
+  };
   const shortValues = (element) => (element.textContent || '').length <= columnSourceChars
     && (element.innerText || '').split('\n')
       .every((line) => line.trim().length <= columnValueChars);
@@ -972,13 +979,25 @@ _RENDERED_PARTS_SCRIPT = (
     }
     return false;
   };
+  const holdsText = (node) => (node.nodeType === Node.TEXT_NODE
+    ? Boolean(node.data.trim())
+    : node.nodeType === Node.ELEMENT_NODE && visible(node)
+      && hasText(node));
+  const nothingBetween = (children) => {
+    const members = new Set(children);
+    const last = children[children.length - 1];
+    for (let node = children[0]; node !== last; node = node.nextSibling) {
+      if (!members.has(node) && holdsText(node)) return false;
+    }
+    return true;
+  };
   const visualLines = (element) => {
     const lines = [];
     let previous = null;
     for (const child of element.children) {
-      if (!('innerText' in child) || !(child.textContent || '').trim()) continue;
+      if (!('innerText' in child)) continue;
       const rect = child.getBoundingClientRect();
-      if (!rect.width || !rect.height) continue;
+      if (!rect.width || !rect.height || !hasText(child)) continue;
       const beside = previous !== null
         && rect.top < previous.bottom - 1 && rect.bottom > previous.top + 1
         && (rect.left >= previous.right - 1 || rect.right <= previous.left + 1);
@@ -988,6 +1007,7 @@ _RENDERED_PARTS_SCRIPT = (
     }
     for (const line of lines) {
       line.columns = line.children.length > 1
+        && nothingBetween(line.children)
         && line.children.every(shortValues)
         && line.children.filter(stacked).length > 1;
     }
@@ -1015,6 +1035,18 @@ _RENDERED_PARTS_SCRIPT = (
   const joinColumns = (values) => values
     .map((value) => value.split('\n').map((line) => line.trim()).filter(Boolean).join(' '))
     .join(' | ');
+  const placeLine = (value, from, until, values) => {
+    let end = from;
+    let start = -1;
+    for (const piece of values) {
+      const at = value.indexOf(piece, end);
+      if (at < 0 || at + piece.length > until) return null;
+      if (start >= 0 && value.slice(end, at).trim()) return null;
+      if (start < 0) start = at;
+      end = at + piece.length;
+    }
+    return { start, end };
+  };
   const shownText = (element) => {
     const value = element.innerText || '';
     if (joining || !rows.size) return value;
@@ -1022,23 +1054,18 @@ _RENDERED_PARTS_SCRIPT = (
     let cursor = 0;
     for (const [row, lines] of rows) {
       if (!element.contains(row)) continue;
+      const whole = (row.innerText || '').trim();
+      const at = whole ? value.indexOf(whole, cursor) : -1;
+      if (at < 0 || value.indexOf(whole, at + 1) >= 0) continue;
+      let from = at;
       for (const line of lines) {
         if (!line.columns) continue;
-        const values = line.children.map((child) => child.innerText || '');
-        let start = -1;
-        let end = cursor;
-        for (const piece of values) {
-          const at = value.indexOf(piece.trim(), end);
-          if (at < 0) {
-            start = -1;
-            break;
-          }
-          if (start < 0) start = at;
-          end = at + piece.trim().length;
-        }
-        if (start < 0) continue;
-        result += value.slice(cursor, start) + joinColumns(values);
-        cursor = end;
+        const values = line.children.map((child) => (child.innerText || '').trim());
+        const placed = placeLine(value, from, at + whole.length, values);
+        if (placed === null) continue;
+        result += value.slice(cursor, placed.start) + joinColumns(values);
+        cursor = placed.end;
+        from = placed.end;
       }
     }
     return result + value.slice(cursor);

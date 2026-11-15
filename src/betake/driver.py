@@ -65,6 +65,13 @@ UNROUTED_SCROLL_DETAIL: Final = (
 FIXED_OUT_OF_VIEW_DETAIL: Final = (
     "the ref is fixed outside the viewport, so no scroll can bring it into view"
 )
+UNREADY_DETAILS: Final[Mapping[str, str]] = {
+    "visible": "the ref is hidden",
+    "enabled": "the ref is disabled",
+    "editable": "the ref is read-only",
+    "stable": "the ref is still moving",
+}
+COVERED_REF_DETAIL: Final = "the ref is covered by another element"
 
 
 def invalid_target(detail: str) -> DriverFailureError:

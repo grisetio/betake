@@ -24,7 +24,9 @@ from .challenge_input import (
 from .date_keys import SegmentFacts, segment_keys
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
+    UNREADY_DETAILS,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
     DriverPoint,
@@ -39,6 +41,7 @@ from .firefox_channel import DROPDOWN_CLOSED_DETAIL
 from .firefox_page import FirefoxTarget
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, STALE_REF
+from .registry import TARGET_READY_GRACE_MS
 
 POINTER_SPACING_MS: Final = 8.0
 GLIDE_BASE_SECONDS: Final = 0.1
@@ -823,7 +826,7 @@ class FirefoxInputOperations:
         aim: Callable[[Box], Point] | None = None,
     ) -> tuple[Box, View, Point | None]:
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + engine_timeout_ms() / 1000
+        deadline = loop.time() + engine_timeout_ms(TARGET_READY_GRACE_MS) / 1000
         while True:
             state = await self._read(
                 tab_id,
@@ -831,21 +834,30 @@ class FirefoxInputOperations:
                 "actionable",
                 {"target": target.marker(), "states": list(states)},
             )
+            unready = (
+                UNREADY_DETAILS.get(str(state.get("state")))
+                if isinstance(state, Mapping)
+                else None
+            )
             if isinstance(state, Mapping) and state.get("ready"):
                 box, view = Box.of(state["box"]), View.of(state["view"])
                 if aim is None:
                     return box, view, None
                 point = aim(box)
-                if await self._uncovered(tab_id, target, point):
+                covering = await self._covering(tab_id, target, point)
+                if covering is None:
                     return box, view, point
+                unready = f"{COVERED_REF_DETAIL}: {covering}"
             if loop.time() >= deadline:
-                raise DeadlineExpired
+                if unready is None:
+                    raise DeadlineExpired
+                raise invalid_target(unready)
             await asyncio.sleep(WAIT_POLL_SECONDS)
 
-    async def _uncovered(
+    async def _covering(
         self, tab_id: str, target: FirefoxTarget, point: Point
-    ) -> bool:
-        covered = await self._call(
+    ) -> object:
+        return await self._call(
             "input_covered",
             {
                 "tab": self._handle(tab_id),
@@ -854,7 +866,11 @@ class FirefoxInputOperations:
                 "point": [point.x, point.y],
             },
         )
-        return covered is None
+
+    async def _uncovered(
+        self, tab_id: str, target: FirefoxTarget, point: Point
+    ) -> bool:
+        return await self._covering(tab_id, target, point) is None
 
     async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None:
         for _ in range(REVEAL_ROUNDS):

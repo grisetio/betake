@@ -23,7 +23,9 @@ from betake.deadlines import (
     engine_deadline,
 )
 from betake.driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
+    UNREADY_DETAILS,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
     DriverPoint,
@@ -70,6 +72,7 @@ from betake.firefox_input import (
 from betake.firefox_page import FirefoxTarget
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
+from betake.registry import TARGET_READY_GRACE_MS
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
@@ -1095,15 +1098,95 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
             unittest.mock.patch(
                 "betake.firefox_input.engine_timeout_ms", return_value=0
             ),
-            self.assertRaises(DeadlineExpired),
+            self.assertRaises(ProtocolError) as refused,
         ):
             await sender._press_target("tab", target, unmarked)
 
         sender.resolved.set()
         for _ in range(3):
             await asyncio.sleep(0)
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
         self.assertEqual([], sender.allowed)
         self.assertEqual([], sender.sent())
+
+
+class ReadinessSender(GuardedSender):
+    def __init__(
+        self, states: list[Mapping[str, object]], covered: list[object] | None = None
+    ) -> None:
+        super().__init__()
+        self.resolved.set()
+        self.states = states
+        self.covered = covered or [None]
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        if method == "input_read" and (params or {}).get("name") == "actionable":
+            self.calls.append((method, dict(params or {})))
+            state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+            return {"value": state}
+        if method == "input_covered":
+            self.calls.append((method, dict(params or {})))
+            return self.covered.pop(0) if len(self.covered) > 1 else self.covered[0]
+        return await super()._call(method, params)
+
+
+DISABLED = {"ready": False, "state": "enabled"}
+HIDDEN = {"ready": False, "state": "visible"}
+
+
+class ReadinessTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    async def refused(self, sender: ReadinessSender) -> tuple[ProtocolError, float]:
+        started = time.monotonic()
+        with (
+            engine_deadline(Deadline(EventLoopClock(), 20_000)),
+            self.assertRaises(ProtocolError) as refused,
+        ):
+            await sender._press_target("tab", self.target, unmarked)
+        self.assertEqual([], sender.sent())
+        return refused.exception, time.monotonic() - started
+
+    async def test_a_target_that_stays_disabled_fails_fast_with_the_reason(
+        self,
+    ) -> None:
+        error, elapsed = await self.refused(ReadinessSender([DISABLED]))
+
+        self.assertEqual(INVALID_TARGET, error.code)
+        self.assertEqual(UNREADY_DETAILS["enabled"], error.detail)
+        self.assertGreaterEqual(elapsed, TARGET_READY_GRACE_MS / 1000)
+        self.assertLess(elapsed, TARGET_READY_GRACE_MS / 1000 + 1)
+
+    async def test_a_target_that_stays_hidden_or_covered_names_the_reason(
+        self,
+    ) -> None:
+        for sender, detail in (
+            (ReadinessSender([HIDDEN]), UNREADY_DETAILS["visible"]),
+            (
+                ReadinessSender([PRESS_READY], ["div"]),
+                f"{COVERED_REF_DETAIL}: div",
+            ),
+        ):
+            with (
+                self.subTest(detail=detail),
+                unittest.mock.patch("betake.firefox_input.TARGET_READY_GRACE_MS", 200),
+            ):
+                error, _ = await self.refused(sender)
+                self.assertEqual(INVALID_TARGET, error.code)
+                self.assertEqual(detail, error.detail)
+
+    async def test_a_target_enabled_inside_the_grace_period_is_pressed(
+        self,
+    ) -> None:
+        polls = math.floor(TARGET_READY_GRACE_MS / 1000 / 0.05 * 0.6)
+        sender = ReadinessSender([*[DISABLED] * polls, PRESS_READY])
+
+        with engine_deadline(Deadline(EventLoopClock(), 20_000)):
+            await sender._press_target("tab", self.target, unmarked)
+
+        self.assertEqual(1, len(sender.sent()))
 
 
 ROOMS = (1, 2, 4, 5)

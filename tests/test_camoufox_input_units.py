@@ -4,6 +4,7 @@ import asyncio
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
@@ -17,8 +18,10 @@ from betake.deadlines import (
     EventLoopClock,
     engine_deadline,
 )
-from betake.driver import DriverFailureError
+from betake.driver import COVERED_REF_DETAIL, UNREADY_DETAILS, DriverFailureError
 from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET
+from betake.registry import TARGET_READY_GRACE_MS
 from tests.playwright_fakes import (
     PlaywrightError,
     PlaywrightTargetClosedError,
@@ -246,15 +249,18 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             events,
         )
 
-    async def test_a_covered_target_expires_the_deadline_before_input(self) -> None:
+    async def test_a_target_that_stays_covered_fails_with_the_reason_before_input(
+        self,
+    ) -> None:
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
-        element.hits = [False] * 100
+        element.hits = [False] * 1000
         driver, tab_id, target = self.driver_with_target(element)
 
         with (
-            engine_deadline(Deadline(EventLoopClock(), 1)),
-            self.assertRaises(DeadlineExpired),
+            unittest.mock.patch("betake.camoufox_driver.TARGET_READY_GRACE_MS", 200),
+            engine_deadline(Deadline(EventLoopClock(), 20_000)),
+            self.assertRaises(ProtocolError) as refused,
         ):
             await driver.click(
                 tab_id,
@@ -262,6 +268,8 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 mark_visible_input=lambda: events.append(("mark",)),
             )
 
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertEqual(COVERED_REF_DETAIL, refused.exception.detail)
         self.assertIn(("hit",), events)
         self.assertNotIn(("mark",), events)
         self.assertNotIn(("click",), events)
@@ -896,37 +904,64 @@ class InputFailureClassificationTests(DriverTargetFixture):
 
         self.assertIn(("mark",), events)
 
-    async def test_engine_timeouts_are_deadline_expiry_on_both_sides_of_input(
+    async def test_a_target_that_stays_unready_fails_fast_with_the_reason(
         self,
     ) -> None:
-        class TimingOut(FakeElement):
-            before_input = True
+        class Unready(FakeElement):
+            unready = ""
+            seen: list[float | None]
 
             async def wait_for_element_state(
                 self, state: str, *, timeout: float | None = None
             ) -> None:
-                if self.before_input:
-                    raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+                self.events.append(("wait", state))
+                if state == self.unready:
+                    self.seen.append(timeout)
+                    raise PlaywrightTimeoutError(f"Timeout {timeout}ms exceeded")
 
-            async def click(self, *, timeout: float | None = None) -> None:
-                if not self.before_input:
-                    raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
-
-        for before_input in (True, False):
-            with self.subTest(before_input=before_input):
+        for unready in ("visible", "enabled"):
+            with self.subTest(state=unready):
                 events: list[tuple[object, ...]] = []
-                element = TimingOut(events)
-                element.before_input = before_input
+                element = Unready(events)
+                element.unready = unready
+                element.seen = []
                 driver, tab_id, target = self.driver_with_target(element)
 
-                with self.assertRaises(DeadlineExpired):
+                with (
+                    engine_deadline(Deadline(EventLoopClock(), 20_000)),
+                    self.assertRaises(ProtocolError) as refused,
+                ):
                     await driver.click(
                         tab_id,
                         target=target,
                         mark_visible_input=lambda sink=events: sink.append(("mark",)),
                     )
 
-                self.assertIs(not before_input, ("mark",) in events)
+                self.assertEqual(INVALID_TARGET, refused.exception.code)
+                self.assertEqual(UNREADY_DETAILS[unready], refused.exception.detail)
+                [timeout] = element.seen
+                assert timeout is not None
+                self.assertLessEqual(timeout, TARGET_READY_GRACE_MS)
+                self.assertNotIn(("mark",), events)
+
+    async def test_engine_timeouts_after_input_are_deadline_expiry(
+        self,
+    ) -> None:
+        class TimingOut(FakeElement):
+            async def click(self, *, timeout: float | None = None) -> None:
+                raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(TimingOut(events))
+
+        with self.assertRaises(DeadlineExpired):
+            await driver.click(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertIn(("mark",), events)
 
     async def test_target_closed_during_input_is_left_for_the_health_probe(
         self,

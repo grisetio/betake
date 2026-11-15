@@ -243,6 +243,7 @@ class FakeDriver:
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
         self.main_text: object = None
+        self.arriving_text: tuple[DriverRenderedText, object] | None = None
         self.script_results: (
             Callable[[str, str, object | None], Awaitable[object]] | None
         ) = None
@@ -627,6 +628,10 @@ class FakeDriver:
     ) -> object:
         self.script_calls.append((tab_id, script, argument))
         if script == MAIN_TEXT_SCRIPT:
+            assert isinstance(argument, dict)
+            if argument["waitMs"] > 0 and self.arriving_text is not None:
+                self.rendered_text, self.main_text = self.arriving_text
+                self.arriving_text = None
             return self.main_text
         if self.script_results is None:
             raise RuntimeError("no page script results were scripted")

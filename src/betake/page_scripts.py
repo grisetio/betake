@@ -40,7 +40,7 @@ async ({
 
 MAIN_TEXT_NODE_LIMIT: Final[int] = 20_000
 MAIN_TEXT_SCRIPT: Final[str] = r"""
-(limit) => {
+async ({ limit, waitMs }) => {
   const CHROME = '[role="banner"], [role="navigation"], [role="contentinfo"], '
     + '[role="dialog"], [role="alertdialog"], nav, dialog';
   const SECTIONING = 'article, aside, main, nav, section, [role="main"], [role="article"]';
@@ -57,29 +57,39 @@ MAIN_TEXT_SCRIPT: Final[str] = r"""
     return known.get(element);
   };
   const shown = (element) => element.checkVisibility({ visibilityProperty: true });
-  let text = 0;
-  let main = 0;
-  let seen = 0;
-  const roots = document.body ? [document.body] : [];
-  while (roots.length && seen < limit) {
-    const walker = document.createTreeWalker(
-      roots.pop(), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-    );
-    for (let node = walker.nextNode(); node && seen < limit; node = walker.nextNode()) {
-      seen += 1;
-      if (node.nodeType === Node.ELEMENT_NODE) {
-        if (node.shadowRoot) roots.push(node.shadowRoot);
-        if (node.localName === 'iframe' && shown(node) && !inChrome(node)) main += 1;
-        continue;
+  const measure = () => {
+    known.clear();
+    let text = 0;
+    let main = 0;
+    let seen = 0;
+    const roots = document.body ? [document.body] : [];
+    while (roots.length && seen < limit) {
+      const walker = document.createTreeWalker(
+        roots.pop(), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+      );
+      for (let node = walker.nextNode(); node && seen < limit; node = walker.nextNode()) {
+        seen += 1;
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          if (node.shadowRoot) roots.push(node.shadowRoot);
+          if (node.localName === 'iframe' && shown(node) && !inChrome(node)) main += 1;
+          continue;
+        }
+        const parent = node.parentElement;
+        const length = node.data.trim().length;
+        if (!parent || !length || SKIPPED.has(parent.tagName) || !shown(parent)) continue;
+        text += length;
+        if (!inChrome(parent)) main += length;
       }
-      const parent = node.parentElement;
-      const length = node.data.trim().length;
-      if (!parent || !length || SKIPPED.has(parent.tagName) || !shown(parent)) continue;
-      text += length;
-      if (!inChrome(parent)) main += length;
     }
+    return { text, main, complete: seen < limit };
+  };
+  const deadline = Date.now() + waitMs;
+  let measured = measure();
+  while (measured.main === 0 && measured.complete && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    measured = measure();
   }
-  return { text, main, complete: seen < limit };
+  return measured;
 }
 """
 

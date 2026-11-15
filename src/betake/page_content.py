@@ -60,6 +60,13 @@ def page_text(text: str, measured: object) -> PageText | None:
     return PageText.CHROME_ONLY if shown > 0 and main == 0 else None
 
 
+def shows_main_text(measured: object) -> bool:
+    if not isinstance(measured, Mapping):
+        return False
+    main = measured.get("main")
+    return type(main) is int and main > 0
+
+
 @dataclass(frozen=True)
 class Passages:
     text: str

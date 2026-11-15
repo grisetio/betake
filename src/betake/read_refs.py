@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Final
 
+from .deadlines import DeadlineClock
 from .driver import DriverControlMark, SemanticDriver
 from .observation import (
     DescribedElement,
@@ -13,7 +15,7 @@ from .observation import (
     may_show_media,
 )
 from .output_bounds import normalize_rendered_text, render_page_text, rendered_controls
-from .page_content import PageText, page_text
+from .page_content import PageText, page_text, shows_main_text
 from .page_scripts import MAIN_TEXT_NODE_LIMIT, MAIN_TEXT_SCRIPT
 from .protocol import ProtocolError
 from .reference import command_invocation
@@ -33,6 +35,7 @@ FIELD_ROLES: Final[frozenset[str]] = frozenset(
     }
 )
 CHECK_STATES: Final[dict[str, str]] = {"checked": "checked", "checked=mixed": "mixed"}
+MAIN_TEXT_RETRY_SECONDS: Final[float] = 0.1
 
 
 async def shown_page_text(
@@ -41,12 +44,34 @@ async def shown_page_text(
     if not text.strip():
         return PageText.EMPTY
     try:
-        measured = await driver.run_page_script(
-            tab_id, MAIN_TEXT_SCRIPT, MAIN_TEXT_NODE_LIMIT
-        )
+        measured = await _measure_main_text(driver, tab_id, 0)
     except ProtocolError:
         return None
     return page_text(text, measured)
+
+
+async def main_text_arrived(
+    driver: SemanticDriver, tab_id: str, clock: DeadlineClock, wait_ms: int
+) -> bool:
+    deadline = clock.time() + wait_ms / 1000
+    while (remaining_ms := math.ceil((deadline - clock.time()) * 1000)) > 0:
+        try:
+            measured = await _measure_main_text(driver, tab_id, remaining_ms)
+        except ProtocolError:
+            await clock.sleep_until(
+                min(deadline, clock.time() + MAIN_TEXT_RETRY_SECONDS)
+            )
+            continue
+        return shows_main_text(measured)
+    return False
+
+
+async def _measure_main_text(
+    driver: SemanticDriver, tab_id: str, wait_ms: int
+) -> object:
+    return await driver.run_page_script(
+        tab_id, MAIN_TEXT_SCRIPT, {"limit": MAIN_TEXT_NODE_LIMIT, "waitMs": wait_ms}
+    )
 
 
 async def read_text(

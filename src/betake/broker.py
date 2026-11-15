@@ -222,7 +222,7 @@ from .protocol.warning_codes import (
     POPUP_CLOSED_TAB_LIMIT,
     TABS_RECLAIMED,
 )
-from .read_refs import read_text, shown_page_text
+from .read_refs import main_text_arrived, read_text, shown_page_text
 from .reference import (
     bounded_output_recovery,
     command_invocation,
@@ -239,6 +239,7 @@ from .registry import (
     COMMON_ARGUMENTS,
     DOWNLOAD_START_WAIT_MS,
     LATE_DOWNLOAD_FINISH_MS,
+    MAIN_TEXT_WAIT_MS,
     POINTER_COORDINATE_LIMIT,
     SEARCH_ENGINES,
     SESSION_FORGET_SECONDS,
@@ -5417,14 +5418,30 @@ class Broker:
                         target=target,
                     ),
                 )
+            shown = None
+            if public_ref is None:
+                shown = await shown_page_text(self._driver, tab.tab_id, content)
+                if shown is not None and await main_text_arrived(
+                    self._driver,
+                    tab.tab_id,
+                    self._clock,
+                    engine_timeout_ms(MAIN_TEXT_WAIT_MS),
+                ):
+                    await self._driver.settle(
+                        tab.tab_id,
+                        quiet_ms=CHANGE_REPORT_LIMITS.quiet_ms,
+                        timeout_ms=engine_timeout_ms(CHANGE_REPORT_LIMITS.settle_ms),
+                    )
+                    content = await read_text(
+                        self._driver, self._observations, workspace_id, tab.tab_id
+                    )
+                    shown = await shown_page_text(self._driver, tab.tab_id, content)
             read: dict[str, object] = {
                 "content": content,
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
             }
-            if public_ref is None:
-                shown = await shown_page_text(self._driver, tab.tab_id, content)
-                if shown is not None:
-                    read["page_text"] = shown.value
+            if shown is not None:
+                read["page_text"] = shown.value
             return read
         if operation == "page.save":
             workspace_id, tab = await self._workspace_tab(

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 from betake.broker import Broker
 from betake.driver import (
@@ -15,8 +17,13 @@ from betake.driver import (
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
+    SemanticDriver,
 )
 from betake.output_bounds import render_page_text
+from betake.page_scripts import MAIN_TEXT_NODE_LIMIT, MAIN_TEXT_SCRIPT
+from betake.protocol import ProtocolError
+from betake.protocol.errors import OBSERVATION_FAILED
+from betake.read_refs import main_text_arrived
 from betake.registry import READ_REF_LIMIT
 from tests.broker_test_support import (
     FakeDriver,
@@ -51,6 +58,73 @@ def read_json(root: Path, *arguments: str) -> dict[str, object]:
 def error_code(root: Path, *arguments: str) -> str:
     completed = run_cli(root, (*arguments, "--json"))
     return json.loads(completed.stdout)["error"]["code"]
+
+
+class SteppedClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep_until(self, deadline: float) -> None:
+        self.now = max(self.now, deadline)
+
+
+class ReplacedDocument:
+    def __init__(self, clock: SteppedClock, results: list[object]) -> None:
+        self.clock = clock
+        self.results = results
+        self.waits: list[int] = []
+
+    async def run_page_script(
+        self, tab_id: str, script: str, argument: object | None = None
+    ) -> object:
+        assert script == MAIN_TEXT_SCRIPT
+        assert isinstance(argument, dict)
+        assert argument["limit"] == MAIN_TEXT_NODE_LIMIT
+        self.waits.append(argument["waitMs"])
+        result = self.results.pop(0)
+        if isinstance(result, ProtocolError):
+            self.clock.now += 0.5
+            raise result
+        self.clock.now += argument["waitMs"] / 1000
+        return result
+
+
+def arrived(driver: ReplacedDocument, clock: SteppedClock, wait_ms: int) -> bool:
+    return asyncio.run(
+        main_text_arrived(cast("SemanticDriver", driver), "tab-1", clock, wait_ms)
+    )
+
+
+class MainTextWaitTests(unittest.TestCase):
+    def test_a_wait_outlives_the_document_it_started_in(self) -> None:
+        clock = SteppedClock()
+        replaced = ProtocolError(OBSERVATION_FAILED, "the document was replaced")
+        driver = ReplacedDocument(
+            clock, [replaced, {"text": 9, "main": 9, "complete": True}]
+        )
+
+        self.assertTrue(arrived(driver, clock, 3_000))
+        self.assertEqual(3_000, driver.waits[0])
+        self.assertLess(driver.waits[1], 2_500)
+
+    def test_a_wait_without_main_text_ends_at_its_bound(self) -> None:
+        clock = SteppedClock()
+        driver = ReplacedDocument(clock, [{"text": 4, "main": 0, "complete": True}])
+
+        self.assertFalse(arrived(driver, clock, 3_000))
+        self.assertEqual([3_000], driver.waits)
+        self.assertEqual(3.0, clock.now)
+
+    def test_a_document_that_keeps_failing_ends_the_wait_at_its_bound(self) -> None:
+        clock = SteppedClock()
+        failing = ProtocolError(OBSERVATION_FAILED, "the page script could not run")
+        driver = ReplacedDocument(clock, [failing] * 10)
+
+        self.assertFalse(arrived(driver, clock, 1_200))
+        self.assertLessEqual(clock.now, 1.2 + 0.5)
 
 
 class RenderedControlMarkTests(unittest.TestCase):

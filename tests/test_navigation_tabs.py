@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from betake.broker import Broker
+from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -493,6 +494,32 @@ class NavigationAndTabContractTests(unittest.TestCase):
             driver.history_calls,
         )
         self.assertEqual([("tab-1", "domcontentloaded")], driver.reload_calls)
+
+    def test_every_navigation_settles_before_it_returns(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            with RunningBroker(self.broker(root, driver)):
+                for arguments in (
+                    ("open", "https://example.test/start"),
+                    ("back",),
+                    ("forward",),
+                    ("reload",),
+                ):
+                    completed = self.run_cli(root, *arguments)
+                    self.assertEqual(0, completed.returncode, completed.stderr)
+
+        self.assertEqual(
+            [
+                (
+                    "tab-1",
+                    CHANGE_REPORT_LIMITS.quiet_ms,
+                    CHANGE_REPORT_LIMITS.settle_ms,
+                )
+            ]
+            * 4,
+            driver.settle_calls,
+        )
 
 
 if __name__ == "__main__":

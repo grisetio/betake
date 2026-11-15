@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Final, cast
+
+from tests.broker_test_support import RunningBroker
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
+
+LATE_SECONDS: Final = 0.8
+LATE_SECTION: Final = "Late Section"
+LATE_LINE: Final = "Fees and reimbursement are listed here."
+CHROME: Final = (
+    "<header><nav><a href='/'>Home</a> <a href='/about'>About us</a></nav></header>"
+    "<main id='main'></main>"
+    "<footer><p>Footer links and legal notice</p></footer>"
+)
+LATE_PAGE: Final = (
+    "<!doctype html><html><head><meta charset='utf-8'><title>Late Listing</title>"
+    f"</head><body>{CHROME}<script>"
+    "fetch('/late-data').then((response) => response.json()).then((data) => {"
+    "  const section = document.createElement('section');"
+    "  section.innerHTML = '<h2>' + data.heading + '</h2><p>' + data.line + '</p>';"
+    "  document.getElementById('main').append(section);"
+    "});"
+    "</script></body></html>"
+).encode()
+LATE_DATA: Final = (
+    '{"heading": "' + LATE_SECTION + '", "line": "' + LATE_LINE + '"}'
+).encode()
+
+
+class LatePages:
+    def __init__(self) -> None:
+        self._closed = threading.Event()
+        pages = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:
+                if self.path == "/late-data":
+                    if pages._closed.wait(LATE_SECONDS):
+                        return
+                    self.reply("application/json", LATE_DATA)
+                    return
+                body = {"/late": LATE_PAGE}.get(self.path)
+                if body is None:
+                    self.send_error(404)
+                    return
+                self.reply("text/html; charset=utf-8", body)
+
+            def reply(self, content_type: str, body: bytes) -> None:
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def url(self, path: str) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}{path}"
+
+    def close(self) -> None:
+        self._closed.set()
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(5)
+
+
+@engine_neutral
+class CamoufoxLateReadTests(CamoufoxLiveHarness, unittest.TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.web = LatePages()
+        self.addCleanup(self.web.close)
+        self.running = RunningBroker(self.broker(), start_browser=False)
+        self.running.__enter__()
+        self.start_browser()
+
+    def tearDown(self) -> None:
+        self.running.__exit__(None, None, None)
+        super().tearDown()
+
+    def fetched(self, path: str) -> dict[str, object]:
+        result = self.session_result(self.session_name(), "fetch", self.web.url(path))
+        [page] = cast("list[dict[str, object]]", result["pages"])
+        return page
+
+    def test_fetch_waits_for_a_section_a_late_request_renders(self) -> None:
+        page = self.fetched("/late")
+
+        self.assertIn(LATE_SECTION, str(page["content"]))
+        self.assertIn(LATE_LINE, str(page["content"]))
+
+    def test_read_after_open_shows_a_section_a_late_request_renders(self) -> None:
+        session = self.session_name()
+        self.session_result(session, "tab", "new")
+        started = time.monotonic()
+        self.session_result(session, "open", self.web.url("/late"))
+        opened = time.monotonic() - started
+
+        read = self.session_result(session, "read")
+
+        self.assertIn(LATE_SECTION, str(read["content"]), f"open took {opened:.2f} s")
+        self.assertIn(LATE_LINE, str(read["content"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4001,10 +4001,16 @@ class Broker:
         await self._tabs.record_navigation(workspace_id, tab)
         return {"tab_id": tab.tab_id, "final_url": tab.url, "title": tab.title}
 
-    async def _record_cleared_navigation(
+    async def _record_settled_navigation(
         self, workspace_id: str, tab: DriverTab
     ) -> Mapping[str, object]:
         cleared, unresolved = await self._clear_challenge(tab)
+        if unresolved is None:
+            await self._driver.settle(
+                cleared.tab_id,
+                quiet_ms=CHANGE_REPORT_LIMITS.quiet_ms,
+                timeout_ms=engine_timeout_ms(CHANGE_REPORT_LIMITS.settle_ms),
+            )
         recorded = await self._record_navigation(workspace_id, cleared)
         if unresolved is not None:
             raise unresolved
@@ -5356,7 +5362,7 @@ class Broker:
                 )
             return await self._with_downloads(
                 navigated.tab_id,
-                await self._record_cleared_navigation(
+                await self._record_settled_navigation(
                     workspace_action_target.key.workspace_id, navigated
                 ),
             )
@@ -5381,7 +5387,7 @@ class Broker:
                     )
             return await self._with_downloads(
                 navigated.tab_id,
-                await self._record_cleared_navigation(
+                await self._record_settled_navigation(
                     workspace_action_target.key.workspace_id, navigated
                 ),
             )

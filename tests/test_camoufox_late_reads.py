@@ -6,6 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, cast
 
+from betake.registry import MAIN_TEXT_WAIT_MS
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.live_engines import engine_neutral
@@ -182,6 +183,19 @@ class CamoufoxLateReadTests(CamoufoxLiveHarness, unittest.TestCase):
 
         self.assertIn(LATE_LINE, str(read["content"]))
         self.assertNotIn("page_text", read)
+
+    def test_a_read_of_a_page_long_without_text_does_not_wait_for_it(self) -> None:
+        session = self.session_name()
+        self.session_result(session, "tab", "new")
+        self.session_result(session, "open", self.web.url("/blank"))
+        time.sleep(MAIN_TEXT_WAIT_MS / 1000)
+
+        started = time.monotonic()
+        read = self.session_result(session, "read")
+        elapsed = time.monotonic() - started
+
+        self.assertEqual("empty", read["page_text"])
+        self.assertLess(elapsed, MAIN_TEXT_WAIT_MS / 2000)
 
     def test_fetch_and_read_say_when_the_page_shows_no_text(self) -> None:
         session = self.session_name()

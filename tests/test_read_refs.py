@@ -24,7 +24,7 @@ from betake.page_scripts import MAIN_TEXT_NODE_LIMIT, MAIN_TEXT_SCRIPT
 from betake.protocol import ProtocolError
 from betake.protocol.errors import OBSERVATION_FAILED
 from betake.read_refs import main_text_arrived
-from betake.registry import READ_REF_LIMIT
+from betake.registry import MAIN_TEXT_WAIT_MS, READ_REF_LIMIT
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -83,6 +83,7 @@ class ReplacedDocument:
         assert script == MAIN_TEXT_SCRIPT
         assert isinstance(argument, dict)
         assert argument["limit"] == MAIN_TEXT_NODE_LIMIT
+        assert argument["untilAgeMs"] == MAIN_TEXT_WAIT_MS
         self.waits.append(argument["waitMs"])
         result = self.results.pop(0)
         if isinstance(result, ProtocolError):

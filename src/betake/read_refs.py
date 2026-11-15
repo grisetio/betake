@@ -19,7 +19,7 @@ from .page_content import PageText, page_text, shows_main_text
 from .page_scripts import MAIN_TEXT_NODE_LIMIT, MAIN_TEXT_SCRIPT
 from .protocol import ProtocolError
 from .reference import command_invocation
-from .registry import READ_REF_LIMIT
+from .registry import MAIN_TEXT_WAIT_MS, READ_REF_LIMIT
 
 FIELD_ROLES: Final[frozenset[str]] = frozenset(
     {
@@ -70,7 +70,13 @@ async def _measure_main_text(
     driver: SemanticDriver, tab_id: str, wait_ms: int
 ) -> object:
     return await driver.run_page_script(
-        tab_id, MAIN_TEXT_SCRIPT, {"limit": MAIN_TEXT_NODE_LIMIT, "waitMs": wait_ms}
+        tab_id,
+        MAIN_TEXT_SCRIPT,
+        {
+            "limit": MAIN_TEXT_NODE_LIMIT,
+            "waitMs": wait_ms,
+            "untilAgeMs": MAIN_TEXT_WAIT_MS,
+        },
     )
 
 

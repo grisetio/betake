@@ -40,7 +40,7 @@ async ({
 
 MAIN_TEXT_NODE_LIMIT: Final[int] = 20_000
 MAIN_TEXT_SCRIPT: Final[str] = r"""
-async ({ limit, waitMs }) => {
+async ({ limit, waitMs, untilAgeMs }) => {
   const CHROME = '[role="banner"], [role="navigation"], [role="contentinfo"], '
     + '[role="dialog"], [role="alertdialog"], nav, dialog';
   const SECTIONING = 'article, aside, main, nav, section, [role="main"], [role="article"]';
@@ -83,7 +83,7 @@ async ({ limit, waitMs }) => {
     }
     return { text, main, complete: seen < limit };
   };
-  const deadline = Date.now() + waitMs;
+  const deadline = Date.now() + Math.min(waitMs, untilAgeMs - performance.now());
   let measured = measure();
   while (measured.main === 0 && measured.complete && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 100));

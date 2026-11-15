@@ -108,7 +108,7 @@ BrowserOS is the closest. It is local, uses the user's logins, and connects Clau
 ### Two facts about live-web itself
 
 - **No licence, and private.** The repository has no licence file and `pyproject.toml` declares none. GitHub reports it as private, licence `null`, 0 stars. Nobody else may legally use it today.
-- **It cannot run outside the author's deployment.** Installation requires four environment variables with no defaults, add-on paths, and a deployment that creates the user service ([`installation.py`](../../../src/live_web/installation.py)). The handoff alert uses `osascript`. The device identity is a fixed Apple-Silicon Mac, which a Linux or Windows host would contradict in its fonts and TCP/TLS stack. The name `live-web` is free on PyPI and Homebrew, and taken on npm.
+- **It cannot run outside the author's deployment.** Installation requires four environment variables with no defaults, add-on paths, and a deployment that creates the user service ([`installation.py`](../../../src/betake/installation.py)). The handoff alert uses `osascript`. The device identity is a fixed Apple-Silicon Mac, which a Linux or Windows host would contradict in its fonts and TCP/TLS stack. The name `live-web` is free on PyPI and Homebrew, and taken on npm.
 
 ## Ideas, from wild to sober
 

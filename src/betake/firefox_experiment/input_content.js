@@ -5,6 +5,7 @@ if (typeof betakeInputContent === "undefined") {
     const GUARD_TICKS = 3;
     const REPLACED_TOLERANCE_PX = 1;
     const IDENTITY_ATTRIBUTES = ["role", "aria-label", "type", "name", "href"];
+    const POPUP_ATTRIBUTES = ["aria-controls", "aria-owns"];
     const GUARD_MS = 100;
     const GUARD_MARGIN_MS = 20;
     const SCROLLER_SCAN_LIMIT = 5000;
@@ -190,8 +191,7 @@ if (typeof betakeInputContent === "undefined") {
       return TEXT_TYPES.has(found.type) || SEGMENTED_TYPES.has(found.type);
     }
 
-    function typable({ target }) {
-      const found = element(target);
+    function typableKind(found) {
       if (found.isContentEditable || found.localName === "textarea") {
         return "text";
       }
@@ -199,6 +199,58 @@ if (typeof betakeInputContent === "undefined") {
         return null;
       }
       return SEGMENTED_TYPES.has(found.type) ? "segments" : "text";
+    }
+
+    function typable({ target }) {
+      return typableKind(element(target));
+    }
+
+    function comboboxOf(found) {
+      for (let node = found; node; node = parentOf(node)) {
+        if (node.getAttribute && node.getAttribute("role") === "combobox") {
+          return node;
+        }
+      }
+      return null;
+    }
+
+    function comboboxHolds(found, active) {
+      const combobox = found && found.isConnected ? comboboxOf(found) : null;
+      if (!combobox) {
+        return false;
+      }
+      const root = combobox.getRootNode();
+      const popups = POPUP_ATTRIBUTES.flatMap(name =>
+        (combobox.getAttribute(name) || "").split(/\s+/).filter(Boolean)
+      ).map(id => root.getElementById(id));
+      return [combobox, ...popups].some(part => part && holds(part, active));
+    }
+
+    function typingFocus({ target, point, kind }) {
+      const found = resolve(target);
+      const connected = Boolean(found && found.isConnected);
+      const active = deepActive();
+      if (connected && document.hasFocus() && holds(found, active)) {
+        return { focused: true };
+      }
+      const missed = { focused: false, detached: !connected };
+      if (
+        !document.hasFocus() ||
+        !active ||
+        !editable(active) ||
+        (kind !== null && typableKind(active) !== kind)
+      ) {
+        return missed;
+      }
+      const [screenX, screenY] = screenOrigin();
+      const hit = deepestAt(point[0] - screenX, point[1] - screenY);
+      if ((hit && holds(active, hit)) || comboboxHolds(found, active)) {
+        return {
+          focused: true,
+          replacement: betakePage.run(() => active, null, null).value,
+        };
+      }
+      return missed;
     }
 
     function partOrder(locales, options) {
@@ -1159,6 +1211,7 @@ if (typeof betakeInputContent === "undefined") {
       tabDistance,
       radioSteps,
       typable,
+      typingFocus,
       segments,
     };
 

@@ -923,7 +923,7 @@ class PrivateBrowsing:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         return await self._run(
             tab_id,
             lambda driver: driver.fill(
@@ -938,7 +938,7 @@ class PrivateBrowsing:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         return await self._run(
             tab_id,
             lambda driver: driver.type_text(

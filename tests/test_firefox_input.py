@@ -644,7 +644,9 @@ class SegmentedSender(Sender):
         return await super()._call(method, params)
 
 
-def segmented_sender(typable: object) -> SegmentedSender:
+def segmented_sender(
+    typable: object, focus: Mapping[str, object] | None = None
+) -> SegmentedSender:
     ready = {"ready": True, "box": DATE_BOX, "view": VIEW}
     return SegmentedSender(
         3,
@@ -653,7 +655,7 @@ def segmented_sender(typable: object) -> SegmentedSender:
             "actionable": [ready, ready],
             "revealRoute": [None],
             "viewport": [VIEW] * 4,
-            "control": [{"focused": True, "documentFocused": True}],
+            "typingFocus": [{"focused": True} if focus is None else focus],
         },
     )
 
@@ -720,6 +722,56 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
                 ("keyup", "Meta"),
             ],
             keys_of(keys),
+        )
+
+
+class TypingFocusTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=2, document="d1", handle="h1")
+
+    async def test_keys_go_to_the_field_that_took_focus_in_its_place(self) -> None:
+        for operation in ("type_text", "fill"):
+            sender = segmented_sender(
+                "text",
+                {"focused": True, "replacement": {"$element": "h9", "$document": "d1"}},
+            )
+            with self.subTest(operation=operation):
+                replacement = await getattr(sender, operation)(
+                    "tab", "Psychiatre", target=self.target, mark_visible_input=unmarked
+                )
+                self.assertEqual(FirefoxTarget(2, "d1", "h9"), replacement)
+                _, keys = sender.sent()
+                self.assertTrue(keys_of(keys))
+                (asked,) = [
+                    params["args"]
+                    for method, params in sender.calls
+                    if method == "input_read" and params["name"] == "typingFocus"
+                ]
+                self.assertEqual("text", cast("Mapping[str, object]", asked)["kind"])
+
+    async def test_focus_that_went_elsewhere_sends_no_keys(self) -> None:
+        for focus, code in (
+            ({"focused": False, "detached": False}, INVALID_TARGET),
+            ({"focused": False, "detached": True}, STALE_REF),
+        ):
+            for operation in ("type_text", "fill"):
+                sender = segmented_sender("text", focus)
+                with (
+                    self.subTest(focus=focus, operation=operation),
+                    self.assertRaises(ProtocolError) as refused,
+                ):
+                    await getattr(sender, operation)(
+                        "tab", "x", target=self.target, mark_visible_input=unmarked
+                    )
+                self.assertEqual(code, refused.exception.code)
+                (press,) = sender.sent()
+                self.assertEqual([], keys_of(press))
+
+    async def test_a_field_typed_in_place_names_no_replacement(self) -> None:
+        sender = segmented_sender("text")
+        self.assertIsNone(
+            await sender.type_text(
+                "tab", "x", target=self.target, mark_visible_input=unmarked
+            )
         )
 
 

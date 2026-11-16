@@ -21,7 +21,7 @@ from .challenge_input import (
     Point,
     widget_checkbox_box,
 )
-from .date_keys import SegmentFacts, segment_keys
+from .date_keys import SEGMENTED_TYPES, SegmentFacts, segment_keys
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
     FIXED_OUT_OF_VIEW_DETAIL,
@@ -109,6 +109,10 @@ FOCUS_LEFT_PAGE_DETAIL: Final = (
 FOCUS_MISSED_DETAIL: Final = (
     "the click did not focus the field, so no keys were sent; "
     "run look again and click the field itself"
+)
+FOCUS_KEPT_DETAIL: Final = (
+    "the click left focus on a field that already had it, so no keys were sent; "
+    "run look again and act on the focused field"
 )
 BROWSER_CHORD_DETAIL: Final = (
     "{key} is not an editing or caret key; the browser would handle it, not the page"
@@ -760,6 +764,8 @@ class FirefoxInputOperations:
         *,
         dropdown: bool = False,
         hold: bool = False,
+        note_focus: int | None = None,
+        focus: FirefoxTarget | None = None,
     ) -> object:
         if not plan.steps:
             return None
@@ -779,6 +785,10 @@ class FirefoxInputOperations:
                         "check": dict(check) if check is not None else None,
                         "dropdown": dropdown,
                         "hold": hold,
+                        "noteFocus": note_focus,
+                        "focus": None
+                        if focus is None
+                        else {"frame": focus.frame, "target": focus.marker()},
                     },
                 )
             except Exception as error:
@@ -1428,33 +1438,63 @@ class FirefoxInputOperations:
                 min(box.width, box.height),
             )
             mark_visible_input()
-            await self._send(tab_id, press, (target.frame,), check)
+            ran = await self._send(
+                tab_id,
+                press,
+                (target.frame,),
+                check,
+                note_focus=None if kind is None else target.frame,
+            )
             pressed = loop.time()
-            replacement = await self._typing_focus(tab_id, target, spot, kind)
+            stand_in = (
+                {"kind": kind, "before": ran["focusBefore"]}
+                if kind is not None
+                and isinstance(ran, Mapping)
+                and "focusBefore" in ran
+                else None
+            )
+            replacement = await self._typing_focus(tab_id, target, spot, stand_in)
             plan = Plan(self._input.rng)
             then(
                 plan,
                 max(0.0, PAUSE_BEFORE_KEYS.sample(plan.rng) - (loop.time() - pressed)),
             )
-            await self._send(tab_id, plan, (target.frame,))
+            await self._send(
+                tab_id,
+                plan,
+                (target.frame,),
+                focus=target if replacement is None else replacement,
+            )
             return replacement
 
     async def _typing_focus(
-        self, tab_id: str, target: FirefoxTarget, spot: Point, kind: str | None
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        spot: Point,
+        stand_in: Mapping[str, object] | None,
     ) -> FirefoxTarget | None:
         focus = await self._read(
             tab_id,
             target.frame,
             "typingFocus",
-            {"target": target.marker(), "point": [spot.x, spot.y], "kind": kind},
+            {
+                "target": target.marker(),
+                "point": [spot.x, spot.y],
+                "standIn": None if stand_in is None else dict(stand_in),
+            },
         )
         if not isinstance(focus, Mapping) or focus.get("focused") is not True:
             if isinstance(focus, Mapping) and focus.get("detached") is True:
                 raise ProtocolError(STALE_REF, "element is detached")
+            if isinstance(focus, Mapping) and focus.get("kept") is True:
+                raise invalid_target(FOCUS_KEPT_DETAIL)
             raise invalid_target(FOCUS_MISSED_DETAIL)
         marker = focus.get("replacement")
-        if not isinstance(marker, Mapping):
+        if marker is None:
             return None
+        if stand_in is None or not isinstance(marker, Mapping):
+            raise invalid_target(FOCUS_MISSED_DETAIL)
         handle, document = marker.get("$element"), marker.get("$document")
         if not isinstance(handle, str) or not isinstance(document, str):
             raise invalid_target(FOCUS_MISSED_DETAIL)
@@ -1469,8 +1509,11 @@ class FirefoxInputOperations:
         mark_visible_input: VisibleInputMarker,
     ) -> FirefoxTarget | None:
         scoped = self._target(target)
-        if await self._typable(tab_id, scoped) == "segments":
-            return await self._key_segments(tab_id, scoped, text, mark_visible_input)
+        kind = await self._typable(tab_id, scoped)
+        if kind in SEGMENTED_TYPES:
+            return await self._key_segments(
+                tab_id, scoped, text, mark_visible_input, kind
+            )
 
         def replace(plan: Plan, pause: float) -> None:
             if text:
@@ -1484,7 +1527,7 @@ class FirefoxInputOperations:
                 plan.chord((key_named(CLEAR_KEY),))
 
         return await self._focus_editable(
-            tab_id, scoped, mark_visible_input, replace, "text"
+            tab_id, scoped, mark_visible_input, replace, kind
         )
 
     async def type_text(
@@ -1496,8 +1539,11 @@ class FirefoxInputOperations:
         mark_visible_input: VisibleInputMarker,
     ) -> FirefoxTarget | None:
         scoped = self._target(target)
-        if await self._typable(tab_id, scoped) == "segments":
-            return await self._key_segments(tab_id, scoped, text, mark_visible_input)
+        kind = await self._typable(tab_id, scoped)
+        if kind in SEGMENTED_TYPES:
+            return await self._key_segments(
+                tab_id, scoped, text, mark_visible_input, kind
+            )
 
         def append(plan: Plan, pause: float) -> None:
             plan.wait(pause)
@@ -1506,7 +1552,7 @@ class FirefoxInputOperations:
             plan.type(text)
 
         return await self._focus_editable(
-            tab_id, scoped, mark_visible_input, append, "text"
+            tab_id, scoped, mark_visible_input, append, kind
         )
 
     async def _typable(self, tab_id: str, target: FirefoxTarget) -> str:
@@ -1523,6 +1569,7 @@ class FirefoxInputOperations:
         target: FirefoxTarget,
         text: str,
         mark_visible_input: VisibleInputMarker,
+        kind: str,
     ) -> FirefoxTarget | None:
         reply = content_value(
             await self._call(
@@ -1552,7 +1599,7 @@ class FirefoxInputOperations:
             target,
             mark_visible_input,
             segments,
-            "segments",
+            kind,
             lambda box: aim_inside(lead.within(box), self._input.rng),
         )
 

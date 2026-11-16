@@ -37,6 +37,7 @@ from betake.firefox_input import (
     DROPDOWN_KEY_BURST,
     DROPDOWN_MISSED_DETAIL,
     DROPDOWN_UNOPENED_DETAIL,
+    FOCUS_KEPT_DETAIL,
     GLIDE_LIMITS_SECONDS,
     LEAVES_VIEW_DETAIL,
     NAMED_KEYS,
@@ -617,6 +618,9 @@ VIEW = {
     "screenY": 0,
 }
 DATE_BOX = [100.0, 100.0, 150.0, 24.0]
+BEFORE = {"$element": "h0", "$document": "d1"}
+REPLACEMENT = {"$element": "h9", "$document": "d1"}
+UNNOTED = object()
 DATE_SEGMENTS = {
     "type": "date",
     "value": "",
@@ -632,9 +636,14 @@ DATE_SEGMENTS = {
 
 
 class SegmentedSender(Sender):
+    before: object = BEFORE
+
     async def _call(
         self, method: str, params: Mapping[str, object] | None = None
     ) -> object:
+        if method == "input_run" and (params or {}).get("noteFocus") is not None:
+            self.calls.append((method, dict(params or {})))
+            return {} if self.before is UNNOTED else {"focusBefore": self.before}
         if method == "input_covered":
             self.calls.append((method, dict(params or {})))
             return None
@@ -681,7 +690,7 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
     async def test_text_a_date_input_cannot_take_is_refused_before_input(
         self,
     ) -> None:
-        sender = segmented_sender("segments")
+        sender = segmented_sender("date")
         with self.assertRaises(ProtocolError) as refused:
             await sender.type_text(
                 "tab", "11/02/2026", target=self.target, mark_visible_input=unmarked
@@ -693,7 +702,7 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         for operation in ("type_text", "fill"):
-            sender = segmented_sender("segments")
+            sender = segmented_sender("date")
             with self.subTest(operation=operation):
                 await getattr(sender, operation)(
                     "tab",
@@ -711,7 +720,7 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_filling_a_date_with_nothing_clears_every_segment(self) -> None:
-        sender = segmented_sender("segments")
+        sender = segmented_sender("date")
         await sender.fill("tab", "", target=self.target, mark_visible_input=unmarked)
         _, keys = sender.sent()
         self.assertEqual(
@@ -725,36 +734,81 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+def asked_focus(sender: Sender) -> Mapping[str, object]:
+    (asked,) = [
+        params["args"]
+        for method, params in sender.calls
+        if method == "input_read" and params["name"] == "typingFocus"
+    ]
+    return cast("Mapping[str, object]", asked)
+
+
+def press_sender(focus: Mapping[str, object]) -> SegmentedSender:
+    ready = {"ready": True, "box": DATE_BOX, "view": VIEW}
+    return SegmentedSender(
+        3,
+        reads={
+            "actionable": [ready] * 4,
+            "control": [{"focused": False, "documentFocused": True}],
+            "revealRoute": [None],
+            "viewport": [VIEW] * 4,
+            "typingFocus": [focus],
+        },
+    )
+
+
 class TypingFocusTests(unittest.IsolatedAsyncioTestCase):
     target = FirefoxTarget(frame=2, document="d1", handle="h1")
 
     async def test_keys_go_to_the_field_that_took_focus_in_its_place(self) -> None:
         for operation in ("type_text", "fill"):
             sender = segmented_sender(
-                "text",
-                {"focused": True, "replacement": {"$element": "h9", "$document": "d1"}},
+                "line", {"focused": True, "replacement": REPLACEMENT}
             )
             with self.subTest(operation=operation):
                 replacement = await getattr(sender, operation)(
                     "tab", "Psychiatre", target=self.target, mark_visible_input=unmarked
                 )
                 self.assertEqual(FirefoxTarget(2, "d1", "h9"), replacement)
-                _, keys = sender.sent()
-                self.assertTrue(keys_of(keys))
-                (asked,) = [
-                    params["args"]
-                    for method, params in sender.calls
-                    if method == "input_read" and params["name"] == "typingFocus"
-                ]
-                self.assertEqual("text", cast("Mapping[str, object]", asked)["kind"])
+                press, keys = runs(sender)
+                self.assertTrue(
+                    keys_of(cast("list[Mapping[str, object]]", keys["steps"]))
+                )
+                self.assertEqual(
+                    {"kind": "line", "before": BEFORE}, asked_focus(sender)["standIn"]
+                )
+                self.assertEqual(2, press["noteFocus"])
+                self.assertEqual({"frame": 2, "target": REPLACEMENT}, keys["focus"])
 
-    async def test_focus_that_went_elsewhere_sends_no_keys(self) -> None:
+    async def test_a_stand_in_must_match_the_ref_kind_exactly(self) -> None:
+        for kind in ("line", "lines", "password", "number", "date", "time"):
+            sender = segmented_sender(kind)
+            with self.subTest(kind=kind):
+                await sender.fill(
+                    "tab", "", target=self.target, mark_visible_input=unmarked
+                )
+                standing = cast("Mapping[str, object]", asked_focus(sender)["standIn"])
+                self.assertEqual(kind, standing["kind"])
+
+    async def test_keys_to_the_ref_go_only_while_it_still_has_focus(self) -> None:
+        sender = segmented_sender("line")
+        self.assertIsNone(
+            await sender.type_text(
+                "tab", "x", target=self.target, mark_visible_input=unmarked
+            )
+        )
+        _, keys = runs(sender)
+        self.assertEqual({"frame": 2, "target": self.target.marker()}, keys["focus"])
+
+    async def test_focus_that_went_elsewhere_or_stayed_sends_no_keys(self) -> None:
         for focus, code in (
             ({"focused": False, "detached": False}, INVALID_TARGET),
             ({"focused": False, "detached": True}, STALE_REF),
+            ({"focused": False, "detached": True, "kept": True}, STALE_REF),
+            ({"focused": False, "detached": False, "kept": True}, INVALID_TARGET),
         ):
             for operation in ("type_text", "fill"):
-                sender = segmented_sender("text", focus)
+                sender = segmented_sender("line", focus)
                 with (
                     self.subTest(focus=focus, operation=operation),
                     self.assertRaises(ProtocolError) as refused,
@@ -766,12 +820,58 @@ class TypingFocusTests(unittest.IsolatedAsyncioTestCase):
                 (press,) = sender.sent()
                 self.assertEqual([], keys_of(press))
 
-    async def test_a_field_typed_in_place_names_no_replacement(self) -> None:
-        sender = segmented_sender("text")
-        self.assertIsNone(
+    async def test_a_field_that_already_had_focus_is_named_in_the_refusal(
+        self,
+    ) -> None:
+        sender = segmented_sender(
+            "line", {"focused": False, "detached": False, "kept": True}
+        )
+        with self.assertRaises(ProtocolError) as refused:
             await sender.type_text(
                 "tab", "x", target=self.target, mark_visible_input=unmarked
             )
+        self.assertEqual(FOCUS_KEPT_DETAIL, refused.exception.detail)
+
+    async def test_without_a_record_of_focus_before_the_press_nothing_stands_in(
+        self,
+    ) -> None:
+        sender = segmented_sender("line", {"focused": True, "replacement": REPLACEMENT})
+        sender.before = UNNOTED
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.type_text(
+                "tab", "x", target=self.target, mark_visible_input=unmarked
+            )
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertIsNone(asked_focus(sender)["standIn"])
+        (press,) = sender.sent()
+        self.assertEqual([], keys_of(press))
+
+    async def test_press_toward_a_field_that_took_focus_is_refused(self) -> None:
+        sender = press_sender({"focused": True, "replacement": REPLACEMENT})
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.press(
+                "tab", "Enter", target=self.target, mark_visible_input=unmarked
+            )
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertIsNone(asked_focus(sender)["standIn"])
+        (press,) = runs(sender)
+        self.assertIsNone(press["noteFocus"])
+        self.assertEqual(
+            [], keys_of(cast("list[Mapping[str, object]]", press["steps"]))
+        )
+
+    async def test_press_on_the_focused_ref_sends_its_key_while_it_keeps_focus(
+        self,
+    ) -> None:
+        sender = press_sender({"focused": True})
+        await sender.press(
+            "tab", "Enter", target=self.target, mark_visible_input=unmarked
+        )
+        _, keys = runs(sender)
+        self.assertEqual({"frame": 2, "target": self.target.marker()}, keys["focus"])
+        self.assertIn(
+            ("keydown", "Enter"),
+            keys_of(cast("list[Mapping[str, object]]", keys["steps"])),
         )
 
 

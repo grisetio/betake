@@ -669,7 +669,9 @@ var betakeInput = (() => {
       hold = false,
       queue = false,
       dropdown = false,
-      stop = null
+      stop = null,
+      noteFocus = null,
+      focus = null
     ) {
       const { win } = entry;
       const utils = win.windowUtils;
@@ -686,6 +688,8 @@ var betakeInput = (() => {
       let previous = null;
       let dropdownChecked = false;
       let stopped = false;
+      let focusBefore;
+      let focusChecked = false;
       try {
         for (const step of steps) {
           if (stop !== null && stops.get(stop) === true) {
@@ -729,6 +733,9 @@ var betakeInput = (() => {
             await untilDue(due - PRESS_CHECK_LEAD_MS);
             await pressable(entry, check, [step.x, step.y], deadline);
           }
+          if (step.kind === "down" && noteFocus !== null && focusBefore === undefined) {
+            focusBefore = await contentValue(entry, noteFocus, "focusedElement", {}, deadline);
+          }
           await untilDue(due);
           if (stop !== null && stops.get(stop) === true) {
             stopped = true;
@@ -738,6 +745,13 @@ var betakeInput = (() => {
             checkDeadline(deadline);
             if (KEY_STARTS.has(step.kind)) {
               requireKeyTarget(entry, started);
+            }
+          }
+          if (focus !== null && !focusChecked && KEY_STARTS.has(step.kind)) {
+            focusChecked = true;
+            const args = { target: focus.target };
+            if (!(await contentValue(entry, focus.frame, "holdsFocus", args, deadline))) {
+              throw new DriverError("focus_moved");
             }
           }
           const sentAt = ChromeUtils.now();
@@ -853,6 +867,9 @@ var betakeInput = (() => {
         scale,
         durationMs: ChromeUtils.now() - begun,
       };
+      if (focusBefore !== undefined) {
+        ran.focusBefore = focusBefore;
+      }
       if (stop !== null) {
         ran.stopped = stopped;
         ran.pointer = pointers.get(entry.tab) || null;
@@ -946,7 +963,19 @@ var betakeInput = (() => {
         }
         return {};
       },
-      async input_run({ tab, frames, steps, deadline, check, hold, queue, dropdown, stop }) {
+      async input_run({
+        tab,
+        frames,
+        steps,
+        deadline,
+        check,
+        hold,
+        queue,
+        dropdown,
+        stop,
+        noteFocus,
+        focus,
+      }) {
         requireHeadless();
         if (
           !Array.isArray(steps) ||
@@ -957,6 +986,14 @@ var betakeInput = (() => {
             (typeof stop === "string" &&
               !stops.has(stop) &&
               steps.every(step => step.kind === "move"))
+          ) ||
+          !(noteFocus == null || Number.isInteger(noteFocus)) ||
+          !(
+            focus == null ||
+            (typeof focus === "object" &&
+              Number.isInteger(focus.frame) &&
+              typeof focus.target === "object" &&
+              focus.target !== null)
           )
         ) {
           throw new DriverError("invalid_plan");
@@ -996,7 +1033,9 @@ var betakeInput = (() => {
             hold === true,
             queue === true,
             dropdown === true,
-            token
+            token,
+            noteFocus ?? null,
+            focus ?? null
           );
           await barrier(entry, targets);
           return ran;

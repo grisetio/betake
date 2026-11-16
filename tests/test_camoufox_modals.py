@@ -10,7 +10,7 @@ from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
     snapshot_ref,
 )
-from tests.live_engines import Engine, engine_neutral
+from tests.live_engines import engine_neutral
 
 COVERED = ("Home", "Settings", "View Portfolio", "Add Widget")
 
@@ -287,10 +287,6 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_a_consent_dialog_is_left_alone_while_the_consent_handler_works(
         self,
     ) -> None:
-        if self.engine.name is Engine.CAMOUFOX:
-            self.skipTest(
-                "only the Firefox driver reads the consent handler's progress"
-            )
         with RunningBroker(self.broker(), start_browser=False):
             session = self.open_tab(
                 "handled.html", HANDLED_CONSENT, "Vos données, vos choix"

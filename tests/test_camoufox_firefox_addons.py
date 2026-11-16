@@ -7,13 +7,9 @@ from typing import cast
 from betake.driver import LoadState
 from betake.firefox_driver import FirefoxDriver
 from tests.addon_support import FIXTURE_PATH, NON_ESSENTIAL_CATEGORIES
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxAddonCase
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxAddonCase
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_CONSENT_TESTS = "tests.test_camoufox_consent.CamoufoxConsentTests"
-CAMOUFOX_LIFECYCLE_TESTS = (
-    "tests.test_camoufox_addon_lifecycle.CamoufoxAddonLifecycleTests"
-)
 PAGES_PER_PROCESS = 16
 CONSENT_TIMEOUT = 90.0
 ONBOARDING_TIMEOUT = 30.0
@@ -30,7 +26,7 @@ async def windows(driver: FirefoxDriver) -> int:
     return ping["windows"]
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_CONSENT_TESTS)
+@engine_neutral
 class FirefoxConsentTests(FirefoxAddonCase):
     async def answered(self) -> bool:
         return await asyncio.to_thread(
@@ -99,7 +95,7 @@ class FirefoxConsentTests(FirefoxAddonCase):
         self.assertEqual(1, len(self.server.consents("presented")))
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_LIFECYCLE_TESTS)
+@engine_neutral
 class FirefoxAddonLifecycleTests(FirefoxAddonCase):
     async def navigate(self, driver: FirefoxDriver, tab_id: str, path: str) -> None:
         hits = self.server.count(path)

@@ -12,10 +12,9 @@ from betake.firefox_data import media_reply_body
 from betake.firefox_driver import FirefoxDriver
 from betake.page_data import REDACTED
 from betake.private_browsing import PrivateBrowsing, firefox_browsing
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_SAVE_TESTS: Final = "tests.test_camoufox_save.CamoufoxSaveTests"
 AVATAR: Final = b"\x89PNG\r\n\x1a\nprivate-avatar"
 PICTURE_PAGE: Final = (
     b"<!doctype html><title>Picture</title>"
@@ -71,7 +70,7 @@ class JarMediaSite:
         self._thread.join(5)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_SAVE_TESTS)
+@engine_neutral
 class FirefoxPrivateMediaTests(FirefoxCase):
     async def cached_copy(
         self, browsing: PrivateBrowsing, tab_id: str, url: str

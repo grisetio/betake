@@ -821,14 +821,12 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, RELEASE_LINE_ENV):
             InstallationPaths.from_environment(environment)
 
-    def test_production_engines_share_the_live_suites_names(self) -> None:
-        for engine in BrokerEngine:
-            with self.subTest(engine=engine):
-                suite_engine = live_engines.Engine(engine.value)
-                self.assertEqual(
-                    live_engines.BROWSER_DIR_ENVS[suite_engine],
-                    BROWSER_DIR_ENVS[engine],
-                )
+    def test_the_patched_build_shares_the_live_suites_name(self) -> None:
+        engine = BrokerEngine.FIREFOX_PATCHED
+        suite_engine = live_engines.Engine(engine.value)
+        self.assertEqual(
+            live_engines.BROWSER_DIR_ENVS[suite_engine], BROWSER_DIR_ENVS[engine]
+        )
 
     def test_selecting_the_broker_engine_never_turns_on_the_live_suite(self) -> None:
         for engine in BrokerEngine:

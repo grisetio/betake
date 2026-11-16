@@ -14,14 +14,10 @@ from betake.protocol import ProtocolError
 from tests import test_camoufox_popup_windows as popup_windows
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_engines import engine_neutral
 from tests.macos_windows import on_screen_windows
 
-CLICKED_POP_UP_TESTS: Final = (
-    "test_camoufox_tab_list, test_camoufox_acceptance and"
-    " test_camoufox_popup_windows open pop-ups by a click"
-)
 SIZED: Final = "popup,width=320,height=240"
 SIZED_INNER: Final = [320, 240]
 SETTLE_SECONDS: Final = 0.5
@@ -116,7 +112,7 @@ def browser_tree(root: int) -> frozenset[int]:
     return frozenset(tree)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CLICKED_POP_UP_TESTS)
+@engine_neutral
 class FirefoxPopUpDriverTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(FixtureServer(pages=PAGES))
@@ -290,7 +286,7 @@ class FirefoxPopUpDriverTests(FirefoxCase):
         )
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CLICKED_POP_UP_TESTS)
+@engine_neutral
 class FirefoxPopUpSessionTests(CamoufoxLiveHarness, unittest.TestCase):
     firefox_prefs = POP_UPS_ALLOWED
 
@@ -354,7 +350,7 @@ class FirefoxPopUpSessionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.stop_browser()
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CLICKED_POP_UP_TESTS)
+@engine_neutral
 class FirefoxSizedPopUpTests(
     popup_windows.SizedPopUpWorkflow, CamoufoxLiveHarness, unittest.TestCase
 ):
@@ -363,9 +359,6 @@ class FirefoxSizedPopUpTests(
     def open_sized_pop_up(self, session: str) -> str:
         url = self.fixture_url(popup_windows.OPENER_PAGE) + "#now"
         return str(self.session_result(session, "tab", "new", url)["tab_id"])
-
-    def pop_up_size(self, opener_size: str) -> str:
-        return popup_windows.SIZED_POP_UP
 
 
 if __name__ == "__main__":

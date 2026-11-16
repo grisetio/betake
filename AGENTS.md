@@ -44,7 +44,7 @@ Run commands from the repository root.
 - `devenv shell -- lint`, `devenv shell -- typecheck`, and `devenv shell -- ruff format --check src tests engine` check style and types.
 - Run focused browser-free tests for policy and protocol behavior, by module: `devenv shell -- uv run python -m unittest tests.test_registry`.
 - `devenv shell -- uv run python -m unittest discover -s tests` runs every browser-free suite.
-- Observation, ref, find, bounds, or browser-driver changes require the live gate on each engine they reach before completion: `devenv shell -- uv run --extra camoufox python -m tests.live_gate camoufox firefox-patched`. Keep public-target checks explicit and opt-in.
+- Observation, ref, find, bounds, or browser-driver changes require the live gate on each engine they reach before completion: `devenv shell -- uv run python -m tests.live_gate firefox-patched`. Keep public-target checks explicit and opt-in.
 - After dependency changes, run `devenv shell -- uv lock` and commit the resulting lockfile only when the task requires it.
 - Run `devenv test` after changing project or Devenv metadata.
 - Keep scratch files under `.work/<task>/` and remove them when the task ends.

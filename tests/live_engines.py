@@ -18,13 +18,6 @@ from types import ModuleType
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from betake.browser_processes import ProcessRecord, PsProcessTable
-from betake.camoufox_driver import (
-    CamoufoxDriverConfig,
-    CamoufoxProxy,
-    create_or_load_identity,
-    executable_path,
-    read_browser_build,
-)
 from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
     FirefoxBuild,
@@ -32,12 +25,11 @@ from betake.firefox_driver import (
     find_app,
     read_release,
 )
-from betake.firefox_driver import executable_path as firefox_executable_path
 from betake.firefox_install import LAUNCH_INSTALL_DIRECTORY
-from betake.private_browsing import camoufox_browsing, firefox_browsing
+from betake.private_browsing import firefox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
-from tests.outside_requests import LOOPBACK, outside_requests
+from tests.outside_requests import outside_requests
 
 if TYPE_CHECKING:
     from betake.driver import SemanticDriver
@@ -50,14 +42,12 @@ BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
 
 
 class Engine(StrEnum):
-    CAMOUFOX = "camoufox"
     FIREFOX_PATCHED = "firefox-patched"
     FIREFOX_SIGNED = "firefox-signed"
 
 
-DEFAULT_ENGINE = Engine.CAMOUFOX
+DEFAULT_ENGINE = Engine.FIREFOX_PATCHED
 BROWSER_DIR_ENVS: Mapping[Engine, str] = {
-    Engine.CAMOUFOX: "BETAKE_CAMOUFOX_BROWSER_DIR",
     Engine.FIREFOX_PATCHED: "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
     Engine.FIREFOX_SIGNED: "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
 }
@@ -83,57 +73,10 @@ class BrowsingSettings:
 
 @dataclass(frozen=True)
 class EngineDriver:
-    executable: Callable[[Path], str]
-    prepare_profile: Callable[[Path], None]
     browsing: Callable[[Path, BrowsingSettings], SemanticDriver]
-    runs_from_launch_install: bool = False
-
-
-def _prepare_camoufox_profile(profile_dir: Path) -> None:
-    create_or_load_identity(profile_dir / "identity.json")
 
 
 UNRESOLVABLE_DOMAIN = ".invalid"
-CAMOUFOX_DIRECT_HOSTS = (LOOPBACK, "::1", "localhost", UNRESOLVABLE_DOMAIN)
-
-
-def camoufox_config(
-    browser_dir: Path, settings: BrowsingSettings
-) -> CamoufoxDriverConfig:
-    if settings.firefox_prefs:
-        raise LiveEngineSetupError(
-            "Camoufox takes no Firefox prefs from the live suite"
-        )
-    return CamoufoxDriverConfig(
-        profile_dir=settings.profile_dir,
-        browser_dir=browser_dir,
-        identity_path=settings.profile_dir / "identity.json",
-        browser_build=read_browser_build(browser_dir),
-        profile_authority_path=settings.profile_authority_path,
-        ignore_https_errors=settings.ignore_https_errors,
-        disable_addons=settings.disable_addons,
-        proxy=(
-            None
-            if settings.outside_network
-            else CamoufoxProxy(
-                f"http://{LOOPBACK}:{outside_requests().port}", CAMOUFOX_DIRECT_HOSTS
-            )
-        ),
-        update_media_plugins=settings.outside_network,
-    )
-
-
-def _camoufox_browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
-    return camoufox_browsing(
-        camoufox_config(browser_dir, settings),
-        idle_stop_seconds=settings.idle_stop_seconds,
-    )
-
-
-def _prepare_firefox_profile(profile_dir: Path) -> None:
-    pass
-
-
 QUIET_SERVICE_PREFS: Mapping[str, object] = {
     **{
         name: value
@@ -214,18 +157,10 @@ def _firefox_driver(engine: Engine) -> EngineDriver:
             idle_stop_seconds=settings.idle_stop_seconds,
         )
 
-    return EngineDriver(
-        firefox_executable_path,
-        _prepare_firefox_profile,
-        browsing,
-        runs_from_launch_install=True,
-    )
+    return EngineDriver(browsing)
 
 
 ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
-    Engine.CAMOUFOX: EngineDriver(
-        executable_path, _prepare_camoufox_profile, _camoufox_browsing
-    ),
     Engine.FIREFOX_PATCHED: _firefox_driver(Engine.FIREFOX_PATCHED),
     Engine.FIREFOX_SIGNED: _firefox_driver(Engine.FIREFOX_SIGNED),
 }
@@ -237,23 +172,10 @@ class LiveEngine:
     browser_dir: Path
     driver: EngineDriver
 
-    @property
-    def executables(self) -> frozenset[str]:
-        executable = self.driver.executable(self.browser_dir)
-        return frozenset({executable, os.path.realpath(executable)})
-
     def launched(self, command: str) -> bool:
-        if self.driver.runs_from_launch_install:
-            program = PurePath(command.split(maxsplit=1)[0]).parts
-            installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
-            return program[-len(installed) :] == installed
-        return any(
-            command == path or command.startswith(f"{path} ")
-            for path in self.executables
-        )
-
-    def prepare_profile(self, profile_dir: Path) -> None:
-        self.driver.prepare_profile(profile_dir)
+        program = PurePath(command.split(maxsplit=1)[0]).parts
+        installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
+        return program[-len(installed) :] == installed
 
     def browsing(self, settings: BrowsingSettings) -> SemanticDriver:
         return self.driver.browsing(self.browser_dir, settings)

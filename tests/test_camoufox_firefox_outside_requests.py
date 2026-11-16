@@ -12,15 +12,13 @@ from typing import Final, cast
 from betake.browser_processes import PsProcessTable
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
-from tests.firefox_live_support import FIREFOX_ENGINES
-from tests.live_engines import engine_specific
+from tests.live_engines import engine_neutral
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_camoufox_native_windows import (
     OPEN_AND_SAVE_PANEL_OWNER,
     browser_processes,
 )
 
-CAMOUFOX_GAP: Final = "#211 and #212"
 LAUNCHD_PID: Final = 1
 APPLICATION_EXECUTABLE: Final = re.compile(
     r"/(?:System/)?Applications/[^/]+\.app/Contents/MacOS/[^/]+"
@@ -80,7 +78,7 @@ def application_processes() -> dict[int, str]:
     }
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_GAP)
+@engine_neutral
 class FirefoxOutsideRequestTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def outside(self, *private: str) -> Iterator[tuple[str, str]]:

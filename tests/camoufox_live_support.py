@@ -1132,7 +1132,6 @@ class CamoufoxLiveHarness(LiveEngineCase):
         self.root = Path(self._temporary.name)
         self.pages = FixturePages(self.root)
         self.profile_dir = self.root / "profile"
-        self.engine.prepare_profile(self.profile_dir)
         self.browser_output = self.root / "browser-output.log"
         self.kept_output_dir = browser_output_dir()
 

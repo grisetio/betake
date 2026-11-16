@@ -29,15 +29,14 @@ from betake.firefox_input import DOUBLE_CLICK_SECONDS, Plan, key_named
 from betake.firefox_page import FirefoxTarget
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
-from tests.live_engines import Engine, engine_specific
+from tests.firefox_live_support import FirefoxCase
+from tests.live_engines import Engine, engine_neutral, engine_specific
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_camoufox_native_windows import (
     OPEN_AND_SAVE_PANEL_OWNER,
     browser_processes,
 )
 
-REAL_INPUT_TESTS = "tests.test_camoufox_real_input.CamoufoxRealInputTests"
 POINTER_TESTS = "tests.test_camoufox_pointer.CamoufoxPointerTests"
 RECORDED_EVENTS = (
     "pointerrawupdate",
@@ -588,7 +587,7 @@ class FirefoxInputFixture(_FixtureBase):
             self.assertEqual([], missing_marks(event, self.server.url), event)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=REAL_INPUT_TESTS)
+@engine_neutral
 class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
     async def test_presses_approach_aim_off_centre_hold_and_carry_buttons(
         self,

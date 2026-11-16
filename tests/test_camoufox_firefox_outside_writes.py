@@ -11,8 +11,8 @@ from betake.driver import LoadState
 from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig
 from betake.firefox_install import launch_install
 from betake.protocol.errors import ProtocolError
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_engines import engine_neutral
 from tests.outside_state_support import (
     changes,
     outside_state,
@@ -20,7 +20,6 @@ from tests.outside_state_support import (
     user_home,
 )
 
-CAMOUFOX_REPLACEMENT: Final = "#289"
 CRASH_URL: Final = "about:crashcontent"
 CONTENT_PROCESS_FLAG: Final = "-isForBrowser"
 CRASH_TIMEOUT_SECONDS: Final = 15.0
@@ -42,7 +41,7 @@ def content_processes(browser_pid: int) -> frozenset[int]:
     return frozenset(found)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+@engine_neutral
 class FirefoxOutsideWritesTests(FirefoxCase):
     async def crash_a_content_process(self, driver: FirefoxDriver, url: str) -> None:
         browser_pid = driver.browser_pid

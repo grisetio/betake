@@ -9,8 +9,8 @@ from unittest import mock
 
 from betake.driver import DriverPoint, PanGesture, PanPhase, PointerAim, PointerMove
 from betake.firefox_driver import FirefoxDriver
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_engines import engine_neutral
 
 PAGE: Final = """<!doctype html><meta charset="utf-8"><title>pan</title>
 <style>
@@ -116,10 +116,7 @@ CASES: Final = (
 )
 
 
-@engine_specific(
-    *FIREFOX_ENGINES,
-    covered_by="tests.test_firefox_handoff.TouchPlanTests",
-)
+@engine_neutral
 class FirefoxPanAnchorTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(

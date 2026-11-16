@@ -106,7 +106,6 @@ class UBlockStartupTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     async def opening_seconds(self, phishing_list: Path | None) -> list[float]:
         self.launches += 1
         profile_dir = self.root / f"profile-{self.launches}"
-        self.engine.prepare_profile(profile_dir)
         driver = self.engine.browsing(
             BrowsingSettings(
                 profile_dir=profile_dir,

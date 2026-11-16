@@ -5,11 +5,9 @@ from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
-from tests.firefox_live_support import FIREFOX_ENGINES
-from tests.live_engines import engine_neutral, engine_specific
+from tests.live_engines import engine_neutral
 
 TEXT = "Psychiatre"
-SWAPPED_INPUT_TESTS = "tests.test_camoufox_swapped_input.CamoufoxSwappedInputTests"
 
 
 @engine_neutral
@@ -71,7 +69,7 @@ class CamoufoxSwappedInputTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertEqual("", self.value(session, self.ref(session, name)))
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=SWAPPED_INPUT_TESTS)
+@engine_neutral
 class FirefoxSwappedInputRefusalTests(CamoufoxLiveHarness, unittest.TestCase):
     def opened(self) -> str:
         session = self.session_name()

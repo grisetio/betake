@@ -16,10 +16,9 @@ from betake.driver import DriverPageOpened, HistoryDirection, LoadState
 from betake.firefox_driver import FirefoxDriver
 from betake.observation import ObservationFrame, ObservationNode
 from betake.protected_fs import ensure_private_directory
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_REPLACEMENT: Final = "#289"
 PERSON_DIR: Final = Path(__file__).resolve().parent / "firefox_person"
 PERSON_ID: Final = "person@betake.invalid"
 PERSON_SERVER_PREF: Final = "betake.person.server"
@@ -343,7 +342,7 @@ def differences(baseline: Observed, observed: Observed) -> list[Difference]:
     return found
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+@engine_neutral
 class FirefoxTypedNavigationTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.pages = NavigationPages()

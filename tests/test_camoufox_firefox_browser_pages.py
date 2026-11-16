@@ -6,10 +6,8 @@ from typing import Final
 from betake.protocol.errors import BROWSER_PAGE
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
-from tests.firefox_live_support import FIREFOX_ENGINES
-from tests.live_engines import engine_specific
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_REPLACEMENT: Final = "#289"
 NEW_TAB_PAGE: Final = "about:newtab"
 PAGE_COMMANDS: Final = (
     ("scroll", "down", "600"),
@@ -18,7 +16,7 @@ PAGE_COMMANDS: Final = (
 )
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+@engine_neutral
 class FirefoxBrowserPageTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_page_commands_on_the_new_tab_page_say_it_is_a_browser_page(
         self,

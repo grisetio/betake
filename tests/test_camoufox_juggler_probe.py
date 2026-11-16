@@ -1,23 +1,10 @@
 from __future__ import annotations
 
 import json
-import tempfile
 import unittest
-from pathlib import Path
-from typing import cast
 
-from betake.camoufox_driver import (
-    AsyncCamoufoxTransport,
-    CamoufoxLaunch,
-    create_or_load_identity,
-    executable_path,
-    read_browser_build,
-)
-from tests.device_probe_script import RUN_PROBE_IN_PAGE
-from tests.live_engines import Engine, LiveEngineCase, engine_specific
-from tests.test_camoufox_device_identity import LoopbackServer
+from tests.live_engines import engine_neutral
 from tests.test_camoufox_firefox_driver import (
-    FIREFOX_ENGINES,
     FirefoxCase,
     FixtureServer,
 )
@@ -75,63 +62,7 @@ def probe_urls(*groups: dict[str, tuple[str, ...]]) -> list[str]:
     ]
 
 
-@engine_specific(
-    Engine.CAMOUFOX,
-    covered_by="tests.test_camoufox_juggler_probe.FirefoxJugglerProbeTests",
-)
-class CamoufoxJugglerProbeTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
-    def setUp(self) -> None:
-        self.browser_dir = self.engine.browser_dir
-        self._temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self._temporary.name)
-        self.server = LoopbackServer()
-
-    def tearDown(self) -> None:
-        self.server.close()
-        self._temporary.cleanup()
-
-    async def worker_outcomes(self, urls: list[str]) -> dict[str, object]:
-        profile = self.root / "profile"
-        build = read_browser_build(self.browser_dir)
-        transport = AsyncCamoufoxTransport()
-        context = await transport.launch(
-            CamoufoxLaunch(
-                executable_path=executable_path(self.browser_dir),
-                user_data_dir=profile,
-                identity=create_or_load_identity(profile / "identity.json"),
-                firefox_version=int(build.partition(".")[0]),
-                disable_addons=True,
-            )
-        )
-        try:
-            page = await context.new_page()
-            await page.goto(self.server.url, wait_until="load")
-            script = WORKER_PROBE_SCRIPT % json.dumps(urls)
-            return cast(
-                "dict[str, object]", await page.evaluate(RUN_PROBE_IN_PAGE, script)
-            )
-        finally:
-            await transport.shutdown(context)
-
-    async def test_juggler_worker_urls_behave_like_unregistered_ones(self) -> None:
-        outcomes = await self.worker_outcomes(probe_urls(JUGGLER_WORKER_URLS))
-
-        self.assertEqual(
-            {"constructed": False, "error": "SecurityError"},
-            outcomes[UNREGISTERED_WORKER_URLS["chrome"]],
-        )
-        for scheme, juggler_urls in JUGGLER_WORKER_URLS.items():
-            for url in juggler_urls:
-                with self.subTest(url=url):
-                    self.assertEqual(
-                        outcomes[UNREGISTERED_WORKER_URLS[scheme]], outcomes[url]
-                    )
-
-
-@engine_specific(
-    *FIREFOX_ENGINES,
-    covered_by="tests.test_camoufox_juggler_probe.CamoufoxJugglerProbeTests",
-)
+@engine_neutral
 class FirefoxJugglerProbeTests(FirefoxCase):
     async def test_juggler_and_marionette_urls_behave_like_unregistered_ones(
         self,

@@ -12,7 +12,6 @@ from typing import cast
 from betake.driver import FIXED_OUT_OF_VIEW_DETAIL
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, QuietHandler
-from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.live_engines import BrowsingSettings, engine_neutral
 
 LONG = (
@@ -181,8 +180,6 @@ class RecordedWheels(CamoufoxLiveHarness):
 
     def browsing_settings(self) -> BrowsingSettings:
         settings = super().browsing_settings()
-        if self.engine.name not in FIREFOX_ENGINES:
-            return settings
         return dataclasses.replace(settings, firefox_prefs=TWO_DEVICE_PIXELS)
 
     def turned(self, session: str, *command: str) -> Turned:
@@ -212,7 +209,6 @@ class CamoufoxWheelDistanceTests(RecordedWheels, unittest.TestCase):
             in_pane = self.turned(session, "scroll", pane, "down", "300")
             on_page = self.turned(session, "scroll", "down", "600")
 
-        ratio = 2 if self.engine.name in FIREFOX_ENGINES else 1
         for name, turned, scroller, asked in (
             ("pane", in_pane, in_pane.pane, 300),
             ("page", on_page, on_page.page, 600),
@@ -227,7 +223,7 @@ class CamoufoxWheelDistanceTests(RecordedWheels, unittest.TestCase):
                     [], [w for w in turned.wheels if w["inPane"] != (name == "pane")]
                 )
                 self.assertEqual({PIXEL_DELTAS}, turned.modes)
-                self.assertEqual({ratio}, turned.ratios)
+                self.assertEqual({2}, turned.ratios)
                 self.assertEqual(asked, turned.wheeled)
 
 

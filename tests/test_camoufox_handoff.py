@@ -36,7 +36,6 @@ from betake.handoff import (
 from betake.private_browsing import PrivateBrowsing
 from tests.broker_test_support import RunningBroker, receive_message, result_of
 from tests.camoufox_live_support import looked_refs, snapshot_ref
-from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.handoff_live_support import (
     EVENT_TIMEOUT,
     READY_PREFIX,
@@ -156,10 +155,6 @@ SLOW_FORWARD_SECONDS: Final = 0.04
 TIMER_PRECISION_MS: Final = 1.0
 POLL_SECONDS: Final = 0.001
 CATCH_UP_FRAMES: Final = 2
-FIREFOX_POINTER_TESTS: Final = (
-    "tests.test_handoff.HandoffBrokerTests"
-    ".test_moves_queued_behind_a_slow_forward_go_together_in_order"
-)
 
 
 @dataclass(frozen=True)
@@ -582,7 +577,6 @@ class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
 
 
 @engine_specific(
-    Engine.CAMOUFOX,
     Engine.FIREFOX_PATCHED,
     covered_by="the 0005 behaviour test on Mozilla's build",
 )
@@ -619,7 +613,7 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
             viewer.receive_message("ended")
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=FIREFOX_POINTER_TESTS)
+@engine_neutral
 class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
     def opened_pointer(self) -> str:
         session, _tab_id = self.opened("pointer.html", POINTER, READY_PREFIX)

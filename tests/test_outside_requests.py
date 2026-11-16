@@ -5,7 +5,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from betake.camoufox_driver import CamoufoxProxy
 from betake.firefox_driver import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
@@ -16,7 +15,6 @@ from tests.live_engines import (
     PROXY_PORT_PREFS,
     BrowsingSettings,
     assert_no_outside_requests,
-    camoufox_config,
     firefox_config,
 )
 from tests.outside_requests import (
@@ -28,7 +26,6 @@ from tests.outside_requests import (
     splice,
     tunnel_allowed,
 )
-from tests.test_camoufox_driver import make_browser_dir
 
 SERVICE_PREFS_OFF = {
     "services.settings.server": "http://127.0.0.1:9/",
@@ -220,28 +217,6 @@ class LiveProfileTests(unittest.TestCase):
             [name for name in config.extra_prefs if name.startswith("network.proxy.")],
         )
         self.assertLessEqual(SERVICE_PREFS_OFF.items(), config.extra_prefs.items())
-
-    def test_a_live_camoufox_proxies_everything_off_loopback_to_the_recorder(
-        self,
-    ) -> None:
-        config = camoufox_config(make_browser_dir(self.root), self.settings())
-
-        self.assertEqual(
-            CamoufoxProxy(
-                f"http://{LOOPBACK}:{outside_requests().port}",
-                (LOOPBACK, "::1", "localhost", ".invalid"),
-            ),
-            config.proxy,
-        )
-        self.assertFalse(config.update_media_plugins)
-
-    def test_a_public_target_launches_camoufox_as_production_does(self) -> None:
-        config = camoufox_config(
-            make_browser_dir(self.root), self.settings(outside_network=True)
-        )
-
-        self.assertIsNone(config.proxy)
-        self.assertTrue(config.update_media_plugins)
 
     def test_the_patched_build_probes_keep_the_same_services_off(self) -> None:
         self.assertLessEqual(SERVICE_PREFS_OFF.items(), LOOPBACK_ONLY_PREFS.items())

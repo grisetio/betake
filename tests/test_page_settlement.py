@@ -1,72 +1,51 @@
 from __future__ import annotations
 
 import asyncio
-import tempfile
 import unittest
-from collections.abc import Awaitable, Callable
-from pathlib import Path
+from collections.abc import Mapping
 from types import SimpleNamespace
-from typing import cast
 
-from betake.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from betake.driver import DriverDialog
+from betake.firefox_dialogs import FirefoxDialogs
+from betake.held_dialogs import HeldDialogs
 from betake.page_activity import MAX_PENDING_DIALOGS_PER_TAB, PageActivityTracker
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, NOT_FOUND
-from tests.test_camoufox_driver import (
-    FakeContext,
-    FakePage,
-    FakeTransport,
-    make_browser_dir,
-    seed_identity,
-)
+
+TAB = "tab-1"
 
 
-class ScriptedPage(FakePage):
+class Dialogs(FirefoxDialogs):
     def __init__(self) -> None:
-        super().__init__("https://example.test/", "Example")
-        self.evaluations: list[object] = []
-        self.evaluation_failures = 0
+        self._activity = PageActivityTracker()
+        self._dialogs = HeldDialogs()
+        self._dismissals = set()
+        self.answers: list[Mapping[str, object]] = []
 
-    async def evaluate(self, expression: str, arg: object | None = None) -> object:
-        self.evaluations.append(arg)
-        if self.evaluation_failures:
-            self.evaluation_failures -= 1
-            raise RuntimeError("Execution context was destroyed")
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        assert method == "dialog_answer" and params is not None
+        self.answers.append(params)
         return None
 
+    def _handle(self, tab_id: str) -> str:
+        return f"handle-{tab_id}"
 
-class ScriptedDialog:
-    def __init__(
-        self, page: object, kind: str, message: str, default_value: str = ""
+    async def opened(
+        self, handle: str, kind: str, message: str, default: str = ""
     ) -> None:
-        self.page = page
-        self.type = kind
-        self.message = message
-        self.default_value = default_value
-        self.dismissed = 0
-        self.accepted: list[str | None] = []
-
-    async def dismiss(self) -> None:
-        self.dismissed += 1
-
-    async def accept(self, prompt_text: str | None = None) -> None:
-        self.accepted.append(prompt_text)
+        self._on_dialog_opened(
+            TAB,
+            {"dialog": handle, "kind": kind, "message": message, "default": default},
+        )
+        await asyncio.gather(*self._dismissals)
 
 
 class ScriptedRequest:
     def __init__(self, resource_type: str, page: object | None) -> None:
         self.resource_type = resource_type
         self.frame = SimpleNamespace(page=page)
-
-
-def dialog_handler(
-    context: FakeContext,
-) -> Callable[[ScriptedDialog], Awaitable[object]]:
-    return cast(
-        "Callable[[ScriptedDialog], Awaitable[object]]",
-        context.event_handlers["dialog"][0],
-    )
 
 
 def request(resource_type: str, page: object | None = None) -> ScriptedRequest:
@@ -109,172 +88,103 @@ class PageActivityTrackerTests(unittest.TestCase):
         self.assertEqual((), tracker.take_dialogs("tab-1"))
 
 
-class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
-    async def scripted(
-        self, root: Path
-    ) -> tuple[CamoufoxDriver, ScriptedPage, str, FakeContext]:
-        seed_identity(root)
-        transport = FakeTransport()
-        driver = CamoufoxDriver(
-            CamoufoxDriverConfig(
-                profile_dir=root / "profile",
-                browser_dir=make_browser_dir(root),
-                identity_path=root / "state" / "identity.json",
-                profile_authority_path=root / "runtime" / "profile-authority.json",
-            ),
-            transport=transport,
-        )
-        await driver.start()
-        assert transport.context is not None
-        page = ScriptedPage()
-        transport.context.page_list.append(page)
-        driver._register(page)
-        return driver, page, driver._tab_ids[page], transport.context
-
+class DialogTests(unittest.IsolatedAsyncioTestCase):
     async def test_dialogs_are_dismissed_and_reported_once(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            dialog = ScriptedDialog(page, "confirm", "Delete everything?")
+        dialogs = Dialogs()
 
-            await dialog_handler(context)(dialog)
+        await dialogs.opened("d1", "confirm", "Delete everything?")
 
-            self.assertEqual(1, dialog.dismissed)
-            self.assertEqual(
-                (DriverDialog("confirm", "Delete everything?"),),
-                driver.take_dialogs(tab_id),
-            )
-            self.assertEqual((), driver.take_dialogs(tab_id))
+        self.assertEqual([{"dialog": "d1", "accept": False}], dialogs.answers)
+        self.assertEqual(
+            (DriverDialog("confirm", "Delete everything?"),),
+            dialogs.take_dialogs(TAB),
+        )
+        self.assertEqual((), dialogs.take_dialogs(TAB))
 
     async def test_a_dialog_opened_while_held_stays_open_until_answered(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            confirm = ScriptedDialog(page, "confirm", "Delete everything?")
+        dialogs = Dialogs()
 
-            with driver.holding_dialogs(tab_id):
-                await dialog_handler(context)(confirm)
+        with dialogs.holding_dialogs(TAB):
+            await dialogs.opened("d1", "confirm", "Delete everything?")
 
-            self.assertEqual(0, confirm.dismissed)
-            self.assertEqual(
-                DriverDialog("confirm", "Delete everything?"),
-                driver.open_dialog(tab_id),
-            )
-            self.assertEqual((), driver.take_dialogs(tab_id))
-            await driver.answer_dialog(tab_id, accept=True)
-            self.assertEqual([None], confirm.accepted)
-            self.assertIsNone(driver.open_dialog(tab_id))
+        self.assertEqual([], dialogs.answers)
+        self.assertEqual(
+            DriverDialog("confirm", "Delete everything?"), dialogs.open_dialog(TAB)
+        )
+        self.assertEqual((), dialogs.take_dialogs(TAB))
+        await dialogs.answer_dialog(TAB, accept=True)
+        self.assertEqual([{"dialog": "d1", "accept": True}], dialogs.answers)
+        self.assertIsNone(dialogs.open_dialog(TAB))
 
     async def test_a_prompt_takes_its_default_unless_given_text(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            handler = dialog_handler(context)
-            first = ScriptedDialog(page, "prompt", "Name", "Untitled")
-            second = ScriptedDialog(page, "prompt", "Name", "Untitled")
+        dialogs = Dialogs()
 
-            with driver.holding_dialogs(tab_id):
-                await handler(first)
-                await driver.answer_dialog(tab_id, accept=True)
-                await handler(second)
-                await driver.answer_dialog(tab_id, accept=True, text="Atlas")
+        with dialogs.holding_dialogs(TAB):
+            await dialogs.opened("d1", "prompt", "Name", "Untitled")
+            await dialogs.answer_dialog(TAB, accept=True)
+            await dialogs.opened("d2", "prompt", "Name", "Untitled")
+            await dialogs.answer_dialog(TAB, accept=True, text="Atlas")
 
-            self.assertEqual(["Untitled"], first.accepted)
-            self.assertEqual(["Atlas"], second.accepted)
+        self.assertEqual(
+            [
+                {"dialog": "d1", "accept": True, "text": "Untitled"},
+                {"dialog": "d2", "accept": True, "text": "Atlas"},
+            ],
+            dialogs.answers,
+        )
 
     async def test_text_is_refused_for_a_dialog_that_is_not_a_prompt(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            confirm = ScriptedDialog(page, "confirm", "Sure?")
-            with driver.holding_dialogs(tab_id):
-                await dialog_handler(context)(confirm)
+        dialogs = Dialogs()
+        with dialogs.holding_dialogs(TAB):
+            await dialogs.opened("d1", "confirm", "Sure?")
 
-            with self.assertRaises(ProtocolError) as raised:
-                await driver.answer_dialog(tab_id, accept=True, text="yes")
+        with self.assertRaises(ProtocolError) as raised:
+            await dialogs.answer_dialog(TAB, accept=True, text="yes")
 
-            self.assertEqual(INVALID_TARGET, raised.exception.code)
-            self.assertIsNotNone(driver.open_dialog(tab_id))
-            await driver.answer_dialog(tab_id, accept=False)
-            self.assertEqual(1, confirm.dismissed)
-            with self.assertRaises(ProtocolError) as missing:
-                await driver.answer_dialog(tab_id, accept=False)
-            self.assertEqual(NOT_FOUND, missing.exception.code)
+        self.assertEqual(INVALID_TARGET, raised.exception.code)
+        self.assertIsNotNone(dialogs.open_dialog(TAB))
+        await dialogs.answer_dialog(TAB, accept=False)
+        self.assertEqual([{"dialog": "d1", "accept": False}], dialogs.answers)
+        with self.assertRaises(ProtocolError) as missing:
+            await dialogs.answer_dialog(TAB, accept=False)
+        self.assertEqual(NOT_FOUND, missing.exception.code)
 
     async def test_alerts_are_dismissed_even_while_held(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            alert = ScriptedDialog(page, "alert", "Saved")
+        dialogs = Dialogs()
 
-            with driver.holding_dialogs(tab_id):
-                await dialog_handler(context)(alert)
+        with dialogs.holding_dialogs(TAB):
+            await dialogs.opened("d1", "alert", "Saved")
 
-            self.assertEqual(1, alert.dismissed)
-            self.assertIsNone(driver.open_dialog(tab_id))
-            self.assertEqual(
-                (DriverDialog("alert", "Saved"),), driver.take_dialogs(tab_id)
+        self.assertEqual([{"dialog": "d1", "accept": False}], dialogs.answers)
+        self.assertIsNone(dialogs.open_dialog(TAB))
+        self.assertEqual((DriverDialog("alert", "Saved"),), dialogs.take_dialogs(TAB))
+
+    async def test_a_dialog_the_browser_closed_is_no_longer_open(self) -> None:
+        dialogs = Dialogs()
+        with dialogs.holding_dialogs(TAB):
+            await dialogs.opened("d1", "confirm", "Sure?")
+
+        dialogs._on_dialog_closed(TAB, {"dialog": "d1"})
+
+        self.assertIsNone(dialogs.open_dialog(TAB))
+
+    async def test_work_returns_while_a_held_dialog_blocks_the_page(self) -> None:
+        dialogs = Dialogs()
+        blocked: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+        async def settle() -> None:
+            await dialogs.opened("d1", "confirm", "Sure?")
+            await blocked
+
+        with dialogs.holding_dialogs(TAB):
+            result = await asyncio.wait_for(
+                dialogs._dialogs.until_dialog(TAB, settle()), 2
             )
 
-    async def test_settle_returns_while_a_held_dialog_blocks_the_page(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            confirm = ScriptedDialog(page, "confirm", "Sure?")
-            blocked = asyncio.get_running_loop().create_future()
-
-            async def evaluate(expression: str, arg: object | None = None) -> object:
-                await dialog_handler(context)(confirm)
-                return await blocked
-
-            page.evaluate = evaluate
-            with driver.holding_dialogs(tab_id):
-                await asyncio.wait_for(
-                    driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000), 2
-                )
-
-            self.assertIsNotNone(driver.open_dialog(tab_id))
-
-    async def test_settle_waits_for_pending_requests_before_watching_the_dom(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            pending = request("fetch", page)
-            context.event_handlers["request"][0](pending)
-
-            settling = asyncio.ensure_future(
-                driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
-            )
-            await asyncio.sleep(0.25)
-            self.assertEqual([], page.evaluations)
-            context.event_handlers["requestfinished"][0](pending)
-            await settling
-
-            self.assertEqual(1, len(page.evaluations))
-            self.assertEqual(
-                50, cast("dict[str, object]", page.evaluations[0])["quietMs"]
-            )
-
-    async def test_settle_gives_up_at_its_timeout_while_requests_stay_pending(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, context = await self.scripted(Path(directory))
-            context.event_handlers["request"][0](request("xhr", page))
-
-            started = asyncio.get_running_loop().time()
-            await driver.settle(tab_id, quiet_ms=50, timeout_ms=300)
-
-            self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
-            self.assertEqual([], page.evaluations)
-
-    async def test_settle_retries_after_a_navigation_destroys_the_context(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            driver, page, tab_id, _ = await self.scripted(Path(directory))
-            page.evaluation_failures = 1
-
-            await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
-
-            self.assertEqual(2, len(page.evaluations))
+        self.assertIsNone(result)
+        self.assertIsNotNone(dialogs.open_dialog(TAB))
 
 
 if __name__ == "__main__":

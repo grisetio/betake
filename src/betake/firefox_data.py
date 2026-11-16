@@ -8,17 +8,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Final, cast
 from urllib.parse import urljoin
 
-from .camoufox_driver import (
-    _EMBEDDED_DATA_SCRIPT,
-    _LOAD_MEDIA_SCRIPT,
-    _MEDIA_RESPONSE_WAIT_SECONDS,
-    _MEDIA_SCRIPT,
-    _PAGE_DATA_WAIT_SECONDS,
-    _VIEWPORT_SCRIPT,
-    _embedded_scripts,
-    _intersect,
-    _viewport_box,
-)
 from .deadlines import engine_timeout_ms
 from .downloads import DOWNLOAD_MAX_BYTES
 from .driver import (
@@ -51,6 +40,17 @@ from .page_media import (
     revalidated_media,
     unloaded_media,
 )
+from .page_scripts import (
+    EMBEDDED_DATA_SCRIPT,
+    LOAD_MEDIA_SCRIPT,
+    MEDIA_RESPONSE_WAIT_SECONDS,
+    MEDIA_SCRIPT,
+    PAGE_DATA_WAIT_SECONDS,
+    VIEWPORT_SCRIPT,
+    embedded_scripts,
+    intersect,
+    viewport_box,
+)
 from .protocol import ProtocolError
 from .protocol.errors import NOT_FOUND
 from .response_bodies import ResponseBodies
@@ -63,7 +63,7 @@ DATA_REQUEST_ENDED_EVENT: Final = "data_request_ended"
 DATA_EVENTS: Final = frozenset(
     {DATA_REQUEST_EVENT, DATA_RESPONSE_EVENT, DATA_BODY_EVENT, DATA_REQUEST_ENDED_EVENT}
 )
-MEDIA_WAIT_MS: Final = round(_MEDIA_RESPONSE_WAIT_SECONDS * 1000)
+MEDIA_WAIT_MS: Final = round(MEDIA_RESPONSE_WAIT_SECONDS * 1000)
 CANVAS_SOURCE: Final = (
     "(element) => element.localName === 'canvas'"
     " ? element : element.querySelector('canvas')"
@@ -206,13 +206,13 @@ class FirefoxPageData(FirefoxPageReads):
 
     async def page_data(self, tab_id: str) -> DriverPageData:
         self._handle(tab_id)
-        responses = await self._tap.captured(tab_id, _PAGE_DATA_WAIT_SECONDS)
+        responses = await self._tap.captured(tab_id, PAGE_DATA_WAIT_SECONDS)
         loading = self._tap.loading(tab_id)
         try:
             found = await self._run(
                 tab_id,
                 TOP_FRAME,
-                _EMBEDDED_DATA_SCRIPT,
+                EMBEDDED_DATA_SCRIPT,
                 {
                     "maxChars": DATA_BODY_MAX_BYTES,
                     "maxTotal": DATA_TAB_MAX_BYTES,
@@ -223,13 +223,13 @@ class FirefoxPageData(FirefoxPageReads):
             await self._element_failure(
                 tab_id, error, None, "the page's embedded data could not be read"
             )
-        return DriverPageData(responses, _embedded_scripts(found), loading)
+        return DriverPageData(responses, embedded_scripts(found), loading)
 
     async def find_media(self, tab_id: str, *, target: object) -> DriverMedia:
         element = _scoped(target)
         try:
             found = await self._run(
-                tab_id, element.frame, _MEDIA_SCRIPT, receiver=element
+                tab_id, element.frame, MEDIA_SCRIPT, receiver=element
             )
             if not isinstance(found, dict):
                 raise no_media()
@@ -279,8 +279,8 @@ class FirefoxPageData(FirefoxPageReads):
         if not isinstance(canvas, FirefoxTarget):
             raise canvas_gone()
         await self._reveal(tab_id, canvas)
-        viewport = _viewport_box(await self._run(tab_id, TOP_FRAME, _VIEWPORT_SCRIPT))
-        area = _intersect(await self._bounding_box(tab_id, canvas), viewport)
+        viewport = viewport_box(await self._run(tab_id, TOP_FRAME, VIEWPORT_SCRIPT))
+        area = intersect(await self._bounding_box(tab_id, canvas), viewport)
         if area is None:
             raise ProtocolError(NOT_FOUND, "the ref has no visible area")
         return await self._image(tab_id, area)
@@ -300,7 +300,7 @@ class FirefoxPageData(FirefoxPageReads):
         try:
             drawn = (
                 await asyncio.wait_for(
-                    self._run(tab_id, TOP_FRAME, _LOAD_MEDIA_SCRIPT, url),
+                    self._run(tab_id, TOP_FRAME, LOAD_MEDIA_SCRIPT, url),
                     engine_timeout_ms() / 1000,
                 )
                 is True

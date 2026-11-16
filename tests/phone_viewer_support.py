@@ -30,6 +30,41 @@ INPUT_EVENT_SCRIPT = """
   new InputEvent("beforeinput", {inputType, bubbles: true, cancelable: true})
 )
 """
+PASTE_SCRIPT = """
+([units, inputType]) => {
+  const text = String.fromCharCode(...units);
+  const transfer = new DataTransfer();
+  transfer.setData("text/plain", text);
+  const keys = document.getElementById("keys");
+  return keys.dispatchEvent(
+    inputType === null
+      ? new ClipboardEvent("paste", {
+          clipboardData: transfer, bubbles: true, cancelable: true
+        })
+      : new InputEvent("beforeinput", {
+          inputType, dataTransfer: transfer, bubbles: true, cancelable: true
+        })
+  );
+}
+"""
+SHORTCUT_SCRIPT = """
+(modifier) => document.getElementById("keys").dispatchEvent(
+  new KeyboardEvent("keydown", {
+    key: "v", code: "KeyV", [modifier]: true, bubbles: true, cancelable: true
+  })
+)
+"""
+KEY_SCRIPT = """
+([type, key, modifiers]) => document.getElementById("keys").dispatchEvent(
+  new KeyboardEvent(type, {key, ...modifiers, bubbles: true, cancelable: true})
+)
+"""
+NOTICE_SCRIPT = """
+() => {
+  const notice = document.getElementById("notice");
+  return notice.hidden ? null : notice.textContent;
+}
+"""
 RIPPLE_SCRIPT = """
 () => {
   window.__ripples = [];
@@ -601,6 +636,24 @@ class PhoneBrowser:
         self.page.set_viewport_size(
             {"width": portrait["height"], "height": portrait["width"]}
         )
+
+    def paste(self, text: str, input_type: str | None = None) -> bool:
+        encoded = text.encode("utf-16-le", "surrogatepass")
+        units = [
+            int.from_bytes(encoded[index : index + 2], "little")
+            for index in range(0, len(encoded), 2)
+        ]
+        return bool(self.page.evaluate(PASTE_SCRIPT, [units, input_type]))
+
+    def key_event(self, kind: str, key: str, **modifiers: bool) -> bool:
+        return bool(self.page.evaluate(KEY_SCRIPT, [kind, key, modifiers]))
+
+    def notice(self) -> str | None:
+        shown = self.page.evaluate(NOTICE_SCRIPT)
+        return None if shown is None else str(shown)
+
+    def paste_shortcut(self, modifier: str) -> bool:
+        return bool(self.page.evaluate(SHORTCUT_SCRIPT, modifier))
 
     def keyboard_focused(self) -> bool:
         return bool(self.page.evaluate("document.activeElement.id === 'keys'"))

@@ -1,6 +1,6 @@
 "use strict";
 
-function handoffInput({ surface, stage, keys, controls, send, area, shown, toPage, toFrame }) {
+function handoffInput({ surface, stage, keys, controls, notice, send, area, shown, toPage, toFrame }) {
   const buttonNames = ["left", "middle", "right"];
   const wheelLinePixels = 16;
   const longPressMs = 500;
@@ -17,6 +17,17 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const textLinePx = 28;
   const fieldMarginPx = 12;
   const maxTypedChars = 2048;
+  const maxPastedChars = 2048;
+  const unpastedControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g;
+  const loneSurrogate = /[\ud800-\udfff]/u;
+  const noticeMs = 6000;
+  const pasteMisses = {
+    too_long: `Not pasted: a paste can hold at most ${maxPastedChars.toLocaleString("en-US")} characters.`,
+    characters: "Not pasted: the copied text holds characters a page cannot take.",
+    empty: "Not pasted: only text can be pasted here.",
+    not_sent: "Not pasted: the view is not connected to the tab.",
+    not_taken: "The paste did not reach the page. Click or tap the field, then paste again.",
+  };
   const areaSettleMs = 250;
   const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
@@ -58,6 +69,22 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let historyReleased = false;
   let historyFailed = false;
   let historyWatcher = null;
+  let noticeTimer = 0;
+  let pasteChord = false;
+
+  function tell(text) {
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      notice.hidden = true;
+      notice.textContent = "";
+    }, noticeMs);
+  }
+
+  function pasteMissed(reason) {
+    tell(pasteMisses[reason] || pasteMisses.not_taken);
+  }
 
   function box() {
     return surface.getBoundingClientRect();
@@ -490,6 +517,21 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     });
   }
 
+  function paste(text) {
+    const chord = pasteChord;
+    pasteChord = false;
+    const pasted = (text || "").replace(unpastedControls, " ");
+    if (!pasted) {
+      pasteMissed("empty");
+    } else if (loneSurrogate.test(pasted)) {
+      pasteMissed("characters");
+    } else if ([...pasted].length > maxPastedChars) {
+      pasteMissed("too_long");
+    } else if (!send({ type: "paste", text: pasted, chord })) {
+      pasteMissed("not_sent");
+    }
+  }
+
   function retype(from, to) {
     let same = 0;
     while (same < from.length && same < to.length && from[same] === to[same]) {
@@ -533,7 +575,8 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     ) {
       return;
     }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
+    pasteChord = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v";
+    if (pasteChord) {
       return;
     }
     event.preventDefault();
@@ -546,6 +589,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   });
 
   keys.addEventListener("keyup", (event) => {
+    pasteChord = false;
     if (heldKeys.delete(event.key)) {
       event.preventDefault();
       send({ type: "keyup", key: event.key });
@@ -569,6 +613,8 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       typeText(text || "");
     } else if (Object.hasOwn(strokes, type)) {
       stroke(strokes[type], Math.max(replacedLength(event), 1));
+    } else if (type === "insertFromPaste") {
+      paste(event.dataTransfer ? event.dataTransfer.getData("text/plain") : event.data);
     }
   });
 
@@ -589,10 +635,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   keys.addEventListener("paste", (event) => {
     event.preventDefault();
-    const text = typedText(event.clipboardData.getData("text/plain")).trim();
-    if (text) {
-      send({ type: "text", text });
-    }
+    paste(event.clipboardData.getData("text/plain"));
   });
 
   keys.addEventListener("input", (event) => {
@@ -602,6 +645,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   });
 
   window.addEventListener("blur", () => {
+    pasteChord = false;
     for (const key of heldKeys) {
       send({ type: "keyup", key });
     }
@@ -935,6 +979,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       pathPoints = handoff.path_points;
     },
     report,
+    pasteMissed(message) {
+      pasteMissed(message.reason);
+    },
     refit,
     releaseHistory,
     announceArea() {

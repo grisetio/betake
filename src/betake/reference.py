@@ -155,8 +155,11 @@ def modal_notice(row: Mapping[str, object]) -> str:
     )
     click = command_for_operation("page.click")
     assert click is not None
+    reject = row.get("reject")
     dismissal = (
-        f"close it with: {' '.join(('betake', *click.path, close))}"
+        f"refuse consent with: {' '.join(('betake', *click.path, reject))}"
+        if isinstance(reject, str)
+        else f"close it with: {' '.join(('betake', *click.path, close))}"
         if isinstance(close, str)
         else "it has no close control"
     )
@@ -192,9 +195,8 @@ def dismissed_notice(row: Mapping[str, object]) -> str:
     named = (
         "" if not isinstance(name, str) else " " + json.dumps(name, ensure_ascii=False)
     )
-    return (
-        f"dismissed {role}{named}, which covered the page, before running the command"
-    )
+    done = "refused consent in" if row.get("consent") == "refused" else "dismissed"
+    return f"{done} {role}{named}, which covered the page, before running the command"
 
 
 def dismissed_holder_notice(row: Mapping[str, object]) -> str:

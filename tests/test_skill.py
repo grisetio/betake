@@ -8,7 +8,7 @@ from betake.cli import render_help
 from betake.registry import HANDOFF_REASON_CHARS
 from betake.skill import SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 9717
+MAX_SKILL_BYTES = 9747
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -20,6 +20,14 @@ class GeneratedSkillTests(unittest.TestCase):
         self.assertEqual(SKILL_NAME, fields["name"])
         self.assertTrue(fields["description"])
         self.assertNotIn(": ", fields["description"])
+
+    def test_the_description_says_the_user_can_take_over_a_tab(self) -> None:
+        header, _, _ = render_skill().removeprefix("---\n").partition("---\n")
+
+        description = next(
+            line for line in header.splitlines() if line.startswith("description: ")
+        )
+        self.assertIn("the user can take over a tab", description)
 
     def test_the_skill_embeds_the_current_model_help(self) -> None:
         self.assertIn(render_help(), render_skill())

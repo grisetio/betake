@@ -5,6 +5,8 @@ if (typeof betakeInputContent === "undefined") {
     const GUARD_TICKS = 3;
     const REPLACED_TOLERANCE_PX = 1;
     const IDENTITY_ATTRIBUTES = ["role", "aria-label", "type", "name", "href"];
+    const POPUP_ATTRIBUTES = ["aria-controls", "aria-owns"];
+    const POPUP_ROLES = new Set(["listbox", "tree", "grid", "dialog"]);
     const GUARD_MS = 100;
     const GUARD_MARGIN_MS = 20;
     const SCROLLER_SCAN_LIMIT = 5000;
@@ -28,6 +30,7 @@ if (typeof betakeInputContent === "undefined") {
       "number",
     ]);
     const SEGMENTED_TYPES = new Set(["date", "time", "datetime-local"]);
+    const LINE_TYPES = new Set(["text", "search", "url", "tel", "email"]);
     const LEAD_EM = 0.9;
     const scrollers = new Map();
     let nextScroller = 1;
@@ -190,15 +193,96 @@ if (typeof betakeInputContent === "undefined") {
       return TEXT_TYPES.has(found.type) || SEGMENTED_TYPES.has(found.type);
     }
 
-    function typable({ target }) {
-      const found = element(target);
+    function typableKind(found) {
       if (found.isContentEditable || found.localName === "textarea") {
-        return "text";
+        return "lines";
       }
       if (found.localName !== "input" || !typableInput(found)) {
         return null;
       }
-      return SEGMENTED_TYPES.has(found.type) ? "segments" : "text";
+      return LINE_TYPES.has(found.type) ? "line" : found.type;
+    }
+
+    function typable({ target }) {
+      return typableKind(element(target));
+    }
+
+    function comboboxOf(found) {
+      for (let node = found; node; node = parentOf(node)) {
+        if (node.getAttribute && node.getAttribute("role") === "combobox") {
+          return node;
+        }
+      }
+      return null;
+    }
+
+    function popupRole(popup) {
+      const [role] = (popup.getAttribute("role") || "").trim().split(/\s+/);
+      return role || (popup.localName === "dialog" ? "dialog" : null);
+    }
+
+    function comboboxPopup(found) {
+      const combobox = found && found.isConnected ? comboboxOf(found) : null;
+      if (!combobox || combobox.getAttribute("aria-expanded") !== "true") {
+        return null;
+      }
+      const ids = new Set(
+        POPUP_ATTRIBUTES.flatMap(name =>
+          (combobox.getAttribute(name) || "").split(/\s+/).filter(Boolean)
+        )
+      );
+      if (ids.size !== 1) {
+        return null;
+      }
+      const [id] = ids;
+      const popup = combobox.getRootNode().getElementById(id);
+      if (!popup || holds(popup, combobox) || !POPUP_ROLES.has(popupRole(popup))) {
+        return null;
+      }
+      return popup;
+    }
+
+    function focusedElement() {
+      return betakePage.run(() => deepActive(), null, null).value;
+    }
+
+    function holdsFocus({ target }) {
+      const found = resolve(target);
+      return Boolean(
+        found && found.isConnected && document.hasFocus() && holds(found, deepActive())
+      );
+    }
+
+    function typingFocus({ target, point, standIn }) {
+      const found = resolve(target);
+      const connected = Boolean(found && found.isConnected);
+      const active = deepActive();
+      if (connected && document.hasFocus() && holds(found, active)) {
+        return { focused: true };
+      }
+      const missed = { focused: false, detached: !connected };
+      if (
+        standIn === null ||
+        !document.hasFocus() ||
+        !active ||
+        !editable(active) ||
+        typableKind(active) !== standIn.kind
+      ) {
+        return missed;
+      }
+      if (resolve(standIn.before) === active) {
+        return { ...missed, kept: true };
+      }
+      const [screenX, screenY] = screenOrigin();
+      const hit = deepestAt(point[0] - screenX, point[1] - screenY);
+      const popup = comboboxPopup(found);
+      if ((hit && holds(active, hit)) || (popup && holds(popup, active))) {
+        return {
+          focused: true,
+          replacement: betakePage.run(() => active, null, null).value,
+        };
+      }
+      return missed;
     }
 
     function partOrder(locales, options) {
@@ -1159,6 +1243,9 @@ if (typeof betakeInputContent === "undefined") {
       tabDistance,
       radioSteps,
       typable,
+      typingFocus,
+      focusedElement,
+      holdsFocus,
       segments,
     };
 

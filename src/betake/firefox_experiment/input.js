@@ -137,7 +137,8 @@ var betakeInput = (() => {
         !PLAN_STEP_KINDS.has(step.kind) ||
         !Number.isFinite(step.at) ||
         step.at < previous ||
-        (FRAME_STEPS.has(step.kind) && !Number.isInteger(step.frame)) ||
+        (FRAME_STEPS.has(step.kind) &&
+          !(Number.isInteger(step.frame) || step.frame === null)) ||
         (step.kind === "copy" && typeof step.text !== "string") ||
         (step.kind === "pan" &&
           (!PAN_PHASES.has(step.phase) ||
@@ -498,13 +499,14 @@ var betakeInput = (() => {
           if (error instanceof DriverError && error.errorClass === "timeout") {
             throw error;
           }
-          return;
+          return false;
         }
         if (settled) {
-          return;
+          return true;
         }
         await sleep(PASTE_CHECK_MS);
       }
+      return false;
     }
 
     function nativeMouse(utils, [deviceX, deviceY], kind, button) {
@@ -637,6 +639,12 @@ var betakeInput = (() => {
 
     let clipboardOwner = null;
 
+    function focusedFrame(entry) {
+      const top = entry.tab.linkedBrowser.browsingContext;
+      const focused = Services.focus.focusedContentBrowsingContext;
+      return focused && focused !== top && focused.top === top ? focused.id : 0;
+    }
+
     function clearOwnedClipboard(owner) {
       if (clipboardOwner === owner) {
         clipboardOwner = null;
@@ -669,7 +677,9 @@ var betakeInput = (() => {
       hold = false,
       queue = false,
       dropdown = false,
-      stop = null
+      stop = null,
+      noteFocus = null,
+      focus = null
     ) {
       const { win } = entry;
       const utils = win.windowUtils;
@@ -686,6 +696,10 @@ var betakeInput = (() => {
       let previous = null;
       let dropdownChecked = false;
       let stopped = false;
+      let watched = 0;
+      let pasted = null;
+      let focusBefore;
+      let focusChecked = false;
       try {
         for (const step of steps) {
           if (stop !== null && stops.get(stop) === true) {
@@ -729,6 +743,9 @@ var betakeInput = (() => {
             await untilDue(due - PRESS_CHECK_LEAD_MS);
             await pressable(entry, check, [step.x, step.y], deadline);
           }
+          if (step.kind === "down" && noteFocus !== null && focusBefore === undefined) {
+            focusBefore = await contentValue(entry, noteFocus, "focusedElement", {}, deadline);
+          }
           await untilDue(due);
           if (stop !== null && stops.get(stop) === true) {
             stopped = true;
@@ -738,6 +755,13 @@ var betakeInput = (() => {
             checkDeadline(deadline);
             if (KEY_STARTS.has(step.kind)) {
               requireKeyTarget(entry, started);
+            }
+          }
+          if (focus !== null && !focusChecked && KEY_STARTS.has(step.kind)) {
+            focusChecked = true;
+            const args = { target: focus.target };
+            if (!(await contentValue(entry, focus.frame, "holdsFocus", args, deadline))) {
+              throw new DriverError("focus_moved");
             }
           }
           const sentAt = ChromeUtils.now();
@@ -795,15 +819,16 @@ var betakeInput = (() => {
               )
             );
           } else if (step.kind === "copy") {
+            watched = step.frame ?? focusedFrame(entry);
             copy(win, step.text);
             clipboardOwner = owner;
             inputSetTimeout(
               () => clearOwnedClipboard(owner),
               Math.max(0, deadline - Date.now())
             );
-            await contentValue(entry, step.frame, "watchPaste", {}, deadline);
+            await contentValue(entry, watched, "watchPaste", {}, deadline);
           } else if (step.kind === "clear") {
-            await settlePaste(entry, step.frame, deadline);
+            pasted = await settlePaste(entry, step.frame ?? watched, deadline);
             clearOwnedClipboard(owner);
           } else {
             keys.send(win, step);
@@ -853,6 +878,12 @@ var betakeInput = (() => {
         scale,
         durationMs: ChromeUtils.now() - begun,
       };
+      if (pasted !== null) {
+        ran.pasted = pasted;
+      }
+      if (focusBefore !== undefined) {
+        ran.focusBefore = focusBefore;
+      }
       if (stop !== null) {
         ran.stopped = stopped;
         ran.pointer = pointers.get(entry.tab) || null;
@@ -946,7 +977,19 @@ var betakeInput = (() => {
         }
         return {};
       },
-      async input_run({ tab, frames, steps, deadline, check, hold, queue, dropdown, stop }) {
+      async input_run({
+        tab,
+        frames,
+        steps,
+        deadline,
+        check,
+        hold,
+        queue,
+        dropdown,
+        stop,
+        noteFocus,
+        focus,
+      }) {
         requireHeadless();
         if (
           !Array.isArray(steps) ||
@@ -957,6 +1000,14 @@ var betakeInput = (() => {
             (typeof stop === "string" &&
               !stops.has(stop) &&
               steps.every(step => step.kind === "move"))
+          ) ||
+          !(noteFocus == null || Number.isInteger(noteFocus)) ||
+          !(
+            focus == null ||
+            (typeof focus === "object" &&
+              Number.isInteger(focus.frame) &&
+              typeof focus.target === "object" &&
+              focus.target !== null)
           )
         ) {
           throw new DriverError("invalid_plan");
@@ -996,7 +1047,9 @@ var betakeInput = (() => {
             hold === true,
             queue === true,
             dropdown === true,
-            token
+            token,
+            noteFocus ?? null,
+            focus ?? null
           );
           await barrier(entry, targets);
           return ran;

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import io
 import json
 import os
 import signal
@@ -9,6 +10,7 @@ import socket
 import subprocess
 import time
 import unittest
+import zipfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -54,6 +56,25 @@ SOCKET_SAMPLE_SECONDS = 2.5
 WATCHDOG_SECONDS = 1.0
 CONTENT_CRASH_WATCH_SECONDS = 5.0
 RESTART_TIMEOUT_SECONDS = 90.0
+SIDELOAD_CHECK_WATCH_SECONDS = 5.0
+EARLIER_EXPERIMENT_MARK = "earlierExperiment"
+
+
+def earlier_experiment(archive: bytes) -> bytes:
+    anchor = b"pid: Services.appinfo.processID,"
+    marked = anchor + f" {EARLIER_EXPERIMENT_MARK}: true,".encode()
+    buffer = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(archive)) as current,
+        zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as earlier,
+    ):
+        for info in current.infolist():
+            payload = current.read(info)
+            if info.filename == "parent.js":
+                assert anchor in payload
+                payload = payload.replace(anchor, marked)
+            earlier.writestr(info, payload)
+    return buffer.getvalue()
 
 
 def process_tree(root: int) -> tuple[ProcessRecord, ...]:
@@ -358,6 +379,25 @@ class FirefoxChannelLiveTests(FirefoxCase):
         await asyncio.sleep(ACCEPTED_EXPERIMENT_WATCH_SECONDS)
         self.assertTrue(experiment_path(config.profile_dir).exists())
         await driver.check_health()
+
+    async def test_a_profile_from_an_earlier_experiment_starts_the_current_one(
+        self,
+    ) -> None:
+        config = self.config()
+        earlier = earlier_experiment(firefox_driver.experiment_archive())
+        with mock.patch.object(firefox_driver, "experiment_archive", lambda: earlier):
+            driver = await self.started(FirefoxDriver(config))
+            report = await driver.startup_report()
+            await driver.stop()
+        self.assertIs(True, report.get(EARLIER_EXPERIMENT_MARK))
+
+        driver = await self.started(FirefoxDriver(config))
+        with FixtureServer() as server:
+            tab = await driver.create_tab(server.url)
+            await asyncio.sleep(SIDELOAD_CHECK_WATCH_SECONDS)
+            self.assertEqual(server.url, await driver.get_url(tab.tab_id))
+        await driver.check_health()
+        self.assertNotIn(EARLIER_EXPERIMENT_MARK, await driver.startup_report())
 
     def failed_checks(self, config: FirefoxDriverConfig) -> dict[str, FailedCheck]:
         wrong = FirefoxRelease(config.release.version, "19990101000000")

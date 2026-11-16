@@ -30,6 +30,7 @@ from .driver import (
     LoadState,
     PanGesture,
     PanPhase,
+    PastedText,
     PathPoint,
     PointerAim,
     PointerButton,
@@ -77,6 +78,8 @@ NAMED_KEYS: Final[frozenset[str]] = frozenset(
     }
 )
 MAX_TEXT_CHARS: Final = 2_048
+MAX_PASTE_CHARS: Final = 2_048
+PASTED_CONTROLS: Final = frozenset("\t\n\r")
 MAX_CLICKS: Final = 3
 MAX_KEY_STROKES: Final = 256
 MAX_PATH_POINTS: Final = 128
@@ -123,6 +126,12 @@ class HandoffOutcome(StrEnum):
 @dataclass(frozen=True)
 class HistoryStep:
     direction: HistoryDirection
+
+
+class PasteMiss(StrEnum):
+    TOO_LONG = "too_long"
+    CHARACTERS = "characters"
+    NOT_TAKEN = "not_taken"
 
 
 def _new_token() -> str:
@@ -322,6 +331,25 @@ def _entered_text(text: object) -> str | None:
     return text
 
 
+def _unpastable(character: str) -> bool:
+    code = ord(character)
+    return (
+        (code < 0x20 and character not in PASTED_CONTROLS)
+        or code == 0x7F
+        or 0xD800 <= code <= 0xDFFF
+    )
+
+
+def _pasted_text(text: object, chord: object) -> PastedText | PasteMiss | None:
+    if not isinstance(text, str) or not text or not isinstance(chord, bool):
+        return None
+    if len(text) > MAX_PASTE_CHARS:
+        return PasteMiss.TOO_LONG
+    if any(_unpastable(character) for character in text):
+        return PasteMiss.CHARACTERS
+    return PastedText(text, chord=chord)
+
+
 def _count(value: object, limit: int) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= limit:
         return None
@@ -360,7 +388,7 @@ def _history_step(message: dict[str, object]) -> HistoryStep | None:
 
 def parse_viewer_message(
     payload: str,
-) -> ForwardedInput | HistoryStep | HandoffOutcome | None:
+) -> ForwardedInput | HistoryStep | HandoffOutcome | PasteMiss | None:
     try:
         message = json.loads(payload)
     except ValueError:
@@ -375,6 +403,8 @@ def parse_viewer_message(
     if kind == "text":
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
+    if kind == "paste":
+        return _pasted_text(message.get("text"), message.get("chord", False))
     if kind == "moves":
         return _path(message)
     if kind in {"keydown", "keyup"}:
@@ -428,18 +458,22 @@ def field_message(field: FocusedField) -> dict[str, object]:
     }
 
 
+def paste_miss_message(miss: PasteMiss) -> dict[str, object]:
+    return {"type": "paste_missed", "reason": miss.value}
+
+
 def moves_focus(event: ForwardedInput) -> bool:
     if isinstance(event, PointerPress):
         return not event.pressed
     if isinstance(event, PanGesture):
         return event.phase is PanPhase.END
-    return isinstance(event, (PointerTap, TextEntry, KeyStroke, KeyPress))
+    return isinstance(event, (PointerTap, TextEntry, PastedText, KeyStroke, KeyPress))
 
 
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]
 
 
-ViewerEvent = ForwardedInput | HistoryStep | HandoffOutcome | None
+ViewerEvent = ForwardedInput | HistoryStep | HandoffOutcome | PasteMiss | None
 
 
 async def _report_field(
@@ -457,6 +491,12 @@ async def _traverse(driver: SemanticDriver, tab_id: str, step: HistoryStep) -> N
         await driver.traverse_history(
             tab_id, step.direction, wait_until=LoadState.DOM_CONTENT_LOADED
         )
+
+
+async def _report_miss(report: FieldReport | None, miss: PasteMiss) -> None:
+    if report is not None:
+        with contextlib.suppress(Exception):
+            await report(paste_miss_message(miss))
 
 
 async def forward_viewer_input(
@@ -480,6 +520,9 @@ async def forward_viewer_input(
             if isinstance(event, HandoffOutcome):
                 handoff.finish(event)
                 return
+            if isinstance(event, PasteMiss):
+                await _report_miss(report, event)
+                continue
             if isinstance(event, HistoryStep):
                 traversal = asyncio.Task(
                     _traverse(driver, handoff.tab_id, event),
@@ -492,19 +535,20 @@ async def forward_viewer_input(
             run: list[ForwardedInput] = [event]
             while not pending.empty():
                 queued = pending.get_nowait()
-                if queued is None or isinstance(queued, (HandoffOutcome, HistoryStep)):
-                    held.append(queued)
-                    break
-                if replaces_aim(run[0], queued):
+                if isinstance(queued, ForwardedInput) and replaces_aim(run[0], queued):
                     run = [queued]
                     continue
-                if not joins_run(run, queued):
+                if not isinstance(queued, ForwardedInput) or not joins_run(run, queued):
                     held.append(queued)
                     break
                 run.append(queued)
             event = merged_run(run)
+            forwarded = False
             with contextlib.suppress(Exception):
                 await driver.forward_input(handoff.tab_id, event)
+                forwarded = True
+            if not forwarded and isinstance(event, PastedText):
+                await _report_miss(report, PasteMiss.NOT_TAKEN)
             unreported = unreported or moves_focus(event)
     finally:
         for traversal in traversals:

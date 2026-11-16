@@ -9,7 +9,8 @@ from .cli import render_help
 SKILL_NAME: Final[str] = "betake"
 SKILL_HASH_HEX: Final[int] = 16
 SKILL_DESCRIPTION: Final[str] = (
-    "Use to search the internet, read pages, and act on sites that need the user's accounts."
+    "Use to search the internet, read pages, and act on sites that need the user's "
+    "accounts; the user can take over a tab."
 )
 GUIDANCE: Final[str] = (
     "betake is a real browser in the background, signed in to the user's "

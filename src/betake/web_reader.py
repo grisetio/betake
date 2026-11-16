@@ -33,7 +33,7 @@ from .protocol.errors import (
 from .read_refs import main_text_arrived, shown_page_text
 from .recent_pages import LoadedPage, RecentPages
 from .reference import fetch_continuation
-from .registry import FETCH_LIMITS, MAIN_TEXT_WAIT_MS, SEARCH_LIMITS, SearchEngine
+from .registry import FETCH_LIMITS, SEARCH_LIMITS, SearchEngine
 from .search_results import SearchResult, parse_results, search_url
 from .site_pacing import SiteCoolingDown, SitePacer
 from .tab_state import TabState
@@ -325,8 +325,7 @@ class WebReader:
             )
             if loaded is None:
                 return {"url": url, "downloads": self._kept(downloads)}
-            if loaded.page_text is None:
-                recent.put(workspace_id, (url, loaded.final_url), loaded)
+            recent.put(workspace_id, (url, loaded.final_url), loaded)
         text = loaded.text
         matches: int | None = None
         if find:
@@ -401,7 +400,7 @@ class WebReader:
         await self._settle(tab)
         loaded = await self._extracted(tab)
         if loaded.page_text is not None and await main_text_arrived(
-            self._driver, tab.tab_id, self._clock, engine_timeout_ms(MAIN_TEXT_WAIT_MS)
+            self._driver, tab.tab_id, self._clock
         ):
             await self._settle(tab)
             loaded = await self._extracted(tab)

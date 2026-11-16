@@ -40,7 +40,7 @@ async ({
 
 MAIN_TEXT_NODE_LIMIT: Final[int] = 20_000
 MAIN_TEXT_SCRIPT: Final[str] = r"""
-async ({ limit, waitMs, untilAgeMs }) => {
+async ({ limit, waitMs }) => {
   const CHROME = '[role="banner"], [role="navigation"], [role="contentinfo"], '
     + '[role="dialog"], [role="alertdialog"], nav, dialog';
   const SECTIONING = 'article, aside, main, nav, section, [role="main"], [role="article"]';
@@ -83,13 +83,35 @@ async ({ limit, waitMs, untilAgeMs }) => {
     }
     return { text, main, complete: seen < limit };
   };
-  const deadline = Date.now() + Math.min(waitMs, untilAgeMs - performance.now());
+  const target = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+  let changed = false;
   let measured = measure();
-  while (measured.main === 0 && measured.complete && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    measured = measure();
+  if (measured.main === 0 && measured.complete && waitMs > 0) {
+    const observer = new MutationObserver((records) => {
+      known.clear();
+      changed ||= records.some((record) => !inChrome(target(record.target)));
+    });
+    observer.observe(document, {
+      subtree: true, childList: true, attributes: true, characterData: true,
+    });
+    const deadline = Date.now() + waitMs;
+    try {
+      while (measured.main === 0 && measured.complete && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        measured = measure();
+      }
+    } finally {
+      observer.disconnect();
+    }
   }
-  return measured;
+  const [navigation] = performance.getEntriesByType('navigation');
+  const loadedAt = navigation ? navigation.loadEventEnd : 0;
+  return {
+    ...measured,
+    changed,
+    loading: document.readyState !== 'complete',
+    loadedMs: loadedAt > 0 ? Math.round(performance.now() - loadedAt) : null,
+  };
 }
 """
 

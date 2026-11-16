@@ -4,7 +4,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import cast
 
 from betake.broker import Broker
 from betake.driver import (
@@ -14,13 +13,13 @@ from betake.driver import (
     DriverTextChunk,
 )
 from betake.page_content import PageText
-from betake.page_scripts import MAIN_TEXT_SCRIPT
 from betake.protocol import MAX_FRAME_BYTES
+from betake.read_refs import MAIN_TEXT_PROBE_MS
 from betake.reference import page_text_notice
-from betake.registry import MAIN_TEXT_WAIT_MS
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    main_text_waits,
     run_cli,
 )
 
@@ -85,6 +84,7 @@ class RenderedReadContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
+            driver.requests_pending = 1
             driver.arriving_text = (
                 DriverRenderedText((DriverTextChunk("Late Section\n"),)),
                 {"text": 12, "main": 12, "complete": True},
@@ -96,14 +96,18 @@ class RenderedReadContractTests(unittest.TestCase):
             {"content": "Late Section\n"}, json.loads(completed.stdout)["result"]
         )
         self.assertEqual(1, len(driver.settle_calls))
-        self.assertIn(
-            MAIN_TEXT_WAIT_MS,
-            [
-                cast("dict[str, int]", argument)["waitMs"]
-                for _, script, argument in driver.script_calls
-                if script == MAIN_TEXT_SCRIPT
-            ],
-        )
+        self.assertEqual(1, len(main_text_waits(driver)))
+
+    def test_a_read_of_a_quiet_page_without_text_does_not_wait(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            driver.main_text = {"text": 0, "main": 0, "complete": True}
+            with RunningBroker(self.broker(root, driver)):
+                completed = run_cli(root, ("read", "--json"))
+
+        self.assertEqual("empty", json.loads(completed.stdout)["result"]["page_text"])
+        self.assertEqual([MAIN_TEXT_PROBE_MS], main_text_waits(driver))
 
     def test_a_page_showing_only_its_chrome_is_read_with_a_notice(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

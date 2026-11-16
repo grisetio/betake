@@ -244,6 +244,7 @@ class FakeDriver:
         self.script_calls: list[tuple[str, str, object | None]] = []
         self.main_text: object = None
         self.arriving_text: tuple[DriverRenderedText, object] | None = None
+        self.main_text_sleeps = False
         self.requests_pending = 0
         self.script_results: (
             Callable[[str, str, object | None], Awaitable[object]] | None
@@ -636,6 +637,8 @@ class FakeDriver:
             if argument["waitMs"] > 0 and self.arriving_text is not None:
                 self.rendered_text, self.main_text = self.arriving_text
                 self.arriving_text = None
+            elif self.main_text_sleeps:
+                await asyncio.sleep(argument["waitMs"] / 1000)
             return self.main_text
         if self.script_results is None:
             raise RuntimeError("no page script results were scripted")
@@ -1252,3 +1255,11 @@ def open_initial_tab(socket_path: Path, *, session: str | None = None) -> str:
     tabs = result["tabs"]
     assert isinstance(tabs, list)
     return str(tabs[0]["tab_id"])
+
+
+def main_text_waits(driver: FakeDriver) -> list[int]:
+    return [
+        cast("dict[str, int]", argument)["waitMs"]
+        for _, script, argument in driver.script_calls
+        if script == MAIN_TEXT_SCRIPT and cast("dict[str, int]", argument)["waitMs"] > 0
+    ]

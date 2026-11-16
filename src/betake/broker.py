@@ -239,7 +239,6 @@ from .registry import (
     COMMON_ARGUMENTS,
     DOWNLOAD_START_WAIT_MS,
     LATE_DOWNLOAD_FINISH_MS,
-    MAIN_TEXT_WAIT_MS,
     POINTER_COORDINATE_LIMIT,
     SEARCH_ENGINES,
     SESSION_FORGET_SECONDS,
@@ -5422,10 +5421,7 @@ class Broker:
             if public_ref is None:
                 shown = await shown_page_text(self._driver, tab.tab_id, content)
                 if shown is not None and await main_text_arrived(
-                    self._driver,
-                    tab.tab_id,
-                    self._clock,
-                    engine_timeout_ms(MAIN_TEXT_WAIT_MS),
+                    self._driver, tab.tab_id, self._clock
                 ):
                     await self._driver.settle(
                         tab.tab_id,

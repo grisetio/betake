@@ -200,10 +200,9 @@ def dismissed_notice(row: Mapping[str, object]) -> str:
 
 
 PAGE_TEXT_NOTICES: Final[Mapping[PageText, str]] = {
-    PageText.EMPTY: "no text: the page shows no text; it may still be loading",
+    PageText.EMPTY: "no text: the page shows no text",
     PageText.CHROME_ONLY: (
-        "no main text: the page shows only its header, navigation, footer or "
-        "dialogs; the rest may still be loading or sit behind a dialog"
+        "no main text: the page shows only its header, navigation, footer or dialogs"
     ),
 }
 

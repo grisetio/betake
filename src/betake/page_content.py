@@ -67,6 +67,15 @@ def shows_main_text(measured: object) -> bool:
     return type(main) is int and main > 0
 
 
+def quiet_ms(measured: object) -> int | None:
+    if not isinstance(measured, Mapping):
+        return None
+    if measured.get("changed") is True or measured.get("loading") is True:
+        return 0
+    loaded = measured.get("loadedMs")
+    return loaded if type(loaded) is int and loaded >= 0 else None
+
+
 @dataclass(frozen=True)
 class Passages:
     text: str

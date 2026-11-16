@@ -11,6 +11,7 @@ import math
 import re
 import secrets
 import struct
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -131,15 +132,26 @@ class Handoff:
     tab_id: str
     site: str
     reason: str
+    clock: Callable[[], float] = field(default=time.monotonic, repr=False)
     name: str = field(default_factory=_new_token, repr=False)
     view_fallback: str | None = None
     ending: asyncio.Future[HandoffOutcome] = field(
         default_factory=_new_ending, repr=False
     )
+    input_at: float | None = field(default=None, repr=False)
+    forwarding: bool = field(default=False, repr=False)
 
     def finish(self, outcome: HandoffOutcome) -> None:
         if not self.ending.done():
             self.ending.set_result(outcome)
+
+    def note_input(self) -> None:
+        self.input_at = self.clock()
+
+    def active(self, window_seconds: float) -> bool:
+        return self.forwarding or (
+            self.input_at is not None and self.clock() - self.input_at < window_seconds
+        )
 
 
 class HandoffView(Protocol):
@@ -487,9 +499,15 @@ async def forward_viewer_input(
                 break
             run.append(queued)
         event = merged_run(run)
-        with contextlib.suppress(Exception):
-            await driver.forward_input(handoff.tab_id, event)
-            pressed.note(event)
+        handoff.note_input()
+        handoff.forwarding = True
+        try:
+            with contextlib.suppress(Exception):
+                await driver.forward_input(handoff.tab_id, event)
+                pressed.note(event)
+        finally:
+            handoff.forwarding = False
+            handoff.note_input()
         unreported = unreported or moves_focus(event)
 
 

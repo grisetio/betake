@@ -24,6 +24,7 @@ _DRAG_ENDS: Final = frozenset({"ref", "to_ref", "from_point", "to_point", "by"})
 HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
 HANDOFF_DEFAULT_TIMEOUT_MS: Final = HANDOFF_MAX_TIMEOUT_MS
 HANDOFF_REASON_CHARS: Final = 200
+HANDOFF_PERSON_ACTIVE_SECONDS: Final = 5.0
 
 
 class Audience(Enum):
@@ -1482,10 +1483,11 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("handoff",),
         HANDOFF_OPERATION,
-        "Give the tab to the person and print its link at once; REASON says "
-        f"what to do in at most {HANDOFF_REASON_CHARS} characters. It ends at "
-        f"takeback, at --timeout ({HANDOFF_DEFAULT_TIMEOUT_MS // 60_000} "
-        "minutes by default) or if the tab closes.",
+        "Give the tab to the person and print at once its link, or why the "
+        "view cannot open; REASON says what to do in at most "
+        f"{HANDOFF_REASON_CHARS} characters. It ends at takeback, at --timeout "
+        f"({HANDOFF_DEFAULT_TIMEOUT_MS // 60_000} minutes by default) or if the "
+        "tab closes.",
         ACT,
         after_handoff=AfterHandoff.UNGUARDED,
         arguments=(TEXT("reason", "REASON"),),
@@ -1496,12 +1498,12 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("takeback",),
         TAKE_BACK_OPERATION,
-        "Take a handed-over tab back and print how its handoff ended.",
+        "Take a handed-over tab back once the person has replied, and print "
+        "how its handoff ended.",
         ACT,
         after_handoff=AfterHandoff.UNGUARDED,
         plain_result=PlainResult.HANDOFF,
         timeout_default_ms=10_000,
-        recovery_tags=frozenset({"take_back"}),
         gates=frozenset(),
         targets_existing_tab=False,
     ),
@@ -1682,7 +1684,6 @@ def command_for_operation(operation: str) -> Command | None:
 RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "confirm_url": frozenset(),
     "hand_off": frozenset(),
-    "take_back": frozenset(),
     "fresh_look": frozenset(),
     "fresh_read": frozenset(),
     "fresh_snapshot": frozenset(),
@@ -1718,7 +1719,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("security_update_pending", None): (),
     ("site_blocked", None): (),
     ("challenge_needs_human", None): ("hand_off",),
-    ("tab_handed_over", None): ("take_back",),
+    ("tab_handed_over", None): (),
 }
 
 WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {

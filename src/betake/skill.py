@@ -60,7 +60,8 @@ GUIDANCE: Final[str] = (
     "all you can around it, then run handoff once, unasked. "
     "Give a REASON naming all that is left for them, such as a password they "
     "choose. They can click, type, and paste, but not use passkeys or browser "
-    "pop-ups."
+    "pop-ups. Put its link in your reply and end your turn; run takeback "
+    "only after they reply."
 )
 
 

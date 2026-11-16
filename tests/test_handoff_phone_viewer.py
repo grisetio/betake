@@ -81,6 +81,7 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(root / "journal"),
+            person_active_seconds=0.0,
         )
         self.running = self._stack.enter_context(RunningBroker(broker))
         self.tab = open_initial_tab(broker.socket_path, session="agent")

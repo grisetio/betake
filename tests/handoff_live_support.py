@@ -231,6 +231,7 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
 
     def counted_broker(self) -> Broker:
         broker = self.broker()
+        broker._person_active_seconds = 0.0
         stream_tab = broker._driver.stream_tab
 
         @asynccontextmanager

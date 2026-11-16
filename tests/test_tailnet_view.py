@@ -5,6 +5,7 @@ import itertools
 import json
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -94,6 +95,7 @@ class TailnetHandoffTests(unittest.TestCase):
             self.root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
+            person_active_seconds=0.0,
             handoff_view=(view := TailnetView(self.driver, self.helpers.spawn, CAPS)),
         )
         self.running = self._stack.enter_context(RunningBroker(self.broker))
@@ -121,10 +123,14 @@ class TailnetHandoffTests(unittest.TestCase):
                 return first
             return receive_message(connection)
 
-    def begin_handoff(self) -> tuple[FakeHelper, Mapping[str, object]]:
+    def begin_handoff(
+        self, arguments: Mapping[str, object] | None = None
+    ) -> tuple[FakeHelper, Mapping[str, object]]:
         with ThreadPoolExecutor(1) as pool:
             started = pool.submit(
-                self.command, "tab.handoff", {"reason": "Sign in with your password"}
+                self.command,
+                "tab.handoff",
+                {"reason": "Sign in with your password", **(arguments or {})},
             )
             helper = self.helper
             opening = helper.expect_message("open")
@@ -209,9 +215,13 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertEqual("taken_back", result["outcome"])
         self.assertEqual("no_candidates", result["view_fallback"])
         self.assertIn("browser blocks WebRTC", str(result["view_fallback_detail"]))
-        self.assertEqual(
-            str(result["view_fallback_detail"]),
-            str(repeated["view_fallback_detail"]),
+        self.assertTrue(
+            str(result["view_fallback_detail"]).endswith(
+                "the next time they open a handoff link"
+            )
+        )
+        self.assertTrue(
+            str(repeated["view_fallback_detail"]).endswith("once they reload the link")
         )
         self.assertEqual(
             [
@@ -232,10 +242,42 @@ class TailnetHandoffTests(unittest.TestCase):
             header = sent.message if isinstance(sent, MessageFrame) else sent.header
             self.assertNotIn("no_candidates", json.dumps(header))
 
-    def test_a_take_back_forwards_the_input_already_sent_and_releases_what_is_held(
+    def test_the_agent_hears_of_a_fallback_while_the_link_still_works(self) -> None:
+        helper, opening = self.begin_handoff()
+        token = opening["handoff"]
+        helper.send({"type": "fallback", "handoff": token, "reason": "no_candidates"})
+        (handed_over,) = self.broker._handoffs.values()
+        wait_until(lambda: handed_over.handoff.view_fallback is not None)
+        listed = self.command("tab.list")
+        self.assertEqual("succeeded", listed["status"], listed)
+        self.assertEqual(
+            [
+                {
+                    "code": "handoff_view_fell_back",
+                    "detail": (
+                        f"tab {self.tab_id}: the view fell back to frames over its "
+                        "WebSocket because the person's browser blocks WebRTC; tell "
+                        "them that allowing WebRTC in that browser, in its settings "
+                        "or an extension that blocks it, makes the view sharper and "
+                        "quicker once they reload the link"
+                    ),
+                }
+            ],
+            listed["warnings"],
+        )
+        self.assertNotIn("warnings", self.command("tab.list"))
+        refused = error_of(self.command("page.read"))
+        self.assertTrue(
+            str(refused["detail"]).endswith("once they reload the link"), refused
+        )
+        self.assertFalse(handed_over.handoff.ending.done())
+        self.assertEqual("taken_back", self.take_back()["outcome"])
+        self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
+
+    def test_an_ending_forwards_the_input_already_sent_and_releases_what_is_held(
         self,
     ) -> None:
-        helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff({"timeout_ms": 1_000})
         token = opening["handoff"]
         helper.send({"type": "viewer", "handoff": token, "transport": "websocket"})
         helper.expect_media()
@@ -246,12 +288,11 @@ class TailnetHandoffTests(unittest.TestCase):
         helper.send(input_message(opening, {"type": "text", "text": "ab"}))
         helper.send(input_message(opening, {"type": "keydown", "key": "c"}))
         wait_until(lambda: self.queued(token) == 2)
-        with ThreadPoolExecutor(1) as pool:
-            taken_back = pool.submit(self.take_back)
-            self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
-            self.assertFalse(taken_back.done())
-            self.driver.forwarding.set()
-            self.assertEqual("taken_back", taken_back.result(10)["outcome"])
+        self.assertEqual("timed_out", helper.expect_message("close")["outcome"])
+        time.sleep(0.2)
+        self.assertEqual(1, len(self.driver.forwarded_inputs))
+        self.driver.forwarding.set()
+        self.assertEqual("timed_out", self.take_back()["outcome"])
         self.assertEqual(
             [
                 KeyPress("Shift", True),
@@ -401,8 +442,9 @@ class TailnetHandoffTests(unittest.TestCase):
             "title: Sign in\nview_fallback: the view fell back to frames over its "
             "WebSocket because the person's browser could not connect over WebRTC "
             "in time, as when a browser setting, extension, firewall or VPN blocks "
-            "it; tell them that allowing WebRTC there makes the view sharper and "
-            "quicker after they reopen the link\nNext:\n  betake read\n",
+            "it; tell them that allowing WebRTC in that browser, in its settings "
+            "or an extension that blocks it, makes the view sharper and quicker "
+            "the next time they open a handoff link\nNext:\n  betake read\n",
             completed.stdout,
         )
         self.assertNotIn(str(token), completed.stdout + completed.stderr)

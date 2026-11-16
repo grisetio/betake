@@ -8,7 +8,7 @@ from betake.cli import render_help
 from betake.registry import HANDOFF_REASON_CHARS
 from betake.skill import SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 9861
+MAX_SKILL_BYTES = 10001
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -86,7 +86,13 @@ class GeneratedSkillTests(unittest.TestCase):
             "do all you can around it, then run handoff once, unasked.", handoff
         )
         self.assertIn("naming all that is left for them", handoff)
-        self.assertTrue(handoff.endswith("but not use passkeys or browser pop-ups."))
+        self.assertIn("but not use passkeys or browser pop-ups.", handoff)
+        self.assertTrue(
+            handoff.endswith(
+                "Put its link in your reply and end your turn; run takeback "
+                "only after they reply."
+            )
+        )
         for gone in ("unannounced", "Done", "Cancel", "alert", "read again and"):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, render_skill())

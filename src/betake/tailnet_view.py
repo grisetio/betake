@@ -396,7 +396,10 @@ class TailnetView:
         viewing.forwarder = asyncio.ensure_future(
             forward_viewer_input(self._driver, handoff, viewing.pending, report)
         )
-        viewing.tasks = [viewing.forwarder, asyncio.ensure_future(self._stream(viewing))]
+        viewing.tasks = [
+            viewing.forwarder,
+            asyncio.ensure_future(self._stream(viewing)),
+        ]
         return link
 
     def _open_waiting(self) -> None:

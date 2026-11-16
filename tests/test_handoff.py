@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import itertools
 import re
 import socket
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from collections.abc import Mapping
@@ -18,6 +20,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 from betake.broker import Broker
+from betake.deadlines import DeadlineClock
 from betake.driver import (
     NO_FOCUSED_FIELD,
     DriverAccessibilityNode,
@@ -51,7 +54,11 @@ from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES, Handoff
 from betake.journal import SQLiteJournal
 from betake.protocol.errors import WAIT_TIMEOUT
 from betake.reference import format_recovery
-from betake.registry import HANDOFF_DEFAULT_TIMEOUT_MS, HANDOFF_MAX_TIMEOUT_MS
+from betake.registry import (
+    HANDOFF_DEFAULT_TIMEOUT_MS,
+    HANDOFF_MAX_TIMEOUT_MS,
+    HANDOFF_PERSON_ACTIVE_SECONDS,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -89,7 +96,7 @@ def _gone(url: str) -> bool:
         return True
 
 
-class HandoffBrokerTests(unittest.TestCase):
+class HandoffBrokerCase(unittest.TestCase):
     request_ids = itertools.count()
 
     def setUp(self) -> None:
@@ -122,9 +129,16 @@ class HandoffBrokerTests(unittest.TestCase):
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             wall_clock=lambda: STARTED_AT,
+            clock=self.broker_clock(),
+            person_active_seconds=self.person_active_seconds,
         )
         self.running = self._stack.enter_context(RunningBroker(self.broker))
         self.tab_id = open_initial_tab(self.broker.socket_path, session="agent")
+
+    person_active_seconds = 0.0
+
+    def broker_clock(self) -> DeadlineClock | None:
+        return None
 
     def tearDown(self) -> None:
         self._stack.close()
@@ -183,6 +197,91 @@ class HandoffBrokerTests(unittest.TestCase):
                 "WHERE event_type LIKE 'handoff.%' ORDER BY sequence"
             ).fetchall()
 
+
+class _OffsetClock:
+    def __init__(self) -> None:
+        self.offset = 0.0
+
+    def time(self) -> float:
+        return asyncio.get_running_loop().time() + self.offset
+
+    async def sleep_until(self, deadline: float) -> None:
+        await asyncio.sleep(max(0.0, deadline - self.time()))
+
+
+class TakeBackGuardTests(HandoffBrokerCase):
+    person_active_seconds = HANDOFF_PERSON_ACTIVE_SECONDS
+
+    def broker_clock(self) -> DeadlineClock | None:
+        self.clock = _OffsetClock()
+        return self.clock
+
+    def refused_take_back(self) -> dict[str, object]:
+        terminal = self.command("tab.take_back")
+        self.assertEqual("failed", terminal.get("status"), terminal)
+        return error_of(terminal)
+
+    def handed_over(self) -> Handoff:
+        (handed_over,) = self.broker._handoffs.values()
+        return handed_over.handoff
+
+    def test_take_back_is_refused_while_the_person_is_using_the_tab(self) -> None:
+        viewer = self.viewer(self.begin_handoff())
+        viewer.receive_frame()
+        viewer.send({"type": "text", "text": "ab"})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        refused = self.refused_take_back()
+        self.assertEqual(
+            {
+                "code": "tab_handed_over",
+                "detail": (
+                    f"the person is still using tab {self.tab_id}: they sent input "
+                    f"to it in the last {HANDOFF_PERSON_ACTIVE_SECONDS:g} seconds; "
+                    "do not take it back now and do not retry; end your turn and "
+                    "wait for their reply in chat, then take it back once"
+                ),
+            },
+            refused,
+        )
+        hint = format_recovery(str(refused["code"]), str(refused["detail"]))
+        self.assertNotIn("Try:", hint)
+        self.assertEqual("tab_handed_over", error_of(self.command("page.read"))["code"])
+        self.clock.offset += HANDOFF_PERSON_ACTIVE_SECONDS - 0.5
+        self.assertEqual("tab_handed_over", self.refused_take_back()["code"])
+        self.clock.offset += 0.5
+        self.assertEqual("taken_back", self.take_back()["outcome"])
+
+    def test_take_back_is_refused_while_the_persons_input_is_still_forwarded(
+        self,
+    ) -> None:
+        viewer = self.viewer(self.begin_handoff())
+        viewer.receive_frame()
+        self.addCleanup(self.driver.forwarding.set)
+        self.driver.forwarding.clear()
+        viewer.send({"type": "text", "text": "a long paste"})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        self.clock.offset += 10 * HANDOFF_PERSON_ACTIVE_SECONDS
+        self.assertEqual("tab_handed_over", self.refused_take_back()["code"])
+        handoff = self.handed_over()
+        self.driver.forwarding.set()
+        wait_until(lambda: not handoff.forwarding)
+        self.clock.offset += HANDOFF_PERSON_ACTIVE_SECONDS
+        self.assertEqual("taken_back", self.take_back()["outcome"])
+
+    def test_a_handoff_nobody_touched_is_taken_back_at_once(self) -> None:
+        viewer = self.viewer(self.begin_handoff())
+        viewer.receive_frame()
+        self.assertEqual("taken_back", self.take_back()["outcome"])
+
+    def test_the_timeout_ends_a_handoff_the_person_is_using(self) -> None:
+        viewer = self.viewer(self.begin_handoff({"timeout_ms": 500}))
+        viewer.receive_frame()
+        viewer.send({"type": "text", "text": "ab"})
+        self.assertEqual("timed_out", viewer.receive_message("ended")["outcome"])
+        self.assertEqual("timed_out", self.take_back()["outcome"])
+
+
+class HandoffBrokerTests(HandoffBrokerCase):
     def test_url_is_on_loopback_with_a_fresh_long_token_per_handoff(self) -> None:
         url = self.begin_handoff()
         self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
@@ -678,6 +777,11 @@ class HandoffBrokerTests(unittest.TestCase):
             },
             returned,
         )
+        rows = self.journal_rows()
+        self.assertEqual(
+            ["handoff.started", "handoff.taken_back"], [row for row, _ in rows]
+        )
+        self.assertTrue(all(workspace for _, workspace in rows))
         self.assertNotIn(url.split("/")[-2], str(returned))
         with self.assertRaises(OSError):
             http_request(url)
@@ -710,10 +814,10 @@ class HandoffBrokerTests(unittest.TestCase):
         self.assertEqual("taken_back", result_of(terminal)["outcome"])
         viewer.close()
 
-    def test_a_take_back_forwards_the_input_already_sent_and_releases_what_is_held(
+    def test_an_ending_forwards_the_input_already_sent_and_releases_what_is_held(
         self,
     ) -> None:
-        viewer = self.viewer(self.begin_handoff())
+        viewer = self.viewer(self.begin_handoff({"timeout_ms": 1_000}))
         viewer.receive_frame()
         self.addCleanup(self.driver.forwarding.set)
         self.driver.forwarding.clear()
@@ -725,13 +829,12 @@ class HandoffBrokerTests(unittest.TestCase):
             {"type": "keydown", "key": "c"},
         ):
             viewer.send(message)
+        (handed_over,) = self.broker._handoffs.values()
+        wait_until(handed_over.handoff.ending.done)
         time.sleep(0.2)
-        with ThreadPoolExecutor(1) as pool:
-            taken_back = pool.submit(self.take_back)
-            time.sleep(0.2)
-            self.assertFalse(taken_back.done())
-            self.driver.forwarding.set()
-            self.assertEqual("taken_back", taken_back.result(10)["outcome"])
+        self.assertFalse(handed_over.returned.done())
+        self.driver.forwarding.set()
+        self.assertEqual("timed_out", self.take_back()["outcome"])
         point = DriverPoint(4, 5)
         self.assertEqual(
             [
@@ -880,7 +983,8 @@ class HandoffBrokerTests(unittest.TestCase):
         other_tab = cast("str", result_of(self.command("tab.new"))["tab_id"])
         self.command("tab.select", {"tab_id": self.tab_id})
         started = self.start_handoff({"tab_id": other_tab})
-        self.assertEqual([f"betake takeback --tab {other_tab}"], started["recovery"])
+        self.assertEqual(f"betake takeback --tab {other_tab}", started["take_back"])
+        self.assertNotIn("recovery", started)
         self.assertEqual(
             [f"betake read --tab {other_tab}"],
             self.take_back({"tab_id": other_tab})["recovery"],
@@ -916,9 +1020,10 @@ class HandoffBrokerTests(unittest.TestCase):
                 "viewing": False,
                 "next": (
                     "put the link in your reply with what the person must do "
-                    "there, and end your turn; when they answer, take the tab back"
+                    "there, then end your turn and wait for their reply in chat; "
+                    "take the tab back only after they reply"
                 ),
-                "recovery": ["betake takeback"],
+                "take_back": "betake takeback",
             },
             started,
         )
@@ -1138,18 +1243,22 @@ class HandoffBrokerTests(unittest.TestCase):
                 "detail": (
                     f"tab {self.tab_id} is with the person until you take it back, "
                     "or until its timeout ends the handoff at "
-                    "2026-11-14T12:30:00Z, in 30 minutes; when the person answers, "
-                    "run betake takeback, and work in another tab meanwhile"
+                    "2026-11-14T12:30:00Z, in 30 minutes; if you have not yet given "
+                    "them its link, run handoff again for it, then end your turn "
+                    "and wait for their reply in chat; take the tab back with "
+                    "betake takeback only after they reply, and work in another "
+                    "tab meanwhile"
                 ),
             },
             refused,
         )
         hint = format_recovery(str(refused["code"]), str(refused["detail"]))
-        self.assertTrue(hint.endswith("Try:\n  betake takeback\n"), hint)
+        self.assertNotIn("Try:", hint)
         other_tab = cast("str", result_of(self.command("tab.new"))["tab_id"])
         elsewhere = error_of(self.command("page.read", {"tab_id": self.tab_id}))
         self.assertIn(
-            f"run betake takeback --tab {self.tab_id},", str(elsewhere["detail"])
+            f"with betake takeback --tab {self.tab_id} only after they reply",
+            str(elsewhere["detail"]),
         )
         self.assertEqual(
             "succeeded", self.command("page.read", {"tab_id": other_tab})["status"]
@@ -1243,8 +1352,9 @@ class HandoffBrokerTests(unittest.TestCase):
             f"tab_id: {self.tab_id}\nlink: {link[1]}\n"
             "ends: at 2026-11-14T13:00:00Z, in 60 minutes\nview open: no\n"
             "Next: put the link in your reply with what the person must do there, "
-            "and end your turn; when they answer, take the tab back:\n"
-            "  betake takeback\n",
+            "then end your turn and wait for their reply in chat; take the tab "
+            "back only after they reply.\n"
+            "Only after the person replies: betake takeback\n",
             started.stdout,
         )
         again = run_cli(self.root, ("handoff", "Sign in"), session="agent")
@@ -1270,6 +1380,64 @@ class HandoffBrokerTests(unittest.TestCase):
         token = link[1].split("/")[-2]
         for output in (returned, timed_out, late):
             self.assertNotIn(token, output.stdout + output.stderr)
+
+    def test_a_handoff_and_its_take_back_leave_a_sites_cooldown_as_it_was(
+        self,
+    ) -> None:
+        def challenge() -> list[tuple[str, int]]:
+            async def challenged() -> list[tuple[str, int]]:
+                self.broker._pacing.challenged("example.com")
+                return cooldowns()
+
+            return asyncio.run_coroutine_threadsafe(
+                challenged(), self.running.loop
+            ).result(5)
+
+        def cooldowns() -> list[tuple[str, int]]:
+            return [
+                (site, breaker.reopens_at)
+                for site, breaker in self.broker._pacing.open_cooldowns()
+            ]
+
+        before = challenge()
+        self.assertEqual(["example.com"], [site for site, _ in before])
+        viewer = self.viewer(self.begin_handoff())
+        viewer.receive_frame()
+        viewer.send({"type": "text", "text": "4821"})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        self.assertEqual(before, cooldowns())
+        self.assertEqual("taken_back", self.take_back()["outcome"])
+        self.assertEqual(before, cooldowns())
+        refused = error_of(self.command("page.open", {"url": SIGN_IN_URL}))
+        self.assertEqual("site_cooling_down", refused["code"])
+        self.assertEqual(before, cooldowns())
+
+    def test_a_take_back_racing_the_timeout_reports_the_timeout_once(self) -> None:
+        server = self.broker._handoff_server
+        revoke = server.revoke
+        revoking = threading.Event()
+        released = threading.Event()
+        self.addCleanup(released.set)
+
+        async def held(handoff: Handoff) -> None:
+            revoking.set()
+            await asyncio.to_thread(released.wait, 10)
+            await revoke(handoff)
+
+        with mock.patch.object(server, "revoke", held):
+            self.begin_handoff({"timeout_ms": 300})
+            self.assertTrue(revoking.wait(5))
+            with ThreadPoolExecutor(1) as pool:
+                taken_back = pool.submit(self.take_back)
+                time.sleep(0.2)
+                self.assertFalse(taken_back.done())
+                released.set()
+                self.assertEqual("timed_out", taken_back.result(10)["outcome"])
+        self.assertEqual("not_found", error_of(self.command("tab.take_back"))["code"])
+        self.assertEqual(
+            ["handoff.started", "handoff.timed_out"],
+            [row for row, _ in self.journal_rows()],
+        )
 
     def test_challenge_needs_human_suggests_a_handoff(self) -> None:
         self.assertIn(

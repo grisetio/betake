@@ -640,6 +640,26 @@ class JournalContractTests(unittest.TestCase):
         )
         self.assertIsNotNone(original)
 
+    def test_a_journal_holding_done_and_cancelled_handoffs_still_opens(
+        self,
+    ) -> None:
+        workspace = EventContext(
+            BROKER_ID, EventScope.workspace(WORKSPACE_ID), TRACE_ID
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            for phase in (
+                HandoffPhase.STARTED,
+                HandoffPhase.DONE,
+                HandoffPhase.STARTED,
+                HandoffPhase.CANCELLED,
+            ):
+                journal.append(HandoffEvent(workspace, phase))
+            journal.close()
+            reopened = SQLiteJournal.open(directory, clock=lambda: NOW)
+            reopened.close()
+
     def test_v7_journal_drops_operator_era_rows_when_migrated(self) -> None:
         workspace = EventContext(
             BROKER_ID, EventScope.workspace(WORKSPACE_ID), TRACE_ID

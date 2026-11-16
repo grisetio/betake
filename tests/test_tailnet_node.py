@@ -493,7 +493,8 @@ class TailnetBrokerTests(unittest.TestCase):
             self.assertNotIn("link:", unavailable.stdout)
             self.assertTrue(
                 unavailable.stdout.endswith(
-                    "  betake handoff REASON\n  betake takeback\n"
+                    "Once they say the view is fixed: betake handoff REASON\n"
+                    "Only after the person replies: betake takeback\n"
                 ),
                 unavailable.stdout,
             )

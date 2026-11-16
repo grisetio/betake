@@ -459,13 +459,14 @@ def _render_handoff_started(result: Mapping[str, object], out: TextIO) -> None:
     if isinstance(warning, str):
         out.write(f"view_warning: {warning}\n")
     _render_view_fallback(result, out)
-    recovery = result.get("recovery")
-    if not isinstance(recovery, list) or not all(
-        isinstance(item, str) and item for item in recovery
-    ):
+    take_back = result.get("take_back")
+    again = result.get("handoff_again")
+    if not isinstance(take_back, str) or not (again is None or isinstance(again, str)):
         raise RuntimeError("broker returned invalid next steps")
-    out.write(f"Next: {next_step}:\n")
-    out.writelines(f"  {invocation}\n" for invocation in recovery)
+    out.write(f"Next: {next_step}.\n")
+    if again is not None:
+        out.write(f"Once they say the view is fixed: {again}\n")
+    out.write(f"Only after the person replies: {take_back}\n")
 
 
 def _render_log_continuation(result: Mapping[str, object], err: TextIO) -> None:

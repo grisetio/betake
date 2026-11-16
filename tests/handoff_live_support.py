@@ -278,6 +278,7 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         )
 
     def take_back(self, session: str, tab_id: str | None = None) -> dict[str, object]:
+        wait_until(lambda: not self.forwarding(), EVENT_TIMEOUT)
         return self.command(
             session, "tab.take_back", {} if tab_id is None else {"tab_id": tab_id}
         )
@@ -286,7 +287,7 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         self, session: str, viewer: ScriptedViewer, tab_id: str | None = None
     ) -> tuple[dict[str, object], dict[str, object]]:
         with ThreadPoolExecutor(1) as pool:
-            ended = pool.submit(viewer.receive_message, "ended")
+            ended = pool.submit(viewer.receive_message, "ended", EVENT_TIMEOUT)
             taken_back = self.take_back(session, tab_id)
             return taken_back, ended.result(EVENT_TIMEOUT)
 
@@ -327,6 +328,11 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
             browser_output=None,
         )
         return ViewerBrowser(self.engine.browsing(settings)).open(url)
+
+    def forwarding(self) -> bool:
+        return any(
+            handed.handoff.forwarding for handed in self.running._handoffs.values()
+        )
 
     def viewing(self) -> bool:
         server = self.running._handoff_server

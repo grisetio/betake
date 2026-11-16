@@ -70,6 +70,7 @@ from tests.broker_test_support import (
     run_cli,
 )
 from tests.handoff_viewer_support import (
+    FRAME_HEADER,
     ScriptedViewer,
     StreamedFrame,
     authority_of,
@@ -196,6 +197,31 @@ class HandoffBrokerCase(unittest.TestCase):
                 "SELECT event_type, workspace_id FROM journal_events "
                 "WHERE event_type LIKE 'handoff.%' ORDER BY sequence"
             ).fetchall()
+
+
+class ScriptedViewerTests(unittest.TestCase):
+    def test_waiting_for_a_message_gives_up_while_frames_keep_arriving(
+        self,
+    ) -> None:
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        streaming = threading.Event()
+        streaming.set()
+        payload = FRAME_HEADER.pack(1, 1) + b"jpeg"
+        frame = bytes([0x82, len(payload)]) + payload
+
+        def stream() -> None:
+            with theirs, contextlib.suppress(OSError):
+                while streaming.is_set():
+                    theirs.sendall(frame)
+                    time.sleep(0.01)
+
+        streamer = threading.Thread(target=stream)
+        streamer.start()
+        self.addCleanup(streamer.join, 5)
+        self.addCleanup(streaming.clear)
+        with self.assertRaises(TimeoutError):
+            ScriptedViewer(ours, b"").receive_message("ended", 0.2)
 
 
 class _OffsetClock:

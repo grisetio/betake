@@ -173,8 +173,13 @@ class ScriptedViewer:
             if received is None:
                 raise ConnectionError("viewer closed before a frame arrived")
 
-    def receive_message(self, kind: str) -> dict[str, object]:
+    def receive_message(
+        self, kind: str, timeout: float | None = None
+    ) -> dict[str, object]:
+        deadline = None if timeout is None else time.monotonic() + timeout
         while True:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError(f"{kind!r} did not arrive in {timeout} seconds")
             received = self.receive()
             if received is None:
                 raise ConnectionError(f"viewer closed before {kind!r} arrived")

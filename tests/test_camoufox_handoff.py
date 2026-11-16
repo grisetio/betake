@@ -427,7 +427,7 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             viewer.receive_frame()
             self.assertEqual(
                 {"type": "ended", "outcome": "timed_out"},
-                viewer.receive_message("ended"),
+                viewer.receive_message("ended", EVENT_TIMEOUT),
             )
             timed_out = self.take_back(session)
             self.assertEqual(

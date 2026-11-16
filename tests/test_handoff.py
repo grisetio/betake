@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import itertools
 import re
@@ -47,8 +48,10 @@ from betake.driver import (
 )
 from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
-from betake.protocol.errors import WAIT_TIMEOUT
+from betake.page_classifier import registrable_site
+from betake.protocol.errors import SITE_COOLING_DOWN, WAIT_TIMEOUT
 from betake.reference import format_recovery
+from betake.site_pacing import SiteBreaker
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -70,6 +73,7 @@ from tests.handoff_viewer_support import (
 from tests.test_look import blank_png
 
 SIGN_IN_URL = "https://accounts.example.com/login"
+COOLDOWN_SECONDS = 5.0
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 FOLDED = {"type": "area", "width": 475, "height": 605}
 FOLDED_WINDOW = WindowSize(600, 840)
@@ -483,6 +487,33 @@ class HandoffBrokerTests(unittest.TestCase):
                 if not event_type.startswith("request.")
             ],
         )
+
+    def test_a_step_from_the_view_is_the_persons_and_leaves_the_cooldown_as_it_was(
+        self,
+    ) -> None:
+        site = registrable_site(SIGN_IN_URL)
+        assert site is not None
+
+        async def challenged() -> SiteBreaker:
+            assert site is not None
+            return self.broker._pacing.challenged(site)
+
+        cooldown = asyncio.run_coroutine_threadsafe(
+            challenged(), self.running.loop
+        ).result(COOLDOWN_SECONDS)
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send({"type": "history", "direction": "back"})
+        wait_until(lambda: len(self.driver.history_calls) == 1)
+        viewer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(((site, cooldown),), self.broker._pacing.open_cooldowns())
+        self.assertEqual("succeeded", self.command("page.read")["status"])
+        refused = self.command("page.back")
+        self.assertEqual(SITE_COOLING_DOWN, error_of(refused)["code"])
+        self.assertEqual(1, len(self.driver.history_calls))
+        self.assertEqual(((site, cooldown),), self.broker._pacing.open_cooldowns())
 
     def test_moves_queued_behind_a_slow_forward_go_together_in_order(self) -> None:
         connection, url = self.begin_handoff()

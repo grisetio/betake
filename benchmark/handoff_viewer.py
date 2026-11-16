@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import struct
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -195,3 +196,30 @@ def wait_until(condition: Callable[[], bool], timeout: float = VIEWER_TIMEOUT) -
         if time.monotonic() > deadline:
             raise AssertionError("condition was not met in time")
         time.sleep(0.01)
+
+
+class ViewerReader:
+    def __init__(self, viewer: ScriptedViewer) -> None:
+        self.viewer = viewer
+        self.frames: list[float] = []
+        self.thread = threading.Thread(target=self._read, daemon=True)
+        self.thread.start()
+
+    def _read(self) -> None:
+        try:
+            while True:
+                received = self.viewer.receive()
+                if received is None:
+                    return
+                if isinstance(received, StreamedFrame):
+                    self.frames.append(time.monotonic())
+        except (ConnectionError, OSError):
+            return
+
+    def wait_frame(self, timeout: float) -> float | None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.frames:
+                return self.frames[0]
+            time.sleep(0.01)
+        return None

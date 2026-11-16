@@ -12,21 +12,11 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
-from benchmark.switch.frozen_code import frozen_module
-from benchmark.switch.urls import site_url
+from benchmark.site_urls import site_url
 from benchmark.synthetic_identity import measured_as
-from betake import camoufox_driver, installation
+from benchmark.trace import load_moment
+from betake import installation
 from betake.broker import Broker
-from betake.challenges import ChallengeHandler
-from betake.device_identity import (
-    BROWSER_CHROME_HEIGHT,
-    DEVICE_PREFERENCES,
-    MENU_BAR_HEIGHT,
-    STOCK_MACOS_RESERVED_SCREEN_HEIGHT,
-    WINDOW_HEIGHT,
-    WINDOW_WIDTH,
-)
-from betake.driver import DriverPageLoad
 from betake.firefox_driver import (
     TAB_NAVIGATED_EVENT,
     TAB_OPENED_EVENT,
@@ -34,29 +24,22 @@ from betake.firefox_driver import (
 )
 from betake.firefox_signals import FirefoxPageLoads
 from betake.handoff_notice import HandoffNotice
-from betake.installation import BROKER_ENGINE_ENV, BrokerEngine
 from betake.journal import JournalEvent, PageLoadEvent
 from betake.machine_identity import (
     DATA_DIR_ENV,
-    MachineIdentity,
     identity_path,
     load_machine_identity,
 )
 from betake.page_classifier import registrable_site
-from betake.page_loads import PageLoadTracker
 from betake.protected_fs import replace_private_file
 from betake.protocol import ProtocolError
 from betake.protocol.errors import SITE_BLOCKED
-
-FRAME_RATE_PREF: Final = "layout.frame_rate"
-LOCALE_PREFIX: Final = "locale:"
-
 
 BLANK_PAGE: Final = "about:blank"
 NO_URL: Final = frozenset({"", BLANK_PAGE})
 NO_SITE: Final = "no site"
 NAVIGATION_EVENTS: Final = frozenset({TAB_OPENED_EVENT, TAB_NAVIGATED_EVENT})
-BROKER_MODULE: Final = "benchmark.switch.broker_main"
+BROKER_MODULE: Final = "benchmark.broker_main"
 LOAD_FILE_MODE: Final = 0o600
 LOAD_FILE_FLAGS: Final = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
 
@@ -88,32 +71,45 @@ class LoadFile:
             os.close(descriptor)
 
 
+Load = Mapping[str, str | None]
+
+
+class JournalUnreadable(RuntimeError):
+    pass
+
+
+def committed_loads(path: Path) -> list[Load]:
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise JournalUnreadable(f"the load file is unreadable: {error}") from error
+    loads: list[Load] = []
+    for line in data.split(b"\n")[:-1]:
+        try:
+            record = json.loads(line)
+            site, at = record["site"], int(record["at"])
+        except (ValueError, KeyError, TypeError) as error:
+            raise JournalUnreadable(f"the load file is torn: {error}") from error
+        loads.append(
+            {
+                "site": site if isinstance(site, str) else None,
+                "page_class": None,
+                "vendor": None,
+                "challenge_outcome": None,
+                "at": load_moment(at),
+            }
+        )
+    return loads
+
+
 Commit = Callable[[str], None]
 
 
 def on_commits(stack: ExitStack, loaded: Commit, navigated: Commit) -> None:
-    tracker_navigated = PageLoadTracker.navigated
-    tracker_landed = PageLoadTracker.landed
-    register = camoufox_driver.CamoufoxDriver._register
     firefox_loaded = FirefoxPageLoads.loaded
     firefox_event = FirefoxDriver._on_event
-
-    def tracked(tracker: PageLoadTracker, page: object, tab_id: str, url: str) -> None:
-        navigated(url)
-        tracker_navigated(tracker, page, tab_id, url)
-
-    def landed(tracker: PageLoadTracker, tab_id: str, load: DriverPageLoad) -> None:
-        tracker_landed(tracker, tab_id, load)
-        loaded(load.url)
-
-    def registered(
-        driver: camoufox_driver.CamoufoxDriver,
-        page: camoufox_driver.CamoufoxPage,
-        requested_id: str | None = None,
-    ) -> str:
-        tab_id = register(driver, page, requested_id)
-        navigated(page.url)
-        return tab_id
 
     def reported(
         loads: FirefoxPageLoads, tab_id: str, message: Mapping[str, object]
@@ -129,11 +125,6 @@ def on_commits(stack: ExitStack, loaded: Commit, navigated: Commit) -> None:
             navigated(url)
         firefox_event(driver, message)
 
-    stack.enter_context(mock.patch.object(PageLoadTracker, "navigated", tracked))
-    stack.enter_context(mock.patch.object(PageLoadTracker, "landed", landed))
-    stack.enter_context(
-        mock.patch.object(camoufox_driver.CamoufoxDriver, "_register", registered)
-    )
     stack.enter_context(mock.patch.object(FirefoxPageLoads, "loaded", reported))
     stack.enter_context(mock.patch.object(FirefoxDriver, "_on_event", event))
 
@@ -237,90 +228,17 @@ def watch_loads(
     return lock
 
 
-async def never_click(_handler: ChallengeHandler, _tab_id: str) -> bool:
-    return False
-
-
-def camoufox_config(
-    config: Mapping[str, object], identity: MachineIdentity
-) -> dict[str, object]:
-    from camoufox.locales import handle_locales
-
-    screen = identity.screen
-    area = identity.available
-    width = min(WINDOW_WIDTH, area.width)
-    height = min(WINDOW_HEIGHT, area.height)
-    presented = {
-        key: value for key, value in config.items() if not key.startswith(LOCALE_PREFIX)
-    } | {
-        "navigator.hardwareConcurrency": identity.logical_cores,
-        "screen.width": screen.width,
-        "screen.height": screen.height,
-        "screen.availLeft": 0,
-        "screen.availTop": MENU_BAR_HEIGHT,
-        "screen.availWidth": screen.width,
-        "screen.availHeight": screen.height - STOCK_MACOS_RESERVED_SCREEN_HEIGHT,
-        "screen.colorDepth": identity.colour_depth,
-        "screen.pixelDepth": identity.colour_depth,
-        "window.devicePixelRatio": float(identity.pixel_ratio),
-        "window.outerWidth": width,
-        "window.outerHeight": height,
-        "window.innerWidth": width,
-        "window.innerHeight": height - BROWSER_CHROME_HEIGHT,
-        "window.screenX": area.left + (area.width - width) // 2,
-        "window.screenY": area.top + (area.height - height) // 2,
-        "timezone": identity.time_zone,
-    }
-    handle_locales(list(identity.languages), presented)
-    return presented
-
-
-def camoufox_identity(
-    identity: MachineIdentity, generate: Callable[[], dict[str, object]]
-) -> Callable[[], dict[str, object]]:
-    def generated() -> dict[str, object]:
-        record = generate()
-        config = record["config"]
-        assert isinstance(config, Mapping)
-        return record | {"config": camoufox_config(config, identity)}
-
-    return generated
-
-
-def patched(
-    stack: ExitStack,
-    handoff_file: Path | None,
-    strict: bool,
-    identity: MachineIdentity | None = None,
-    viewer_file: Path | None = None,
+def notify_by_file(
+    stack: ExitStack, handoff_file: Path | None, viewer_file: Path | None = None
 ) -> None:
     if handoff_file is not None:
         notice = FileNotice(handoff_file, viewer_file)
         stack.enter_context(
             mock.patch.object(installation, "desktop_handoff_notifier", lambda: notice)
         )
-    if strict:
-        stack.enter_context(mock.patch.object(ChallengeHandler, "_click", never_click))
-    if identity is not None:
-        stack.enter_context(
-            mock.patch.object(
-                camoufox_driver,
-                "_generate_identity",
-                camoufox_identity(identity, camoufox_driver._generate_identity),
-            )
-        )
-        stack.enter_context(
-            mock.patch.object(
-                camoufox_driver,
-                "DEVICE_PREFERENCES",
-                {**DEVICE_PREFERENCES, FRAME_RATE_PREF: identity.refresh_rate},
-            )
-        )
 
 
 def pin_machine(stack: ExitStack, environ: Mapping[str, str]) -> None:
-    if environ.get(BROKER_ENGINE_ENV) != BrokerEngine.FIREFOX_PATCHED.value:
-        return
     stored = identity_path(Path(environ[DATA_DIR_ENV]))
     if not stored.exists():
         return
@@ -331,52 +249,26 @@ def pin_machine(stack: ExitStack, environ: Mapping[str, str]) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m benchmark.switch.broker_main")
+    parser = argparse.ArgumentParser(prog="python -m benchmark.broker_main")
     parser.add_argument("--handoff-file", type=Path)
     parser.add_argument("--handoff-viewer-file", type=Path)
-    parser.add_argument("--strict-challenges", action="store_true")
-    parser.add_argument("--camoufox-identity", action="store_true")
-    parser.add_argument("--site", action="append", default=[])
-    parser.add_argument("--load-file", type=Path)
     arguments = parser.parse_args(argv)
-    identity = (
-        load_machine_identity(identity_path(Path(os.environ[DATA_DIR_ENV])))
-        if arguments.camoufox_identity
-        else None
-    )
     with ExitStack() as stack:
-        patched(
-            stack,
-            arguments.handoff_file,
-            arguments.strict_challenges,
-            identity,
-            arguments.handoff_viewer_file,
-        )
-        watch_loads(stack, frozenset(arguments.site), arguments.load_file)
+        notify_by_file(stack, arguments.handoff_file, arguments.handoff_viewer_file)
         pin_machine(stack, os.environ)
         return installation.serve_installation_from_environment()
 
 
 def broker_command(
-    handoff_file: Path | None = None,
-    strict: bool = False,
-    camoufox_identity: bool = False,
-    sites: Sequence[str] = (),
-    viewer_file: Path | None = None,
-    code: Path | None = None,
-    load_file: Path | None = None,
+    handoff_file: Path | None = None, viewer_file: Path | None = None
 ) -> list[str]:
-    arguments = [
+    return [
+        sys.executable,
+        "-m",
+        BROKER_MODULE,
         *(("--handoff-file", str(handoff_file)) if handoff_file else ()),
         *(("--handoff-viewer-file", str(viewer_file)) if viewer_file else ()),
-        *(("--strict-challenges",) if strict else ()),
-        *(("--camoufox-identity",) if camoufox_identity else ()),
-        *(argument for site in sites for argument in ("--site", site)),
-        *(("--load-file", str(load_file)) if load_file else ()),
     ]
-    if code is not None:
-        return frozen_module(code, BROKER_MODULE, arguments)
-    return [sys.executable, "-m", BROKER_MODULE, *arguments]
 
 
 if __name__ == "__main__":

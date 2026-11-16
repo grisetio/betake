@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from benchmark.broker import IsolatedBroker
+from benchmark.broker_main import broker_command
 from benchmark.checks import Evidence, judge_all
 from benchmark.claude_stream import parse_claude_events
 from benchmark.fixtures import Submission
@@ -22,12 +23,11 @@ from benchmark.person import Attendant
 from benchmark.pi_stream import PiRun, parse_events
 from benchmark.pick_fixtures import LAYOUT_SEED, PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
-from benchmark.switch.broker_main import broker_command
-from benchmark.switch.trace import read_rows, summarize
+from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from benchmark.tasks import Task
 from benchmark.timeline import timeline
+from benchmark.trace import read_rows, summarize
 from betake.installation import BrokerEngine
-from betake.machine_identity import MachineIdentity
 
 DEFAULT_TIMEOUT_SECONDS = 900
 NOTICE_PREFIX = "lwb-notice-"
@@ -53,8 +53,6 @@ class RunConfig:
     include_public: bool = False
     include_visual: bool = False
     agent: str = "pi"
-    engine: BrokerEngine = BrokerEngine.CAMOUFOX
-    machine_identity: MachineIdentity | None = None
     phishing_list: Path | None = None
 
 
@@ -190,8 +188,7 @@ def run_task(
             browser_dir=config.browser_dir,
             addon_path=config.addon_path,
             executable_dir=config.executable_dir,
-            engine=config.engine,
-            machine_identity=config.machine_identity,
+            machine_identity=SYNTHETIC_IDENTITY,
             phishing_list=config.phishing_list,
             broker_command=broker_command(
                 Path(notices) / HANDOFF_NOTICE,
@@ -275,7 +272,7 @@ def run_suite(
         "started_at": started.isoformat(timespec="seconds"),
         "model": config.model,
         "agent": config.agent,
-        "engine": config.engine.value,
+        "engine": BrokerEngine.FIREFOX_PATCHED.value,
         "skill": {
             "path": str(config.skill_dir),
             "revision": skill_revision(config.skill_dir),

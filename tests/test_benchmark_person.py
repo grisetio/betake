@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Self
 
+from benchmark.broker_main import FileNotice
 from benchmark.fixtures import FixtureSite
 from benchmark.mail_fixtures import (
     MAIL_PASSWORD,
@@ -16,7 +17,6 @@ from benchmark.mail_fixtures import (
     PASSWORD_BOX,
 )
 from benchmark.person import Attendance, Attendant, MailboxPerson
-from benchmark.switch.broker_main import FileNotice
 from betake.broker import Broker
 from betake.driver import DriverPoint, KeyPress, PointerButton, PointerPress
 from betake.journal import SQLiteJournal

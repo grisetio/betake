@@ -494,14 +494,12 @@ class HistoryDriver:
         self.gate = asyncio.Event()
         self.gate.set()
         self.active = 0
-        self.most_active = 0
 
     async def traverse_history(
         self, tab_id: str, direction: HistoryDirection, *, wait_until: object
     ) -> DriverTab:
         self.calls.append((tab_id, direction))
         self.active += 1
-        self.most_active = max(self.most_active, self.active)
         try:
             return await self._traversed(tab_id)
         finally:
@@ -567,7 +565,9 @@ class ViewerHistoryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(handoff.ending.done())
 
-    async def test_rapid_steps_reach_the_tab_one_at_a_time_in_order(self) -> None:
+    async def test_a_step_reaches_the_tab_while_the_one_before_is_still_loading(
+        self,
+    ) -> None:
         driver = HistoryDriver()
         driver.gate.clear()
         handoff = Handoff("tab-1", "example.com", "Sign in")
@@ -582,18 +582,21 @@ class ViewerHistoryTests(unittest.IsolatedAsyncioTestCase):
         forwarding = asyncio.create_task(
             forward_viewer_input(cast("SemanticDriver", driver), handoff, pending)
         )
-        for _ in range(10):
-            await asyncio.sleep(0)
-        self.assertEqual([("tab-1", HistoryDirection.BACK)], driver.calls)
-        driver.gate.set()
-        while len(driver.calls) < len(directions) or driver.active:
-            await asyncio.sleep(0)
-        pending.put_nowait(None)
-        await asyncio.wait_for(forwarding, FORWARD_SECONDS)
+
+        async def all_called() -> None:
+            while len(driver.calls) < len(directions):
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(all_called(), FORWARD_SECONDS)
         self.assertEqual(
             [("tab-1", direction) for direction in directions], driver.calls
         )
-        self.assertEqual(1, driver.most_active)
+        self.assertEqual(len(directions), driver.active)
+        driver.gate.set()
+        while driver.active:
+            await asyncio.sleep(0)
+        pending.put_nowait(None)
+        await asyncio.wait_for(forwarding, FORWARD_SECONDS)
 
     async def test_a_step_the_browser_refuses_leaves_the_handoff_open_and_silent(
         self,

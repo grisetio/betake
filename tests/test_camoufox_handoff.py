@@ -140,6 +140,15 @@ HISTORY_SCRIPT: Final = (
     "</script>"
 )
 QUIET_SECONDS: Final = 1.0
+SLOW_SCRIPT: Final = (
+    "<script>"
+    "const loads=Number(sessionStorage.getItem('loads')||0)+1;"
+    "sessionStorage.setItem('loads',loads);"
+    "addEventListener('unload',()=>{});"
+    "fetch('/input-event?value=loading:S:'+loads,{keepalive:true});"
+    "document.write('<script src=\"/release?name=slow-'+loads+'\"><'+'/script>');"
+    "</script>"
+)
 
 
 def history_page(title: str, link: str = "") -> str:
@@ -575,7 +584,26 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
                 (result["outcome"], result["tab_id"], result["url"], result["title"]),
             )
 
-    def test_rapid_steps_from_the_viewer_each_reach_the_tab_in_order(self) -> None:
+    def shown_last(self, start: int) -> str | None:
+        shown = [
+            event for event in self.events_since(start) if event.startswith("shown:")
+        ]
+        return shown[-1] if shown else None
+
+    def burst(self, viewer: ScriptedViewer, directions: str, title: str) -> None:
+        start = len(self.pages.input_events())
+        for direction in directions.split():
+            viewer.send({"type": "history", "direction": direction})
+        wanted = f"shown:{title}:history"
+        wait_until(lambda: self.shown_last(start) == wanted, EVENT_TIMEOUT)
+        time.sleep(QUIET_SECONDS)
+        self.assertEqual(wanted, self.shown_last(start))
+        landed = self.events_since(start)
+        self.assertNotIn(
+            f"hidden:{title}", landed[len(landed) - landed[::-1].index(wanted) :]
+        )
+
+    def test_rapid_steps_from_the_viewer_land_where_the_person_stepped(self) -> None:
         pages = self.root / "fixture-pages"
         (pages / "rapid-b.html").write_text(
             history_page("B", '<a href="rapid-c.html">Next</a>'), encoding="utf-8"
@@ -591,29 +619,50 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
                 viewer.send({"type": "tap", "x": 100, "y": 100})
                 self.assert_event(f"shown:{title}:navigate")
 
-            for direction, titles in (("back", "BA"), ("forward", "BC")):
-                start = len(self.pages.input_events())
-                for _ in titles:
-                    viewer.send({"type": "history", "direction": direction})
-                wanted = [f"shown:{title}:history" for title in titles]
-
-                def shown(start: int = start) -> list[str]:
-                    return [
-                        event
-                        for event in self.events_since(start)
-                        if event.startswith("shown:")
-                    ]
-
-                wait_until(
-                    lambda shown=shown, wanted=wanted: shown() == wanted, EVENT_TIMEOUT
-                )
-                time.sleep(QUIET_SECONDS)
-                self.assertEqual(wanted, shown())
+            self.burst(viewer, "back back", "A")
+            self.burst(viewer, "forward forward back", "B")
+            self.burst(viewer, "forward", "C")
 
             viewer.send({"type": "done"})
             viewer.receive_message("ended")
             result = result_of(receive_message(connection))
             self.assertEqual("C", result["title"])
+
+    def test_a_step_while_the_last_one_still_loads_interrupts_it(self) -> None:
+        pages = self.root / "fixture-pages"
+        (pages / "slow-a.html").write_text(
+            history_page("A", '<a href="slow-s.html">Next</a>'), encoding="utf-8"
+        )
+        (pages / "slow-s.html").write_text(
+            history_page("S", f'<a href="slow-c.html">Next</a>{SLOW_SCRIPT}'),
+            encoding="utf-8",
+        )
+        (pages / "slow-c.html").write_text(history_page("C"), encoding="utf-8")
+        page_z = history_page("Z", '<a href="slow-a.html">Next</a>')
+        self.pages.release("slow-1")
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened("slow-z.html", page_z, "length:Z:")
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            for title in "ASC":
+                viewer.send({"type": "tap", "x": 100, "y": 100})
+                self.assert_event(f"shown:{title}:navigate")
+
+            start = len(self.pages.input_events())
+            viewer.send({"type": "history", "direction": "back"})
+            self.assert_event("loading:S:2")
+            viewer.send({"type": "history", "direction": "back"})
+            self.assert_event("shown:A:history")
+            self.pages.release("slow-2")
+            time.sleep(QUIET_SECONDS)
+            self.assertEqual("shown:A:history", self.shown_last(start))
+            self.assertNotIn("hidden:A", self.events_since(start))
+
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+            result = result_of(receive_message(connection))
+            self.assertEqual("A", result["title"])
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=FIREFOX_POINTER_TESTS)

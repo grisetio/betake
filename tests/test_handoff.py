@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import io
 import itertools
@@ -30,8 +31,10 @@ from betake.driver import (
     DriverSnapshotDocument,
     DriverTextChunk,
     FocusedField,
+    HistoryDirection,
     KeyPress,
     KeyStroke,
+    LoadState,
     PanGesture,
     PanPhase,
     PastedText,
@@ -50,8 +53,15 @@ from betake.driver import (
 from betake.firefox_handoff import NOT_PASTED_DETAIL
 from betake.handoff import FAST_POINTER_GAP_MS, MAX_PASTE_CHARS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
-from betake.protocol.errors import INVALID_TARGET, WAIT_TIMEOUT, ProtocolError
+from betake.page_classifier import registrable_site
+from betake.protocol.errors import (
+    INVALID_TARGET,
+    SITE_COOLING_DOWN,
+    WAIT_TIMEOUT,
+    ProtocolError,
+)
 from betake.reference import format_recovery
+from betake.site_pacing import SiteBreaker
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -73,6 +83,7 @@ from tests.handoff_viewer_support import (
 from tests.test_look import blank_png
 
 SIGN_IN_URL = "https://accounts.example.com/login"
+COOLDOWN_SECONDS = 5.0
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 FOLDED = {"type": "area", "width": 475, "height": 605}
 FOLDED_WINDOW = WindowSize(600, 840)
@@ -185,6 +196,17 @@ class HandoffBrokerTests(unittest.TestCase):
                 "SELECT event_type, workspace_id FROM journal_events "
                 "WHERE event_type LIKE 'handoff.%' ORDER BY sequence"
             ).fetchall()
+
+    def journal_types(self) -> list[str]:
+        with sqlite3.connect(
+            self.root / "journal" / "operational-journal.sqlite3"
+        ) as database:
+            return [
+                event_type
+                for (event_type,) in database.execute(
+                    "SELECT event_type FROM journal_events ORDER BY sequence"
+                )
+            ]
 
     def test_url_is_loopback_with_a_fresh_long_token_per_handoff(self) -> None:
         connection, url = self.begin_handoff()
@@ -444,6 +466,74 @@ class HandoffBrokerTests(unittest.TestCase):
         viewer.send({"type": "done"})
         self.assertEqual("succeeded", receive_message(connection)["status"])
 
+    def test_back_and_forward_traverse_the_tab_and_journal_nothing_new(
+        self,
+    ) -> None:
+        recorded = len(self.journal_types())
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        for message in (
+            {"type": "history", "direction": "back"},
+            {"type": "history", "direction": "sideways"},
+            {"type": "history"},
+            {"type": "history", "direction": "forward"},
+            {"type": "tap", "x": 5, "y": 6},
+        ):
+            viewer.send(message)
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        self.assertEqual(
+            [
+                (self.tab_id, HistoryDirection.BACK, LoadState.DOM_CONTENT_LOADED),
+                (self.tab_id, HistoryDirection.FORWARD, LoadState.DOM_CONTENT_LOADED),
+            ],
+            self.driver.history_calls,
+        )
+        viewer.send({"type": "done"})
+        self.assertEqual(
+            {"type": "ended", "outcome": "done"}, viewer.receive_message("ended")
+        )
+        result = result_of(receive_message(connection))
+        self.assertEqual(
+            ("done", SIGN_IN_URL, "Sign in"),
+            (result["outcome"], result["url"], result["title"]),
+        )
+        self.assertEqual(
+            ["handoff.started", "handoff.done"],
+            [
+                event_type
+                for event_type in self.journal_types()[recorded:]
+                if not event_type.startswith("request.")
+            ],
+        )
+
+    def test_a_step_from_the_view_is_the_persons_and_leaves_the_cooldown_as_it_was(
+        self,
+    ) -> None:
+        site = registrable_site(SIGN_IN_URL)
+        assert site is not None
+
+        async def challenged() -> SiteBreaker:
+            assert site is not None
+            return self.broker._pacing.challenged(site)
+
+        cooldown = asyncio.run_coroutine_threadsafe(
+            challenged(), self.running.loop
+        ).result(COOLDOWN_SECONDS)
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send({"type": "history", "direction": "back"})
+        wait_until(lambda: len(self.driver.history_calls) == 1)
+        viewer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(((site, cooldown),), self.broker._pacing.open_cooldowns())
+        self.assertEqual("succeeded", self.command("page.read")["status"])
+        refused = self.command("page.back")
+        self.assertEqual(SITE_COOLING_DOWN, error_of(refused)["code"])
+        self.assertEqual(1, len(self.driver.history_calls))
+        self.assertEqual(((site, cooldown),), self.broker._pacing.open_cooldowns())
+
     def test_moves_queued_behind_a_slow_forward_go_together_in_order(self) -> None:
         connection, url = self.begin_handoff()
         viewer = self.viewer(url)
@@ -682,6 +772,46 @@ class HandoffBrokerTests(unittest.TestCase):
             ],
             [event for _, event in self.driver.forwarded_inputs],
         )
+
+    def test_a_paste_a_step_and_a_refused_paste_sent_together_land_once_in_order(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        for message in (
+            {"type": "paste", "text": "hunter2"},
+            {"type": "history", "direction": "back"},
+            {"type": "paste", "text": "x\x00"},
+        ):
+            viewer.send(message)
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        time.sleep(0.2)
+        self.assertEqual([], self.driver.history_calls)
+        self.driver.forwarding.set()
+        self.assertEqual(
+            {"type": "paste_missed", "reason": "characters"},
+            viewer.receive_message("paste_missed"),
+        )
+        self.assertEqual(
+            [(self.tab_id, HistoryDirection.BACK, LoadState.DOM_CONTENT_LOADED)],
+            self.driver.history_calls,
+        )
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        later: list[object] = []
+        while (received := viewer.receive()) is not None:
+            if isinstance(received, dict):
+                later.append(received["type"])
+                if received["type"] == "ended":
+                    break
+        self.assertNotIn("paste_missed", later)
+        self.assertEqual(
+            [PastedText("hunter2")],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertEqual(1, len(self.driver.history_calls))
 
     def test_a_refused_or_lost_paste_tells_the_viewer_why_and_nothing_more(
         self,

@@ -263,7 +263,7 @@ func TestServingHoldsNoSocketOnAHostInterfaceBesidesWireGuard(t *testing.T) {
 	s.await(t, "ready", nil)
 	if err := s.broker.Send(view.Open{
 		Type: "open", Handoff: "h_sockets", Site: "bank.example", Reason: "Sign in",
-		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000},
+		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000}, PathPoints: 128,
 	}); err != nil {
 		t.Fatal(err)
 	}

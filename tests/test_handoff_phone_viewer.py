@@ -5,6 +5,7 @@ import importlib.util
 import io
 import os
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -48,7 +49,9 @@ from tests.phone_viewer_support import (
     ENDED,
     ENDED_SECONDS,
     FITTED,
+    HISTORY_ENTRIES,
     INPUT_TIMEOUT,
+    QUIET_SECONDS,
     PhoneBrowser,
 )
 
@@ -166,6 +169,73 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             self.assertTrue(self.page.is_visible(f"#{control}"), control)
         self.page.click("#dismiss")
         self.assertFalse(self.page.is_visible(".limits"))
+
+    def directions(self) -> list[str]:
+        return [direction.value for _, direction, _ in self.driver.history_calls]
+
+    def taps(self) -> int:
+        return sum(isinstance(event, PointerTap) for event in self.forwarded())
+
+    def test_the_browsers_back_and_forward_step_the_tab_and_keep_the_view(
+        self,
+    ) -> None:
+        self.arm_history_with_a_tap()
+        self.assert_browser_history_steps_the_tab(self, self.directions)
+
+    def test_before_the_first_touch_a_phones_back_steps_the_tab_and_keeps_the_view(
+        self,
+    ) -> None:
+        self.assert_close_requests_step_the_tab_until_the_first_touch(
+            self, self.directions
+        )
+
+    def test_before_the_first_touch_a_jump_over_the_views_entries_is_one_step(
+        self,
+    ) -> None:
+        self.assert_a_jump_before_the_first_touch_is_one_step(self, self.directions)
+
+    def test_a_desktop_close_request_before_the_first_click_steps_nothing(
+        self,
+    ) -> None:
+        self.assert_a_desktop_close_request_steps_nothing(self, self.directions)
+
+    def test_bursts_of_steps_stay_in_the_view_and_never_overstep(self) -> None:
+        self.assert_bursts_stay_in_the_view_and_never_overstep(self, self.directions)
+
+    def test_once_the_handoff_ends_back_leaves_the_view(self) -> None:
+        self.assert_back_leaves_the_view_once_the_handoff_ends(
+            self, lambda: self.page.click("#done")
+        )
+
+    def test_a_replaced_desktop_view_lets_back_leave_it(self) -> None:
+        self.assert_back_leaves_a_replaced_desktop_view(self)
+
+    def test_a_view_that_cannot_add_history_entries_still_starts(self) -> None:
+        self.assert_a_view_whose_history_fails_still_works(self, 0, self.taps)
+
+    def test_a_view_that_cannot_arm_its_history_entries_lets_back_leave(
+        self,
+    ) -> None:
+        self.assert_a_view_whose_history_fails_still_works(
+            self, HISTORY_ENTRIES, self.taps
+        )
+
+    def test_a_desktop_browsers_history_steps_the_tab_and_its_chord_is_not_typed(
+        self,
+    ) -> None:
+        page = self.open_desktop()
+        self.assertEqual([False], self.press_history_chord(page))
+        time.sleep(QUIET_SECONDS)
+        self.assertFalse(
+            any(
+                isinstance(event, KeyPress) and event.key in {"[", "ArrowLeft"}
+                for event in self.forwarded()
+            )
+        )
+        chorded = len(self.directions())
+        self.assert_browser_history_steps_the_tab(
+            self, lambda: self.directions()[chorded:], page
+        )
 
     def test_the_fitted_page_ends_inside_the_phone_screen(self) -> None:
         wait_until(lambda: len(self.driver.window_sizes) == 1, INPUT_TIMEOUT)

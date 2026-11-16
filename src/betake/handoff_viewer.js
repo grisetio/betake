@@ -70,6 +70,7 @@ function finish(text) {
   clearTimeout(reconnectTimer);
   clearTimeout(handshakeTimer);
   clearTimeout(pongTimer);
+  input.releaseHistory();
   const last = socket;
   socket = null;
   if (last !== null) {

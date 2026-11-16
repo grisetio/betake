@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import unittest
+from collections.abc import Callable
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any
 
@@ -120,14 +121,66 @@ RECORD_SCRIPT = """
 CONNECTED = "document.getElementById('status').textContent.startsWith('Connected')"
 CONTROLS_ENABLED = "!document.getElementById('done').disabled"
 ENDED = "document.getElementById('status').textContent.startsWith('Ended')"
+SIZED = "document.getElementById('stage').getBoundingClientRect().width > 0"
 FITTED = (
     "Math.abs(document.getElementById('stage').getBoundingClientRect().width"
     " - innerWidth) < 2"
 )
 ENDED_SECONDS = 20.0
+PARKED = (
+    "history.state !== null && history.state.handoffAt === history.state.handoffMiddle"
+)
+ARMED = f"{PARKED} && history.state.handoffArmed === true"
+UNARMED = f"{PARKED} && history.state.handoffArmed === false"
+INACTIVE = "!navigator.userActivation.isActive"
+AT_FIRST_ENTRY = "history.state !== null && history.state.handoffAt === 0"
+REPLACED = (
+    "document.getElementById('status').textContent.startsWith('Opened in another')"
+)
+CHAT_URL = "data:text/html,<title>Chat</title><p>chat</p>"
+RAPID_STEPS = 3
+HISTORY_ENTRIES = 8
+BURST_STEPS = 40
+STALL_MS = 800
+STALLED_PRESSES = 7
+JUMPS = (-7, 3, -2)
+STALL_SCRIPT = """
+(ms) => setTimeout(() => {
+  const until = performance.now() + ms;
+  while (performance.now() < until) {}
+}, 0)
+"""
+QUIET_SECONDS = 0.5
+DESKTOP: ViewportSize = {"width": 1440, "height": 900}
+HISTORY_CHORD_SCRIPT = """
+(() => {
+  window.__chords = [];
+  addEventListener("keydown", (event) => {
+    if (event.key === "[" || event.key === "ArrowLeft") {
+      window.__chords.push(event.defaultPrevented);
+    }
+  });
+})();
+"""
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
+
+
+def failing_history(pushes: int) -> str:
+    return f"""
+(() => {{
+  const push = History.prototype.pushState;
+  let left = {pushes};
+  History.prototype.pushState = function (...args) {{
+    if (left === 0) {{
+      throw new DOMException("too many history entries", "SecurityError");
+    }}
+    left -= 1;
+    return push.apply(this, args);
+  }};
+}})();
+"""
 
 
 class PhoneBrowser:
@@ -135,6 +188,7 @@ class PhoneBrowser:
     cdp: CDPSession
     browser: Browser
     context_options: dict[str, Any]
+    url: str
 
     def open_phone(
         self,
@@ -158,7 +212,7 @@ class PhoneBrowser:
         }
         self.page = self.new_page(url)
         context = self.page.context
-        self.until("document.getElementById('stage').getBoundingClientRect().width > 0")
+        self.until(SIZED)
         self.cdp = context.new_cdp_session(self.page)
 
     def new_page(self, url: str) -> Page:
@@ -267,6 +321,276 @@ class PhoneBrowser:
         faded = self.ripple_of_tap((center[0] + 60, center[1] - 60))
         case.assertEqual("tap-fade", faded["animation"])
         self.until(NO_RIPPLE)
+
+    def assert_browser_history_steps_the_tab(
+        self,
+        case: unittest.TestCase,
+        directions: Callable[[], list[str]],
+        page: Page | None = None,
+    ) -> None:
+        shown = page or self.page
+        self.until(CONNECTED, shown)
+        self.until(PARKED, shown)
+        url = shown.url
+        armed_length = shown.evaluate("history.length")
+        expected: list[str] = []
+
+        def stepped(step: Callable[[], object], direction: str) -> None:
+            step()
+            expected.append(direction)
+            wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+            self.until(PARKED, shown)
+            case.assertEqual(url, shown.url)
+            case.assertEqual(armed_length, shown.evaluate("history.length"))
+
+        stepped(lambda: shown.go_back(wait_until="commit"), "back")
+        stepped(lambda: shown.go_forward(wait_until="commit"), "forward")
+        stepped(lambda: shown.evaluate("history.back()"), "back")
+        stepped(lambda: shown.evaluate("history.forward()"), "forward")
+        for _ in range(RAPID_STEPS):
+            shown.evaluate("history.back()")
+        expected.extend(["back"] * RAPID_STEPS)
+        wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+        self.until(PARKED, shown)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(expected, directions())
+        case.assertEqual(armed_length, shown.evaluate("history.length"))
+        shown.reload()
+        self.until(CONNECTED, shown)
+        self.until(PARKED, shown)
+        case.assertEqual(armed_length, shown.evaluate("history.length"))
+        stepped(lambda: shown.go_back(wait_until="commit"), "back")
+
+    def reopen_after_chat(
+        self, *scripts: str, viewport: ViewportSize | None = None
+    ) -> Page:
+        options = (
+            self.context_options
+            if viewport is None
+            else {
+                "viewport": viewport,
+                "ignore_https_errors": self.context_options["ignore_https_errors"],
+            }
+        )
+        context = self.browser.new_context(**options)
+        for script in (RECORD_SCRIPT, *scripts):
+            context.add_init_script(script)
+        page = context.new_page()
+        page.goto(CHAT_URL)
+        page.goto(self.url)
+        self.page = page
+        self.cdp = context.new_cdp_session(page)
+        self.until(SIZED)
+        return page
+
+    def assert_back_returns_to_the_chat(self, case: unittest.TestCase) -> None:
+        self.until(AT_FIRST_ENTRY)
+        self.page.go_back(wait_until="commit")
+        case.assertEqual(CHAT_URL, self.page.url)
+
+    def assert_back_leaves_the_view_once_the_handoff_ends(
+        self, case: unittest.TestCase, end: Callable[[], object]
+    ) -> None:
+        self.reopen_after_chat()
+        self.until(CONNECTED)
+        self.arm_history_with_a_tap()
+        end()
+        self.until(f"!{CONTROLS_ENABLED} && !{CONNECTED}")
+        self.assert_back_returns_to_the_chat(case)
+
+    def assert_back_leaves_a_replaced_desktop_view(
+        self, case: unittest.TestCase
+    ) -> None:
+        page = self.reopen_after_chat(viewport=DESKTOP)
+        self.until(CONNECTED)
+        self.until(PARKED)
+        box = page.evaluate(SURFACE_SCRIPT)
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.until(ARMED)
+        second = self.new_page(self.url)
+        self.until(CONNECTED, second)
+        self.until(REPLACED)
+        self.assert_back_returns_to_the_chat(case)
+
+    def assert_a_view_whose_history_fails_still_works(
+        self, case: unittest.TestCase, pushes: int, taps: Callable[[], int]
+    ) -> None:
+        self.reopen_after_chat(failing_history(pushes))
+        self.until(CONNECTED)
+        tapped = taps()
+        self.tap_at(self.surface_point(0.5, 0.5))
+        wait_until(lambda: taps() > tapped, INPUT_TIMEOUT)
+        self.assert_back_returns_to_the_chat(case)
+
+    def press(self, delta: int) -> None:
+        history = self.cdp.send("Page.getNavigationHistory")
+        entries = history["entries"]
+        index = history["currentIndex"] + delta
+        if 0 <= index < len(entries):
+            self.cdp.send(
+                "Page.navigateToHistoryEntry", {"entryId": entries[index]["id"]}
+            )
+
+    def assert_bursts_stay_in_the_view_and_never_overstep(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        self.arm_history_with_a_tap()
+        url = self.page.url
+        self.page.evaluate("window.__view = true")
+
+        def stepped(burst: Callable[[], object], direction: str, most: int) -> None:
+            before = len(directions())
+            burst()
+            wait_until(lambda: len(directions()) > before, INPUT_TIMEOUT)
+            self.until(PARKED)
+            time.sleep(QUIET_SECONDS)
+            self.until(PARKED)
+            sent = directions()[before:]
+            case.assertEqual([direction] * len(sent), sent)
+            case.assertLessEqual(len(sent), most)
+            case.assertEqual(url, self.page.url)
+            case.assertIs(True, self.page.evaluate("window.__view"))
+
+        def presses(expression: str) -> Callable[[], None]:
+            def burst() -> None:
+                for _ in range(BURST_STEPS):
+                    self.page.evaluate(expression)
+
+            return burst
+
+        stepped(presses("history.back()"), "back", BURST_STEPS)
+        stepped(presses("history.forward()"), "forward", BURST_STEPS)
+
+        def stalled(delta: int) -> Callable[[], None]:
+            def burst() -> None:
+                self.page.evaluate(STALL_SCRIPT, STALL_MS)
+                for _ in range(STALLED_PRESSES):
+                    self.press(delta)
+
+            return burst
+
+        stepped(stalled(-1), "back", STALLED_PRESSES)
+        stepped(stalled(1), "forward", STALLED_PRESSES)
+        for jump in JUMPS:
+            stepped(
+                lambda jump=jump: self.page.evaluate(f"history.go({jump})"),
+                "back" if jump < 0 else "forward",
+                abs(jump),
+            )
+
+    def without_a_gesture(self, expression: str, page: Page) -> object:
+        cdp = page.context.new_cdp_session(page)
+        try:
+            reply = cdp.send(
+                "Runtime.evaluate", {"expression": expression, "returnByValue": True}
+            )
+        finally:
+            cdp.detach()
+        return reply["result"].get("value")
+
+    def until_without_a_gesture(self, expression: str, page: Page) -> None:
+        wait_until(
+            lambda: self.without_a_gesture(expression, page) is True, INPUT_TIMEOUT
+        )
+
+    def request_close(self, page: Page, count: int = 1) -> None:
+        for _ in range(count):
+            page.keyboard.press("Escape")
+
+    def assert_close_requests_step_the_tab_until_the_first_touch(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        self.until_without_a_gesture(f"{CONNECTED} && {UNARMED}", self.page)
+        url = self.page.url
+        length = self.without_a_gesture("history.length", self.page)
+        expected: list[str] = []
+
+        def closed(count: int) -> None:
+            self.until_without_a_gesture(f"{UNARMED} && {INACTIVE}", self.page)
+            self.request_close(self.page, count)
+            expected.extend(["back"] * count)
+            wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+            time.sleep(QUIET_SECONDS)
+            case.assertEqual(expected, directions())
+            case.assertIs(True, self.without_a_gesture(UNARMED, self.page))
+            case.assertEqual(url, self.page.url)
+            case.assertEqual(
+                length, self.without_a_gesture("history.length", self.page)
+            )
+
+        closed(1)
+        closed(2)
+        self.arm_history_with_a_tap()
+        self.page.evaluate("document.activeElement.blur()")
+        self.request_close(self.page)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(expected, directions())
+        self.page.go_back(wait_until="commit")
+        expected.append("back")
+        wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+        self.until(ARMED)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(expected, directions())
+        case.assertEqual(url, self.page.url)
+
+    def assert_a_jump_before_the_first_touch_is_one_step(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        self.until_without_a_gesture(f"{CONNECTED} && {UNARMED}", self.page)
+        length = self.without_a_gesture("history.length", self.page)
+        expected: list[str] = []
+        for jump, direction in ((3, "forward"), (-2, "back")):
+            self.without_a_gesture(f"history.go({jump})", self.page)
+            expected.append(direction)
+            wait_until(lambda: directions() == expected, INPUT_TIMEOUT)
+            self.until_without_a_gesture(UNARMED, self.page)
+            time.sleep(QUIET_SECONDS)
+            case.assertEqual(expected, directions())
+        case.assertEqual(length, self.without_a_gesture("history.length", self.page))
+
+    def assert_a_desktop_close_request_steps_nothing(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        context = self.browser.new_context(
+            viewport=DESKTOP,
+            ignore_https_errors=self.context_options["ignore_https_errors"],
+        )
+        page = context.new_page()
+        page.goto(self.page.url)
+        self.until_without_a_gesture(f"{CONNECTED} && {UNARMED} && {INACTIVE}", page)
+        seen = list(directions())
+        self.request_close(page)
+        time.sleep(QUIET_SECONDS)
+        case.assertEqual(seen, directions())
+        self.until(UNARMED, page)
+
+    def arm_history_with_a_tap(self) -> None:
+        self.until(PARKED)
+        self.tap_at(self.surface_point(0.5, 0.5))
+        self.until(ARMED)
+
+    def open_desktop(self) -> Page:
+        context = self.browser.new_context(
+            viewport=DESKTOP,
+            ignore_https_errors=self.context_options["ignore_https_errors"],
+        )
+        context.add_init_script(RECORD_SCRIPT)
+        context.add_init_script(HISTORY_CHORD_SCRIPT)
+        page = context.new_page()
+        page.goto(self.page.url)
+        self.until(CONNECTED, page)
+        self.until(PARKED, page)
+        self.until(SIZED, page)
+        box = page.evaluate(SURFACE_SCRIPT)
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.until(ARMED, page)
+        return page
+
+    def press_history_chord(self, page: Page) -> list[bool]:
+        apple = page.evaluate("/Mac|iPhone|iPad|iPod/.test(navigator.platform)")
+        page.keyboard.press("Meta+BracketLeft" if apple else "Alt+ArrowLeft")
+        wait_until(lambda: page.evaluate("window.__chords.length") > 0, INPUT_TIMEOUT)
+        return page.evaluate("window.__chords")
 
     def drag_up(self, start: tuple[float, float]) -> float:
         x, y = start

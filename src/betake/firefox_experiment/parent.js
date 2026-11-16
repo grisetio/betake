@@ -461,6 +461,42 @@ function awaitLocation(browser, url) {
   });
 }
 
+const HISTORY_CHECKS = 100;
+const HISTORY_CHECK_MS = 10;
+const historyRequests = new WeakMap();
+
+function historyTarget(browser) {
+  const history = browser.browsingContext.sessionHistory;
+  if (!history) {
+    return null;
+  }
+  return history.requestedIndex >= 0 ? history.requestedIndex : history.index;
+}
+
+function canStep(browser, back) {
+  const history = browser.browsingContext.sessionHistory;
+  if (!history) {
+    return back ? browser.canGoBack : browser.canGoForward;
+  }
+  const target = historyTarget(browser) + (back ? -1 : 1);
+  return target >= 0 && target < history.count;
+}
+
+function awaitHistoryRequest(browser, before) {
+  return new Promise(resolve => {
+    let checks = 0;
+    const check = () => {
+      checks += 1;
+      if (historyTarget(browser) !== before || checks > HISTORY_CHECKS) {
+        resolve();
+      } else {
+        lazy.setTimeout(check, HISTORY_CHECK_MS);
+      }
+    };
+    check();
+  });
+}
+
 function loadTrusted(browser, uri, { pressed }) {
   browser.loadURI(uri, {
     triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
@@ -740,10 +776,29 @@ function commandsFor(tabs) {
       const deadline = ChromeUtils.now() + timeoutMs;
       const browser = browserOf(tab);
       const back = direction === "back";
-      if (back ? browser.canGoBack : browser.canGoForward) {
-        await awaitDocument(browser, timeoutMs, () =>
-          back ? browser.goBack() : browser.goForward()
-        );
+      const previous = historyRequests.get(browser);
+      let registered;
+      historyRequests.set(
+        browser,
+        new Promise(resolve => {
+          registered = resolve;
+        })
+      );
+      try {
+        await previous;
+        if (canStep(browser, back)) {
+          const before = historyTarget(browser);
+          await awaitDocument(browser, deadline - ChromeUtils.now(), () => {
+            if (back) {
+              browser.goBack();
+            } else {
+              browser.goForward();
+            }
+            awaitHistoryRequest(browser, before).then(registered);
+          });
+        }
+      } finally {
+        registered();
       }
       return describeLoaded(tabs, tab, deadline);
     },

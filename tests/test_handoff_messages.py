@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import unittest
 from typing import cast
@@ -8,7 +9,10 @@ from betake.driver import (
     NO_FOCUSED_FIELD,
     DriverBox,
     DriverPoint,
+    DriverTab,
     FocusedField,
+    ForwardedInput,
+    HistoryDirection,
     KeyPress,
     KeyStroke,
     PanGesture,
@@ -21,6 +25,7 @@ from betake.driver import (
     PointerPath,
     PointerPress,
     PointerTap,
+    SemanticDriver,
     TextEntry,
     WheelTurn,
     focused_field_of,
@@ -31,9 +36,13 @@ from betake.handoff import (
     MAX_PASTE_CHARS,
     MAX_PATH_POINTS,
     MAX_PATH_SPAN_MS,
+    Handoff,
     HandoffOutcome,
+    HistoryStep,
     PasteMiss,
+    ViewerEvent,
     field_message,
+    forward_viewer_input,
     joins_run,
     merged_run,
     motion_run,
@@ -42,7 +51,10 @@ from betake.handoff import (
     replaces_aim,
     wheel_run,
 )
+from betake.protocol.errors import INVALID_TARGET, ProtocolError
 from betake.registry import POINTER_COORDINATE_LIMIT
+
+FORWARD_SECONDS = 5.0
 
 
 def moves(*points: tuple[float, float, float]) -> str:
@@ -253,6 +265,16 @@ class ViewerMessageTests(unittest.TestCase):
             KeyStroke("Enter"), parse_viewer_message('{"type": "key", "key": "Enter"}')
         )
 
+    def test_a_history_message_becomes_a_step_back_or_forward(self) -> None:
+        self.assertEqual(
+            HistoryStep(HistoryDirection.BACK),
+            parse_viewer_message('{"type": "history", "direction": "back"}'),
+        )
+        self.assertEqual(
+            HistoryStep(HistoryDirection.FORWARD),
+            parse_viewer_message('{"type": "history", "direction": "forward"}'),
+        )
+
     def test_an_aim_message_becomes_a_pointer_aim(self) -> None:
         self.assertEqual(
             PointerAim(DriverPoint(10.5, 20)),
@@ -455,9 +477,153 @@ class ViewerMessageTests(unittest.TestCase):
             ),
             '{"type": "key", "key": "Backspace", "count": "2"}',
             '{"type": "key", "key": "Backspace", "count": 2.5}',
+            '{"type": "history"}',
+            '{"type": "history", "direction": "up"}',
+            '{"type": "history", "direction": "BACK"}',
+            '{"type": "history", "direction": -1}',
+            '{"type": "history", "direction": ["back"]}',
+            '{"type": "back"}',
         ):
             with self.subTest(payload=payload[:60]):
                 self.assertIsNone(parse_viewer_message(payload))
+
+
+class HistoryDriver:
+    def __init__(self, error: Exception | None = None, *, hangs: bool = False):
+        self.calls: list[tuple[str, object]] = []
+        self.error = error
+        self.hangs = hangs
+        self.cancelled = asyncio.Event()
+        self.gate = asyncio.Event()
+        self.gate.set()
+        self.active = 0
+
+    async def traverse_history(
+        self, tab_id: str, direction: HistoryDirection, *, wait_until: object
+    ) -> DriverTab:
+        self.calls.append((tab_id, direction))
+        self.active += 1
+        try:
+            return await self._traversed(tab_id)
+        finally:
+            self.active -= 1
+
+    async def _traversed(self, tab_id: str) -> DriverTab:
+        await self.gate.wait()
+        if self.error is not None:
+            raise self.error
+        if self.hangs:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                self.cancelled.set()
+                raise
+        return DriverTab(tab_id, "https://example.com/", "Example")
+
+    async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
+        self.calls.append((tab_id, event))
+
+    async def focused_field(self, tab_id: str) -> FocusedField:
+        return NO_FOCUSED_FIELD
+
+
+class ViewerHistoryTests(unittest.IsolatedAsyncioTestCase):
+    async def forwarded(
+        self, driver: HistoryDriver, *events: ViewerEvent
+    ) -> tuple[Handoff, list[dict[str, object]]]:
+        handoff = Handoff("tab-1", "example.com", "Sign in")
+        pending: asyncio.Queue[ViewerEvent] = asyncio.Queue()
+        for event in events:
+            pending.put_nowait(event)
+        reports: list[dict[str, object]] = []
+
+        async def report(message: dict[str, object]) -> None:
+            reports.append(message)
+
+        await asyncio.wait_for(
+            forward_viewer_input(
+                cast("SemanticDriver", driver), handoff, pending, report
+            ),
+            FORWARD_SECONDS,
+        )
+        return handoff, reports
+
+    async def test_steps_traverse_the_handed_over_tab_between_other_input(
+        self,
+    ) -> None:
+        driver = HistoryDriver()
+        back = HistoryStep(HistoryDirection.BACK)
+        forward = HistoryStep(HistoryDirection.FORWARD)
+        handoff, _ = await self.forwarded(
+            driver, turn(10), back, turn(20), forward, None
+        )
+        self.assertEqual(
+            [
+                ("tab-1", turn(10)),
+                ("tab-1", HistoryDirection.BACK),
+                ("tab-1", turn(20)),
+                ("tab-1", HistoryDirection.FORWARD),
+            ],
+            driver.calls,
+        )
+        self.assertFalse(handoff.ending.done())
+
+    async def test_a_step_reaches_the_tab_while_the_one_before_is_still_loading(
+        self,
+    ) -> None:
+        driver = HistoryDriver()
+        driver.gate.clear()
+        handoff = Handoff("tab-1", "example.com", "Sign in")
+        pending: asyncio.Queue[ViewerEvent] = asyncio.Queue()
+        directions = [
+            HistoryDirection.BACK,
+            HistoryDirection.BACK,
+            HistoryDirection.FORWARD,
+        ]
+        for direction in directions:
+            pending.put_nowait(HistoryStep(direction))
+        forwarding = asyncio.create_task(
+            forward_viewer_input(cast("SemanticDriver", driver), handoff, pending)
+        )
+
+        async def all_called() -> None:
+            while len(driver.calls) < len(directions):
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(all_called(), FORWARD_SECONDS)
+        self.assertEqual(
+            [("tab-1", direction) for direction in directions], driver.calls
+        )
+        self.assertEqual(len(directions), driver.active)
+        driver.gate.set()
+        while driver.active:
+            await asyncio.sleep(0)
+        pending.put_nowait(None)
+        await asyncio.wait_for(forwarding, FORWARD_SECONDS)
+
+    async def test_a_step_the_browser_refuses_leaves_the_handoff_open_and_silent(
+        self,
+    ) -> None:
+        driver = HistoryDriver(ProtocolError(INVALID_TARGET, "no history"))
+        tap = PointerTap(DriverPoint(5, 6))
+        handoff, reports = await self.forwarded(
+            driver, HistoryStep(HistoryDirection.BACK), tap, None
+        )
+        self.assertEqual(
+            [("tab-1", HistoryDirection.BACK), ("tab-1", tap)], driver.calls
+        )
+        self.assertFalse(handoff.ending.done())
+        self.assertEqual([], reports)
+
+    async def test_a_slow_step_does_not_hold_back_done_and_stops_with_the_view(
+        self,
+    ) -> None:
+        driver = HistoryDriver(hangs=True)
+        handoff, _ = await self.forwarded(
+            driver, HistoryStep(HistoryDirection.FORWARD), HandoffOutcome.DONE
+        )
+        self.assertIs(HandoffOutcome.DONE, handoff.ending.result())
+        self.assertTrue(driver.cancelled.is_set())
 
 
 class PastedTextMessageTests(unittest.TestCase):

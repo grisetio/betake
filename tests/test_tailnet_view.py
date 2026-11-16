@@ -18,7 +18,9 @@ from betake.driver import (
     MIN_ENCODED_BITRATE,
     DriverPoint,
     EncodedMessage,
+    HistoryDirection,
     KeyPress,
+    LoadState,
     PointerAim,
     TextEntry,
     WindowRoom,
@@ -288,6 +290,33 @@ class TailnetHandoffTests(unittest.TestCase):
             ],
             self.driver.stream_events,
         )
+
+    def test_back_and_forward_from_the_viewer_traverse_the_handed_over_tab(
+        self,
+    ) -> None:
+        connection, helper, opening = self.begin_handoff()
+        for message in (
+            {"type": "history", "direction": "back"},
+            {"type": "history", "direction": "up"},
+            {"type": "history", "direction": "forward"},
+            {"type": "keydown", "key": "a"},
+        ):
+            helper.send(input_message(opening, message))
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        self.assertEqual(
+            [
+                (self.tab_id, HistoryDirection.BACK, LoadState.DOM_CONTENT_LOADED),
+                (self.tab_id, HistoryDirection.FORWARD, LoadState.DOM_CONTENT_LOADED),
+            ],
+            self.driver.history_calls,
+        )
+        helper.send(input_message(opening, {"type": "done"}))
+        result = result_of(receive_message(connection))
+        self.assertEqual(
+            ("done", SIGN_IN_URL, "Sign in"),
+            (result["outcome"], result["url"], result["title"]),
+        )
+        self.assertEqual("done", helper.expect_message("close")["outcome"])
 
     def test_a_browser_without_h264_moves_the_viewer_to_frames_and_tells_the_agent(
         self,

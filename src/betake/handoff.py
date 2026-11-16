@@ -24,8 +24,10 @@ from .driver import (
     DriverPoint,
     FocusedField,
     ForwardedInput,
+    HistoryDirection,
     KeyPress,
     KeyStroke,
+    LoadState,
     PanGesture,
     PanPhase,
     PastedText,
@@ -119,6 +121,11 @@ class HandoffOutcome(StrEnum):
     CANCELLED = "cancelled"
     TIMED_OUT = "timed_out"
     CLOSED = "closed"
+
+
+@dataclass(frozen=True)
+class HistoryStep:
+    direction: HistoryDirection
 
 
 class PasteMiss(StrEnum):
@@ -372,9 +379,16 @@ def _key_stroke(message: dict[str, object]) -> KeyStroke | None:
     return KeyStroke(key, count)
 
 
+def _history_step(message: dict[str, object]) -> HistoryStep | None:
+    try:
+        return HistoryStep(HistoryDirection(message.get("direction")))
+    except ValueError:
+        return None
+
+
 def parse_viewer_message(
     payload: str,
-) -> ForwardedInput | HandoffOutcome | PasteMiss | None:
+) -> ForwardedInput | HistoryStep | HandoffOutcome | PasteMiss | None:
     try:
         message = json.loads(payload)
     except ValueError:
@@ -398,6 +412,8 @@ def parse_viewer_message(
         return None if key is None else KeyPress(key, kind == "keydown")
     if kind == "key":
         return _key_stroke(message)
+    if kind == "history":
+        return _history_step(message)
     point = _point(message)
     if point is None:
         return None
@@ -457,7 +473,7 @@ def moves_focus(event: ForwardedInput) -> bool:
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]
 
 
-ViewerEvent = ForwardedInput | HandoffOutcome | PasteMiss | None
+ViewerEvent = ForwardedInput | HistoryStep | HandoffOutcome | PasteMiss | None
 
 
 async def _report_field(
@@ -468,6 +484,13 @@ async def _report_field(
         if last != [message]:
             last[:] = [message]
             await report(message)
+
+
+async def _traverse(driver: SemanticDriver, tab_id: str, step: HistoryStep) -> None:
+    with contextlib.suppress(Exception):
+        await driver.traverse_history(
+            tab_id, step.direction, wait_until=LoadState.DOM_CONTENT_LOADED
+        )
 
 
 async def _report_miss(report: FieldReport | None, miss: PasteMiss) -> None:
@@ -484,38 +507,53 @@ async def forward_viewer_input(
 ) -> None:
     held: list[ViewerEvent] = []
     reported: list[object] = []
+    traversals: set[asyncio.Task[None]] = set()
     unreported = False
-    while True:
-        if unreported and report is not None and not held and pending.empty():
-            unreported = False
-            await _report_field(driver, handoff, report, reported)
-        event = held.pop() if held else await pending.get()
-        if event is None:
-            return
-        if isinstance(event, HandoffOutcome):
-            handoff.finish(event)
-            return
-        if isinstance(event, PasteMiss):
-            await _report_miss(report, event)
-            continue
-        run: list[ForwardedInput] = [event]
-        while not pending.empty():
-            queued = pending.get_nowait()
-            if isinstance(queued, ForwardedInput) and replaces_aim(run[0], queued):
-                run = [queued]
+    try:
+        while True:
+            if unreported and report is not None and not held and pending.empty():
+                unreported = False
+                await _report_field(driver, handoff, report, reported)
+            event = held.pop() if held else await pending.get()
+            if event is None:
+                return
+            if isinstance(event, HandoffOutcome):
+                handoff.finish(event)
+                return
+            if isinstance(event, PasteMiss):
+                await _report_miss(report, event)
                 continue
-            if not isinstance(queued, ForwardedInput) or not joins_run(run, queued):
-                held.append(queued)
-                break
-            run.append(queued)
-        event = merged_run(run)
-        forwarded = False
-        with contextlib.suppress(Exception):
-            await driver.forward_input(handoff.tab_id, event)
-            forwarded = True
-        if not forwarded and isinstance(event, PastedText):
-            await _report_miss(report, PasteMiss.NOT_TAKEN)
-        unreported = unreported or moves_focus(event)
+            if isinstance(event, HistoryStep):
+                traversal = asyncio.Task(
+                    _traverse(driver, handoff.tab_id, event),
+                    loop=asyncio.get_running_loop(),
+                    eager_start=True,
+                )
+                traversals.add(traversal)
+                traversal.add_done_callback(traversals.discard)
+                continue
+            run: list[ForwardedInput] = [event]
+            while not pending.empty():
+                queued = pending.get_nowait()
+                if isinstance(queued, ForwardedInput) and replaces_aim(run[0], queued):
+                    run = [queued]
+                    continue
+                if not isinstance(queued, ForwardedInput) or not joins_run(run, queued):
+                    held.append(queued)
+                    break
+                run.append(queued)
+            event = merged_run(run)
+            forwarded = False
+            with contextlib.suppress(Exception):
+                await driver.forward_input(handoff.tab_id, event)
+                forwarded = True
+            if not forwarded and isinstance(event, PastedText):
+                await _report_miss(report, PasteMiss.NOT_TAKEN)
+            unreported = unreported or moves_focus(event)
+    finally:
+        for traversal in traversals:
+            traversal.cancel()
+        await asyncio.gather(*traversals, return_exceptions=True)
 
 
 def _is_ping(payload: str) -> bool:

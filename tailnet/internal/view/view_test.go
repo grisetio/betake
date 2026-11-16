@@ -94,7 +94,7 @@ func (f *fixture) handle(header any, payload []byte) {
 func openMessage(id string) view.Open {
 	return view.Open{
 		Type: "open", Handoff: id, Site: "bank.example", Reason: "Sign in", NamedKeys: []string{"Enter"},
-		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000},
+		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000}, PathPoints: 128,
 	}
 }
 
@@ -230,6 +230,23 @@ func TestOpenRefusesBadHandoffs(t *testing.T) {
 	for _, id := range []string{"h_profile", "h_caps", "h_order"} {
 		if recorder := f.request(http.MethodGet, "/h/"+id+"/", nil); recorder.Code != http.StatusNotFound {
 			t.Fatalf("%s was opened: %d", id, recorder.Code)
+		}
+	}
+}
+
+func TestOpenRefusesAHandoffWhosePathsHoldNoPoints(t *testing.T) {
+	f := start(t)
+	for _, points := range []int{0, -1} {
+		id := fmt.Sprintf("h_points%d", -points)
+		open := openMessage(id)
+		open.PathPoints = points
+		f.handle(open, nil)
+		refused := f.broker.Await(t, "refused")
+		if refused["handoff"] != id || refused["detail"] != "a path needs at least one point" {
+			t.Fatalf("path_points %d: refused = %v", points, refused)
+		}
+		if recorder := f.request(http.MethodGet, "/h/"+id+"/", nil); recorder.Code != http.StatusNotFound {
+			t.Fatalf("path_points %d was opened: %d", points, recorder.Code)
 		}
 	}
 }

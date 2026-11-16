@@ -7,6 +7,7 @@ import queue
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -19,7 +20,9 @@ from tests.phone_viewer_support import (
     ENDED,
     ENDED_SECONDS,
     FITTED,
+    HISTORY_ENTRIES,
     INPUT_TIMEOUT,
+    QUIET_SECONDS,
     PhoneBrowser,
 )
 
@@ -168,6 +171,77 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertEqual(["begin", "end"], [pans[0]["phase"], pans[-1]["phase"]])
         travelled = sum(cast("float", pan["dy"]) for pan in pans)
         self.assertGreater(travelled, dragged * FRAME_WIDTH / self.stage()["width"])
+
+    def directions(self) -> list[str]:
+        return [
+            str(entry["direction"])
+            for entry in self.received()
+            if entry["type"] == "history"
+        ]
+
+    def taps(self) -> int:
+        return sum(entry["type"] == "tap" for entry in self.received())
+
+    def test_the_browsers_back_and_forward_step_the_tab_and_keep_the_view(
+        self,
+    ) -> None:
+        self.arm_history_with_a_tap()
+        self.assert_browser_history_steps_the_tab(self, self.directions)
+
+    def test_before_the_first_touch_a_phones_back_steps_the_tab_and_keeps_the_view(
+        self,
+    ) -> None:
+        self.assert_close_requests_step_the_tab_until_the_first_touch(
+            self, self.directions
+        )
+
+    def test_before_the_first_touch_a_jump_over_the_views_entries_is_one_step(
+        self,
+    ) -> None:
+        self.assert_a_jump_before_the_first_touch_is_one_step(self, self.directions)
+
+    def test_a_desktop_close_request_before_the_first_click_steps_nothing(
+        self,
+    ) -> None:
+        self.assert_a_desktop_close_request_steps_nothing(self, self.directions)
+
+    def test_bursts_of_steps_stay_in_the_view_and_never_overstep(self) -> None:
+        self.assert_bursts_stay_in_the_view_and_never_overstep(self, self.directions)
+
+    def test_once_the_handoff_ends_back_leaves_the_view(self) -> None:
+        self.assert_back_leaves_the_view_once_the_handoff_ends(
+            self, lambda: self.close_handoff("done")
+        )
+
+    def test_a_replaced_desktop_view_lets_back_leave_it(self) -> None:
+        self.assert_back_leaves_a_replaced_desktop_view(self)
+
+    def test_a_view_that_cannot_add_history_entries_still_starts(self) -> None:
+        self.assert_a_view_whose_history_fails_still_works(self, 0, self.taps)
+
+    def test_a_view_that_cannot_arm_its_history_entries_lets_back_leave(
+        self,
+    ) -> None:
+        self.assert_a_view_whose_history_fails_still_works(
+            self, HISTORY_ENTRIES, self.taps
+        )
+
+    def test_a_desktop_browsers_history_steps_the_tab_and_its_chord_is_not_typed(
+        self,
+    ) -> None:
+        page = self.open_desktop()
+        self.assertEqual([False], self.press_history_chord(page))
+        time.sleep(QUIET_SECONDS)
+        self.assertFalse(
+            any(
+                entry["type"] == "keydown" and entry["key"] in {"[", "ArrowLeft"}
+                for entry in self.received()
+            )
+        )
+        chorded = len(self.directions())
+        self.assert_browser_history_steps_the_tab(
+            self, lambda: self.directions()[chorded:], page
+        )
 
     def test_a_tap_ripples_under_the_finger_without_taking_input(self) -> None:
         self.assert_taps_ripple_under_the_finger(self)

@@ -155,6 +155,37 @@ SLOW_FORWARD_SECONDS: Final = 0.04
 TIMER_PRECISION_MS: Final = 1.0
 POLL_SECONDS: Final = 0.001
 CATCH_UP_FRAMES: Final = 2
+HISTORY_SCRIPT: Final = (
+    "<script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value),"
+    "{keepalive:true});"
+    "addEventListener('pageshow',(event)=>{"
+    "const entry=performance.getEntriesByType('navigation')[0];"
+    "const kind=event.persisted||entry.type==='back_forward'?'history':entry.type;"
+    "report('shown:'+document.title+':'+kind);"
+    "report('length:'+document.title+':'+history.length);});"
+    "addEventListener('pagehide',()=>report('hidden:'+document.title));"
+    "</script>"
+)
+QUIET_SECONDS: Final = 1.0
+SLOW_SCRIPT: Final = (
+    "<script>"
+    "const loads=Number(sessionStorage.getItem('loads')||0)+1;"
+    "sessionStorage.setItem('loads',loads);"
+    "addEventListener('unload',()=>{});"
+    "fetch('/input-event?value=loading:S:'+loads,{keepalive:true});"
+    "document.write('<script src=\"/release?name=slow-'+loads+'\"><'+'/script>');"
+    "</script>"
+)
+
+
+def history_page(title: str, link: str = "") -> str:
+    return (
+        f"<html><head><title>{title}</title><style>body{{margin:0}}"
+        "a{position:absolute;left:0;top:0;width:400px;height:200px;display:block;"
+        "background:#9ad}</style></head><body>"
+        f"{link}{HISTORY_SCRIPT}</body></html>"
+    )
 
 
 @dataclass(frozen=True)
@@ -611,6 +642,143 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
             )
             viewer.send({"type": "cancel"})
             viewer.receive_message("ended")
+
+
+@engine_neutral
+class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
+    def count(self, event: str) -> int:
+        return self.pages.input_events().count(event)
+
+    def step(self, viewer: ScriptedViewer, direction: str, event: str) -> None:
+        seen = self.count(event)
+        viewer.send({"type": "history", "direction": direction})
+        wait_until(lambda: self.count(event) > seen, EVENT_TIMEOUT)
+
+    def step_into_nothing(self, viewer: ScriptedViewer, direction: str) -> None:
+        seen = len(self.pages.input_events())
+        viewer.send({"type": "history", "direction": direction})
+        time.sleep(QUIET_SECONDS)
+        self.assertEqual([], self.pages.input_events()[seen:])
+
+    def test_back_and_forward_from_the_viewer_walk_the_tabs_own_history(
+        self,
+    ) -> None:
+        (self.root / "fixture-pages" / "history-b.html").write_text(
+            history_page("B"), encoding="utf-8"
+        )
+        page_a = history_page("A", '<a href="history-b.html">Next</a>')
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, tab_id = self.opened("history-a.html", page_a, "length:A:")
+            length = next(
+                int(event.removeprefix("length:A:"))
+                for event in self.pages.input_events()
+                if event.startswith("length:A:")
+            )
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send({"type": "tap", "x": 100, "y": 100})
+            self.assert_event("shown:B:navigate")
+
+            self.step(viewer, "back", "shown:A:history")
+            self.step(viewer, "forward", "shown:B:history")
+            self.step_into_nothing(viewer, "forward")
+            self.step(viewer, "back", "shown:A:history")
+            for _ in range(length - 1):
+                self.step(viewer, "back", "hidden:A")
+            self.step_into_nothing(viewer, "back")
+            for _ in range(length - 1):
+                self.step(viewer, "forward", "shown:A:history")
+            self.assertEqual(1, self.count("shown:A:navigate"))
+            self.assertEqual(1, self.count("shown:B:navigate"))
+
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+            result = result_of(receive_message(connection))
+            self.assertEqual(
+                ("done", tab_id, self.page_url("history-a.html"), "A"),
+                (result["outcome"], result["tab_id"], result["url"], result["title"]),
+            )
+
+    def shown_last(self, start: int) -> str | None:
+        shown = [
+            event for event in self.events_since(start) if event.startswith("shown:")
+        ]
+        return shown[-1] if shown else None
+
+    def burst(self, viewer: ScriptedViewer, directions: str, title: str) -> None:
+        start = len(self.pages.input_events())
+        for direction in directions.split():
+            viewer.send({"type": "history", "direction": direction})
+        wanted = f"shown:{title}:history"
+        wait_until(lambda: self.shown_last(start) == wanted, EVENT_TIMEOUT)
+        time.sleep(QUIET_SECONDS)
+        self.assertEqual(wanted, self.shown_last(start))
+        landed = self.events_since(start)
+        self.assertNotIn(
+            f"hidden:{title}", landed[len(landed) - landed[::-1].index(wanted) :]
+        )
+
+    def test_rapid_steps_from_the_viewer_land_where_the_person_stepped(self) -> None:
+        pages = self.root / "fixture-pages"
+        (pages / "rapid-b.html").write_text(
+            history_page("B", '<a href="rapid-c.html">Next</a>'), encoding="utf-8"
+        )
+        (pages / "rapid-c.html").write_text(history_page("C"), encoding="utf-8")
+        page_a = history_page("A", '<a href="rapid-b.html">Next</a>')
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened("rapid-a.html", page_a, "length:A:")
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            for title in "BC":
+                viewer.send({"type": "tap", "x": 100, "y": 100})
+                self.assert_event(f"shown:{title}:navigate")
+
+            self.burst(viewer, "back back", "A")
+            self.burst(viewer, "forward forward back", "B")
+            self.burst(viewer, "forward", "C")
+
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+            result = result_of(receive_message(connection))
+            self.assertEqual("C", result["title"])
+
+    def test_a_step_while_the_last_one_still_loads_interrupts_it(self) -> None:
+        pages = self.root / "fixture-pages"
+        (pages / "slow-a.html").write_text(
+            history_page("A", '<a href="slow-s.html">Next</a>'), encoding="utf-8"
+        )
+        (pages / "slow-s.html").write_text(
+            history_page("S", f'<a href="slow-c.html">Next</a>{SLOW_SCRIPT}'),
+            encoding="utf-8",
+        )
+        (pages / "slow-c.html").write_text(history_page("C"), encoding="utf-8")
+        page_z = history_page("Z", '<a href="slow-a.html">Next</a>')
+        self.pages.release("slow-1")
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened("slow-z.html", page_z, "length:Z:")
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            for title in "ASC":
+                viewer.send({"type": "tap", "x": 100, "y": 100})
+                self.assert_event(f"shown:{title}:navigate")
+
+            start = len(self.pages.input_events())
+            viewer.send({"type": "history", "direction": "back"})
+            self.assert_event("loading:S:2")
+            viewer.send({"type": "history", "direction": "back"})
+            self.assert_event("shown:A:history")
+            self.pages.release("slow-2")
+            time.sleep(QUIET_SECONDS)
+            self.assertEqual("shown:A:history", self.shown_last(start))
+            self.assertNotIn("hidden:A", self.events_since(start))
+
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+            result = result_of(receive_message(connection))
+            self.assertEqual("A", result["title"])
 
 
 @engine_neutral

@@ -31,6 +31,8 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   const areaSettleMs = 250;
   const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
+  const historyReach = 4;
+  const appleKeys = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
   const strokes = {
     deleteContentBackward: "Backspace",
     deleteWordBackward: "Backspace",
@@ -60,6 +62,13 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   let composed = null;
   let reportedArea = null;
   let areaTimer = 0;
+  let historyAt = 0;
+  let historyMiddle = 0;
+  let historyOwed = 0;
+  let historyArmed = false;
+  let historyReleased = false;
+  let historyFailed = false;
+  let historyWatcher = null;
   let noticeTimer = 0;
   let pasteChord = false;
 
@@ -542,8 +551,22 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     return Math.max((keys.selectionEnd || 0) - (keys.selectionStart || 0), 0);
   }
 
+  function browserHistoryKey(event) {
+    if (event.key === "BrowserBack" || event.key === "BrowserForward") {
+      return true;
+    }
+    if (event.shiftKey || event.ctrlKey) {
+      return false;
+    }
+    if (appleKeys) {
+      return event.metaKey && !event.altKey && (event.key === "[" || event.key === "]");
+    }
+    return event.altKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+  }
+
   keys.addEventListener("keydown", (event) => {
     if (
+      browserHistoryKey(event) ||
       event.isComposing ||
       event.keyCode === 229 ||
       event.key === "Process" ||
@@ -782,6 +805,167 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     areaTimer = setTimeout(() => sendArea(false), areaSettleMs);
   }
 
+  function historyEntry(state) {
+    return state !== null &&
+      typeof state === "object" &&
+      Number.isSafeInteger(state.handoffAt) &&
+      Number.isSafeInteger(state.handoffMiddle)
+      ? state
+      : null;
+  }
+
+  function historyState(at, middle, armed) {
+    return { handoffAt: at, handoffMiddle: middle, handoffArmed: armed };
+  }
+
+  function stepHistory(delta) {
+    historyOwed += delta;
+    history.go(delta);
+  }
+
+  function settleHistory() {
+    const home = historyReleased ? 0 : historyMiddle;
+    if (historyOwed === 0 && historyAt !== home) {
+      stepHistory(home - historyAt);
+    }
+  }
+
+  function dropWatcher() {
+    if (historyWatcher !== null) {
+      const watcher = historyWatcher;
+      historyWatcher = null;
+      watcher.destroy();
+    }
+  }
+
+  function failHistory() {
+    historyFailed = true;
+    historyReleased = true;
+    dropWatcher();
+    if (historyAt === 0) {
+      return;
+    }
+    try {
+      history.go(-historyAt);
+    } catch {
+      return;
+    }
+  }
+
+  function keepHistory(action) {
+    if (historyFailed) {
+      return;
+    }
+    try {
+      action();
+    } catch {
+      failHistory();
+    }
+  }
+
+  function guardHistory() {
+    dropWatcher();
+    if (
+      historyReleased ||
+      historyArmed ||
+      !touchFirst.matches ||
+      typeof CloseWatcher !== "function"
+    ) {
+      return;
+    }
+    const watcher = new CloseWatcher();
+    watcher.addEventListener("close", () => {
+      if (historyWatcher === watcher) {
+        historyWatcher = null;
+        send({ type: "history", direction: "back" });
+        keepHistory(guardHistory);
+      }
+    });
+    historyWatcher = watcher;
+  }
+
+  function buildHistory(armed) {
+    const middle = historyAt + historyReach;
+    history.replaceState(historyState(historyAt, middle, armed), "");
+    while (historyAt < middle + historyReach) {
+      history.pushState(historyState(historyAt + 1, middle, armed), "");
+      historyAt += 1;
+    }
+    historyMiddle = middle;
+    historyArmed = armed;
+    guardHistory();
+    stepHistory(-historyReach);
+  }
+
+  function takeHistory() {
+    const entry = historyEntry(history.state);
+    historyOwed = 0;
+    if (entry === null) {
+      historyAt = 0;
+      if (!historyReleased) {
+        buildHistory(false);
+      }
+      return;
+    }
+    historyAt = entry.handoffAt;
+    historyMiddle = entry.handoffMiddle;
+    historyArmed = entry.handoffArmed === true;
+    guardHistory();
+    settleHistory();
+  }
+
+  function armHistory() {
+    const active = navigator.userActivation ? navigator.userActivation.isActive : true;
+    if (
+      active &&
+      !historyArmed &&
+      !historyReleased &&
+      historyOwed === 0 &&
+      historyAt === historyMiddle
+    ) {
+      keepHistory(() => buildHistory(true));
+    }
+  }
+
+  function releaseHistory() {
+    historyReleased = true;
+    keepHistory(() => {
+      guardHistory();
+      settleHistory();
+    });
+  }
+
+  window.addEventListener("popstate", (event) => {
+    const entry = historyEntry(event.state);
+    if (historyFailed || entry === null) {
+      return;
+    }
+    let moved = entry.handoffAt - historyAt;
+    historyAt = entry.handoffAt;
+    if (historyOwed !== 0 && moved === historyOwed) {
+      historyOwed = 0;
+      moved = 0;
+    }
+    if (!historyArmed) {
+      moved = Math.sign(moved);
+    }
+    if (!historyReleased) {
+      for (let step = 0; step < Math.abs(moved); step += 1) {
+        send({ type: "history", direction: moved < 0 ? "back" : "forward" });
+      }
+    }
+    keepHistory(settleHistory);
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      keepHistory(takeHistory);
+    }
+  });
+  for (const name of ["pointerup", "touchend", "mousedown", "keydown"]) {
+    window.addEventListener(name, armHistory, true);
+  }
+  keepHistory(takeHistory);
+
   window.addEventListener("resize", resized);
   window.addEventListener("resize", areaChanged);
   if (window.visualViewport) {
@@ -799,6 +983,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       pasteMissed(message.reason);
     },
     refit,
+    releaseHistory,
     announceArea() {
       clearTimeout(areaTimer);
       sendArea(true);

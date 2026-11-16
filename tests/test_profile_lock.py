@@ -28,6 +28,14 @@ _HOLDER_SCRIPT = (
     "sys.stdin.read()\n"
 )
 
+_PARENT_LOCK_HOLDER_SCRIPT = (
+    "import fcntl, os, sys\n"
+    "descriptor = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\n"
+    "fcntl.lockf(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+    "print('ready', flush=True)\n"
+    "sys.stdin.read()\n"
+)
+
 
 def _workspace(root: Path) -> tuple[Path, Path]:
     profile_dir = root / "profile"
@@ -343,6 +351,37 @@ class ProfileLockAuthorityTests(unittest.TestCase):
             self.assertTrue(held)
             self.assertFalse(replaced)
             self.assertFalse(lock.held)
+
+
+class NativeLockTests(unittest.TestCase):
+    def test_a_profile_whose_parent_lock_another_process_holds_is_in_use(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profile_dir, authority_path = _workspace(Path(directory))
+            holder = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    _PARENT_LOCK_HOLDER_SCRIPT,
+                    str(profile_dir / ".parentlock"),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                assert holder.stdout is not None
+                self.assertEqual("ready\n", holder.stdout.readline())
+                lock = ProfileLock(profile_dir, authority_path)
+                with self.assertRaises(ProtocolError) as caught:
+                    lock.acquire()
+            finally:
+                holder.communicate("", timeout=5)
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertFalse(lock.held)
+            self.assertFalse(authority_path.exists())
 
 
 if __name__ == "__main__":

@@ -170,6 +170,14 @@ class DialogTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(dialogs.open_dialog(TAB))
 
+    async def test_work_runs_to_its_result_when_no_dialog_is_held(self) -> None:
+        dialogs = Dialogs()
+
+        async def settle() -> str:
+            return "settled"
+
+        self.assertEqual("settled", await dialogs._dialogs.until_dialog(TAB, settle()))
+
     async def test_work_returns_while_a_held_dialog_blocks_the_page(self) -> None:
         dialogs = Dialogs()
         blocked: asyncio.Future[None] = asyncio.get_running_loop().create_future()

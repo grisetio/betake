@@ -18,7 +18,6 @@ from benchmark.isolation import (
     process_environment,
     refuse_managed_paths,
 )
-from betake.installation import BrokerEngine
 from betake.machine_identity import MachineIdentity, identity_path
 from betake.protected_fs import ensure_private_directory, write_once
 
@@ -57,13 +56,11 @@ class IsolatedBroker:
         browser_dir: Path,
         addon_path: str | None,
         executable_dir: Path,
+        machine_identity: MachineIdentity,
         inherited: Mapping[str, str] | None = None,
-        engine: BrokerEngine = BrokerEngine.CAMOUFOX,
-        machine_identity: MachineIdentity | None = None,
         broker_command: Sequence[str] | None = None,
         phishing_list: Path | None = None,
     ) -> None:
-        self.engine = engine
         self._broker_command = None if broker_command is None else tuple(broker_command)
         self._browser_dir = browser_dir
         self._addon_path = addon_path
@@ -71,19 +68,14 @@ class IsolatedBroker:
         self._inherited = dict(os.environ if inherited is None else inherited)
         self.root = Path(tempfile.mkdtemp(prefix=ROOT_PREFIX)).resolve()
         self.variables = isolated_variables(
-            self.root, browser_dir, addon_path, engine, phishing_list
+            self.root, browser_dir, addon_path, phishing_list
         )
         self._process: subprocess.Popen[bytes] | None = None
         try:
             refuse_managed_paths(
                 {"root": self.root, **guarded_paths(self.variables)},
             )
-            if engine is BrokerEngine.FIREFOX_PATCHED and machine_identity is None:
-                raise BrokerStartError(
-                    "the patched build needs a machine identity to present"
-                )
-            if machine_identity is not None:
-                self._import_identity(machine_identity)
+            self._import_identity(machine_identity)
         except Exception:
             remove_root(self.root)
             raise

@@ -13,9 +13,7 @@ from betake.installation import (
     BrokerEngine,
 )
 
-BROWSER_DIR_ENV = BROWSER_DIR_ENVS[BrokerEngine.CAMOUFOX]
-ADDON_PATH_ENV = "BETAKE_CAMOUFOX_ADDON_PATH"
-ADDON_PATH_ENVS = (ADDON_PATH_ENV, ADDON_PATHS_ENV)
+BROWSER_DIR_ENV = BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]
 
 
 class IsolationError(RuntimeError):
@@ -49,21 +47,17 @@ def isolated_variables(
     root: Path,
     browser_dir: Path,
     addon_path: str | None,
-    engine: BrokerEngine = BrokerEngine.CAMOUFOX,
     phishing_list: Path | None = None,
 ) -> dict[str, str]:
     variables = {
         "BETAKE_DATA_DIR": str(root / "data"),
         "BETAKE_RUNTIME_DIR": str(root / "runtime"),
         "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
-        BROWSER_DIR_ENVS[engine]: str(browser_dir),
+        BROWSER_DIR_ENV: str(browser_dir),
+        BROKER_ENGINE_ENV: BrokerEngine.FIREFOX_PATCHED.value,
     }
-    if engine is not BrokerEngine.CAMOUFOX:
-        variables[BROKER_ENGINE_ENV] = engine.value
     if addon_path:
-        variables[
-            ADDON_PATH_ENV if engine is BrokerEngine.CAMOUFOX else ADDON_PATHS_ENV
-        ] = addon_path
+        variables[ADDON_PATHS_ENV] = addon_path
     if phishing_list is not None:
         variables[PHISHING_LIST_ENV] = str(phishing_list)
     return variables
@@ -74,7 +68,7 @@ def guarded_paths(variables: Mapping[str, str]) -> dict[str, Path]:
     for name, value in variables.items():
         if name == BROKER_ENGINE_ENV:
             continue
-        if name in ADDON_PATH_ENVS:
+        if name == ADDON_PATHS_ENV:
             for index, entry in enumerate(value.split(os.pathsep)):
                 paths[f"{name}[{index}]"] = Path(entry)
         else:

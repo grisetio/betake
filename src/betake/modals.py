@@ -38,32 +38,99 @@ CLOSE_NAME: Final = re.compile(
     re.IGNORECASE,
 )
 CONSENT_WORDS: Final = re.compile(r"cookie|consent|privacy|gdpr", re.IGNORECASE)
-REFUSE_WORD: Final = r"(?:reject|decline|refuse|deny|refuser|ablehnen|rechazar|rifiuta)"
+CONSENT_TOPIC: Final = re.compile(
+    r"cookie|consent|consenso|einwilligung|tracking|tracker|traceur|gdpr|rgpd|dsgvo|"
+    r"privacy|vie privée|datenschutz|privatsphäre|privacidad",
+    re.IGNORECASE,
+)
+CONSENT_CONTROL_WORDS: Final = re.compile(
+    r"cookie|consent|consenso|einwilligung|tracking|tracker|traceur|gdpr|rgpd|dsgvo",
+    re.IGNORECASE,
+)
+REFUSE_WORD: Final = (
+    r"(?:reject|decline|refuse|deny|disagree|refuser|ablehnen|rechazar|rifiuta)"
+)
+ACCEPT_VERB: Final = (
+    r"(?:accept|agree|allow|accepter|autoriser|akzeptieren|zulassen|erlauben|"
+    r"aceptar|permitir|accetta|consenti)"
+)
+EVERY: Final = r"(?: (?:all|tout|tous|alle|todo|todas|todos|tutto|tutti))"
+COOKIES: Final = (
+    r"(?: (?:(?:all |optional |non-essential |additional )?cookies|les cookies|"
+    r"tous les cookies|todas las cookies|tutti i cookie|(?:alle |optionale )?cookies))"
+)
+AND_CLOSE: Final = (
+    r"(?: and close| et fermer| und schlie(?:ß|ss)en| y cerrar| e chiudi)"
+)
+DATA_PROCESSING: Final = (
+    r"(?: to)?(?: (?:our|notre|unsere|unserer|nuestro|il nostro))? "
+    r"(?:data processing|traitement des données|datenverarbeitung|"
+    r"tratamiento de (?:los )?datos|trattamento dei dati)"
+)
 REJECT_NAME: Final = re.compile(
     rf"(?:{REFUSE_WORD}|tout refuser|alle ablehnen|rechazar todo|rifiuta tutto)"
-    r"(?: (?:all|tout|tous|alle|todo|todas|tutto|tutti))?"
-    r"(?: (?:(?:all |optional |non-essential |additional )?cookies|les cookies|"
-    r"tous les cookies|todas las cookies|tutti i cookie))?"
-    r"(?: and close| et fermer| und schlie(?:ß|ss)en| y cerrar| e chiudi|: .+)?|"
+    rf"{EVERY}?{COOKIES}?{AND_CLOSE}?|"
+    rf"{REFUSE_WORD} ?: {REFUSE_WORD}{DATA_PROCESSING}{AND_CLOSE}?|"
     r"continue without accepting|continuer sans accepter|continua senza accettare|"
     r"(?:use )?(?:only )?(?:necessary|essential) cookies only|"
     r"only (?:necessary|essential)(?: cookies)?|"
     r"nur (?:notwendige|essenzielle|erforderliche)(?: cookies)?",
     re.IGNORECASE,
 )
-REFUSE_OPTION: Final = re.compile(rf"{REFUSE_WORD} .+", re.IGNORECASE)
+ACCEPT_ALL_NAME: Final = re.compile(
+    rf"{ACCEPT_VERB}{EVERY}{COOKIES}?{AND_CLOSE}?|"
+    r"tout accepter|alle akzeptieren|alle zulassen|alle erlauben|aceptar todo|"
+    r"accetta tutto|"
+    rf"{ACCEPT_VERB} ?: {ACCEPT_VERB}{DATA_PROCESSING}{AND_CLOSE}?",
+    re.IGNORECASE,
+)
+PREFERENCES_NAME: Final = re.compile(
+    r"(?:(?:manage|customi[sz]e|change|adjust)(?: (?:my|your))? )?"
+    r"(?:(?:cookie|consent|privacy) )?(?:preferences|settings|choices|options)|"
+    r"more options|plus d'options|personnaliser|paramétrer|paramètres|"
+    r"gérer (?:mes|les|vos) (?:choix|préférences|options)|einstellungen|anpassen|"
+    r"mehr optionen|configurar|personalizar|más opciones|personalizza|"
+    r"gestisci (?:le )?(?:preferenze|opzioni)|più opzioni",
+    re.IGNORECASE,
+)
+REFUSE_VERB: Final = re.compile(REFUSE_WORD, re.IGNORECASE)
+PURPOSE_CHOICE: Final = re.compile(
+    rf"(?P<verb>{REFUSE_WORD}|{ACCEPT_VERB}) (?P<purpose>.+)", re.IGNORECASE
+)
+OFF_CHOICE: Final = re.compile(
+    rf"{REFUSE_WORD}(?: .+)?|no|non|nein|off|aus|désactivé|deaktiviert|desactivado|"
+    r"disattivato",
+    re.IGNORECASE,
+)
 ACCEPT_WORDS: Final = re.compile(
     r"(?<!sans )(?<!without )(?<!senza )"
-    r"\b(?:accept|akzept|acept|accett|agree|allow|autoris|zustimm)",
+    r"\b(?:accept|akzept|acept|accett|agree|allow|autoris|zustimm|erlaub|zulass|"
+    r"einverstanden|consenti|d'accord|de acuerdo|d'accordo)",
     re.IGNORECASE,
 )
 SAVE_NAME: Final = re.compile(
-    r"(?:save|confirm|enregistrer|valider|confirmer|speichern|bestätigen|guardar|"
-    r"confirmar|salva|conferma)\b.*",
+    r"save(?: (?:my |your )?(?:choices|preferences|settings|selection))?"
+    r"(?: (?:and|&) (?:close|exit|continue))?|"
+    r"confirm (?:my |your )?(?:choices|preferences|selection)(?: (?:and|&) close)?|"
+    r"enregistrer(?: (?:vos|mes|les) (?:préférences|choix|paramètres))?"
+    r"(?: et (?:fermer|quitter|continuer))?|"
+    r"(?:valider|confirmer) (?:vos |mes |les |la )?"
+    r"(?:choix|préférences|sélection|paramètres)(?: et fermer)?|"
+    r"(?:(?:auswahl|einstellungen|präferenzen) )?speichern"
+    r"(?: und schlie(?:ß|ss)en)?|auswahl bestätigen|"
+    r"guardar(?: (?:mis |las |la )?(?:preferencias|configuración|selección))?"
+    r"(?: y (?:cerrar|salir))?|"
+    r"confirmar (?:mis |las |la )?(?:preferencias|selección)|"
+    r"salva(?: (?:le )?(?:preferenze|impostazioni|scelte))?(?: e (?:chiudi|esci))?|"
+    r"conferma (?:le )?(?:scelte|preferenze|selezione)",
     re.IGNORECASE,
 )
 CLOSE_ROLES: Final = ("button", "link")
-CONSENT_TOGGLE_ROLES: Final = ("checkbox", "switch")
+CONSENT_TOGGLE_ROLES: Final = ("checkbox", "switch", "menuitemcheckbox")
+CONSENT_CONTROL_ROLES: Final = ("button", "radio", *CONSENT_TOGGLE_ROLES)
+CHOICE_STATES: Final = ("checked", "checked=mixed", "pressed", "pressed=mixed")
+TYPED_FIELD_ROLES: Final = FIELD_ROLES - {"radio", *CONSENT_TOGGLE_ROLES}
+CONSENT_CONTROLS_NEEDED: Final = 2
 RELEASE_RESERVE_MS: Final = 500
 REMEMBERED_DISMISSALS: Final = 4
 
@@ -100,7 +167,7 @@ class Modal:
         return (
             self.refusal is not None
             and self.challenge_vendor is None
-            and (self.refusal.reject is not None or bool(self.refusal.options))
+            and self.refusal.actionable
         )
 
     @property
@@ -118,8 +185,21 @@ class Refusal:
     reject: DescribedElement | None
     options: tuple[DescribedElement, ...]
     accepting: bool
+    choices: int
     save: DescribedElement | None
     layers: tuple[object, ...]
+
+    @property
+    def settled(self) -> bool:
+        return self.choices > 0 and not self.accepting and not self.options
+
+    @property
+    def actionable(self) -> bool:
+        return (
+            self.reject is not None
+            or bool(self.options)
+            or (self.settled and self.save is not None)
+        )
 
 
 @dataclass(frozen=True)
@@ -274,18 +354,23 @@ class ModalGuard:
         refusal = modal.refusal
         assert refusal is not None
         try:
-            if refusal.reject is not None and not await self._layered(
-                tab_id, refusal, refusal.reject
+            reject = refusal.reject
+            if (
+                reject is not None
+                and "disabled" not in reject.states
+                and not await self._layered(tab_id, refusal, reject)
             ):
-                await self._press(tab_id, refusal.reject)
+                await self._press(tab_id, reject)
                 return True
+            if not refusal.options and not refusal.settled:
+                return False
             for option in refusal.options:
                 await self._press(tab_id, option)
             current = await self.inspect(workspace_id, tab_id)
             if current is None:
                 return True
             left = current.refusal
-            if left is None or left.accepting or left.options or left.save is None:
+            if left is None or not left.settled or left.save is None:
                 return False
             await self._press(tab_id, left.save)
         except ProtocolError:
@@ -508,61 +593,145 @@ def _modal(
     )
 
 
-def _refusal(layers: list[tuple[DescribedElement, PageSurvey]]) -> Refusal:
+def _refusal(layers: list[tuple[DescribedElement, PageSurvey]]) -> Refusal | None:
+    surveyed = [(dialog, _named_controls(survey)) for dialog, survey in layers]
+    consenting = [
+        (dialog, controls)
+        for dialog, controls in surveyed
+        if _consent_controls(controls) >= CONSENT_CONTROLS_NEEDED
+    ]
+    if (
+        not consenting
+        or consenting[-1][0] is not layers[-1][0]
+        or not any(_topical(dialog, controls) for dialog, controls in consenting)
+    ):
+        return None
     controls = [
         element
-        for _, survey in layers
-        for element in survey.elements
-        if element.target is not None
-        and element.descriptor.role not in DIALOG_ROLES
-        and element.descriptor.name is not None
+        for _, inside in consenting
+        for element in inside
+        if element.descriptor.role not in DIALOG_ROLES
     ]
+    if any(element.descriptor.role in TYPED_FIELD_ROLES for element in controls):
+        return None
+    actionable = [element for element in controls if element.target is not None]
     rejects = [
         element
-        for element in controls
+        for element in actionable
         if element.descriptor.role in CLOSE_ROLES
         and _names(element, REJECT_NAME)
-        and not ACCEPT_WORDS.search(cast("str", element.descriptor.name))
+        and not _accepts(element)
     ]
-    options = tuple(
+    choices = [
         element
-        for element in controls
-        if element.descriptor.role == "radio"
-        and _names(element, REFUSE_OPTION)
-        and "checked" not in element.states
-        and "disabled" not in element.states
-    )
-    accepting = any(
-        "checked" in element.states
-        and "disabled" not in element.states
+        for element in actionable
+        if "disabled" not in element.states
         and (
-            element.descriptor.role in CONSENT_TOGGLE_ROLES
-            or (
-                element.descriptor.role == "radio"
-                and ACCEPT_WORDS.match(cast("str", element.descriptor.name)) is not None
-            )
+            element.descriptor.role in ("radio", *CONSENT_TOGGLE_ROLES)
+            or any(state.startswith("pressed") for state in element.states)
         )
-        for element in controls
-    )
-    save = next(
-        (
-            element
-            for element in controls
-            if element.descriptor.role == "button"
-            and _names(element, SAVE_NAME)
-            and not ACCEPT_WORDS.search(cast("str", element.descriptor.name))
-        ),
-        None,
-    )
+    ]
+    saves = [
+        element
+        for element in actionable
+        if element.descriptor.role == "button"
+        and _names(element, SAVE_NAME)
+        and not _accepts(element)
+    ]
     return Refusal(
         reject=rejects[0] if len(rejects) == 1 else None,
-        options=options,
-        accepting=accepting,
-        save=save,
+        options=_refuse_options(choices),
+        accepting=any(_on(element) and not _off(element) for element in choices),
+        choices=len(choices),
+        save=saves[0] if len(saves) == 1 else None,
         layers=tuple(dialog.target for dialog, _ in layers),
     )
 
 
+def _named_controls(survey: PageSurvey) -> list[DescribedElement]:
+    return [
+        element for element in survey.elements if element.descriptor.name is not None
+    ]
+
+
+def _consent_controls(controls: list[DescribedElement]) -> int:
+    return sum(
+        element.descriptor.role in CONSENT_CONTROL_ROLES
+        and (
+            CONSENT_CONTROL_WORDS.search(cast("str", element.descriptor.name))
+            is not None
+            or _names(element, REJECT_NAME)
+            or _names(element, ACCEPT_ALL_NAME)
+            or _names(element, PREFERENCES_NAME)
+            or (element.descriptor.role != "button" and _names(element, PURPOSE_CHOICE))
+        )
+        for element in controls
+    )
+
+
+def _topical(dialog: DescribedElement, controls: list[DescribedElement]) -> bool:
+    heading = next(
+        (
+            element.descriptor.name
+            for element in controls
+            if element.descriptor.role == "heading"
+        ),
+        None,
+    )
+    return any(
+        text is not None and CONSENT_TOPIC.search(text) is not None
+        for text in (dialog.descriptor.name, heading)
+    )
+
+
+def _refuse_options(
+    choices: list[DescribedElement],
+) -> tuple[DescribedElement, ...]:
+    radios = [
+        (element, choice)
+        for element in choices
+        if element.descriptor.role == "radio"
+        and (choice := PURPOSE_CHOICE.fullmatch(_normalized(element))) is not None
+    ]
+    sides: dict[str, set[bool]] = {}
+    for _, choice in radios:
+        sides.setdefault(choice["purpose"].casefold(), set()).add(_refuses(choice))
+    return tuple(
+        element
+        for element, choice in radios
+        if _refuses(choice)
+        and sides[choice["purpose"].casefold()] == {True, False}
+        and "checked" not in element.states
+        and not _accepts(element)
+    )
+
+
+def _refuses(choice: re.Match[str]) -> bool:
+    return REFUSE_VERB.fullmatch(choice["verb"]) is not None
+
+
+def _on(element: DescribedElement) -> bool:
+    return any(state in CHOICE_STATES for state in element.states)
+
+
+def _off(element: DescribedElement) -> bool:
+    return (
+        element.descriptor.role == "radio"
+        and _names(element, OFF_CHOICE)
+        and not _accepts(element)
+    )
+
+
+def _accepts(element: DescribedElement) -> bool:
+    return ACCEPT_WORDS.search(_normalized(element)) is not None
+
+
+def _normalized(element: DescribedElement) -> str:
+    return " ".join((element.descriptor.name or "").split())
+
+
 def _names(element: DescribedElement, pattern: re.Pattern[str]) -> bool:
-    name = element.descriptor.name
-    return name is not None and pattern.fullmatch(" ".join(name.split())) is not None
+    return (
+        element.descriptor.name is not None
+        and pattern.fullmatch(_normalized(element)) is not None
+    )

@@ -181,8 +181,14 @@ class ConsentPage(FakeDriver):
         preferences: bool = True,
         chosen: dict[str, str] | None = None,
         sticky: frozenset[str] = frozenset(),
+        purposes: tuple[str, ...] = PURPOSES,
+        extra: tuple[tuple[str, str, tuple[str, ...]], ...] = (),
+        save: str = SAVE,
     ) -> None:
         super().__init__()
+        self.purposes = purposes
+        self.extra = extra
+        self.save = save
         self.preferences_open = preferences
         self.notice_open = True
         self.choices = dict(chosen or {})
@@ -205,11 +211,14 @@ class ConsentPage(FakeDriver):
 
     def preferences_dialog(self) -> ObservationNode:
         options: list[ObservationNode] = []
-        for purpose in PURPOSES:
+        for purpose in self.purposes:
             for choice, word in (("refuse", "Refuser"), ("accept", "Accepter")):
                 checked = ("checked",) if self.choices.get(purpose) == choice else ()
                 options.append(self.control("radio", f"{word} {purpose}", checked))
-        complete = all(purpose in self.choices for purpose in PURPOSES)
+        options.extend(
+            self.control(role, name, states) for role, name, states in self.extra
+        )
+        complete = self.complete()
         return ObservationNode(
             "dialog",
             None,
@@ -218,7 +227,7 @@ class ConsentPage(FakeDriver):
                 ObservationNode("heading", "Vos données, vos choix"),
                 self.control("button", BACK),
                 *options,
-                self.control("button", SAVE, () if complete else ("disabled",)),
+                self.control("button", self.save, () if complete else ("disabled",)),
             ),
         )
 
@@ -307,13 +316,20 @@ class ConsentPage(FakeDriver):
         self.actions.append(name)
         if name in (NOTICE_REJECT, NOTICE_ACCEPT):
             self.close("refused" if name == NOTICE_REJECT else "accepted")
-        elif name == SAVE and all(purpose in self.choices for purpose in PURPOSES):
-            accepted = "accept" in self.choices.values()
+        elif name == self.save and self.complete():
+            accepted = "accept" in self.choices.values() or any(
+                set(states) & {"checked", "pressed"}
+                and not role_name.startswith("Refuser")
+                for _, role_name, states in self.extra
+            )
             self.close("accepted" if accepted else "refused")
         elif name.startswith(("Refuser ", "Accepter ")):
             word, purpose = name.split(" ", 1)
             if purpose not in self.sticky:
                 self.choices[purpose] = "refuse" if word == "Refuser" else "accept"
+
+    def complete(self) -> bool:
+        return all(purpose in self.choices for purpose in self.purposes)
 
     def close(self, saved: str) -> None:
         self.saved = saved
@@ -535,20 +551,169 @@ class ModalGuardTests(unittest.TestCase):
             ("Nur notwendige Cookies", True),
             ("Rechazar todo", True),
             ("Rifiuta tutti", True),
+            ("Disagree: Disagree to our data processing and close", True),
             ("Refuser et accepter les cookies essentiels", False),
             ("Reject: accept all but advertising", False),
+            ("Reject: Delete my account", False),
+            ("Refuser: Supprimer mon compte", False),
+            ("Decline invitation", False),
             ("Accept all", False),
             ("Refuser Cookies de mesure d'audience", False),
             ("Tout accepter", False),
         ):
             with self.subTest(name=name):
-                page = ModalPage(node("heading", "Cookies"), node("button", name))
+                page = ModalPage(
+                    node("heading", "Cookies"),
+                    node("button", name),
+                    node("button", "Cookie settings"),
+                )
                 modals, _, _ = guard(page)
 
                 check = asyncio.run(modals.before(WORKSPACE, TAB))
 
-                self.assertEqual(pressed, bool(page.actions))
+                self.assertEqual(
+                    [("click", page.dialog.children[1].target)] if pressed else [],
+                    page.actions,
+                )
                 self.assertEqual(pressed, check.open is None)
+
+    def test_a_dialog_not_about_consent_is_never_refused(self) -> None:
+        for heading, controls in (
+            (
+                "Terms updated",
+                (
+                    node("link", "Privacy policy"),
+                    node("button", "Decline"),
+                    node("button", "Accept"),
+                ),
+            ),
+            (
+                "Privacy policy updated",
+                (
+                    node("link", "Privacy policy"),
+                    node("link", "Cookie policy"),
+                    node("button", "Decline"),
+                    node("button", "Accept"),
+                ),
+            ),
+            (
+                "Allow Acme to access your account?",
+                (
+                    node("link", "Privacy policy"),
+                    node("button", "Deny"),
+                    node("button", "Allow"),
+                ),
+            ),
+            (
+                "Join the team",
+                (
+                    node("button", "Reject"),
+                    node("button", "Decline invitation"),
+                    node("link", "Privacy"),
+                ),
+            ),
+        ):
+            with self.subTest(heading=heading):
+                page = ModalPage(node("heading", heading), *controls)
+                modals, _, _ = guard(page)
+
+                check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                assert check.open is not None
+                self.assertFalse(check.open.refusable)
+                self.assertEqual([], page.actions)
+
+    def test_a_consent_dialog_holding_a_typed_field_is_left_open(self) -> None:
+        page = ModalPage(
+            node("heading", "Cookies and newsletter"),
+            node("textbox", "Email"),
+            node("button", "Reject all"),
+            node("button", "Accept all"),
+        )
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertFalse(check.open.refusable)
+        self.assertEqual([], page.actions)
+
+    def test_a_covered_reject_without_refuse_options_presses_nothing(self) -> None:
+        page = ConsentPage(purposes=(), extra=(("button", "Gérer les cookies", ()),))
+        modals, engine, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertEqual([], page.actions)
+        self.assertIsNone(page.saved)
+        reject_ref = asyncio.run(modals.close_ref(WORKSPACE, TAB, check.open))
+        assert reject_ref is not None
+        self.assertIs(
+            page.target(NOTICE_REJECT), engine.active_refs(WORKSPACE, TAB)[reject_ref]
+        )
+
+    def test_a_consent_dialog_whose_choices_all_read_refused_is_saved(self) -> None:
+        page = ConsentPage(chosen=dict.fromkeys(PURPOSES, "refuse"))
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNone(check.open)
+        self.assertEqual([SAVE], page.actions)
+        self.assertEqual("refused", page.saved)
+
+    def test_consent_is_never_saved_while_any_choice_stays_on(self) -> None:
+        for role, name, states in (
+            ("checkbox", "Partage avec nos partenaires", ("checked",)),
+            ("checkbox", "Partenaires", ("checked=mixed",)),
+            ("switch", "Mesure d'audience", ("checked",)),
+            ("menuitemcheckbox", "Vidéos intégrées", ("checked",)),
+            ("radio", "I accept", ("checked",)),
+            ("radio", "Yes", ("checked",)),
+            ("radio", "On", ("checked",)),
+            ("radio", "Zulassen", ("checked",)),
+            ("radio", "Einverstanden", ("checked",)),
+            ("radio", "Alle erlauben", ("checked",)),
+            ("radio", "Consenti", ("checked",)),
+            ("radio", "De acuerdo", ("checked",)),
+            ("button", "Publicité ciblée", ("pressed",)),
+        ):
+            for chosen in (dict.fromkeys(PURPOSES, "refuse"), {"publicité": "refuse"}):
+                with self.subTest(name=name, chosen=len(chosen)):
+                    page = ConsentPage(chosen=chosen, extra=((role, name, states),))
+                    modals, _, _ = guard(page)
+
+                    check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                    assert check.open is not None
+                    self.assertIsNone(page.saved)
+                    self.assertNotIn(SAVE, page.actions)
+                    self.assertNotIn(name, page.actions)
+
+    def test_a_save_control_that_does_more_than_save_is_never_pressed(self) -> None:
+        for name in ("Save and accept", "Save all", "Confirm purchase", "Tout valider"):
+            with self.subTest(name=name):
+                page = ConsentPage(chosen={"publicité": "refuse"}, save=name)
+                modals, _, _ = guard(page)
+
+                check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                assert check.open is not None
+                self.assertIsNone(page.saved)
+                self.assertNotIn(name, page.actions)
+
+    def test_a_refuse_radio_without_an_accepting_twin_is_not_pressed(self) -> None:
+        page = ConsentPage(
+            chosen={"publicité": "refuse"},
+            extra=(("radio", "Decline invitation", ()),),
+        )
+        modals, _, _ = guard(page)
+
+        asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertNotIn("Decline invitation", page.actions)
+        self.assertEqual("refused", page.saved)
 
     def test_a_half_done_consent_dialog_is_finished_by_refusing_every_purpose(
         self,

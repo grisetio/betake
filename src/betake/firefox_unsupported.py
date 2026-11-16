@@ -104,7 +104,7 @@ class UnsupportedPageOperations:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         raise unsupported_operation()
 
     async def type_text(
@@ -114,7 +114,7 @@ class UnsupportedPageOperations:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         raise unsupported_operation()
 
     async def press(

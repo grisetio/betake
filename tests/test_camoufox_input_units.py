@@ -115,6 +115,14 @@ class FakeRequest:
         return True
 
 
+class FocusedHandle:
+    def __init__(self, element: FakeElement | None) -> None:
+        self.element = element
+
+    def as_element(self) -> FakeElement | None:
+        return self.element
+
+
 class FakeElement:
     def __init__(self, events: list[tuple[object, ...]]) -> None:
         self.events = events
@@ -123,6 +131,8 @@ class FakeElement:
         self.toggles = True
         self.hits: list[bool] = []
         self.segments: dict[str, object] | None = None
+        self.focus_verdict = "target"
+        self.focused: FakeElement | None = None
         self.box: dict[str, float] | None = {
             "x": 40.0,
             "y": 300.5,
@@ -141,8 +151,21 @@ class FakeElement:
         if expression == camoufox_driver._UNCOVERED_SCRIPT:
             self.events.append(("hit",))
             return self.hits.pop(0) if self.hits else True
+        if expression == camoufox_driver._FIELD_CENTRE_SCRIPT:
+            return [90.5, 315.5]
+        if expression == camoufox_driver._TYPING_FOCUS_SCRIPT:
+            return self.focus_verdict
         self.events.append(("evaluate",))
         return True
+
+    async def evaluate_handle(
+        self, expression: str, arg: object | None = None
+    ) -> FocusedHandle:
+        assert expression == camoufox_driver._FOCUSED_ELEMENT_SCRIPT
+        return FocusedHandle(self.focused)
+
+    async def focus(self) -> None:
+        self.events.append(("focus",))
 
     async def click(self, *, timeout: float | None = None) -> None:
         self.events.append(("click",))
@@ -497,6 +520,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 ("wait", "enabled"),
                 ("wait", "editable"),
                 ("mark",),
+                ("focus",),
                 ("fill", "replacement"),
             ],
             events,
@@ -520,6 +544,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 ("wait", "enabled"),
                 ("wait", "editable"),
                 ("mark",),
+                ("focus",),
                 (
                     "press",
                     "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End",
@@ -528,6 +553,55 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             ],
             events,
         )
+
+    async def test_type_and_fill_go_to_the_field_that_took_focus_in_its_place(
+        self,
+    ) -> None:
+        for operation in ("type_text", "fill"):
+            with self.subTest(operation=operation):
+                events: list[tuple[object, ...]] = []
+                taken: list[tuple[object, ...]] = []
+                element = FakeElement(events)
+                element.focus_verdict = "replacement"
+                element.focused = FakeElement(taken)
+                driver, tab_id, target = self.driver_with_target(element)
+
+                replacement = await getattr(driver, operation)(
+                    tab_id,
+                    "Psychiatre",
+                    target=target,
+                    mark_visible_input=lambda sink=events: sink.append(("mark",)),
+                )
+
+                self.assertEqual(("focus",), events[-1])
+                self.assertIn(
+                    ("fill" if operation == "fill" else "type", "Psychiatre"), taken
+                )
+                self.assertIsInstance(replacement, camoufox_driver._CamoufoxTarget)
+                assert isinstance(replacement, camoufox_driver._CamoufoxTarget)
+                self.assertIs(element.focused, replacement.element)
+
+    async def test_typing_sends_no_keys_when_focus_goes_elsewhere(self) -> None:
+        for verdict, code in (("missed", "invalid_target"), ("detached", "stale_ref")):
+            for operation in ("type_text", "fill"):
+                with self.subTest(verdict=verdict, operation=operation):
+                    events: list[tuple[object, ...]] = []
+                    element = FakeElement(events)
+                    element.focus_verdict = verdict
+                    driver, tab_id, target = self.driver_with_target(element)
+
+                    with self.assertRaises(ProtocolError) as refused:
+                        await getattr(driver, operation)(
+                            tab_id,
+                            "Psychiatre",
+                            target=target,
+                            mark_visible_input=lambda sink=events: sink.append(
+                                ("mark",)
+                            ),
+                        )
+
+                    self.assertEqual(code, refused.exception.code)
+                    self.assertEqual(("focus",), events[-1])
 
     async def test_type_keys_each_date_segment_in_the_page_locale_order(
         self,
@@ -559,6 +633,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 ("wait", "enabled"),
                 ("wait", "editable"),
                 ("mark",),
+                ("focus",),
                 ("type", "02112026"),
             ],
             events,

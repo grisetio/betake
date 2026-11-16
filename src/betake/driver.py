@@ -916,7 +916,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None: ...
+    ) -> object | None: ...
 
     async def type_text(
         self,
@@ -925,7 +925,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None: ...
+    ) -> object | None: ...
 
     async def press(
         self,

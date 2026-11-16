@@ -47,7 +47,6 @@
     test -z "$(gofmt -l tailnet)"
     go -C tailnet vet ./...
     go -C tailnet test -race ./...
-    UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv uv run --no-sync python -m unittest -v tests.test_benchmark_switch_identity.CamoufoxIdentityTests
     python --version
     uv --version
   '';

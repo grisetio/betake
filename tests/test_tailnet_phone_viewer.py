@@ -202,6 +202,9 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
     ) -> None:
         self.assert_a_desktop_close_request_steps_nothing(self, self.directions)
 
+    def test_bursts_of_steps_stay_in_the_view_and_never_overstep(self) -> None:
+        self.assert_bursts_stay_in_the_view_and_never_overstep(self, self.directions)
+
     def test_once_the_handoff_ends_back_leaves_the_view(self) -> None:
         self.assert_back_leaves_the_view_once_the_handoff_ends(
             self, lambda: self.close_handoff("done")

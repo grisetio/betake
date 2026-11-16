@@ -104,6 +104,16 @@ REPLACED = (
 CHAT_URL = "data:text/html,<title>Chat</title><p>chat</p>"
 RAPID_STEPS = 3
 HISTORY_ENTRIES = 8
+BURST_STEPS = 40
+STALL_MS = 800
+STALLED_PRESSES = 7
+JUMPS = (-7, 3, -2)
+STALL_SCRIPT = """
+(ms) => setTimeout(() => {
+  const until = performance.now() + ms;
+  while (performance.now() < until) {}
+}, 0)
+"""
 QUIET_SECONDS = 0.5
 DESKTOP: ViewportSize = {"width": 1440, "height": 900}
 HISTORY_CHORD_SCRIPT = """
@@ -375,6 +385,62 @@ class PhoneBrowser:
         self.tap_at(self.surface_point(0.5, 0.5))
         wait_until(lambda: taps() > tapped, INPUT_TIMEOUT)
         self.assert_back_returns_to_the_chat(case)
+
+    def press(self, delta: int) -> None:
+        history = self.cdp.send("Page.getNavigationHistory")
+        entries = history["entries"]
+        index = history["currentIndex"] + delta
+        if 0 <= index < len(entries):
+            self.cdp.send(
+                "Page.navigateToHistoryEntry", {"entryId": entries[index]["id"]}
+            )
+
+    def assert_bursts_stay_in_the_view_and_never_overstep(
+        self, case: unittest.TestCase, directions: Callable[[], list[str]]
+    ) -> None:
+        self.arm_history_with_a_tap()
+        url = self.page.url
+        self.page.evaluate("window.__view = true")
+
+        def stepped(burst: Callable[[], object], direction: str, most: int) -> None:
+            before = len(directions())
+            burst()
+            wait_until(lambda: len(directions()) > before, INPUT_TIMEOUT)
+            self.until(PARKED)
+            time.sleep(QUIET_SECONDS)
+            self.until(PARKED)
+            sent = directions()[before:]
+            case.assertEqual([direction] * len(sent), sent)
+            case.assertLessEqual(len(sent), most)
+            case.assertEqual(url, self.page.url)
+            case.assertIs(True, self.page.evaluate("window.__view"))
+
+        def presses(expression: str) -> Callable[[], None]:
+            def burst() -> None:
+                for _ in range(BURST_STEPS):
+                    self.page.evaluate(expression)
+
+            return burst
+
+        stepped(presses("history.back()"), "back", BURST_STEPS)
+        stepped(presses("history.forward()"), "forward", BURST_STEPS)
+
+        def stalled(delta: int) -> Callable[[], None]:
+            def burst() -> None:
+                self.page.evaluate(STALL_SCRIPT, STALL_MS)
+                for _ in range(STALLED_PRESSES):
+                    self.press(delta)
+
+            return burst
+
+        stepped(stalled(-1), "back", STALLED_PRESSES)
+        stepped(stalled(1), "forward", STALLED_PRESSES)
+        for jump in JUMPS:
+            stepped(
+                lambda jump=jump: self.page.evaluate(f"history.go({jump})"),
+                "back" if jump < 0 else "forward",
+                abs(jump),
+            )
 
     def without_a_gesture(self, expression: str, page: Page) -> object:
         cdp = page.context.new_cdp_session(page)

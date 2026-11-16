@@ -153,6 +153,34 @@ const panAlike = (document, window, points) => {
   );
 };
 
+const PASTE_COMMAND = "cmd_pasteTransferable";
+const PASTED_FLAVOR = "text/plain";
+
+const transferableOf = (text, loadContext) => {
+  const data = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
+  data.data = text;
+  const transferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(
+    Ci.nsITransferable
+  );
+  transferable.init(loadContext);
+  transferable.addDataFlavor(PASTED_FLAVOR);
+  transferable.setTransferData(PASTED_FLAVOR, data);
+  return transferable;
+};
+
+const paste = (docShell, text) => {
+  if (!docShell.isCommandEnabled(PASTE_COMMAND)) {
+    return false;
+  }
+  const params = Cu.createCommandParams();
+  params.setISupportsValue(
+    "transferable",
+    transferableOf(text, docShell.QueryInterface(Ci.nsILoadContext))
+  );
+  docShell.doCommandWithParams(PASTE_COMMAND, params);
+  return true;
+};
+
 export class BetakeFieldParent extends JSWindowActorParent {}
 
 export class BetakeFieldChild extends JSWindowActorChild {
@@ -167,6 +195,11 @@ export class BetakeFieldChild extends JSWindowActorChild {
         rect: box(element.getBoundingClientRect()),
         caret: caretOf(element, this.contentWindow),
       };
+    }
+    if (name === "paste") {
+      return typeof data.text === "string"
+        ? paste(this.docShell, data.text)
+        : false;
     }
     if (name === "pan") {
       return panAlike(this.document, this.contentWindow, data.points);

@@ -38,6 +38,7 @@ from .driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PointerAim,
     PointerButton,
     PointerMove,
@@ -55,8 +56,10 @@ from .driver import (
 from .encoded_stream import encoded_message, is_jpeg_frame
 from .firefox_channel import BinaryFrame
 from .firefox_input import (
+    COMMAND_KEY,
     KEY_GAP,
     MODIFIER_KEYS,
+    PASTE,
     FirefoxInputOperations,
     Key,
     Plan,
@@ -85,6 +88,7 @@ WINDOW_POLL_SECONDS: Final = 0.02
 VIEWER_SETTLE_SECONDS: Final = (0.02, 0.06)
 NO_ENCODED_STREAM_DETAIL: Final = "no encoded stream runs on this tab"
 ENCODED_STREAM_RUNNING_DETAIL: Final = "an encoded stream already runs on this tab"
+NOT_PASTED_DETAIL: Final = "nothing in the tab took the paste"
 
 
 def _refuse_below_floor(bitrate: int | None) -> None:
@@ -241,7 +245,7 @@ class Stop:
 @dataclass(frozen=True)
 class Aim:
     stop: Stop
-    run: asyncio.Task[None]
+    run: asyncio.Task[object]
 
 
 def stopped_at(reply: object, planned: Point | None) -> Point | None:
@@ -490,6 +494,10 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         if isinstance(event, TextEntry):
             await self._type(tab_id, typed_steps(event.text), plan, held)
             return
+        if isinstance(event, PastedText):
+            paste = self._paste_chord if event.chord else self._paste
+            await paste(tab_id, event.text, plan, held)
+            return
         if isinstance(event, KeyStroke):
             steps = stroke_steps(handoff_key(event.key), event.count)
             await self._type(tab_id, steps, plan, held)
@@ -629,6 +637,9 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         budget_ms = engine_timeout_ms() * TYPED_BUDGET_SHARE
         for typed in paced_plans(steps, plan, budget_ms):
             await self._forward(tab_id, typed)
+        await self._restore(tab_id, modifiers)
+
+    async def _restore(self, tab_id: str, modifiers: Sequence[Key]) -> None:
         if modifiers:
             restored = Plan(self._input.rng)
             restored.wait(KEY_GAP.sample(restored.rng))
@@ -636,14 +647,50 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                 restored.key("keydown", modifier)
             await self._forward(tab_id, restored)
 
-    async def _forward(self, tab_id: str, plan: Plan, stop: Stop | None = None) -> None:
+    async def _paste(
+        self, tab_id: str, text: str, plan: Plan, held: Mapping[str, Key]
+    ) -> None:
+        modifiers = held_modifiers(held)
+        for modifier in reversed(modifiers):
+            plan.key("keyup", modifier)
+        if modifiers:
+            plan.wait(KEY_GAP.sample(plan.rng))
+        async with self._exclusive():
+            await self._forward(tab_id, plan)
+            pasted = await self._call(
+                "field_paste", {"tab": self._handle(tab_id), "text": text}
+            )
+        await self._restore(tab_id, modifiers)
+        if pasted is not True:
+            raise ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+
+    async def _paste_chord(
+        self, tab_id: str, text: str, plan: Plan, held: Mapping[str, Key]
+    ) -> None:
+        modifiers = held_modifiers(held)
+        released = [modifier for modifier in modifiers if modifier.key != COMMAND_KEY]
+        for modifier in reversed(released):
+            plan.key("keyup", modifier)
+        if released:
+            plan.wait(KEY_GAP.sample(plan.rng))
+        command_held = len(released) < len(modifiers)
+        plan.copy(text, None)
+        plan.paste(None, PASTE[1:] if command_held else PASTE)
+        ran = await self._forward(tab_id, plan)
+        await self._restore(tab_id, released)
+        if not isinstance(ran, Mapping) or ran.get("pasted") is not True:
+            raise ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+
+    async def _forward(
+        self, tab_id: str, plan: Plan, stop: Stop | None = None
+    ) -> object:
         budget_ms = engine_timeout_ms()
         if admitted_ms(plan) >= budget_ms:
             raise DeadlineExpired
         stoppable = {} if stop is None else {"stop": stop.token}
         async with self._exclusive():
             if stop is not None and stop.asked.is_set():
-                return
+                return None
             try:
                 ran = await self._call(
                     "input_run",
@@ -664,3 +711,4 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             pointer = plan.pointer if stop is None else stopped_at(ran, plan.pointer)
             if pointer is not None:
                 self._input.pointers[tab_id] = pointer
+            return ran

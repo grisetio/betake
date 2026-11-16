@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import itertools
+import json
+import logging
 import re
 import socket
 import sqlite3
@@ -31,6 +34,7 @@ from betake.driver import (
     KeyStroke,
     PanGesture,
     PanPhase,
+    PastedText,
     PathPoint,
     PointerAim,
     PointerButton,
@@ -43,9 +47,10 @@ from betake.driver import (
     WindowRoom,
     WindowSize,
 )
-from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
+from betake.firefox_handoff import NOT_PASTED_DETAIL
+from betake.handoff import FAST_POINTER_GAP_MS, MAX_PASTE_CHARS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
-from betake.protocol.errors import WAIT_TIMEOUT
+from betake.protocol.errors import INVALID_TARGET, WAIT_TIMEOUT, ProtocolError
 from betake.reference import format_recovery
 from tests.broker_test_support import (
     FakeDriver,
@@ -80,6 +85,15 @@ def _gone(url: str) -> bool:
         return http_request(url).status == 404
     except OSError:
         return True
+
+
+class _Kept(logging.Handler):
+    def __init__(self, level: int) -> None:
+        super().__init__(level)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
 
 
 class HandoffBrokerTests(unittest.TestCase):
@@ -630,6 +644,154 @@ class HandoffBrokerTests(unittest.TestCase):
             [WheelTurn(DriverPoint(10, 10), DriverPoint(0, 48))] * 5,
             [event for _, event in self.driver.forwarded_inputs],
         )
+
+    def test_a_paste_queued_behind_a_slow_forward_stays_one_input_in_order(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "wheel", "x": 10, "y": 10, "dx": 0, "dy": 1})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        for message in (
+            {"type": "aim", "x": 10, "y": 20},
+            {"type": "paste", "text": "first\nsecond"},
+            {"type": "tap", "x": 10, "y": 20},
+            {"type": "paste", "text": "hunter2"},
+            {"type": "paste", "text": "hunter3"},
+            {"type": "key", "key": "Enter"},
+            {"type": "text", "text": "a"},
+            {"type": "paste", "text": "x\x00"},
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [
+                WheelTurn(DriverPoint(10, 10), DriverPoint(0, 1)),
+                PointerAim(DriverPoint(10, 20)),
+                PastedText("first\nsecond"),
+                PointerTap(DriverPoint(10, 20)),
+                PastedText("hunter2"),
+                PastedText("hunter3"),
+                KeyStroke("Enter"),
+                TextEntry("a"),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_a_refused_or_lost_paste_tells_the_viewer_why_and_nothing_more(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        for text, reason in (
+            ("x" * (MAX_PASTE_CHARS + 1), "too_long"),
+            ("form\x0cfeed", "characters"),
+            ("lone\ud800", "characters"),
+        ):
+            with self.subTest(reason=reason):
+                viewer.send({"type": "paste", "text": text})
+                self.assertEqual(
+                    {"type": "paste_missed", "reason": reason},
+                    viewer.receive_message("paste_missed"),
+                )
+        self.assertEqual([], self.driver.forwarded_inputs)
+        self.driver.forward_error = ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+        viewer.send({"type": "paste", "text": "hunter2"})
+        self.assertEqual(
+            {"type": "paste_missed", "reason": "not_taken"},
+            viewer.receive_message("paste_missed"),
+        )
+        self.driver.forward_error = None
+        viewer.send({"type": "paste", "text": "hunter3"})
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [PastedText("hunter2"), PastedText("hunter3")],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertEqual("ended", viewer.receive_message("ended")["type"])
+
+    def test_a_pasted_text_reaches_no_log_journal_usage_record_or_result(
+        self,
+    ) -> None:
+        marker = "Kq9pasted7f3"
+        handler = _Kept(logging.DEBUG)
+        records = handler.records
+        root = logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        self.addCleanup(root.removeHandler, handler)
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            connection, url = self.begin_handoff()
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            for chord in (False, True):
+                self.driver.forward_error = None
+                viewer.send(
+                    {"type": "paste", "text": f"{marker} delivered", "chord": chord}
+                )
+                wait_until(
+                    lambda chord=chord: (
+                        len(self.driver.forwarded_inputs) == 1 + 3 * chord
+                    )
+                )
+                for text in (
+                    marker + "x" * MAX_PASTE_CHARS,
+                    f"{marker}\x1b[2J",
+                    f"{marker}\ud800",
+                ):
+                    viewer.send({"type": "paste", "text": text, "chord": chord})
+                    viewer.receive_message("paste_missed")
+                self.driver.forward_error = ProtocolError(
+                    INVALID_TARGET, NOT_PASTED_DETAIL
+                )
+                viewer.send({"type": "paste", "text": f"{marker} lost", "chord": chord})
+                viewer.receive_message("paste_missed")
+                self.driver.forward_error = RuntimeError("engine failed")
+                viewer.send(
+                    {"type": "paste", "text": f"{marker} failed", "chord": chord}
+                )
+                viewer.receive_message("paste_missed")
+            self.driver.forward_error = None
+            viewer.send({"type": "done"})
+            result = receive_message(connection)
+            usage = self.command("usage.report", {"since_ms": 86_400_000})
+        self.assertEqual("succeeded", result["status"])
+        self.assertEqual("succeeded", usage["status"], usage)
+        self.assertEqual(
+            ["handoff.started", "handoff.done"],
+            [event_type for event_type, _ in self.journal_rows()],
+        )
+        self.assertEqual(
+            [False] * 3 + [True] * 3,
+            [
+                cast("PastedText", event).chord
+                for _, event in self.driver.forwarded_inputs
+            ],
+        )
+        stored = b"".join(
+            path.read_bytes() for path in self.root.rglob("*") if path.is_file()
+        )
+        self.assertTrue(stored)
+        for form in ("utf-8", "utf-16-le", "utf-16-be"):
+            self.assertNotIn(marker.encode(form), stored)
+        formatter = logging.Formatter()
+        for written in (
+            json.dumps(result),
+            json.dumps(usage),
+            errors.getvalue(),
+            repr(self.notifier.notices),
+            *(formatter.format(record) for record in records),
+        ):
+            self.assertNotIn(marker, written)
 
     def test_done_returns_the_tab_with_stale_refs_and_kills_the_token(
         self,

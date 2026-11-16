@@ -60,6 +60,15 @@ const betakeFieldModule = (() => {
       }
       return field;
     },
+    async field_paste({ tab, text }) {
+      const top = tabs.get(tab).tab.linkedBrowser.browsingContext;
+      const focused = Services.focus.focusedContentBrowsingContext;
+      if (!top || typeof text !== "string") {
+        return false;
+      }
+      const context = focused && focused.top === top ? focused : top;
+      return (await ask(context, "paste", { text })) === true;
+    },
   });
 
   return {

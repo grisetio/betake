@@ -148,7 +148,7 @@ func TestTheLinkOpensTheViewOnTheOwnersDevicesOnly(t *testing.T) {
 	})
 	handle(t, views, view.Open{
 		Type: "open", Handoff: handoffID, Site: "bank.example", Reason: "Sign in",
-		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000},
+		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000}, PathPoints: 128,
 	})
 	link := broker.Await(t, "opened")["link"].(string)
 	if link != "https://"+gateHost+"/h/"+handoffID+"/" {

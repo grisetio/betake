@@ -210,7 +210,7 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 	}
 	b.send(t, view.Open{
 		Type: "open", Handoff: handoffID, Site: "bank.example", Reason: "Sign in",
-		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000},
+		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000}, PathPoints: 128,
 	})
 	if opened := b.await(t, "opened"); opened["link"] != "https://"+helper.host+"/h/"+handoffID+"/" {
 		t.Fatalf("opened = %v", opened)

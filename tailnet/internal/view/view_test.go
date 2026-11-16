@@ -234,6 +234,23 @@ func TestOpenRefusesBadHandoffs(t *testing.T) {
 	}
 }
 
+func TestOpenRefusesAHandoffWhosePathsHoldNoPoints(t *testing.T) {
+	f := start(t)
+	for _, points := range []int{0, -1} {
+		id := fmt.Sprintf("h_points%d", -points)
+		open := openMessage(id)
+		open.PathPoints = points
+		f.handle(open, nil)
+		refused := f.broker.Await(t, "refused")
+		if refused["handoff"] != id || refused["detail"] != "a path needs at least one point" {
+			t.Fatalf("path_points %d: refused = %v", points, refused)
+		}
+		if recorder := f.request(http.MethodGet, "/h/"+id+"/", nil); recorder.Code != http.StatusNotFound {
+			t.Fatalf("path_points %d was opened: %d", points, recorder.Code)
+		}
+	}
+}
+
 func awaitInputs(t *testing.T, broker *viewtest.Broker, count int) {
 	t.Helper()
 	for want := range count {

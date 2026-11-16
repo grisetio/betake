@@ -169,6 +169,9 @@ func (s *Server) open(open Open) {
 	case !open.Caps.rtc().Valid():
 		s.send(Refused{Type: "refused", Handoff: open.Handoff, Detail: "the bitrate caps need 0 < min <= initial <= max"})
 		return
+	case open.PathPoints < 1:
+		s.send(Refused{Type: "refused", Handoff: open.Handoff, Detail: "a path needs at least one point"})
+		return
 	}
 	s.mu.Lock()
 	if s.closed || s.handoffs[open.Handoff] != nil {

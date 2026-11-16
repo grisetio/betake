@@ -5701,10 +5701,12 @@ class Broker:
             watched: tuple[DriverBox, bytes] | None = None
             nudged = False
             typed_value: str | None = None
+            replaced = False
             typed_into: str | None = None
 
             async def drive(target: object | None) -> None:
-                nonlocal baseline, scrolled, watched, nudged, typed_value, typed_into
+                nonlocal baseline, scrolled, watched, nudged, typed_value
+                nonlocal replaced, typed_into
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -5738,6 +5740,7 @@ class Broker:
                 if operation in _VALUE_REPORTING_OPERATIONS and typed is not None:
                     typed_value = await self._typed_value(key[1], typed)
                 if driven.replacement is not None:
+                    replaced = True
                     typed_into = await self._ref_now(*key, driven.replacement)
 
             workspace_id = workspace_action_target.key.workspace_id
@@ -5807,6 +5810,8 @@ class Broker:
                     report = {**report, redrawn: changed}
             if typed_value is not None:
                 report = {**report, "value": typed_value}
+            if replaced:
+                report = {**report, "replaced": True}
             if typed_into is not None:
                 report = {**report, "typed_into": typed_into}
             if "dialog" in report and covering is not None:

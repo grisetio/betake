@@ -213,6 +213,7 @@ class ElementActionContractTests(unittest.TestCase):
                             {
                                 "changed": False,
                                 "value": "2026-11-02",
+                                "replaced": True,
                                 "typed_into": "@e2",
                             },
                             output["result"],
@@ -221,6 +222,46 @@ class ElementActionContractTests(unittest.TestCase):
                     "typed into @e2, the field the page gave focus to "
                     "in place of the ref\n",
                     run_cli(root, ("type", "@e1", "2026-11-02")).stdout,
+                )
+
+    def test_typing_into_a_field_that_took_focus_and_has_no_ref_still_says_so(
+        self,
+    ) -> None:
+        replaced, replacement = object(), object()
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            url="https://example.test/form",
+            document=DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "textbox", "Start", target=replaced, interactive=True
+                    ),
+                )
+            ),
+        )
+        driver.element_values = {replaced: "", replacement: "Psychiatre"}
+        driver.typing_replacement = replacement
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver, observations)):
+                run_cli(root, ("snapshot", "--json"))
+                for command in ("fill", "type"):
+                    with self.subTest(command=command):
+                        output = json.loads(
+                            run_cli(
+                                root, (command, "@e1", "Psychiatre", "--json")
+                            ).stdout
+                        )
+                        self.assertEqual(
+                            {"changed": False, "replaced": True},
+                            output["result"],
+                        )
+                self.assertIn(
+                    "typed into the field the page gave focus to in place of the ref; "
+                    "it has no ref, run look to find it\n",
+                    run_cli(root, ("type", "@e1", "Psychiatre")).stdout,
                 )
 
     def test_raw_selectors_inline_locators_and_invalid_scrolls_fail_locally(

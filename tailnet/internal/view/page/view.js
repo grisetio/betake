@@ -122,6 +122,7 @@ function finish(text) {
   clearTimeout(reconnectTimer);
   clearTimeout(handshakeTimer);
   clearTimeout(pongTimer);
+  input.releaseHistory();
   if (peer !== null) {
     peer.close();
   }

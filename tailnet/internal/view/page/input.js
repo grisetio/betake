@@ -55,6 +55,8 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let historyMiddle = 0;
   let historyOwed = 0;
   let historyArmed = false;
+  let historyReleased = false;
+  let historyFailed = false;
   let historyWatcher = null;
 
   function box() {
@@ -768,24 +770,63 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       : null;
   }
 
+  function historyState(at, middle, armed) {
+    return { handoffAt: at, handoffMiddle: middle, handoffArmed: armed };
+  }
+
   function stepHistory(delta) {
     historyOwed += delta;
     history.go(delta);
   }
 
   function settleHistory() {
-    if (historyOwed === 0 && historyAt !== historyMiddle) {
-      stepHistory(historyMiddle - historyAt);
+    const home = historyReleased ? 0 : historyMiddle;
+    if (historyOwed === 0 && historyAt !== home) {
+      stepHistory(home - historyAt);
     }
   }
 
-  function guardHistory() {
+  function dropWatcher() {
     if (historyWatcher !== null) {
       const watcher = historyWatcher;
       historyWatcher = null;
       watcher.destroy();
     }
-    if (historyArmed || !touchFirst.matches || typeof CloseWatcher !== "function") {
+  }
+
+  function failHistory() {
+    historyFailed = true;
+    historyReleased = true;
+    dropWatcher();
+    if (historyAt === 0) {
+      return;
+    }
+    try {
+      history.go(-historyAt);
+    } catch {
+      return;
+    }
+  }
+
+  function keepHistory(action) {
+    if (historyFailed) {
+      return;
+    }
+    try {
+      action();
+    } catch {
+      failHistory();
+    }
+  }
+
+  function guardHistory() {
+    dropWatcher();
+    if (
+      historyReleased ||
+      historyArmed ||
+      !touchFirst.matches ||
+      typeof CloseWatcher !== "function"
+    ) {
       return;
     }
     const watcher = new CloseWatcher();
@@ -793,7 +834,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       if (historyWatcher === watcher) {
         historyWatcher = null;
         send({ type: "history", direction: "back" });
-        guardHistory();
+        keepHistory(guardHistory);
       }
     });
     historyWatcher = watcher;
@@ -801,11 +842,11 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   function buildHistory(armed) {
     const middle = historyAt + historyReach;
-    history.replaceState({ handoffAt: historyAt, handoffMiddle: middle, handoffArmed: armed }, "");
-    for (let at = historyAt + 1; at <= middle + historyReach; at += 1) {
-      history.pushState({ handoffAt: at, handoffMiddle: middle, handoffArmed: armed }, "");
+    history.replaceState(historyState(historyAt, middle, armed), "");
+    while (historyAt < middle + historyReach) {
+      history.pushState(historyState(historyAt + 1, middle, armed), "");
+      historyAt += 1;
     }
-    historyAt = middle + historyReach;
     historyMiddle = middle;
     historyArmed = armed;
     guardHistory();
@@ -817,7 +858,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     historyOwed = 0;
     if (entry === null) {
       historyAt = 0;
-      buildHistory(false);
+      if (!historyReleased) {
+        buildHistory(false);
+      }
       return;
     }
     historyAt = entry.handoffAt;
@@ -829,14 +872,28 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
 
   function armHistory() {
     const active = navigator.userActivation ? navigator.userActivation.isActive : true;
-    if (active && !historyArmed && historyOwed === 0 && historyAt === historyMiddle) {
-      buildHistory(true);
+    if (
+      active &&
+      !historyArmed &&
+      !historyReleased &&
+      historyOwed === 0 &&
+      historyAt === historyMiddle
+    ) {
+      keepHistory(() => buildHistory(true));
     }
+  }
+
+  function releaseHistory() {
+    historyReleased = true;
+    keepHistory(() => {
+      guardHistory();
+      settleHistory();
+    });
   }
 
   window.addEventListener("popstate", (event) => {
     const entry = historyEntry(event.state);
-    if (entry === null) {
+    if (historyFailed || entry === null) {
       return;
     }
     let moved = entry.handoffAt - historyAt;
@@ -848,20 +905,22 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     if (!historyArmed) {
       moved = Math.sign(moved);
     }
-    for (let step = 0; step < Math.abs(moved); step += 1) {
-      send({ type: "history", direction: moved < 0 ? "back" : "forward" });
+    if (!historyReleased) {
+      for (let step = 0; step < Math.abs(moved); step += 1) {
+        send({ type: "history", direction: moved < 0 ? "back" : "forward" });
+      }
     }
-    settleHistory();
+    keepHistory(settleHistory);
   });
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) {
-      takeHistory();
+      keepHistory(takeHistory);
     }
   });
   for (const name of ["pointerup", "touchend", "mousedown", "keydown"]) {
     window.addEventListener(name, armHistory, true);
   }
-  takeHistory();
+  keepHistory(takeHistory);
 
   window.addEventListener("resize", resized);
   window.addEventListener("resize", areaChanged);
@@ -877,6 +936,7 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
     },
     report,
     refit,
+    releaseHistory,
     announceArea() {
       clearTimeout(areaTimer);
       sendArea(true);

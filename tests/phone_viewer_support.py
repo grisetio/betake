@@ -97,7 +97,13 @@ PARKED = (
 ARMED = f"{PARKED} && history.state.handoffArmed === true"
 UNARMED = f"{PARKED} && history.state.handoffArmed === false"
 INACTIVE = "!navigator.userActivation.isActive"
+AT_FIRST_ENTRY = "history.state !== null && history.state.handoffAt === 0"
+REPLACED = (
+    "document.getElementById('status').textContent.startsWith('Opened in another')"
+)
+CHAT_URL = "data:text/html,<title>Chat</title><p>chat</p>"
 RAPID_STEPS = 3
+HISTORY_ENTRIES = 8
 QUIET_SECONDS = 0.5
 DESKTOP: ViewportSize = {"width": 1440, "height": 900}
 HISTORY_CHORD_SCRIPT = """
@@ -115,11 +121,28 @@ DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
 
 
+def failing_history(pushes: int) -> str:
+    return f"""
+(() => {{
+  const push = History.prototype.pushState;
+  let left = {pushes};
+  History.prototype.pushState = function (...args) {{
+    if (left === 0) {{
+      throw new DOMException("too many history entries", "SecurityError");
+    }}
+    left -= 1;
+    return push.apply(this, args);
+  }};
+}})();
+"""
+
+
 class PhoneBrowser:
     page: Page
     cdp: CDPSession
     browser: Browser
     context_options: dict[str, Any]
+    url: str
 
     def open_phone(
         self,
@@ -291,6 +314,67 @@ class PhoneBrowser:
         self.until(PARKED, shown)
         case.assertEqual(armed_length, shown.evaluate("history.length"))
         stepped(lambda: shown.go_back(wait_until="commit"), "back")
+
+    def reopen_after_chat(
+        self, *scripts: str, viewport: ViewportSize | None = None
+    ) -> Page:
+        options = (
+            self.context_options
+            if viewport is None
+            else {
+                "viewport": viewport,
+                "ignore_https_errors": self.context_options["ignore_https_errors"],
+            }
+        )
+        context = self.browser.new_context(**options)
+        for script in (RECORD_SCRIPT, *scripts):
+            context.add_init_script(script)
+        page = context.new_page()
+        page.goto(CHAT_URL)
+        page.goto(self.url)
+        self.page = page
+        self.cdp = context.new_cdp_session(page)
+        self.until("document.getElementById('stage').getBoundingClientRect().width > 0")
+        return page
+
+    def assert_back_returns_to_the_chat(self, case: unittest.TestCase) -> None:
+        self.until(AT_FIRST_ENTRY)
+        self.page.go_back(wait_until="commit")
+        case.assertEqual(CHAT_URL, self.page.url)
+
+    def assert_back_leaves_the_view_once_the_handoff_ends(
+        self, case: unittest.TestCase, end: Callable[[], object]
+    ) -> None:
+        self.reopen_after_chat()
+        self.until(CONNECTED)
+        self.arm_history_with_a_tap()
+        end()
+        self.until(f"!{CONTROLS_ENABLED} && !{CONNECTED}")
+        self.assert_back_returns_to_the_chat(case)
+
+    def assert_back_leaves_a_replaced_desktop_view(
+        self, case: unittest.TestCase
+    ) -> None:
+        page = self.reopen_after_chat(viewport=DESKTOP)
+        self.until(CONNECTED)
+        self.until(PARKED)
+        box = page.evaluate(SURFACE_SCRIPT)
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.until(ARMED)
+        second = self.new_page(self.url)
+        self.until(CONNECTED, second)
+        self.until(REPLACED)
+        self.assert_back_returns_to_the_chat(case)
+
+    def assert_a_view_whose_history_fails_still_works(
+        self, case: unittest.TestCase, pushes: int, taps: Callable[[], int]
+    ) -> None:
+        self.reopen_after_chat(failing_history(pushes))
+        self.until(CONNECTED)
+        tapped = taps()
+        self.tap_at(self.surface_point(0.5, 0.5))
+        wait_until(lambda: taps() > tapped, INPUT_TIMEOUT)
+        self.assert_back_returns_to_the_chat(case)
 
     def without_a_gesture(self, expression: str, page: Page) -> object:
         cdp = page.context.new_cdp_session(page)

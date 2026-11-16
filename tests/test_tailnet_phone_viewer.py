@@ -20,6 +20,7 @@ from tests.phone_viewer_support import (
     ENDED,
     ENDED_SECONDS,
     FITTED,
+    HISTORY_ENTRIES,
     INPUT_TIMEOUT,
     QUIET_SECONDS,
     PhoneBrowser,
@@ -175,6 +176,9 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
             if entry["type"] == "history"
         ]
 
+    def taps(self) -> int:
+        return sum(entry["type"] == "tap" for entry in self.received())
+
     def test_the_browsers_back_and_forward_step_the_tab_and_keep_the_view(
         self,
     ) -> None:
@@ -197,6 +201,24 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self,
     ) -> None:
         self.assert_a_desktop_close_request_steps_nothing(self, self.directions)
+
+    def test_once_the_handoff_ends_back_leaves_the_view(self) -> None:
+        self.assert_back_leaves_the_view_once_the_handoff_ends(
+            self, lambda: self.close_handoff("done")
+        )
+
+    def test_a_replaced_desktop_view_lets_back_leave_it(self) -> None:
+        self.assert_back_leaves_a_replaced_desktop_view(self)
+
+    def test_a_view_that_cannot_add_history_entries_still_starts(self) -> None:
+        self.assert_a_view_whose_history_fails_still_works(self, 0, self.taps)
+
+    def test_a_view_that_cannot_arm_its_history_entries_lets_back_leave(
+        self,
+    ) -> None:
+        self.assert_a_view_whose_history_fails_still_works(
+            self, HISTORY_ENTRIES, self.taps
+        )
 
     def test_a_desktop_browsers_history_steps_the_tab_and_its_chord_is_not_typed(
         self,

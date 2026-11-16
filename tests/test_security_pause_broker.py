@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import io
-import json
 import tempfile
 import unittest
 from collections.abc import Mapping
@@ -12,7 +11,6 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from betake.camoufox_driver import CamoufoxTransport
 from betake.cli import main
 from betake.client import ClientResult
 from betake.firefox_driver import (
@@ -25,7 +23,6 @@ from betake.firefox_driver import (
     read_release,
 )
 from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
-from betake.installation import InstallationPaths, create_production_broker
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from betake.security_hold import (
     TOLERANCE,
@@ -45,8 +42,6 @@ from tests.test_browser_supervision import (
     _ManualClock,
     _SupervisionTestCase,
 )
-from tests.test_camoufox_driver import VALID_IDENTITY, FakeTransport, make_browser_dir
-from tests.test_installation import run_cli
 
 RUNNING = "159.0"
 BUILD_ID = "20261101031749"
@@ -454,7 +449,7 @@ class OnlyThePromotedBuildLaunchesTests(_PauseTestCase):
         self.assertEqual(2, len(driver.start_calls))
 
 
-class CamoufoxUnchangedTests(unittest.TestCase):
+class OtherBuildTests(unittest.TestCase):
     def test_other_engines_carry_no_hold(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -465,37 +460,6 @@ class CamoufoxUnchangedTests(unittest.TestCase):
             self.assertIsNone(
                 patched_build_hold(config, root / "data", ReleaseLine.RAPID)
             )
-
-    def test_camoufox_browses_while_an_exploited_release_is_on_record(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            paths = InstallationPaths(
-                data_dir=root / "data",
-                runtime_dir=root / "runtime",
-                browser_dir=make_browser_dir(root),
-            )
-            write_exploited(paths.data_dir, datetime.now(UTC))
-            transport = FakeTransport()
-            broker = create_production_broker(
-                root / "broker.sock",
-                paths,
-                transport=cast("CamoufoxTransport", transport),
-            )
-
-            with (
-                mock.patch(
-                    "betake.camoufox_driver._generate_identity",
-                    return_value=VALID_IDENTITY,
-                ),
-                RunningBroker(broker, start_browser=False),
-            ):
-                listed = run_cli(root, ("tab", "list", "--json"))
-                status = run_cli(root, ("security", "status", "--json"))
-
-            self.assertIsNone(broker._security_hold)
-            self.assertEqual(0, listed.returncode, listed.stdout + listed.stderr)
-            self.assertEqual(1, len(transport.launches))
-            self.assertEqual({"applies": False}, json.loads(status.stdout)["result"])
 
 
 if __name__ == "__main__":

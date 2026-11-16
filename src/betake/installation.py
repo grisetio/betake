@@ -6,24 +6,13 @@ import json
 import os
 import re
 import signal
-import subprocess
-import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
 from .broker import Broker
-from .camoufox_driver import (
-    PINNED_BROWSER_BUILD,
-    CamoufoxDriverConfig,
-    CamoufoxTransport,
-    PrivateCamoufoxTransport,
-    create_or_load_identity,
-    executable_path,
-    read_browser_build,
-)
 from .firefox_addons import enabled_addons
 from .firefox_driver import (
     PATCH_MANIFEST_FORMAT,
@@ -46,24 +35,22 @@ from .machine_identity import identity_path
 from .machine_measure import measure_machine
 from .machine_setup import MachineSetup, MachineSetupError
 from .page_classifier import registrable_site
-from .private_browsing import camoufox_browsing, firefox_browsing
+from .private_browsing import firefox_browsing
 from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
-from .security_hold import SecurityHold, patched_build_hold
+from .security_hold import patched_build_hold
 from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings
 from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
 
 
 class BrokerEngine(StrEnum):
-    CAMOUFOX = "camoufox"
     FIREFOX_PATCHED = "firefox-patched"
 
 
 BROKER_ENGINE_ENV: Final = "BETAKE_BROKER_ENGINE"
-DEFAULT_BROKER_ENGINE: Final = BrokerEngine.CAMOUFOX
+DEFAULT_BROKER_ENGINE: Final = BrokerEngine.FIREFOX_PATCHED
 BROWSER_DIR_ENVS: Final[Mapping[BrokerEngine, str]] = {
-    BrokerEngine.CAMOUFOX: "BETAKE_CAMOUFOX_BROWSER_DIR",
     BrokerEngine.FIREFOX_PATCHED: "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
 }
 _REQUIRED_ENVIRONMENT = (
@@ -77,8 +64,6 @@ RELEASE_TAG: Final = re.compile(
 )
 ADDON_PATHS_ENV: Final = "BETAKE_ADDON_PATHS"
 DISABLE_ADDONS_ENV: Final = "BETAKE_DISABLE_ADDONS"
-CAMOUFOX_ADDON_PATH_ENV: Final = "BETAKE_CAMOUFOX_ADDON_PATH"
-CAMOUFOX_DISABLE_ADDONS_ENV: Final = "BETAKE_CAMOUFOX_DISABLE_ADDONS"
 PHISHING_LIST_ENV: Final = "BETAKE_UBLOCK_PHISHING_LIST"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 TAILNET_CAPS: Final = BitrateCaps(150_000, 2_500_000, 8_000_000)
@@ -100,18 +85,6 @@ def _parse_disable_addons(name: str, value: str) -> bool:
     if value not in ("0", "1"):
         raise RuntimeError(f"{name} must be unset, '0', or '1'")
     return value == "1"
-
-
-def _agreed[Value](
-    environ: Mapping[str, str],
-    names: tuple[str, str],
-    parse: Callable[[str, str], Value],
-    unset: Value,
-) -> Value:
-    parsed = {name: parse(name, environ[name]) for name in names if name in environ}
-    if len(set(parsed.values())) > 1:
-        raise RuntimeError(f"{names[0]} and {names[1]} disagree; set only {names[0]}")
-    return next(iter(parsed.values()), unset)
 
 
 def _parse_engine(value: str | None) -> BrokerEngine:
@@ -179,22 +152,14 @@ class InstallationPaths:
             runtime_dir=Path(environ["BETAKE_RUNTIME_DIR"]),
             browser_dir=Path(environ[browser_dir_env]),
             engine=engine,
-            release_line=(
-                _parse_release_line(environ)
-                if engine is BrokerEngine.FIREFOX_PATCHED
-                else DEFAULT_RELEASE_LINE
+            release_line=_parse_release_line(environ),
+            addon_paths=_parse_addon_paths(
+                ADDON_PATHS_ENV, environ.get(ADDON_PATHS_ENV, "")
             ),
-            addon_paths=_agreed(
-                environ,
-                (ADDON_PATHS_ENV, CAMOUFOX_ADDON_PATH_ENV),
-                _parse_addon_paths,
-                (),
-            ),
-            disable_addons=_agreed(
-                environ,
-                (DISABLE_ADDONS_ENV, CAMOUFOX_DISABLE_ADDONS_ENV),
-                _parse_disable_addons,
-                False,
+            disable_addons=(
+                _parse_disable_addons(DISABLE_ADDONS_ENV, environ[DISABLE_ADDONS_ENV])
+                if DISABLE_ADDONS_ENV in environ
+                else False
             ),
             phishing_list=(
                 Path(environ[PHISHING_LIST_ENV])
@@ -210,14 +175,6 @@ class InstallationPaths:
                 else None
             ),
         )
-
-    @property
-    def profile_dir(self) -> Path:
-        return self.data_dir / "profile"
-
-    @property
-    def identity_path(self) -> Path:
-        return self.profile_dir / "identity.json"
 
     @property
     def journal_dir(self) -> Path:
@@ -236,10 +193,6 @@ class InstallationPaths:
         return self.data_dir / "downloads"
 
     @property
-    def profile_authority_path(self) -> Path:
-        return self.runtime_dir / "profile-authority.json"
-
-    @property
     def firefox_profile_dir(self) -> Path:
         return self.data_dir / FIREFOX_PROFILE_NAME
 
@@ -256,42 +209,6 @@ class InstallationPaths:
         if self.tailnet_helper is None:
             return None
         return TailnetSettings.under(self.data_dir, self.tailnet_helper)
-
-
-def _run_artifact_command(command: list[str]) -> None:
-    subprocess.run(command, check=True)
-
-
-def prepare_browser_artifacts(browser_dir: Path) -> None:
-
-    try:
-        if read_browser_build(browser_dir) == PINNED_BROWSER_BUILD:
-            executable_path(browser_dir)
-            return
-    except ProtocolError:
-        pass
-    try:
-        _run_artifact_command(
-            [
-                sys.executable,
-                "-m",
-                "camoufox",
-                "fetch",
-                f"official/{PINNED_BROWSER_BUILD}",
-            ]
-        )
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise ProtocolError(
-            BROWSER_CRASHED,
-            f"could not prepare pinned Camoufox build {PINNED_BROWSER_BUILD}",
-        ) from error
-    found = read_browser_build(browser_dir)
-    executable_path(browser_dir)
-    if found != PINNED_BROWSER_BUILD:
-        raise ProtocolError(
-            BROWSER_CRASHED,
-            f"prepared browser build {found} does not match {PINNED_BROWSER_BUILD}",
-        )
 
 
 def _check_addon_directories(paths: InstallationPaths) -> None:
@@ -314,13 +231,6 @@ def _ensure_private_directories(*directories: Path) -> None:
             IDENTITY_INCOMPATIBLE,
             "installation directory is missing, unsafe, or incompatible",
         ) from error
-
-
-def setup_installation(paths: InstallationPaths) -> None:
-    _check_addon_directories(paths)
-    _ensure_private_directories(paths.data_dir, paths.runtime_dir, paths.profile_dir)
-    create_or_load_identity(paths.identity_path)
-    prepare_browser_artifacts(paths.browser_dir)
 
 
 def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
@@ -435,39 +345,15 @@ def create_production_broker(
     socket_path: Path,
     paths: InstallationPaths,
     *,
-    transport: CamoufoxTransport | None = None,
-    private_transport: PrivateCamoufoxTransport | None = None,
     machine_setup: MachineSetup | None = None,
 ) -> Broker:
-    prepare_launch: Callable[[], None]
-    security_hold: SecurityHold | None = None
-    machine: MachineSetup | None = None
-    if paths.engine is BrokerEngine.FIREFOX_PATCHED:
-        machine = (
-            MachineSetup(paths.data_dir, measure=measure_machine)
-            if machine_setup is None
-            else machine_setup
-        )
-        config = firefox_driver_config(paths)
-        driver = firefox_browsing(config, machine=machine)
-        security_hold = patched_build_hold(config, paths.data_dir, paths.release_line)
-        prepare_launch = functools.partial(
-            setup_firefox_installation, paths, config, machine
-        )
-    else:
-        driver = camoufox_browsing(
-            CamoufoxDriverConfig(
-                profile_dir=paths.profile_dir,
-                browser_dir=paths.browser_dir,
-                identity_path=paths.identity_path,
-                profile_authority_path=paths.profile_authority_path,
-                addon_paths=paths.addon_paths,
-                disable_addons=paths.disable_addons,
-            ),
-            transport=transport,
-            private_transport=private_transport,
-        )
-        prepare_launch = functools.partial(setup_installation, paths)
+    machine = (
+        MachineSetup(paths.data_dir, measure=measure_machine)
+        if machine_setup is None
+        else machine_setup
+    )
+    config = firefox_driver_config(paths)
+    driver = firefox_browsing(config, machine=machine)
     tailnet = paths.tailnet
     tailnet_view = (
         TailnetView(driver, tailnet_spawner(tailnet), TAILNET_CAPS)
@@ -477,7 +363,9 @@ def create_production_broker(
     return Broker(
         socket_path,
         driver=driver,
-        prepare_launch=prepare_launch,
+        prepare_launch=functools.partial(
+            setup_firefox_installation, paths, config, machine
+        ),
         journal_factory=lambda: _open_journal(paths),
         capture_dir=paths.capture_dir,
         look_dir=paths.look_dir,
@@ -485,7 +373,7 @@ def create_production_broker(
         account_sites=paths.account_sites,
         protected_paths=(paths.data_dir, paths.runtime_dir),
         handoff_notifier=desktop_handoff_notifier(),
-        security_hold=security_hold,
+        security_hold=patched_build_hold(config, paths.data_dir, paths.release_line),
         machine_setup=machine,
         handoff_view=tailnet_view,
     )

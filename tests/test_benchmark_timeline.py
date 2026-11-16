@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 
 from benchmark.fixtures import FixtureSite, Visit
-from benchmark.switch.trace import Row
 from benchmark.timeline import timeline
+from benchmark.trace import Row
 
 STARTED = 1_000.0
 

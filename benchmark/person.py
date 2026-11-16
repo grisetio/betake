@@ -11,14 +11,13 @@ from types import TracebackType
 from typing import Final, Protocol, Self
 
 from benchmark.fixtures import FixtureSite, Visit
-from benchmark.handoff_viewer import ScriptedViewer, http_request
+from benchmark.handoff_viewer import ScriptedViewer, ViewerReader, http_request
 from benchmark.mail_fixtures import (
     MAIL_PASSWORD,
     MAIL_PATH,
     MAIL_SESSION_COOKIE,
     PASSWORD_BOX,
 )
-from benchmark.switch.handoff import ViewerReader
 
 VIEW_ASSETS: Final = ("", "viewer.js", "viewer.css")
 NOTICE_POLL_SECONDS: Final = 0.2

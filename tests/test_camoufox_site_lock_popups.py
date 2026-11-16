@@ -5,8 +5,7 @@ import unittest
 from contextlib import ExitStack
 from typing import Final
 
-from benchmark.switch.broker_main import watch_loads
-from benchmark.switch.confine import committed_loads
+from benchmark.broker_main import committed_loads, watch_loads
 from betake.page_classifier import LOOPBACK_SITE
 from betake.protocol.errors import SITE_BLOCKED
 from tests.broker_test_support import RunningBroker

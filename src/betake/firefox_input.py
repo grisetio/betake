@@ -588,11 +588,11 @@ class Plan:
                 self.wait(KEY_GAP.sample(self.rng))
             self.character(character)
 
-    def copy(self, text: str, frame: int) -> None:
+    def copy(self, text: str, frame: int | None) -> None:
         self.add("copy", text=text, frame=frame)
 
-    def paste(self, frame: int) -> None:
-        self.chord(tuple(key_named(name) for name in PASTE))
+    def paste(self, frame: int | None, keys: Sequence[str] = PASTE) -> None:
+        self.chord(tuple(key_named(name) for name in keys))
         self.add("clear", frame=frame)
 
     def last(self, kind: str) -> dict[str, object] | None:

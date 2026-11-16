@@ -435,15 +435,6 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
-        "nginx_lua_anti_ddos_text",
-        "nginx_lua_anti_ddos",
-        PageClass.CHALLENGE,
-        Zone.BODY,
-        "Nous v.rifions que vous n..tes pas un robot|Veuillez patienter jusqu.. \\d+ secondes",
-        max_block_chars=2500,
-        kind=ChallengeKind.AUTOMATIC,
-    ),
-    _content(
         "nginx_lua_anti_ddos_title",
         "nginx_lua_anti_ddos",
         PageClass.CHALLENGE,

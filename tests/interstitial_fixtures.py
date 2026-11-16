@@ -415,7 +415,7 @@ INTERSTITIALS: tuple[Interstitial, ...] = (
         controls=1,
     ),
     _fixture(
-        "nginx_lua_anti_ddos_text",
+        "nginx_lua_anti_ddos_title",
         CHALLENGE,
         "nginx_lua_anti_ddos",
         "www.example.fr | Anti-DDoS Flood Protection and Firewall",

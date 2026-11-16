@@ -52,10 +52,6 @@ MENTION_WORDING: dict[str, tuple[str, ...]] = {
     "nginx_lua_anti_ddos_title": (
         "www.example.com | Anti-DDoS Flood Protection and Firewall",
     ),
-    "nginx_lua_anti_ddos_text": (
-        "Nous vérifions que vous n'êtes pas un robot",
-        "Veuillez patienter jusqu'à 3 secondes",
-    ),
     "perimeterx_press_hold": (
         "Press & Hold",
         "Please verify you are a human",

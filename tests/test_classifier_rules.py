@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from dataclasses import replace
+from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import quote_plus
 
 from betake.page_classifier import (
@@ -11,6 +14,7 @@ from betake.page_classifier import (
     NOTE_NAMES,
     PROTECTION_COOKIE_PATTERNS,
     RULE_NAMES,
+    SUSPECT_CLASSES,
     UNCLASSIFIED,
     AbckState,
     ChallengeKind,
@@ -192,11 +196,6 @@ RULE_SAMPLES: dict[str, tuple[PageSignals, PageClass, str]] = {
     ),
     "nginx_lua_anti_ddos_title": (
         signals(title="www.example.fr | Anti-DDoS Flood Protection and Firewall"),
-        PageClass.CHALLENGE,
-        "nginx_lua_anti_ddos",
-    ),
-    "nginx_lua_anti_ddos_text": (
-        signals(body="Veuillez patienter jusqu'à 3 secondes ..."),
         PageClass.CHALLENGE,
         "nginx_lua_anti_ddos",
     ),
@@ -429,7 +428,6 @@ EXPECTED_KINDS: dict[str, ChallengeKind] = {
     "vercel_checkpoint_text": ChallengeKind.AUTOMATIC,
     "anubis_pow": ChallengeKind.AUTOMATIC,
     "nginx_lua_anti_ddos_title": ChallengeKind.AUTOMATIC,
-    "nginx_lua_anti_ddos_text": ChallengeKind.AUTOMATIC,
     "brave_search_pow": ChallengeKind.AUTOMATIC,
     "recaptcha_challenge": ChallengeKind.CHECKBOX,
     "recaptcha_challenge_frame": ChallengeKind.CHECKBOX,
@@ -535,7 +533,135 @@ class ChallengeKindTests(unittest.TestCase):
         self.assertIs(ChallengeKind.PUZZLE, challenge_kind(rule, [rule]))
 
 
+CHALLENGE_PAGES = Path(__file__).resolve().parents[1] / "fixtures" / "challenge-pages"
+BLOCK_TAGS = frozenset({"br", "div", "h1", "h2", "h3", "li", "p"})
+CONTROL_TAGS = frozenset({"button", "input", "select", "textarea"})
+
+
+class RecordedPage(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title: list[str] = []
+        self.lines: list[list[str]] = [[]]
+        self.links = 0
+        self.controls = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.links += tag == "a" and any(name == "href" for name, _ in attrs)
+        self.controls += tag in CONTROL_TAGS
+        self._in_title = tag == "title"
+        if tag in BLOCK_TAGS:
+            self.lines.append([])
+
+    def handle_endtag(self, tag: str) -> None:
+        self._in_title = False
+        if tag in BLOCK_TAGS:
+            self.lines.append([])
+
+    def handle_data(self, data: str) -> None:
+        (self.title if self._in_title else self.lines[-1]).append(data)
+
+
+def recorded_page(name: str, url: str, status: int) -> PageSignals:
+    page = RecordedPage()
+    page.feed((CHALLENGE_PAGES / name).read_text(encoding="utf-8"))
+    collapsed = (" ".join("".join(line).split()) for line in page.lines)
+    body = "\n".join(line for line in collapsed if line)
+    return replace(
+        signals(
+            url=url,
+            title=" ".join("".join(page.title).split()),
+            status=status,
+            frames=(url,),
+            body=body,
+        ),
+        link_count=page.links,
+        control_count=page.controls,
+    )
+
+
+STRATIS_CHECK = recorded_page(
+    "nginx-lua-anti-ddos-stratis.html", "https://www.ghu-paris.fr/", 418
+)
+CHECK_WORDING_PAGES: dict[str, tuple[str, ...]] = {
+    "fr_resend_code": (
+        "Vérification de votre identité - Example",
+        "Saisissez le code reçu par SMS.",
+        "Veuillez patienter jusqu'à 30 secondes avant de demander un nouveau code.",
+        "Renvoyer le code",
+    ),
+    "fr_login_throttle": (
+        "Connexion - Example",
+        "Trop de tentatives de connexion.",
+        "Veuillez patienter jusqu'à 60 secondes avant de réessayer.",
+    ),
+    "fr_download_countdown": (
+        "Téléchargement - Example",
+        "Votre téléchargement va commencer.",
+        "Veuillez patienter jusqu'à 10 secondes ...",
+        "Cliquez ici si le téléchargement ne démarre pas.",
+    ),
+    "fr_short_post": (
+        "Message étrange sur un site - Forum",
+        "En ouvrant le site j'ai « Nous vérifions que vous n'êtes pas un robot.",
+        "Veuillez patienter jusqu'à 3 secondes ... » C'est normal ?",
+    ),
+    "en_resend_code": (
+        "Verify your identity - Example",
+        "Enter the code we sent by SMS.",
+        "Please wait up to 30 seconds before requesting a new code.",
+        "Resend code",
+    ),
+    "en_login_throttle": (
+        "Sign in - Example",
+        "Too many sign-in attempts.",
+        "Please allow up to 60 seconds before trying again.",
+    ),
+    "en_download_countdown": (
+        "Download - Example",
+        "Your download will start shortly.",
+        "Please allow up to 10 seconds…",
+        "Click here if the download does not start.",
+    ),
+    "en_short_post": (
+        "Odd page on a site - Forum",
+        "I keep seeing “Checking your browser.",
+        "Please wait a moment while we verify your request.",
+        "Please allow up to 5 seconds…” Is that normal?",
+    ),
+}
+
+
 class AntiDdosCheckTests(unittest.TestCase):
+    def test_the_recorded_check_page_is_an_automatic_challenge(self) -> None:
+        self.assertEqual(
+            "Nous vérifions que vous n'êtes pas un robot.\n"
+            "Veuillez patienter jusqu'à 3 secondes ...",
+            "\n".join(STRATIS_CHECK.body_prefix.splitlines()[1:3]),
+        )
+        result = classify(STRATIS_CHECK)
+        self.assertEqual(
+            (PageClass.CHALLENGE, "nginx_lua_anti_ddos", "nginx_lua_anti_ddos_title"),
+            triple(result),
+        )
+        self.assertIs(ChallengeKind.AUTOMATIC, result.challenge_kind)
+
+    def test_the_recorded_check_text_under_another_title_is_not_a_challenge(
+        self,
+    ) -> None:
+        result = classify(
+            replace(STRATIS_CHECK, title="Message étrange sur un site - Forum")
+        )
+        self.assertNotIn(result.page_class, SUSPECT_CLASSES)
+
+    def test_ordinary_pages_with_the_check_wording_are_not_challenges(self) -> None:
+        for name, (title, *lines) in CHECK_WORDING_PAGES.items():
+            with self.subTest(page=name):
+                result = classify(signals(title=title, body="\n".join(lines)))
+                self.assertNotIn(result.page_class, SUSPECT_CLASSES)
+                self.assertNotEqual("nginx_lua_anti_ddos", result.vendor)
+
     def test_the_content_page_behind_the_check_is_ok(self) -> None:
         body = (
             "Aller au contenu principal\n"

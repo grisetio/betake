@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
-from benchmark.switch.urls import site_url
+from benchmark.site_urls import site_url
 from benchmark.synthetic_identity import measured_as
+from benchmark.trace import load_moment
 from betake import installation
 from betake.broker import Broker
 from betake.firefox_driver import (
@@ -38,7 +39,7 @@ BLANK_PAGE: Final = "about:blank"
 NO_URL: Final = frozenset({"", BLANK_PAGE})
 NO_SITE: Final = "no site"
 NAVIGATION_EVENTS: Final = frozenset({TAB_OPENED_EVENT, TAB_NAVIGATED_EVENT})
-BROKER_MODULE: Final = "benchmark.switch.broker_main"
+BROKER_MODULE: Final = "benchmark.broker_main"
 LOAD_FILE_MODE: Final = 0o600
 LOAD_FILE_FLAGS: Final = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
 
@@ -68,6 +69,39 @@ class LoadFile:
             os.write(descriptor, (json.dumps(record) + "\n").encode())
         finally:
             os.close(descriptor)
+
+
+Load = Mapping[str, str | None]
+
+
+class JournalUnreadable(RuntimeError):
+    pass
+
+
+def committed_loads(path: Path) -> list[Load]:
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise JournalUnreadable(f"the load file is unreadable: {error}") from error
+    loads: list[Load] = []
+    for line in data.split(b"\n")[:-1]:
+        try:
+            record = json.loads(line)
+            site, at = record["site"], int(record["at"])
+        except (ValueError, KeyError, TypeError) as error:
+            raise JournalUnreadable(f"the load file is torn: {error}") from error
+        loads.append(
+            {
+                "site": site if isinstance(site, str) else None,
+                "page_class": None,
+                "vendor": None,
+                "challenge_outcome": None,
+                "at": load_moment(at),
+            }
+        )
+    return loads
 
 
 Commit = Callable[[str], None]
@@ -215,7 +249,7 @@ def pin_machine(stack: ExitStack, environ: Mapping[str, str]) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m benchmark.switch.broker_main")
+    parser = argparse.ArgumentParser(prog="python -m benchmark.broker_main")
     parser.add_argument("--handoff-file", type=Path)
     parser.add_argument("--handoff-viewer-file", type=Path)
     arguments = parser.parse_args(argv)

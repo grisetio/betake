@@ -11,6 +11,7 @@ from unittest import mock
 from benchmark.broker import MACOS_CHMOD, ROOT_PREFIX, IsolatedBroker
 from benchmark.isolation import (
     BROWSER_DIR_ENV,
+    REPOSITORY,
     IsolationError,
     guarded_paths,
     isolated_variables,
@@ -18,6 +19,7 @@ from benchmark.isolation import (
     process_environment,
     refuse_managed_paths,
     resolve_pi_executable,
+    results_outside_tree,
 )
 from betake.installation import (
     ADDON_PATHS_ENV,
@@ -75,6 +77,16 @@ class ManagedRootTests(unittest.TestCase):
             sibling = Path(directory) / "managed-other"
 
             refuse_managed_paths({"x": sibling, "y": Path(directory)}, (root,))
+
+
+class ResultsTests(unittest.TestCase):
+    def test_results_must_live_outside_the_repository(self) -> None:
+        with self.assertRaises(IsolationError):
+            results_outside_tree(REPOSITORY / ".work" / "results")
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(
+                Path(directory).resolve(), results_outside_tree(Path(directory))
+            )
 
 
 class VariableTests(unittest.TestCase):

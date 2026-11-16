@@ -4,6 +4,7 @@ import os
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Final
 
 from betake.installation import (
     ADDON_PATHS_ENV,
@@ -41,6 +42,18 @@ def refuse_managed_paths(
                 raise IsolationError(
                     f"{name} resolves under the managed install: {root}"
                 )
+
+
+REPOSITORY: Final = Path(__file__).resolve().parents[1]
+
+
+def results_outside_tree(path: Path, repository: Path = REPOSITORY) -> Path:
+    resolved = path.expanduser().resolve()
+    if resolved.is_relative_to(repository.resolve()):
+        raise IsolationError(
+            f"{path} lies inside the repository; write results outside it"
+        )
+    return resolved
 
 
 def isolated_variables(

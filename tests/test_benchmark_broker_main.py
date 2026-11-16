@@ -12,19 +12,19 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from benchmark.switch.broker_main import (
+from benchmark.broker_main import (
     BLANK_PAGE,
     NO_SITE,
     FileNotice,
     LoadFile,
     SiteLock,
     broker_command,
+    committed_loads,
     every,
     notify_by_file,
     on_commits,
     pin_machine,
 )
-from benchmark.switch.confine import committed_loads
 from betake import installation
 from betake.broker import Broker
 from betake.firefox_driver import (
@@ -239,7 +239,7 @@ class HandoffNoticeTests(unittest.TestCase):
         self.assertIs(desktop_handoff_notifier, installation.desktop_handoff_notifier)
 
     def test_the_command_carries_only_the_requested_files(self) -> None:
-        self.assertEqual(["-m", "benchmark.switch.broker_main"], broker_command()[1:])
+        self.assertEqual(["-m", "benchmark.broker_main"], broker_command()[1:])
         self.assertEqual(
             ["--handoff-file", "/h", "--handoff-viewer-file", "/v"],
             broker_command(Path("/h"), Path("/v"))[3:],

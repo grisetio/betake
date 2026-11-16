@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from benchmark.switch.trace import Row, read_rows, summarize
+from benchmark.trace import Row, read_rows, summarize
 
 
 class TraceTests(unittest.TestCase):

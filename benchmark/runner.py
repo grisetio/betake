@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from benchmark.broker import IsolatedBroker
+from benchmark.broker_main import broker_command
 from benchmark.checks import Evidence, judge_all
 from benchmark.claude_stream import parse_claude_events
 from benchmark.fixtures import Submission
@@ -22,11 +23,10 @@ from benchmark.person import Attendant
 from benchmark.pi_stream import PiRun, parse_events
 from benchmark.pick_fixtures import LAYOUT_SEED, PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
-from benchmark.switch.broker_main import broker_command
-from benchmark.switch.trace import read_rows, summarize
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from benchmark.tasks import Task
 from benchmark.timeline import timeline
+from benchmark.trace import read_rows, summarize
 from betake.installation import BrokerEngine
 
 DEFAULT_TIMEOUT_SECONDS = 900

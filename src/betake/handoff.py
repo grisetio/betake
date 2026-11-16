@@ -333,14 +333,14 @@ def _unpastable(character: str) -> bool:
     )
 
 
-def _pasted_text(text: object) -> PastedText | PasteMiss | None:
-    if not isinstance(text, str) or not text:
+def _pasted_text(text: object, chord: object) -> PastedText | PasteMiss | None:
+    if not isinstance(text, str) or not text or not isinstance(chord, bool):
         return None
     if len(text) > MAX_PASTE_CHARS:
         return PasteMiss.TOO_LONG
     if any(_unpastable(character) for character in text):
         return PasteMiss.CHARACTERS
-    return PastedText(text)
+    return PastedText(text, chord=chord)
 
 
 def _count(value: object, limit: int) -> int | None:
@@ -390,7 +390,7 @@ def parse_viewer_message(
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
     if kind == "paste":
-        return _pasted_text(message.get("text"))
+        return _pasted_text(message.get("text"), message.get("chord", False))
     if kind == "moves":
         return _path(message)
     if kind in {"keydown", "keyup"}:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from typing import cast
 
 from betake.driver import (
     NO_FOCUSED_FIELD,
@@ -497,6 +498,41 @@ class PastedTextMessageTests(unittest.TestCase):
         self.assertIn("\\ud83d\\udd11", payload)
         self.assertEqual(
             PastedText("🔑" * MAX_PASTE_CHARS), parse_viewer_message(payload)
+        )
+
+    def test_a_paste_says_whether_the_paste_chord_brought_it(self) -> None:
+        for chord in (True, False):
+            with self.subTest(chord=chord):
+                self.assertEqual(
+                    PastedText("hunter2", chord=chord),
+                    parse_viewer_message(
+                        json.dumps({"type": "paste", "text": "hunter2", "chord": chord})
+                    ),
+                )
+        self.assertFalse(
+            cast(
+                "PastedText",
+                parse_viewer_message('{"type": "paste", "text": "hunter2"}'),
+            ).chord
+        )
+        for chord in (None, 1, "true", ["v"]):
+            with self.subTest(chord=chord):
+                self.assertIsNone(
+                    parse_viewer_message(
+                        json.dumps({"type": "paste", "text": "hunter2", "chord": chord})
+                    )
+                )
+        self.assertIs(
+            PasteMiss.TOO_LONG,
+            parse_viewer_message(
+                json.dumps(
+                    {
+                        "type": "paste",
+                        "text": "x" * (MAX_PASTE_CHARS + 1),
+                        "chord": True,
+                    }
+                )
+            ),
         )
 
     def test_a_malformed_paste_message_is_dropped(self) -> None:

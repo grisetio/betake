@@ -128,6 +128,11 @@ class Handoff(FirefoxHandoffOperations):
                     "stopped": True,
                     "pointer": [self.aim_stops_at.x, self.aim_stops_at.y],
                 }
+        if method == "input_run" and any(
+            step["kind"] == "clear"
+            for step in cast("list[dict[str, object]]", (params or {})["steps"])
+        ):
+            return {"pasted": self.pasted}
         return {}
 
     def methods(self) -> list[str]:
@@ -477,6 +482,93 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError) as raised:
             await refused.forward_input(TAB, PastedText("hunter2"))
         self.assertEqual(INVALID_TARGET, raised.exception.code)
+
+    def chorded(self, handoff: Handoff) -> list[list[tuple[object, ...]]]:
+        return [
+            [
+                (step["kind"], step.get("key", step.get("text")), step.get("frame", 0))
+                for step in cast("list[dict[str, object]]", run["steps"])
+            ]
+            for run in handoff.runs()
+        ]
+
+    async def test_the_paste_chord_presses_the_tabs_own_v_on_its_held_command(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
+        await handoff.forward_input(TAB, PastedText("hunter2", chord=True))
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=False))
+
+        self.assertNotIn("field_paste", handoff.methods())
+        self.assertEqual(
+            [
+                [("keydown", "Meta", 0)],
+                [
+                    ("copy", "hunter2", None),
+                    ("keydown", "v", 0),
+                    ("keyup", "v", 0),
+                    ("clear", None, None),
+                ],
+                [("keyup", "Meta", 0)],
+            ],
+            self.chorded(handoff),
+        )
+
+    async def test_the_paste_chord_lifts_other_modifiers_for_the_tabs_command_v(
+        self,
+    ) -> None:
+        for held, lifted in (
+            (("Control",), [("keyup", "Control", 0)]),
+            (("Meta", "Shift"), [("keyup", "Shift", 0)]),
+            ((), []),
+        ):
+            with self.subTest(held=held):
+                handoff = Handoff()
+                for name in held:
+                    await handoff.forward_input(TAB, KeyPress(name, pressed=True))
+                await handoff.forward_input(TAB, PastedText("hunter2", chord=True))
+                chord = (
+                    [("keydown", "v", 0), ("keyup", "v", 0)]
+                    if "Meta" in held
+                    else [
+                        ("keydown", "Meta", 0),
+                        ("keydown", "v", 0),
+                        ("keyup", "v", 0),
+                        ("keyup", "Meta", 0),
+                    ]
+                )
+                restored = [[("keydown", name, 0) for _, name, _ in lifted]]
+                self.assertEqual(
+                    [
+                        *([("keydown", name, 0)] for name in held),
+                        [
+                            *lifted,
+                            ("copy", "hunter2", None),
+                            *chord,
+                            ("clear", None, None),
+                        ],
+                        *(restored if lifted else []),
+                    ],
+                    self.chorded(handoff),
+                )
+
+    async def test_a_paste_chord_nothing_took_fails_without_naming_the_text(
+        self,
+    ) -> None:
+        for pasted in (False, None):
+            with self.subTest(pasted=pasted):
+                handoff = Handoff()
+                handoff.pasted = pasted
+                with self.assertRaises(ProtocolError) as raised:
+                    await handoff.forward_input(TAB, PastedText("hunter2", chord=True))
+                self.assertEqual(INVALID_TARGET, raised.exception.code)
+                self.assertNotIn("hunter2", f"{raised.exception!s}{raised.exception!r}")
+        failing = Handoff(fails={"input_run"})
+        with self.assertRaises(RuntimeError) as raised:
+            await failing.forward_input(TAB, PastedText("hunter2", chord=True))
+        self.assertNotIn("hunter2", f"{raised.exception!s}{raised.exception!r}")
 
     async def test_a_tap_a_paste_and_enter_reach_the_tab_in_that_order(
         self,

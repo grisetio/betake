@@ -56,8 +56,10 @@ from .driver import (
 from .encoded_stream import encoded_message, is_jpeg_frame
 from .firefox_channel import BinaryFrame
 from .firefox_input import (
+    COMMAND_KEY,
     KEY_GAP,
     MODIFIER_KEYS,
+    PASTE,
     FirefoxInputOperations,
     Key,
     Plan,
@@ -243,7 +245,7 @@ class Stop:
 @dataclass(frozen=True)
 class Aim:
     stop: Stop
-    run: asyncio.Task[None]
+    run: asyncio.Task[object]
 
 
 def stopped_at(reply: object, planned: Point | None) -> Point | None:
@@ -493,7 +495,8 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             await self._type(tab_id, typed_steps(event.text), plan, held)
             return
         if isinstance(event, PastedText):
-            await self._paste(tab_id, event.text, plan, held)
+            paste = self._paste_chord if event.chord else self._paste
+            await paste(tab_id, event.text, plan, held)
             return
         if isinstance(event, KeyStroke):
             steps = stroke_steps(handoff_key(event.key), event.count)
@@ -661,14 +664,33 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         if pasted is not True:
             raise ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
 
-    async def _forward(self, tab_id: str, plan: Plan, stop: Stop | None = None) -> None:
+    async def _paste_chord(
+        self, tab_id: str, text: str, plan: Plan, held: Mapping[str, Key]
+    ) -> None:
+        modifiers = held_modifiers(held)
+        released = [modifier for modifier in modifiers if modifier.key != COMMAND_KEY]
+        for modifier in reversed(released):
+            plan.key("keyup", modifier)
+        if released:
+            plan.wait(KEY_GAP.sample(plan.rng))
+        command_held = len(released) < len(modifiers)
+        plan.copy(text, None)
+        plan.paste(None, PASTE[1:] if command_held else PASTE)
+        ran = await self._forward(tab_id, plan)
+        await self._restore(tab_id, released)
+        if not isinstance(ran, Mapping) or ran.get("pasted") is not True:
+            raise ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+
+    async def _forward(
+        self, tab_id: str, plan: Plan, stop: Stop | None = None
+    ) -> object:
         budget_ms = engine_timeout_ms()
         if admitted_ms(plan) >= budget_ms:
             raise DeadlineExpired
         stoppable = {} if stop is None else {"stop": stop.token}
         async with self._exclusive():
             if stop is not None and stop.asked.is_set():
-                return
+                return None
             try:
                 ran = await self._call(
                     "input_run",
@@ -689,3 +711,4 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             pointer = plan.pointer if stop is None else stopped_at(ran, plan.pointer)
             if pointer is not None:
                 self._input.pointers[tab_id] = pointer
+            return ran

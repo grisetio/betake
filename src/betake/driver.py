@@ -306,6 +306,7 @@ class TextEntry:
 @dataclass(frozen=True)
 class PastedText:
     text: str = field(repr=False)
+    chord: bool = False
 
 
 @dataclass(frozen=True)

@@ -733,21 +733,34 @@ class HandoffBrokerTests(unittest.TestCase):
             connection, url = self.begin_handoff()
             viewer = self.viewer(url)
             viewer.receive_frame()
-            viewer.send({"type": "paste", "text": f"{marker} delivered"})
-            wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
-            for text in (
-                marker + "x" * MAX_PASTE_CHARS,
-                f"{marker}\x1b[2J",
-                f"{marker}\ud800",
-            ):
-                viewer.send({"type": "paste", "text": text})
+            for chord in (False, True):
+                self.driver.forward_error = None
+                viewer.send(
+                    {"type": "paste", "text": f"{marker} delivered", "chord": chord}
+                )
+                wait_until(
+                    lambda chord=chord: (
+                        len(self.driver.forwarded_inputs) == 1 + 3 * chord
+                    )
+                )
+                for text in (
+                    marker + "x" * MAX_PASTE_CHARS,
+                    f"{marker}\x1b[2J",
+                    f"{marker}\ud800",
+                ):
+                    viewer.send({"type": "paste", "text": text, "chord": chord})
+                    viewer.receive_message("paste_missed")
+                self.driver.forward_error = ProtocolError(
+                    INVALID_TARGET, NOT_PASTED_DETAIL
+                )
+                viewer.send({"type": "paste", "text": f"{marker} lost", "chord": chord})
                 viewer.receive_message("paste_missed")
-            self.driver.forward_error = ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
-            viewer.send({"type": "paste", "text": f"{marker} lost"})
-            viewer.receive_message("paste_missed")
-            self.driver.forward_error = RuntimeError("engine failed")
-            viewer.send({"type": "paste", "text": f"{marker} failed"})
-            viewer.receive_message("paste_missed")
+                self.driver.forward_error = RuntimeError("engine failed")
+                viewer.send(
+                    {"type": "paste", "text": f"{marker} failed", "chord": chord}
+                )
+                viewer.receive_message("paste_missed")
+            self.driver.forward_error = None
             viewer.send({"type": "done"})
             result = receive_message(connection)
             usage = self.command("usage.report", {"since_ms": 86_400_000})
@@ -757,7 +770,13 @@ class HandoffBrokerTests(unittest.TestCase):
             ["handoff.started", "handoff.done"],
             [event_type for event_type, _ in self.journal_rows()],
         )
-        self.assertEqual(3, len(self.driver.forwarded_inputs))
+        self.assertEqual(
+            [False] * 3 + [True] * 3,
+            [
+                cast("PastedText", event).chord
+                for _, event in self.driver.forwarded_inputs
+            ],
+        )
         stored = b"".join(
             path.read_bytes() for path in self.root.rglob("*") if path.is_file()
         )

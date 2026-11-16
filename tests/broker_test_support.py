@@ -168,6 +168,7 @@ class FakeDriver:
         self.rendered_text = DriverRenderedText(())
         self.element_text: dict[object, DriverRenderedText] = {}
         self.element_values: dict[object, str] = {}
+        self.typing_replacement: object | None = None
         self.element_attributes: dict[tuple[object, str], str] = {}
         self.element_urls: dict[object, str | None] = {}
         self.element_input_types: dict[object, str] = {}
@@ -687,6 +688,9 @@ class FakeDriver:
             tuple(cover if item is self.modal else None for item in dialogs), inert
         )
 
+    async def consent_handler_busy(self, tab_id: str) -> bool:
+        return False
+
     async def behind_dialog(
         self, tab_id: str, dialog: object, targets: Sequence[object]
     ) -> tuple[bool, ...]:
@@ -910,9 +914,10 @@ class FakeDriver:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         mark_visible_input()
         self.action_calls.append(("fill", tab_id, target, text))
+        return self.typing_replacement
 
     async def type_text(
         self,
@@ -921,9 +926,10 @@ class FakeDriver:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         mark_visible_input()
         self.action_calls.append(("type", tab_id, target, text))
+        return self.typing_replacement
 
     async def press(
         self,

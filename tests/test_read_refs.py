@@ -293,6 +293,44 @@ class ReadRefContractTests(unittest.TestCase):
             content,
         )
 
+    def test_disabled_controls_read_as_disabled(self) -> None:
+        save, refuse, agree = object(), object(), object()
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(
+            DriverAccessibilityNode(
+                "button", "Enregistrer", ("disabled",), target=save, interactive=True
+            ),
+            control("button", "Refuser", refuse),
+            DriverAccessibilityNode(
+                "checkbox",
+                "Mesure d'audience",
+                ("checked", "disabled"),
+                target=agree,
+                interactive=True,
+            ),
+        )
+        driver.rendered_text = DriverRenderedText(
+            (
+                DriverControlMark(save),
+                DriverTextChunk("\n"),
+                DriverControlMark(refuse),
+                DriverTextChunk("\n"),
+                DriverControlMark(agree),
+                DriverTextChunk(" Mesure d'audience"),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                content = read_json(root)["content"]
+
+        self.assertEqual(
+            '[@e1 "Enregistrer" disabled]\n'
+            '[@e2 "Refuser"]\n'
+            "[@e3 checkbox checked disabled] Mesure d'audience",
+            content,
+        )
+
     def test_names_are_not_found_inside_longer_words(self) -> None:
         go = object()
         driver = FakeDriver()

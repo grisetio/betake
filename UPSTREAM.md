@@ -113,6 +113,20 @@ with its license, source repository, pinned version, and local changes.
 - Local changes: all other entries are dropped; the kept entries are
   unchanged.
 
+## Stratis deployment of the Nginx-Lua-Anti-DDoS check page
+
+- Source: the HTTP 418 response of https://www.ghu-paris.fr/, served by
+  Stratis's French template of C0nw0nk/Nginx-Lua-Anti-DDoS
+  (`lua/anti_ddos_challenge.lua`, commit
+  `fbc13649a74d34d0af22919f1c540a1e49ca5203`). No license is declared for
+  the template; the copied markup is the page's visible structure.
+- Fetched: 2026-11-16, one unauthenticated request.
+- Copied: `fixtures/challenge-pages/nginx-lua-anti-ddos-stratis.html`, test
+  data only.
+- Local changes: the obfuscated challenge script, the stylesheet, the font
+  link, the empty advert comments and the inline image data are dropped; the
+  remaining markup and text are unchanged.
+
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability

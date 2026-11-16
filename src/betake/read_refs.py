@@ -29,7 +29,11 @@ FIELD_ROLES: Final[frozenset[str]] = frozenset(
         "textbox",
     }
 )
-CHECK_STATES: Final[dict[str, str]] = {"checked": "checked", "checked=mixed": "mixed"}
+MARKED_STATES: Final[dict[str, str]] = {
+    "checked": "checked",
+    "checked=mixed": "mixed",
+    "disabled": "disabled",
+}
 
 
 async def read_text(
@@ -152,7 +156,7 @@ def _marker(
     if control.value is not None:
         words.append(f"value {_quoted(control.value)}" if control.value else "empty")
     words.extend(
-        CHECK_STATES[state] for state in element.states if state in CHECK_STATES
+        MARKED_STATES[state] for state in element.states if state in MARKED_STATES
     )
     return f"[{' '.join(words)}]"
 

@@ -72,6 +72,9 @@ class ElementStub:
     async def press(self, key: str, *, timeout: float | None = None) -> None:
         raise NotImplementedError
 
+    async def focus(self) -> None:
+        raise NotImplementedError
+
     async def select_option(
         self, value: str, *, timeout: float | None = None
     ) -> Sequence[str]:

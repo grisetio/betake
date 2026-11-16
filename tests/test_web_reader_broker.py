@@ -23,12 +23,21 @@ from betake.driver import (
 )
 from betake.journal import SQLiteJournal
 from betake.page_classifier import AbckState, PageSignals
+from betake.page_text import PageText
 from betake.protocol import ProtocolError
-from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
+from betake.read_refs import MAIN_TEXT_PROBE_MS
+from betake.reference import page_text_notice
+from betake.registry import (
+    FETCH_LIMITS,
+    MAIN_TEXT_WAIT_MS,
+    SEARCH_ENGINES,
+    SEARCH_LIMITS,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
+    main_text_waits,
     open_command_request,
     receive_message,
     run_cli,
@@ -436,6 +445,82 @@ class FetchTests(ReaderBrokerTestCase):
         for page in pages:
             self.assertEqual("page", page["extraction"])
             self.assertEqual("fallback body", page["content"])
+
+    def test_a_page_without_text_is_fetched_with_a_notice_and_reused(self) -> None:
+        self.driver.articles["https://a.test/empty"] = None
+        self.driver.rendered_text = DriverRenderedText(())
+        with RunningBroker(self.broker()):
+            [page] = self.pages_of(self.fetch("https://a.test/empty"))
+            [again] = self.pages_of(self.fetch("https://a.test/empty"))
+            plain = run_cli(
+                self.root, ("fetch", "https://a.test/other"), session=SESSION
+            )
+
+        self.assertEqual("empty", page["page_text"])
+        self.assertEqual("empty", again["page_text"])
+        self.assertIn("loaded_seconds_ago", again)
+        self.assertEqual(
+            "== https://a.test/other\n" + page_text_notice(PageText.EMPTY) + "\n",
+            plain.stdout,
+        )
+        self.assertEqual(2, len(self.driver.navigation_calls))
+
+    def test_a_page_without_text_waits_for_main_text_while_requests_run(
+        self,
+    ) -> None:
+        self.driver.articles["https://a.test/late"] = None
+        self.driver.rendered_text = DriverRenderedText(())
+        self.driver.requests_pending = 1
+        self.driver.arriving_text = (
+            DriverRenderedText((DriverTextChunk("Late Section"),)),
+            {"text": 12, "main": 12, "complete": True},
+        )
+        with RunningBroker(self.broker()):
+            [page] = self.pages_of(self.fetch("https://a.test/late"))
+
+        self.assertEqual("Late Section", page["content"])
+        self.assertNotIn("page_text", page)
+        self.assertEqual(2, len(self.driver.settle_calls))
+        self.assertEqual(1, len(main_text_waits(self.driver)))
+
+    def test_a_quiet_page_without_text_is_neither_waited_on_nor_settled_again(
+        self,
+    ) -> None:
+        self.driver.articles["https://a.test/empty"] = None
+        self.driver.rendered_text = DriverRenderedText(())
+        self.driver.main_text = {"text": 0, "main": 0, "complete": True}
+        with RunningBroker(self.broker()):
+            [page] = self.pages_of(self.fetch("https://a.test/empty"))
+
+        self.assertEqual("empty", page["page_text"])
+        self.assertEqual(1, len(self.driver.settle_calls))
+        self.assertEqual([MAIN_TEXT_PROBE_MS], main_text_waits(self.driver))
+
+    def test_an_extracted_page_is_returned_when_little_of_its_deadline_is_left(
+        self,
+    ) -> None:
+        self.driver.articles["https://a.test/busy"] = None
+        self.driver.rendered_text = DriverRenderedText(())
+        self.driver.requests_pending = 1
+        self.driver.main_text_sleeps = True
+        short = replace(FETCH_LIMITS, url_timeout_ms=MAIN_TEXT_WAIT_MS * 3 // 4)
+        with (
+            patch.object(web_reader, "FETCH_LIMITS", short),
+            RunningBroker(self.broker()),
+        ):
+            [page] = self.pages_of(self.fetch("https://a.test/busy"))
+
+        self.assertNotIn("error", page)
+        self.assertEqual("empty", page["page_text"])
+
+    def test_a_page_showing_only_its_chrome_is_fetched_with_a_notice(self) -> None:
+        self.driver.articles["https://a.test/shell"] = None
+        self.driver.main_text = {"text": 40, "main": 0, "complete": True}
+        with RunningBroker(self.broker()):
+            [page] = self.pages_of(self.fetch("https://a.test/shell"))
+
+        self.assertEqual("chrome_only", page["page_text"])
+        self.assertEqual("fallback body", page["content"])
 
     def test_an_article_covering_little_of_the_visible_page_yields_rendered_text(
         self,

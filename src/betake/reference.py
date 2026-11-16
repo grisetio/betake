@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Final
 
+from .page_text import PageText
 from .registry import (
     COMMON_ARGUMENTS,
     RECOVERY_ARGUMENTS,
@@ -197,6 +199,18 @@ def dismissed_notice(row: Mapping[str, object]) -> str:
     )
     done = "refused consent in" if row.get("consent") == "refused" else "dismissed"
     return f"{done} {role}{named}, which covered the page, before running the command"
+
+
+PAGE_TEXT_NOTICES: Final[Mapping[PageText, str]] = {
+    PageText.EMPTY: "no text: the page shows no text",
+    PageText.CHROME_ONLY: (
+        "no main text: the page shows only its header, navigation, footer or dialogs"
+    ),
+}
+
+
+def page_text_notice(kind: PageText) -> str:
+    return PAGE_TEXT_NOTICES[kind]
 
 
 def dismissed_holder_notice(row: Mapping[str, object]) -> str:

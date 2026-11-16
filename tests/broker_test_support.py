@@ -80,6 +80,7 @@ from betake.driver import (
 from betake.observation import ObservationAdapterError, ObservationAdapterFailure
 from betake.output_bounds import normalize_rendered_text, render_page_text
 from betake.page_classifier import PageSignals
+from betake.page_scripts import MAIN_TEXT_SCRIPT
 from betake.protocol import ProtocolError, decode_payload, encode_frame
 from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
 from betake.session import session_identity
@@ -242,6 +243,10 @@ class FakeDriver:
         self.download_started_handler: Callable[[str], None] | None = None
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
+        self.main_text: object = None
+        self.arriving_text: tuple[DriverRenderedText, object] | None = None
+        self.main_text_sleeps = False
+        self.requests_pending = 0
         self.script_results: (
             Callable[[str, str, object | None], Awaitable[object]] | None
         ) = None
@@ -370,6 +375,9 @@ class FakeDriver:
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))
+
+    def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
+        return self.requests_pending
 
     async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
         if self.page_signals is None:
@@ -626,6 +634,14 @@ class FakeDriver:
         self, tab_id: str, script: str, argument: object | None = None
     ) -> object:
         self.script_calls.append((tab_id, script, argument))
+        if script == MAIN_TEXT_SCRIPT:
+            assert isinstance(argument, dict)
+            if argument["waitMs"] > 0 and self.arriving_text is not None:
+                self.rendered_text, self.main_text = self.arriving_text
+                self.arriving_text = None
+            elif self.main_text_sleeps:
+                await asyncio.sleep(argument["waitMs"] / 1000)
+            return self.main_text
         if self.script_results is None:
             raise RuntimeError("no page script results were scripted")
         return await self.script_results(tab_id, script, argument)
@@ -1248,3 +1264,11 @@ def open_initial_tab(socket_path: Path, *, session: str | None = None) -> str:
     tabs = result["tabs"]
     assert isinstance(tabs, list)
     return str(tabs[0]["tab_id"])
+
+
+def main_text_waits(driver: FakeDriver) -> list[int]:
+    return [
+        cast("dict[str, int]", argument)["waitMs"]
+        for _, script, argument in driver.script_calls
+        if script == MAIN_TEXT_SCRIPT and cast("dict[str, int]", argument)["waitMs"] > 0
+    ]

@@ -15,11 +15,13 @@ from .diagnostics import DebugEventType, DebugTrace
 from .download_claims import LATE_DOWNLOADS_KEY
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
 from .driver import LOADING_KEY, RELEASE_WATCH_SECONDS, ScrollStop
+from .page_text import PageText
 from .reference import (
     dismissed_notice,
     format_recovery,
     format_warning,
     modal_notice,
+    page_text_notice,
     unanswered_dialog_notice,
 )
 from .registry import (
@@ -1421,6 +1423,16 @@ def _line_terminated(content: str) -> str:
     return content if content.endswith("\n") or not content else content + "\n"
 
 
+def _page_text(result: Mapping[str, object]) -> PageText | None:
+    value = result.get("page_text")
+    if value is None:
+        return None
+    try:
+        return PageText(cast("str", value))
+    except ValueError:
+        raise RuntimeError("broker returned an invalid page text notice") from None
+
+
 def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
     for page in _mappings(result, "pages"):
         url = page.get("url")
@@ -1474,7 +1486,10 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
         summary = f" ({'; '.join(notes)})" if notes else ""
         out.write(f"== {url}{redirect}{_quoted(title or None)}{summary}\n")
         out.write(_line_terminated(content))
-        if not content:
+        shown = _page_text(page)
+        if shown is not None:
+            out.write(page_text_notice(shown) + "\n")
+        elif not content:
             out.write(f"nothing at byte {start}; the page has {total_bytes} bytes\n")
         if page.get("truncated") is True:
             continuation = page.get("continue")
@@ -1535,6 +1550,9 @@ def _render_success(
             raise RuntimeError("broker returned an invalid bounded content result")
         _render_modals(response.result, err)
         out.write(_line_terminated(content))
+        shown = _page_text(response.result)
+        if shown is not None:
+            out.write(page_text_notice(shown) + "\n")
         return
     if parsed.command.plain_result is PlainResult.NAVIGATION:
         fields = ("tab_id", "final_url", "title")

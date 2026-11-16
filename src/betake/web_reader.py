@@ -30,6 +30,7 @@ from .protocol.errors import (
     SITE_COOLING_DOWN,
     WAIT_TIMEOUT,
 )
+from .read_refs import main_text_arrived, shown_page_text
 from .recent_pages import LoadedPage, RecentPages
 from .reference import fetch_continuation
 from .registry import FETCH_LIMITS, SEARCH_LIMITS, SearchEngine
@@ -253,11 +254,7 @@ class WebReader:
                     or attempts >= SEARCH_LIMITS.script_attempts
                 ):
                     raise
-                await self._driver.settle(
-                    tab.tab_id,
-                    quiet_ms=FETCH_LIMITS.quiet_ms,
-                    timeout_ms=engine_timeout_ms(FETCH_LIMITS.settle_ms),
-                )
+                await self._settle(tab)
                 tab = await self._settled(tab)
                 continue
             if raw or attempts >= SEARCH_LIMITS.script_attempts:
@@ -355,6 +352,8 @@ class WebReader:
             "returned_bytes": window.end - window.start,
             "total_bytes": window.total_bytes,
         }
+        if loaded.page_text is not None:
+            page["page_text"] = loaded.page_text.value
         if matches is not None:
             page["matches"] = matches
         if reused:
@@ -398,11 +397,23 @@ class WebReader:
         downloads = await self._take_downloads(tab)
         if downloads:
             return None, downloads
+        await self._settle(tab)
+        loaded = await self._extracted(tab)
+        if loaded.page_text is not None and await main_text_arrived(
+            self._driver, tab.tab_id, self._clock
+        ):
+            await self._settle(tab)
+            loaded = await self._extracted(tab)
+        return loaded, await self._take_downloads(tab)
+
+    async def _settle(self, tab: DriverTab) -> None:
         await self._driver.settle(
             tab.tab_id,
             quiet_ms=FETCH_LIMITS.quiet_ms,
             timeout_ms=engine_timeout_ms(FETCH_LIMITS.settle_ms),
         )
+
+    async def _extracted(self, tab: DriverTab) -> LoadedPage:
         article = parse_article(
             await self._driver.run_page_script(tab.tab_id, article_script())
         )
@@ -415,15 +426,13 @@ class WebReader:
         ):
             text, extraction = article.text, "article"
             title = title or article.title
+            shown = None
         else:
             rendered = await self._driver.read_rendered_text(tab.tab_id)
             text = compact_text(normalize_rendered_text(render_page_text(rendered)))
             extraction = "page"
-        downloads = await self._take_downloads(tab)
-        return (
-            LoadedPage(final_url, title, text, extraction, self._clock.time()),
-            downloads,
-        )
+            shown = await shown_page_text(self._driver, tab.tab_id, text)
+        return LoadedPage(final_url, title, text, extraction, self._clock.time(), shown)
 
     async def _load(
         self, tab: DriverTab, url: str, record_loads: LoadRecorder

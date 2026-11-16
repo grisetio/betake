@@ -198,6 +198,11 @@ class PrivateBrowsing:
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
         return self._driver(tab_id).holding_dialogs(tab_id)
 
+    def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
+        return self._driver(tab_id).requests_in_flight(
+            tab_id, started_within_ms=started_within_ms
+        )
+
     def open_dialog(self, tab_id: str) -> DriverDialog | None:
         return self._driver(tab_id).open_dialog(tab_id)
 

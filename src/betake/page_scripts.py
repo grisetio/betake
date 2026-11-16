@@ -52,6 +52,83 @@ async ({
 }
 """
 
+MAIN_TEXT_NODE_LIMIT: Final[int] = 20_000
+MAIN_TEXT_SCRIPT: Final[str] = r"""
+async ({ limit, waitMs }) => {
+  const CHROME = '[role="banner"], [role="navigation"], [role="contentinfo"], '
+    + '[role="dialog"], [role="alertdialog"], nav, dialog';
+  const SECTIONING = 'article, aside, main, nav, section, [role="main"], [role="article"]';
+  const SKIPPED = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+  const outer = (element) => element.parentElement
+    || (element.parentNode instanceof ShadowRoot ? element.parentNode.host : null);
+  const own = (element) => element.matches(CHROME)
+    || ((element.localName === 'header' || element.localName === 'footer')
+      && !outer(element)?.closest(SECTIONING));
+  const known = new Map();
+  const inChrome = (element) => {
+    if (!element || element === document.body) return false;
+    if (!known.has(element)) known.set(element, own(element) || inChrome(outer(element)));
+    return known.get(element);
+  };
+  const shown = (element) => element.checkVisibility({ visibilityProperty: true });
+  const measure = () => {
+    known.clear();
+    let text = 0;
+    let main = 0;
+    let seen = 0;
+    const roots = document.body ? [document.body] : [];
+    while (roots.length && seen < limit) {
+      const walker = document.createTreeWalker(
+        roots.pop(), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+      );
+      for (let node = walker.nextNode(); node && seen < limit; node = walker.nextNode()) {
+        seen += 1;
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          if (node.shadowRoot) roots.push(node.shadowRoot);
+          if (node.localName === 'iframe' && shown(node) && !inChrome(node)) main += 1;
+          continue;
+        }
+        const parent = node.parentElement;
+        const length = node.data.trim().length;
+        if (!parent || !length || SKIPPED.has(parent.tagName) || !shown(parent)) continue;
+        text += length;
+        if (!inChrome(parent)) main += length;
+      }
+    }
+    return { text, main, complete: seen < limit };
+  };
+  const target = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+  let changed = false;
+  let measured = measure();
+  if (measured.main === 0 && measured.complete && waitMs > 0) {
+    const observer = new MutationObserver((records) => {
+      known.clear();
+      changed ||= records.some((record) => !inChrome(target(record.target)));
+    });
+    observer.observe(document, {
+      subtree: true, childList: true, attributes: true, characterData: true,
+    });
+    const deadline = Date.now() + waitMs;
+    try {
+      while (measured.main === 0 && measured.complete && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        measured = measure();
+      }
+    } finally {
+      observer.disconnect();
+    }
+  }
+  const [navigation] = performance.getEntriesByType('navigation');
+  const loadedAt = navigation ? navigation.loadEventEnd : 0;
+  return {
+    ...measured,
+    changed,
+    loading: document.readyState !== 'complete',
+    loadedMs: loadedAt > 0 ? Math.round(performance.now() - loadedAt) : null,
+  };
+}
+"""
+
 _ARTICLE_BODY: Final[str] = r"""
 const blocks = new Set([
   'ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DIV', 'DL', 'DT',

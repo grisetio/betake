@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any, Final
 
 from .driver import DriverDialog
@@ -11,14 +13,48 @@ TRACKED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
     {"document", "fetch", "script", "stylesheet", "xhr"}
 )
 
+SETTLE_REQUEST_HOLD_SECONDS: Final[float] = 1.5
+
+
+class RequestsInFlight:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        hold_s: float = SETTLE_REQUEST_HOLD_SECONDS,
+    ) -> None:
+        self._clock = clock
+        self._hold_s = hold_s
+        self._started: dict[object, dict[object, float]] = {}
+
+    def started(self, owner: object, request: object) -> None:
+        self._started.setdefault(owner, {}).setdefault(request, self._clock())
+
+    def ended(self, owner: object, request: object) -> None:
+        started = self._started.get(owner)
+        if started is not None:
+            started.pop(request, None)
+
+    def holding(self, owner: object) -> int:
+        return self.started_within(owner, self._hold_s)
+
+    def started_within(self, owner: object, seconds: float) -> int:
+        since = self._clock() - seconds
+        return sum(1 for at in self._started.get(owner, {}).values() if at > since)
+
+    def forget(self, owner: object) -> None:
+        self._started.pop(owner, None)
+
+    def reset(self) -> None:
+        self._started.clear()
+
 
 class PageActivityTracker:
-    def __init__(self) -> None:
+    def __init__(self, requests: RequestsInFlight | None = None) -> None:
         self._dialogs: dict[str, deque[DriverDialog]] = {}
         self._unanswered_file_choosers: set[str] = set()
         self._external_apps: dict[str, list[str]] = {}
         self._prints: set[str] = set()
-        self._requests: dict[object, set[object]] = {}
+        self._requests = RequestsInFlight() if requests is None else requests
 
     def request_started(self, page: object, request: Any) -> None:
         try:
@@ -26,15 +62,16 @@ class PageActivityTracker:
                 return
         except Exception:  # noqa: BLE001
             return
-        self._requests.setdefault(page, set()).add(request)
+        self._requests.started(page, request)
 
     def request_ended(self, page: object, request: Any) -> None:
-        pending = self._requests.get(page)
-        if pending is not None:
-            pending.discard(request)
+        self._requests.ended(page, request)
 
     def pending_requests(self, page: object) -> int:
-        return len(self._requests.get(page, ()))
+        return self._requests.holding(page)
+
+    def requests_in_flight(self, page: object, within_s: float) -> int:
+        return self._requests.started_within(page, within_s)
 
     def dialog_opened(self, tab_id: str, kind: str, message: str) -> None:
         self._dialogs.setdefault(
@@ -69,7 +106,7 @@ class PageActivityTracker:
         return requested
 
     def forget(self, page: object, tab_id: str | None) -> None:
-        self._requests.pop(page, None)
+        self._requests.forget(page)
         if tab_id is not None:
             self._dialogs.pop(tab_id, None)
             self._unanswered_file_choosers.discard(tab_id)
@@ -81,4 +118,4 @@ class PageActivityTracker:
         self._unanswered_file_choosers.clear()
         self._external_apps.clear()
         self._prints.clear()
-        self._requests.clear()
+        self._requests.reset()

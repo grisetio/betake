@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Final
 
+from .deadlines import DeadlineClock, engine_timeout_ms
 from .driver import DriverControlMark, SemanticDriver
 from .observation import (
     DescribedElement,
@@ -13,8 +15,17 @@ from .observation import (
     may_show_media,
 )
 from .output_bounds import normalize_rendered_text, render_page_text, rendered_controls
+from .page_content import page_text, quiet_ms, shows_main_text
+from .page_scripts import MAIN_TEXT_NODE_LIMIT, MAIN_TEXT_SCRIPT
+from .page_text import PageText
+from .protocol import ProtocolError
 from .reference import command_invocation
-from .registry import READ_REF_LIMIT
+from .registry import (
+    MAIN_TEXT_DEADLINE_RESERVE_MS,
+    MAIN_TEXT_IDLE_MS,
+    MAIN_TEXT_WAIT_MS,
+    READ_REF_LIMIT,
+)
 
 FIELD_ROLES: Final[frozenset[str]] = frozenset(
     {
@@ -34,6 +45,67 @@ MARKED_STATES: Final[dict[str, str]] = {
     "checked=mixed": "mixed",
     "disabled": "disabled",
 }
+MAIN_TEXT_RETRY_SECONDS: Final[float] = 0.1
+MAIN_TEXT_PROBE_MS: Final[int] = 150
+MAIN_TEXT_SLICE_MS: Final[int] = 250
+
+
+async def shown_page_text(
+    driver: SemanticDriver, tab_id: str, text: str
+) -> PageText | None:
+    if not text.strip():
+        return PageText.EMPTY
+    try:
+        measured = await _measure_main_text(driver, tab_id, 0)
+    except ProtocolError:
+        return None
+    return page_text(text, measured)
+
+
+async def main_text_arrived(
+    driver: SemanticDriver, tab_id: str, clock: DeadlineClock
+) -> bool:
+    budget_ms = min(
+        MAIN_TEXT_WAIT_MS, engine_timeout_ms() - MAIN_TEXT_DEADLINE_RESERVE_MS
+    )
+    if budget_ms <= 0:
+        return False
+    deadline = clock.time() + budget_ms / 1000
+    active_at = -math.inf
+    wait_ms = min(MAIN_TEXT_PROBE_MS, budget_ms)
+    while True:
+        measured: object = None
+        try:
+            measured = await _measure_main_text(driver, tab_id, wait_ms)
+        except ProtocolError:
+            active_at = clock.time()
+            await clock.sleep_until(
+                min(deadline, clock.time() + MAIN_TEXT_RETRY_SECONDS)
+            )
+        if shows_main_text(measured):
+            return True
+        now = clock.time()
+        quiet = quiet_ms(measured)
+        if quiet is not None:
+            active_at = max(active_at, now - quiet / 1000)
+        if driver.requests_in_flight(tab_id, started_within_ms=MAIN_TEXT_WAIT_MS):
+            active_at = now
+        wait_s = min(
+            deadline - now,
+            active_at + MAIN_TEXT_IDLE_MS / 1000 - now,
+            MAIN_TEXT_SLICE_MS / 1000,
+        )
+        if wait_s < 1 / 1000:
+            return False
+        wait_ms = math.floor(wait_s * 1000)
+
+
+async def _measure_main_text(
+    driver: SemanticDriver, tab_id: str, wait_ms: int
+) -> object:
+    return await driver.run_page_script(
+        tab_id, MAIN_TEXT_SCRIPT, {"limit": MAIN_TEXT_NODE_LIMIT, "waitMs": wait_ms}
+    )
 
 
 async def read_text(

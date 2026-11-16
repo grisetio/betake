@@ -18,6 +18,7 @@ from .driver import (
     MediaKind,
 )
 from .firefox_page import TOP_FRAME, FirefoxPageReads, FirefoxTarget, _scoped
+from .page_activity import RequestsInFlight
 from .page_data import (
     DATA_BODY_MAX_BYTES,
     DATA_EMBEDDED_MAX_SCRIPTS,
@@ -117,8 +118,13 @@ async def _no_body() -> bytes:
 
 
 class FirefoxResponseTap:
-    def __init__(self, bodies: ResponseBodies | None = None) -> None:
+    def __init__(
+        self,
+        bodies: ResponseBodies | None = None,
+        in_flight: RequestsInFlight | None = None,
+    ) -> None:
         self._bodies = ResponseBodies() if bodies is None else bodies
+        self._in_flight = RequestsInFlight() if in_flight is None else in_flight
         self._arriving: dict[str, dict[str, asyncio.Future[bytes]]] = {}
 
     def event(self, tab_id: str, message: Mapping[str, object]) -> None:
@@ -128,8 +134,10 @@ class FirefoxResponseTap:
         name = message.get("name")
         if name == DATA_REQUEST_EVENT:
             self._bodies.started(tab_id, request)
+            self._in_flight.started(tab_id, request)
         elif name == DATA_REQUEST_ENDED_EVENT:
             self._bodies.request_ended(tab_id, request)
+            self._in_flight.ended(tab_id, request)
         elif name == DATA_RESPONSE_EVENT:
             self._responded(tab_id, request, message)
         elif name == DATA_BODY_EVENT:
@@ -141,6 +149,12 @@ class FirefoxResponseTap:
     def loading(self, tab_id: str) -> int:
         return self._bodies.loading(tab_id)
 
+    def holding(self, tab_id: str) -> int:
+        return self._in_flight.holding(tab_id)
+
+    def in_flight(self, tab_id: str, within_s: float) -> int:
+        return self._in_flight.started_within(tab_id, within_s)
+
     async def captured(
         self, tab_id: str, timeout_s: float
     ) -> tuple[DriverJsonResponse, ...]:
@@ -148,11 +162,13 @@ class FirefoxResponseTap:
 
     def forget(self, tab_id: str) -> None:
         self._bodies.forget(tab_id)
+        self._in_flight.forget(tab_id)
         for future in self._arriving.pop(tab_id, {}).values():
             future.cancel()
 
     def reset(self) -> None:
         self._bodies.reset()
+        self._in_flight.reset()
         for arriving in self._arriving.values():
             for future in arriving.values():
                 future.cancel()
@@ -203,6 +219,13 @@ class FirefoxResponseTap:
 
 class FirefoxPageData(FirefoxPageReads):
     _tap: FirefoxResponseTap
+
+    def _requests_holding(self, tab_id: str) -> int:
+        return self._tap.holding(tab_id)
+
+    def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
+        self._handle(tab_id)
+        return self._tap.in_flight(tab_id, started_within_ms / 1000)
 
     async def page_data(self, tab_id: str) -> DriverPageData:
         self._handle(tab_id)

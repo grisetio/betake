@@ -111,6 +111,24 @@ class FirefoxResponseTapTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(1, tap.loading(TAB))
 
+    async def test_requests_hold_a_settle_until_they_stop(self) -> None:
+        tap = self.tap()
+        tap.event(TAB, {"name": DATA_REQUEST_EVENT, "request": "1"})
+        tap.event(TAB, responded("1", "https://a.test/listing", body=False))
+
+        self.assertEqual(1, tap.holding(TAB))
+        tap.event(TAB, {"name": DATA_REQUEST_ENDED_EVENT, "request": "1"})
+        self.assertEqual(0, tap.holding(TAB))
+
+    async def test_requests_stay_in_flight_until_they_stop(self) -> None:
+        tap = self.tap()
+        tap.event(TAB, {"name": DATA_REQUEST_EVENT, "request": "1"})
+
+        self.assertEqual(1, tap.in_flight(TAB, 60))
+        self.assertEqual(0, tap.in_flight("other-tab", 60))
+        tap.event(TAB, {"name": DATA_REQUEST_ENDED_EVENT, "request": "1"})
+        self.assertEqual(0, tap.in_flight(TAB, 60))
+
     async def test_forgetting_a_tab_cancels_bodies_still_on_their_way(self) -> None:
         tap = self.tap()
         tap.event(TAB, responded("1", "https://a.test/pending"))

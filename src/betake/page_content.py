@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from .output_bounds import bound_text
+from .page_text import PageText
 
 _BLANK_RUNS = re.compile(r"\n{3,}")
 _CONTINUATION_BYTE_MASK = 0xC0
@@ -39,6 +40,35 @@ def parse_article(raw: object) -> Article | None:
     if isinstance(coverage, bool) or not isinstance(coverage, int | float):
         return None
     return Article(title.strip(), text, float(coverage))
+
+
+def page_text(text: str, measured: object) -> PageText | None:
+    if not text.strip():
+        return PageText.EMPTY
+    if not isinstance(measured, Mapping):
+        return None
+    shown, main = measured.get("text"), measured.get("main")
+    if type(shown) is not int or type(main) is not int:
+        return None
+    if measured.get("complete") is not True:
+        return None
+    return PageText.CHROME_ONLY if shown > 0 and main == 0 else None
+
+
+def shows_main_text(measured: object) -> bool:
+    if not isinstance(measured, Mapping):
+        return False
+    main = measured.get("main")
+    return type(main) is int and main > 0
+
+
+def quiet_ms(measured: object) -> int | None:
+    if not isinstance(measured, Mapping):
+        return None
+    if measured.get("changed") is True or measured.get("loading") is True:
+        return 0
+    loaded = measured.get("loadedMs")
+    return loaded if type(loaded) is int and loaded >= 0 else None
 
 
 @dataclass(frozen=True)

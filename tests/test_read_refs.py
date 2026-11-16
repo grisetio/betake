@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Final, cast
 
 from betake.broker import Broker
+from betake.deadlines import Deadline, engine_deadline
 from betake.driver import (
     DriverAccessibilityNode,
     DriverChildFrame,
@@ -15,9 +19,19 @@ from betake.driver import (
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
+    SemanticDriver,
 )
 from betake.output_bounds import render_page_text
-from betake.registry import READ_REF_LIMIT
+from betake.page_scripts import MAIN_TEXT_NODE_LIMIT, MAIN_TEXT_SCRIPT
+from betake.protocol import ProtocolError
+from betake.protocol.errors import OBSERVATION_FAILED
+from betake.read_refs import MAIN_TEXT_PROBE_MS, main_text_arrived
+from betake.registry import (
+    MAIN_TEXT_DEADLINE_RESERVE_MS,
+    MAIN_TEXT_IDLE_MS,
+    MAIN_TEXT_WAIT_MS,
+    READ_REF_LIMIT,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -51,6 +65,162 @@ def read_json(root: Path, *arguments: str) -> dict[str, object]:
 def error_code(root: Path, *arguments: str) -> str:
     completed = run_cli(root, (*arguments, "--json"))
     return json.loads(completed.stdout)["error"]["code"]
+
+
+class SteppedClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep_until(self, deadline: float) -> None:
+        self.now = max(self.now, deadline)
+
+
+class MeasuredDocument:
+    def __init__(
+        self, clock: SteppedClock, results: Sequence[object], requests: int = 0
+    ) -> None:
+        self.clock = clock
+        self.results = list(results)
+        self.requests = requests
+        self.waits: list[int] = []
+
+    async def run_page_script(
+        self, tab_id: str, script: str, argument: object | None = None
+    ) -> object:
+        assert script == MAIN_TEXT_SCRIPT
+        assert isinstance(argument, dict)
+        assert argument["limit"] == MAIN_TEXT_NODE_LIMIT
+        self.waits.append(argument["waitMs"])
+        result = self.results.pop(0) if len(self.results) > 1 else self.results[0]
+        if isinstance(result, ProtocolError):
+            self.clock.now += 0.5
+            raise result
+        self.clock.now += argument["waitMs"] / 1000
+        return result
+
+    def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
+        assert started_within_ms == MAIN_TEXT_WAIT_MS
+        return self.requests
+
+
+def arrived(
+    driver: MeasuredDocument, clock: SteppedClock, deadline_ms: int | None = None
+) -> bool:
+    async def wait() -> bool:
+        deadline = None if deadline_ms is None else Deadline(clock, deadline_ms)
+        with engine_deadline(deadline):
+            return await main_text_arrived(
+                cast("SemanticDriver", driver), "tab-1", clock
+            )
+
+    return asyncio.run(wait())
+
+
+def no_text(**activity: object) -> dict[str, object]:
+    return {
+        "text": 4,
+        "main": 0,
+        "complete": True,
+        "changed": False,
+        "loading": False,
+        "loadedMs": None,
+        **activity,
+    }
+
+
+MAIN_TEXT: Final = {"text": 9, "main": 9, "complete": True}
+
+
+class MainTextWaitTests(unittest.TestCase):
+    def test_a_page_quiet_since_it_loaded_is_not_waited_on(self) -> None:
+        clock = SteppedClock()
+        driver = MeasuredDocument(clock, [no_text(loadedMs=MAIN_TEXT_WAIT_MS)])
+
+        self.assertFalse(arrived(driver, clock))
+        self.assertEqual([MAIN_TEXT_PROBE_MS], driver.waits)
+
+    def test_a_page_without_load_timing_or_activity_is_not_waited_on(self) -> None:
+        clock = SteppedClock()
+        driver = MeasuredDocument(clock, [no_text()])
+
+        self.assertFalse(arrived(driver, clock))
+        self.assertEqual([MAIN_TEXT_PROBE_MS], driver.waits)
+
+    def test_a_page_that_just_loaded_is_waited_on_until_it_has_been_idle(
+        self,
+    ) -> None:
+        clock = SteppedClock()
+        driver = MeasuredDocument(
+            clock,
+            [no_text(loadedMs=loaded) for loaded in (300, 550, 800, 1_000)],
+        )
+
+        self.assertFalse(arrived(driver, clock))
+        self.assertAlmostEqual(
+            (MAIN_TEXT_PROBE_MS + MAIN_TEXT_IDLE_MS - 300) / 1000, clock.now
+        )
+
+    def test_a_page_whose_dom_keeps_changing_is_waited_on_to_the_bound(
+        self,
+    ) -> None:
+        clock = SteppedClock()
+        driver = MeasuredDocument(clock, [no_text(changed=True)])
+
+        self.assertFalse(arrived(driver, clock))
+        self.assertAlmostEqual(MAIN_TEXT_WAIT_MS / 1000, clock.now)
+
+    def test_a_loading_page_is_waited_on_until_main_text_arrives(self) -> None:
+        clock = SteppedClock()
+        driver = MeasuredDocument(
+            clock, [no_text(loading=True), no_text(loading=True), MAIN_TEXT]
+        )
+
+        self.assertTrue(arrived(driver, clock))
+
+    def test_requests_in_flight_keep_a_quiet_page_waiting(self) -> None:
+        clock = SteppedClock()
+        quiet = no_text(loadedMs=MAIN_TEXT_WAIT_MS)
+        driver = MeasuredDocument(clock, [quiet] * 8 + [MAIN_TEXT], requests=1)
+
+        self.assertTrue(arrived(driver, clock))
+        self.assertGreater(clock.now, MAIN_TEXT_IDLE_MS / 1000)
+
+    def test_a_wait_outlives_the_document_it_started_in(self) -> None:
+        clock = SteppedClock()
+        replaced = ProtocolError(OBSERVATION_FAILED, "the document was replaced")
+        driver = MeasuredDocument(clock, [replaced, MAIN_TEXT])
+
+        self.assertTrue(arrived(driver, clock))
+
+    def test_a_document_that_keeps_failing_ends_the_wait_at_its_bound(self) -> None:
+        clock = SteppedClock()
+        failing = ProtocolError(OBSERVATION_FAILED, "the page script could not run")
+        driver = MeasuredDocument(clock, [failing])
+
+        self.assertFalse(arrived(driver, clock))
+        self.assertLessEqual(clock.now, MAIN_TEXT_WAIT_MS / 1000 + 0.5)
+
+    def test_the_wait_ends_early_enough_to_finish_before_the_deadline(
+        self,
+    ) -> None:
+        clock = SteppedClock()
+        driver = MeasuredDocument(clock, [no_text(changed=True)])
+        deadline_ms = MAIN_TEXT_DEADLINE_RESERVE_MS + 1_000
+
+        self.assertFalse(arrived(driver, clock, deadline_ms))
+        self.assertLessEqual(
+            clock.now, (deadline_ms - MAIN_TEXT_DEADLINE_RESERVE_MS) / 1000 + 1e-9
+        )
+
+    def test_no_wait_starts_when_the_deadline_leaves_no_room(self) -> None:
+        clock = SteppedClock()
+        driver = MeasuredDocument(clock, [no_text(changed=True)])
+
+        self.assertFalse(arrived(driver, clock, MAIN_TEXT_DEADLINE_RESERVE_MS))
+        self.assertEqual([], driver.waits)
 
 
 class RenderedControlMarkTests(unittest.TestCase):

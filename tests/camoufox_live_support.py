@@ -287,14 +287,14 @@ class FixturePages:
             '<p id="ready">swap ready</p>'
             '<div class="at" style="top:60px" role="combobox" aria-label="Replaced">'
             '<input id="replaced" aria-label="Replaced field"></div>'
-            '<div class="at" style="top:120px" role="combobox" aria-label="Handed" '
-            'aria-controls="handed-popup">'
+            '<div id="handed-box" class="at" style="top:120px" role="combobox" '
+            'aria-label="Handed" aria-controls="handed-popup" aria-expanded="false">'
             '<input id="handed" aria-label="Handed field"></div>'
             '<div class="at" style="top:180px">'
             '<input id="leaving" aria-label="Leaving field"></div>'
             '<div class="at" style="top:240px">'
             '<input id="framing" aria-label="Framing field"></div>'
-            '<div id="handed-popup" class="at" style="top:300px" hidden>'
+            '<div id="handed-popup" class="at" style="top:300px" role="dialog" hidden>'
             '<input id="handed-search" aria-label="Handed search"></div>'
             '<div class="at" style="top:360px">'
             '<input id="unrelated" aria-label="Unrelated field"></div>'
@@ -307,10 +307,81 @@ class FixturePages:
             "twin.setAttribute('aria-label','Replacement field');"
             "at('replaced').replaceWith(twin);twin.focus();},{once:true});"
             "at('handed').addEventListener('focus',()=>{"
+            "at('handed-box').setAttribute('aria-expanded','true');"
             "at('handed-popup').hidden=false;at('handed-search').focus();});"
             "at('leaving').addEventListener('focus',()=>at('unrelated').focus());"
             "at('framing').addEventListener('focus',()=>"
             "at('frame').contentDocument.getElementById('inner').focus());"
+            "})();</script></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "swapped-refusals.html").write_text(
+            "<html><head><title>Fixture Swapped Refusals</title><style>"
+            "body{margin:0}.at{position:absolute;left:40px;width:240px}"
+            ".far{position:absolute;left:600px;width:240px}"
+            "input{width:220px;height:24px}"
+            "</style></head><body>"
+            '<p id="ready">refusals ready</p>'
+            '<input id="to-password" class="at" style="top:60px" '
+            'aria-label="Text to password">'
+            '<input id="to-text" class="at" style="top:110px" type="password" '
+            'aria-label="Password to text">'
+            '<input id="to-time" class="at" style="top:160px" type="date" '
+            'aria-label="Date to time">'
+            '<div class="at" style="top:210px;width:520px" role="combobox" '
+            'aria-label="Wrapped" aria-expanded="true" aria-controls="wrapped-popup">'
+            '<input id="wrapped" aria-label="Wrapped field">'
+            '<input id="wrapper-other" style="margin-left:40px" '
+            'aria-label="Wrapper other"></div>'
+            '<div id="wrapped-popup" class="far" style="top:210px" role="listbox">'
+            '<div role="option">Wrapped option</div></div>'
+            '<div class="at" style="top:310px" role="combobox" aria-label="Several" '
+            'aria-expanded="true" aria-controls="several-a several-b">'
+            '<input id="several" aria-label="Several field"></div>'
+            '<div id="several-a" class="far" style="top:310px" role="dialog">'
+            '<input id="several-search" aria-label="Several search"></div>'
+            '<div id="several-b" class="far" style="top:360px" role="listbox">'
+            '<div role="option">Several option</div></div>'
+            '<div class="at" style="top:410px" role="combobox" aria-label="Shadow" '
+            'aria-expanded="true" aria-controls="shadow-popup">'
+            '<input id="shadow" aria-label="Shadow field"></div>'
+            '<div id="shadow-host" class="far" style="top:410px"></div>'
+            '<input id="kept" class="at" style="top:460px" aria-label="Kept field">'
+            '<input id="overlay" class="at" style="top:460px" '
+            'aria-label="Overlay field">'
+            '<input id="wandering" class="at" style="top:510px" '
+            'aria-label="Wandering field">'
+            '<input id="wandered" class="far" style="top:510px" '
+            'aria-label="Wandered field">'
+            '<input id="pressed" class="at" style="top:560px" '
+            'aria-label="Press field">'
+            '<input id="log" class="far" style="top:60px" readonly '
+            'aria-label="Key log">'
+            "<script>(()=>{"
+            "const at=id=>document.getElementById(id);"
+            "const swap=(id,label,type)=>at(id).addEventListener('focus',()=>{"
+            "const twin=document.createElement('input');"
+            "twin.className='at';twin.style.top=at(id).style.top;"
+            "if(type)twin.type=type;twin.setAttribute('aria-label',label);"
+            "at(id).replaceWith(twin);twin.focus();},{once:true});"
+            "swap('to-password','Password twin','password');"
+            "swap('to-text','Text twin','text');"
+            "swap('to-time','Time twin','time');"
+            "swap('pressed','Press twin','text');"
+            "at('wrapped').addEventListener('focus',()=>at('wrapper-other').focus());"
+            "at('several').addEventListener('focus',()=>at('several-search').focus());"
+            "const shadow=at('shadow-host').attachShadow({mode:'open'});"
+            'shadow.innerHTML=\'<div id="shadow-popup" role="dialog">'
+            '<input aria-label="Shadow search"></div>\';'
+            "at('shadow').addEventListener('focus',()=>"
+            "shadow.querySelector('input').focus());"
+            "at('overlay').addEventListener('mousedown',event=>{"
+            "event.preventDefault();at('overlay').remove();});"
+            "at('wandering').addEventListener('click',()=>"
+            "setTimeout(()=>at('wandered').focus(),40));"
+            "document.addEventListener('keydown',event=>{"
+            "at('log').value+=event.key;},true);"
+            "at('kept').focus();"
             "})();</script></body></html>",
             encoding="utf-8",
         )
@@ -995,6 +1066,11 @@ class FixturePages:
     def swapped_input_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/swapped-input.html"
+
+    @property
+    def swapped_refusals_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/swapped-refusals.html"
 
     @property
     def actions_url(self) -> str:

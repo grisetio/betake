@@ -15,6 +15,7 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    open_initial_tab,
     result_of,
 )
 from tests.test_browser_supervision import (
@@ -127,6 +128,7 @@ class OnDemandStartTests(_SupervisionTestCase):
 
 
 IDLE = float(BROWSER_IDLE_STOP_SECONDS)
+HANDOFF_MS = 3_000
 WATCHED = SupervisionPolicy(
     watchdog_interval=15.0,
     probe_attempts=1,
@@ -242,6 +244,32 @@ class IdleStopTests(_SupervisionTestCase):
                 unavailable = self.request(root, FIRST_SESSION, "page.get_url")
 
         self.assertEqual("browser_unavailable", self.error_code(unavailable))
+
+    def test_an_open_handoff_keeps_the_browser_and_its_end_restarts_the_idle_clock(
+        self,
+    ) -> None:
+        driver = FakeDriver("https://example.test/")
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                open_initial_tab(root / "broker.sock", session=FIRST_SESSION)
+                started = self.request(
+                    root,
+                    FIRST_SESSION,
+                    "tab.handoff",
+                    {"reason": "Sign in", "timeout_ms": HANDOFF_MS},
+                )
+                self.advance(running, clock, 2 * IDLE)
+                self.wait_until(lambda: not self.built._handoffs)
+                stops_while_handed_over = list(driver.stop_calls)
+                idle_stop_at = self.built._idle_stop_at()
+                self.advance(running, clock, 3 * IDLE)
+                self.wait_until(lambda: self.status() == "stopped")
+
+        self.assertEqual("succeeded", started["status"])
+        self.assertEqual(([], 3 * IDLE), (stops_while_handed_over, idle_stop_at))
+        self.assertEqual([None], driver.stop_calls)
 
 
 if __name__ == "__main__":

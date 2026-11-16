@@ -32,6 +32,7 @@ from benchmark.viewbench.stack import (
     REPOSITORY_ROOT,
     SHAPE_SIGNALLING,
     Stack,
+    StackError,
     private_dir,
 )
 from benchmark.viewbench.viewer import Viewer, playwright_session
@@ -293,9 +294,10 @@ def run(
                     meta["viewer_viewport"] = viewer.page.evaluate(
                         "[innerWidth, innerHeight, devicePixelRatio]"
                     )
-                with contextlib.suppress(Exception):
-                    viewer.page.evaluate("document.getElementById('done').click()")
-                meta["handoff_result"] = stack.handoff_result(10)
+                try:
+                    meta["handoff_result"] = stack.take_back()
+                except StackError as taken_back_error:
+                    meta["handoff_result"] = {"error": str(taken_back_error)}
                 viewer.close()
     except Exception:  # noqa: BLE001
         error = traceback.format_exc(limit=6)

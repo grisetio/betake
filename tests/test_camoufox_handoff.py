@@ -4,7 +4,6 @@ import asyncio
 import itertools
 import json
 import re
-import socket
 import threading
 import time
 import unittest
@@ -34,12 +33,13 @@ from betake.handoff import (
     motion_run,
 )
 from betake.private_browsing import PrivateBrowsing
-from tests.broker_test_support import RunningBroker, receive_message, result_of
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import looked_refs, snapshot_ref
 from tests.handoff_live_support import (
     EVENT_TIMEOUT,
     READY_PREFIX,
     REASON,
+    TAKEN_BACK,
     HandoffLiveHarness,
 )
 from tests.handoff_viewer_support import (
@@ -301,11 +301,13 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             session, tab_id = self.opened_sign_in()
             snapshot = self.session_result(session, "snapshot", "-i")
             stale = snapshot_ref(str(snapshot["content"]), "Continue")
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             token = url.split("/")[-2]
             port = authority_of(url).rsplit(":", 1)[1]
 
-            self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
+            self.assertIsNotNone(
+                re.fullmatch(r"http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/", url)
+            )
             self.assertEqual(200, http_request(url).status)
             self.assertEqual(404, http_request(url.replace(token, "A" * 43)).status)
             for host in (f"attacker.example:{port}", f"localhost:{port}"):
@@ -358,23 +360,24 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             viewer = self.viewer(url)
             viewer.receive_frame()
             viewer.send({"type": "done"})
+            viewer.send({"type": "cancel"})
             self.assertEqual(
-                {"type": "ended", "outcome": "done"}, viewer.receive_message("ended")
+                "tab_handed_over",
+                self.session_error(session, "read", "--tab", tab_id)["code"],
             )
 
-            terminal = receive_message(connection)
+            taken_back, ended = self.take_back_watching(session, viewer, tab_id)
+            self.assertEqual({"type": "ended", "outcome": "taken_back"}, ended)
             self.assertEqual(
                 {
                     "tab_id": tab_id,
-                    "outcome": "done",
+                    "outcome": "taken_back",
                     "url": self.sign_in_url,
                     "title": "Sign in",
                     "recovery": [f"betake read --tab {tab_id}"],
                 },
-                result_of(terminal),
+                taken_back,
             )
-            self.assertNotIn(token, str(terminal))
-            self.assertTrue(self.notifier.withdrawn.wait(5))
             with self.assertRaises(OSError):
                 http_request(url)
             self.assertNotIn("resize", self.pages.input_events())
@@ -390,12 +393,10 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             self.session_result(session, "tab", "select", tab_id)
 
     def hand_back(self, session: str) -> dict[str, object]:
-        connection, url = self.begin_handoff(session)
-        viewer = self.viewer(url)
+        viewer = self.viewer(self.begin_handoff(session))
         viewer.receive_message("handoff")
-        viewer.send({"type": "done"})
-        viewer.receive_message("ended")
-        return result_of(receive_message(connection))
+        taken_back, _ = self.take_back_watching(session, viewer)
+        return taken_back
 
     def read_ref(self, session: str, needle: str) -> str:
         content = str(self.session_result(session, "read")["content"])
@@ -452,8 +453,7 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
     ) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, tab_id = self.opened_sign_in()
-            connection, url = self.begin_handoff(session)
-            viewer = self.viewer(url)
+            viewer = self.viewer(self.begin_handoff(session))
             viewer.receive_frame()
 
             self.click(viewer, 140, 55)
@@ -469,24 +469,16 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             viewer.send({"type": "keyup", "key": "Meta"})
             viewer.send({"type": "text", "text": "!"})
             self.assert_event("input:true:wqMwqC!")
-            viewer.send({"type": "done"})
+            taken_back, ended = self.take_back_watching(session, viewer)
+            self.assertEqual({"type": "ended", "outcome": "taken_back"}, ended)
             self.assertEqual(
-                {"type": "ended", "outcome": "done"}, viewer.receive_message("ended")
-            )
-
-            self.assertEqual(
-                {"tab_id": tab_id, "outcome": "done"},
-                {
-                    name: value
-                    for name, value in result_of(receive_message(connection)).items()
-                    if name in {"tab_id", "outcome"}
-                },
+                (tab_id, "taken_back"), (taken_back["tab_id"], taken_back["outcome"])
             )
 
     def test_a_paste_from_the_viewer_lands_in_the_field_as_one_input(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, _tab_id = self.opened_sign_in()
-            _connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_frame()
             start = len(self.pages.input_events())
@@ -504,31 +496,22 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                     if event.startswith(("input:", "enter:"))
                 ],
             )
-            viewer.send({"type": "done"})
-            viewer.receive_message("ended")
+            self.take_back_from(session, viewer)
 
-    def test_cancel_and_timeout_return_the_tab_and_end_the_token(self) -> None:
+    def test_the_timeout_returns_the_tab_and_ends_the_token(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, tab_id = self.opened_sign_in()
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session, {"timeout_ms": 3_000})
             viewer = self.viewer(url)
             viewer.receive_frame()
-            viewer.send({"type": "cancel"})
             self.assertEqual(
-                {"type": "ended", "outcome": "cancelled"},
-                viewer.receive_message("ended"),
+                {"type": "ended", "outcome": "timed_out"},
+                viewer.receive_message("ended", EVENT_TIMEOUT),
             )
-            cancelled = result_of(receive_message(connection))
+            timed_out = self.take_back(session)
             self.assertEqual(
-                ("cancelled", tab_id), (cancelled["outcome"], cancelled["tab_id"])
+                ("timed_out", tab_id), (timed_out["outcome"], timed_out["tab_id"])
             )
-            with self.assertRaises(OSError):
-                http_request(url)
-
-            connection, url = self.begin_handoff(session, {"timeout_ms": 3_000})
-            timed_out = receive_message(connection)
-            self.assertEqual("timed_out", result_of(timed_out)["outcome"], timed_out)
-            self.assertEqual(tab_id, result_of(timed_out)["tab_id"])
             with self.assertRaises(OSError):
                 http_request(url)
             self.assertEqual(
@@ -568,7 +551,7 @@ class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "tab", "new", self.page_url("paste-end.html"))
             self.assert_event("paste-ready")
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_frame()
             viewer.send({"type": "move", "x": 140, "y": 55})
@@ -580,14 +563,12 @@ class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
             viewer.send({"type": "keydown", "key": "Meta"})
             viewer.send({"type": "paste", "text": "otp 4821", "chord": True})
             time.sleep(MID_PASTE_SECONDS)
-            (handoff,) = self.running._handoffs.values()
+            (handed_over,) = self.running._handoffs.values()
             ended_at_ms = time.time() * 1000
             running.loop.call_soon_threadsafe(
-                handoff.finish, handoff_module.HandoffOutcome.TIMED_OUT
+                handed_over.handoff.finish, handoff_module.HandoffOutcome.TIMED_OUT
             )
-            self.assertEqual(
-                "timed_out", result_of(receive_message(connection))["outcome"]
-            )
+            self.assertEqual("timed_out", self.take_back(session)["outcome"])
             self.assert_event("paste:otp 4821")
             (pasted_at,) = [
                 float(event.removeprefix("pasted-at:"))
@@ -615,8 +596,7 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
     def test_a_persons_double_click_reaches_the_page_as_one(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, _tab_id = self.opened("rename.html", DOUBLE_CLICK, "size:")
-            _connection, url = self.begin_handoff(session)
-            viewer = self.viewer(url)
+            viewer = self.viewer(self.begin_handoff(session))
             viewer.receive_frame()
             viewer.send({"type": "move", "x": 200, "y": 130})
             for clicks in (1, 2):
@@ -640,8 +620,7 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
                     if event.startswith("click:")
                 ],
             )
-            viewer.send({"type": "cancel"})
-            viewer.receive_message("ended")
+            self.take_back_from(session, viewer)
 
 
 @engine_neutral
@@ -674,7 +653,7 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
                 for event in self.pages.input_events()
                 if event.startswith("length:A:")
             )
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_frame()
             viewer.send({"type": "tap", "x": 100, "y": 100})
@@ -692,11 +671,9 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
             self.assertEqual(1, self.count("shown:A:navigate"))
             self.assertEqual(1, self.count("shown:B:navigate"))
 
-            viewer.send({"type": "done"})
-            viewer.receive_message("ended")
-            result = result_of(receive_message(connection))
+            result, _ = self.take_back_watching(session, viewer)
             self.assertEqual(
-                ("done", tab_id, self.page_url("history-a.html"), "A"),
+                ("taken_back", tab_id, self.page_url("history-a.html"), "A"),
                 (result["outcome"], result["tab_id"], result["url"], result["title"]),
             )
 
@@ -728,7 +705,7 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
         page_a = history_page("A", '<a href="rapid-b.html">Next</a>')
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, _tab_id = self.opened("rapid-a.html", page_a, "length:A:")
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_frame()
             for title in "BC":
@@ -739,9 +716,7 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
             self.burst(viewer, "forward forward back", "B")
             self.burst(viewer, "forward", "C")
 
-            viewer.send({"type": "done"})
-            viewer.receive_message("ended")
-            result = result_of(receive_message(connection))
+            result, _ = self.take_back_watching(session, viewer)
             self.assertEqual("C", result["title"])
 
     def test_a_step_while_the_last_one_still_loads_interrupts_it(self) -> None:
@@ -758,7 +733,7 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
         self.pages.release("slow-1")
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, _tab_id = self.opened("slow-z.html", page_z, "length:Z:")
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_frame()
             for title in "ASC":
@@ -775,9 +750,7 @@ class HandoffHistoryTests(HandoffLiveHarness, unittest.TestCase):
             self.assertEqual("shown:A:history", self.shown_last(start))
             self.assertNotIn("hidden:A", self.events_since(start))
 
-            viewer.send({"type": "done"})
-            viewer.receive_message("ended")
-            result = result_of(receive_message(connection))
+            result, _ = self.take_back_watching(session, viewer)
             self.assertEqual("A", result["title"])
 
 
@@ -809,11 +782,6 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
         target = cast("PrivateBrowsing", self.running._driver)._main
         return [event for driver, event in runs[start:] if driver is target]
 
-    def cancel(self, connection: socket.socket, viewer: ScriptedViewer) -> None:
-        viewer.send({"type": "cancel"})
-        viewer.receive_message("ended")
-        self.assertEqual("cancelled", result_of(receive_message(connection))["outcome"])
-
     def test_coalesced_points_from_the_viewer_page_reach_the_tab_in_order(
         self,
     ) -> None:
@@ -833,9 +801,10 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
             RunningBroker(self.counted_broker(), start_browser=False),
         ):
             session = self.opened_pointer()
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             with self.viewer_browser(url) as viewer:
                 wait_until(lambda: bool(self.frames), EVENT_TIMEOUT)
+                self.assertFalse(viewer.has_ending_controls())
                 hover = 0
 
                 def hovered() -> bool:
@@ -869,11 +838,11 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
                     EVENT_TIMEOUT,
                 )
                 time.sleep(0.5)
+                self.assertEqual("taken_back", self.take_back(session)["outcome"])
+                wait_until(lambda: viewer.status() == TAKEN_BACK, EVENT_TIMEOUT)
             forwarded = path_points(paths[sent:])
             target_runs = self.target_runs(runs, ran)
             received = self.inputs_since(start)
-            wait_until(lambda: not self.viewing())
-            self.cancel(connection, self.viewer(url))
 
         self.assertEqual(BURST_POINTS, len(forwarded), paths[sent:])
         self.assertLess(len(paths) - sent, BURST_POINTS, paths[sent:])
@@ -931,7 +900,7 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
             RunningBroker(self.counted_broker(), start_browser=False),
         ):
             session = self.opened_pointer()
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_message("handoff")
             viewer.receive_frame()
@@ -986,7 +955,7 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
             target_runs = self.target_runs(runs, ran)
             released_ms, released_at = released[0]
             drained = self.target_runs(runs, released_at)
-            self.cancel(connection, viewer)
+            self.take_back_from(session, viewer)
 
         self.assertEqual(
             expected, [item for run in target_runs for item in forwarded_items(run)]

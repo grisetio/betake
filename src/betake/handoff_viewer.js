@@ -5,8 +5,6 @@ const canvas = document.getElementById("view");
 const drawing = canvas.getContext("2d");
 const keys = document.getElementById("keys");
 const statusLine = document.getElementById("status");
-const doneButton = document.getElementById("done");
-const cancelButton = document.getElementById("cancel");
 const closeReplaced = 4002;
 const reconnectStepMs = 500;
 const reconnectCapMs = 4000;
@@ -63,8 +61,6 @@ const input = handoffInput({
 function finish(text) {
   open = false;
   ended = true;
-  doneButton.disabled = true;
-  cancelButton.disabled = true;
   statusLine.textContent = text;
   document.body.classList.remove("reconnecting");
   clearTimeout(reconnectTimer);
@@ -81,8 +77,6 @@ function finish(text) {
 function ready() {
   open = true;
   document.body.classList.remove("reconnecting");
-  doneButton.disabled = false;
-  cancelButton.disabled = false;
   statusLine.textContent = "Connected";
   input.announceArea();
 }
@@ -142,8 +136,6 @@ function abandon(immediately = false) {
     return;
   }
   open = false;
-  doneButton.disabled = true;
-  cancelButton.disabled = true;
   statusLine.textContent = "Reconnecting…";
   document.body.classList.add("reconnecting");
   clearTimeout(reconnectTimer);
@@ -262,8 +254,7 @@ function receive(event) {
       input.pasteMissed(message);
     } else if (message.type === "ended") {
       const endings = {
-        done: "Handed back. You can close this tab.",
-        cancelled: "Cancelled. You can close this tab.",
+        taken_back: "The agent took the tab back. You can close this tab.",
         timed_out: "The handoff timed out. You can close this tab.",
         closed: "The tab closed. You can close this tab.",
       };
@@ -303,6 +294,3 @@ addEventListener("online", () => {
 });
 setInterval(beat, pingEveryMs);
 connect();
-
-doneButton.addEventListener("click", () => send({ type: "done" }));
-cancelButton.addEventListener("click", () => send({ type: "cancel" }));

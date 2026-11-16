@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import IO, Final
 
 from benchmark.broker import remove_root
+from benchmark.handoff_viewer import REPLY_SECONDS
 from benchmark.viewbench.fixture_server import FixtureServer
 from benchmark.viewbench.profiles import DEFAULT_SEED, NetworkProfile
 
@@ -121,11 +122,9 @@ class Stack:
         self.data = private_dir(DATA_DIR)
         self.runtime = private_dir(self.state / "runtime")
         self.socket = self.runtime / "broker.sock"
-        self.link_file = self.control / "link"
         self.helper = SCRATCH / "bin" / "viewbench-helper"
         self.fixture = FixtureServer()
         self._broker: subprocess.Popen[bytes] | None = None
-        self._handoff: subprocess.Popen[bytes] | None = None
         self._logs: list[IO[bytes]] = []
         self.serving: Serving | None = None
         self.tab_id: str | None = None
@@ -145,7 +144,6 @@ class Stack:
                 "BETAKE_TAILNET_HELPER": str(self.helper),
                 "VIEWBENCH_CONTROL_DIR": str(self.control),
                 "VIEWBENCH_NETWORK": json.dumps(self.network.helper_json(self.seed)),
-                "VIEWBENCH_LINK_FILE": str(self.link_file),
                 "VIEWBENCH_SHAPE_TCP": "1" if SHAPE_SIGNALLING else "",
             }
         )
@@ -172,7 +170,7 @@ class Stack:
         self.fixture.start()
         log = self._log("broker.log")
         self._broker = subprocess.Popen(
-            [sys.executable, "-m", "benchmark.viewbench.broker_main"],
+            [str(Path(sys.executable).parent / "betake-broker")],
             cwd=REPOSITORY_ROOT,
             env=self.environment(),
             stdin=subprocess.DEVNULL,
@@ -188,8 +186,10 @@ class Stack:
                 raise StackError("the broker socket did not appear")
             time.sleep(0.2)
 
-    def cli(self, *arguments: str, timeout: float = 120.0) -> dict[str, object]:
-        completed = subprocess.run(
+    def command(
+        self, *arguments: str, timeout: float = 120.0
+    ) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
             [str(Path(sys.executable).parent / "betake"), *arguments, "--json"],
             cwd=REPOSITORY_ROOT,
             env=self.environment(),
@@ -197,6 +197,9 @@ class Stack:
             timeout=timeout,
             check=False,
         )
+
+    def cli(self, *arguments: str, timeout: float = 120.0) -> dict[str, object]:
+        completed = self.command(*arguments, timeout=timeout)
         if completed.returncode != 0:
             raise StackError(
                 f"betake {arguments[0]} failed ({completed.returncode}): "
@@ -219,42 +222,24 @@ class Stack:
                 raise StackError("the fixture page never reported its layout")
             time.sleep(0.2)
 
+    def tab_arguments(self) -> list[str]:
+        return [] if self.tab_id is None else ["--tab", self.tab_id]
+
     def hand_off(self) -> str:
-        with contextlib.suppress(FileNotFoundError):
-            self.link_file.unlink()
-        arguments = [
-            str(Path(sys.executable).parent / "betake"),
+        started = self.cli(
             "handoff",
             "viewbench: measure the view",
             "--timeout",
             HANDOFF_TIMEOUT,
-            "--json",
-        ]
-        if self.tab_id is not None:
-            arguments += ["--tab", self.tab_id]
-        self._handoff = subprocess.Popen(
-            arguments,
-            cwd=REPOSITORY_ROOT,
-            env=self.environment(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
-        deadline = time.monotonic() + HANDOFF_LINK_SECONDS
-        while not self.link_file.exists():
-            if self._handoff.poll() is not None:
-                _, error = self._handoff.communicate()
-                raise StackError(
-                    "the handoff ended before a link: "
-                    + error.decode(errors="replace")[-600:]
-                )
-            if time.monotonic() > deadline:
-                raise StackError("no handoff link was written")
-            time.sleep(0.1)
-        if self.link_file.stat().st_mode & 0o077:
-            raise StackError("the link file is readable by others")
-        link = self.link_file.read_text().strip()
+            *self.tab_arguments(),
+            timeout=HANDOFF_LINK_SECONDS,
+        ).get("result")
+        link = started.get("link") if isinstance(started, dict) else None
+        if not isinstance(link, str):
+            unavailable = (
+                started.get("unavailable") if isinstance(started, dict) else None
+            )
+            raise StackError(f"the handoff gave no link: {unavailable}")
         self.serving = self._read_serving()
         return link
 
@@ -271,23 +256,22 @@ class Stack:
         )
 
     def handoff_open(self) -> bool:
-        return self._handoff is not None and self._handoff.poll() is None
-
-    def handoff_result(self, wait: float) -> dict[str, object] | None:
-        if self._handoff is None:
-            return None
-        try:
-            output, _ = self._handoff.communicate(timeout=wait)
-        except subprocess.TimeoutExpired:
-            return None
-        text = output.decode(errors="replace")
-        if "/h/" in text:
-            return {"redacted": True}
+        completed = self.command("get", "url", *self.tab_arguments())
+        if completed.returncode == 0:
+            return False
         with contextlib.suppress(ValueError):
-            parsed = json.loads(text)
-            if isinstance(parsed, dict):
-                return parsed
-        return {"raw": text[-400:]}
+            error = json.loads(completed.stdout).get("error")
+            if isinstance(error, dict) and error.get("code") == "tab_handed_over":
+                return True
+        raise StackError(
+            f"betake get url failed ({completed.returncode}): "
+            f"{completed.stdout.decode(errors='replace')[-600:]}"
+        )
+
+    def take_back(self) -> dict[str, object]:
+        time.sleep(REPLY_SECONDS)
+        taken_back = self.cli("takeback", *self.tab_arguments()).get("result")
+        return taken_back if isinstance(taken_back, dict) else {}
 
     def control_request(self, **request: object) -> dict[str, object]:
         import socket
@@ -320,11 +304,6 @@ class Stack:
                 (self.run_dir / name).chmod(0o600)
 
     def stop(self) -> None:
-        if self._handoff is not None and self._handoff.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(self._handoff.pid, signal.SIGTERM)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                self._handoff.wait(STOP_SECONDS)
         broker = self._broker
         if broker is not None:
             if broker.poll() is None:
@@ -335,8 +314,6 @@ class Stack:
                 os.killpg(broker.pid, signal.SIGKILL)
             broker.wait()
         self.collect()
-        with contextlib.suppress(FileNotFoundError):
-            self.link_file.unlink()
         with contextlib.suppress(Exception):
             self.fixture.stop()
         for handle in self._logs:

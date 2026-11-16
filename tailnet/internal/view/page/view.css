@@ -55,11 +55,6 @@ button {
   color: inherit;
 }
 
-#done {
-  background: #2f6fde;
-  border-color: #2f6fde;
-}
-
 button:disabled {
   opacity: 0.5;
 }

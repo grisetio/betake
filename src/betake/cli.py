@@ -434,6 +434,43 @@ def _render_next_steps(result: Mapping[str, object], out: TextIO) -> None:
     out.writelines(f"  {invocation}\n" for invocation in recovery)
 
 
+_RETURNED_TAB_FIELDS: Final = ("outcome", "tab_id", "url", "title")
+
+
+def _render_view_fallback(result: Mapping[str, object], out: TextIO) -> None:
+    detail = result.get("view_fallback_detail")
+    if isinstance(detail, str):
+        out.write(f"view_fallback: {detail}\n")
+
+
+def _render_handoff_started(result: Mapping[str, object], out: TextIO) -> None:
+    entry = "link" if "link" in result else "unavailable"
+    fields = ("tab_id", entry, "ends", "next")
+    values = [result.get(field) for field in fields]
+    viewing = result.get("viewing")
+    if not all(isinstance(value, str) for value in values) or not isinstance(
+        viewing, bool
+    ):
+        raise RuntimeError("broker returned an invalid handoff result")
+    tab_id, opening, ends, next_step = values
+    if result.get("already_handed_over") is True:
+        out.write("already handed over: this is that handoff; nothing new started\n")
+    out.write(f"tab_id: {tab_id}\n{entry}: {opening}\nends: {ends}\n")
+    out.write(f"view open: {'yes' if viewing else 'no'}\n")
+    warning = result.get("view_warning")
+    if isinstance(warning, str):
+        out.write(f"view_warning: {warning}\n")
+    _render_view_fallback(result, out)
+    take_back = result.get("take_back")
+    again = result.get("handoff_again")
+    if not isinstance(take_back, str) or not (again is None or isinstance(again, str)):
+        raise RuntimeError("broker returned invalid next steps")
+    out.write(f"Next: {next_step}.\n")
+    if again is not None:
+        out.write(f"Once they say the view is fixed: {again}\n")
+    out.write(f"Only after the person replies: {take_back}\n")
+
+
 def _render_log_continuation(result: Mapping[str, object], err: TextIO) -> None:
     if result.get("cursor_expired") is True:
         retained_range = result.get("retained_range")
@@ -1565,16 +1602,18 @@ def _render_success(
         return
     if late_downloads_shown:
         return
+    if parsed.command.plain_result is PlainResult.HANDOFF_STARTED:
+        _render_handoff_started(response.result, out)
+        return
     if parsed.command.plain_result is PlainResult.HANDOFF:
-        fields = ("outcome", "tab_id", "url", "title")
+        closed = response.result.get("outcome") == "closed"
+        fields = ("outcome", "tab_id", "detail") if closed else _RETURNED_TAB_FIELDS
         values = [response.result.get(field) for field in fields]
         if not all(isinstance(value, str) for value in values):
             raise RuntimeError("broker returned an invalid handoff result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
-        fallback = response.result.get("view_fallback")
-        if isinstance(fallback, str):
-            out.write(f"view_fallback: {fallback}\n")
+        _render_view_fallback(response.result, out)
         _render_next_steps(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:

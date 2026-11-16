@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
-import socket
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -45,13 +45,13 @@ from betake.tailnet_view import (
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    error_of,
     open_command_request,
     open_initial_tab,
     receive_message,
     result_of,
     run_cli,
 )
-from tests.handoff_viewer_support import RecordingNotifier
 from tests.tailnet_helper_support import (
     HOST,
     FakeHelper,
@@ -92,13 +92,12 @@ class TailnetHandoffTests(unittest.TestCase):
         self.root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
         self.driver = FakeDriver(url=SIGN_IN_URL)
         self.driver.title = "Sign in"
-        self.notifier = RecordingNotifier()
         self.helpers = InProcessHelpers()
         self.broker = Broker(
             self.root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
-            handoff_notifier=self.notifier,
+            person_active_seconds=0.0,
             handoff_view=(view := TailnetView(self.driver, self.helpers.spawn, CAPS)),
         )
         self.running = self._stack.enter_context(RunningBroker(self.broker))
@@ -110,28 +109,45 @@ class TailnetHandoffTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._stack.close()
 
-    def begin_handoff(self) -> tuple[socket.socket, FakeHelper, Mapping[str, object]]:
-        connection = open_command_request(
+    def command(
+        self, operation: str, arguments: Mapping[str, object] | None = None
+    ) -> dict[str, object]:
+        with open_command_request(
             self.broker.socket_path,
             session="agent",
-            request_id=f"handoff-{next(self.request_ids)}",
-            operation="tab.handoff",
-            arguments={"reason": "Sign in with your password"},
+            request_id=f"{operation}-{next(self.request_ids)}",
+            operation=operation,
+            arguments=arguments or {},
             timeout=15,
-        )
-        self.addCleanup(connection.close)
-        self.assertEqual("accepted", receive_message(connection)["type"])
-        helper = self.helper
-        opening = helper.expect_message("open")
-        link = f"https://{HOST}/h/{opening['handoff']}/"
-        helper.send({"type": "opened", "handoff": opening["handoff"], "link": link})
-        self.assertEqual(
-            link, self.notifier.wait_for_url(len(self.notifier.notices) + 1)
-        )
-        return connection, helper, opening
+        ) as connection:
+            first = receive_message(connection)
+            if first["type"] != "accepted":
+                return first
+            return receive_message(connection)
+
+    def begin_handoff(
+        self, arguments: Mapping[str, object] | None = None
+    ) -> tuple[FakeHelper, Mapping[str, object]]:
+        with ThreadPoolExecutor(1) as pool:
+            started = pool.submit(
+                self.command,
+                "tab.handoff",
+                {"reason": "Sign in with your password", **(arguments or {})},
+            )
+            helper = self.helper
+            opening = helper.expect_message("open")
+            link = f"https://{HOST}/h/{opening['handoff']}/"
+            helper.send({"type": "opened", "handoff": opening["handoff"], "link": link})
+            self.assertEqual(link, result_of(started.result())["link"])
+        return helper, opening
+
+    def take_back(self) -> dict[str, object]:
+        terminal = self.command("tab.take_back")
+        self.assertEqual("succeeded", terminal.get("status"), terminal)
+        return result_of(terminal)
 
     def test_open_carries_the_handoff_and_the_bitrate_caps(self) -> None:
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         self.assertEqual(
             {
                 "type": "open",
@@ -150,13 +166,15 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertRegex(str(opening["handoff"]), r"^[A-Za-z0-9_-]{43}$")
         self.assertIn("Enter", cast("list[str]", opening["named_keys"]))
         helper.send(input_message(opening, {"type": "cancel"}))
-        self.assertEqual("cancelled", result_of(receive_message(connection))["outcome"])
-        self.assertEqual("cancelled", helper.expect_message("close")["outcome"])
+        helper.send(input_message(opening, {"type": "done"}))
+        self.assertEqual("tab_handed_over", error_of(self.command("page.read"))["code"])
+        self.assertEqual("taken_back", self.take_back()["outcome"])
+        self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
 
     def test_fallback_reaches_the_agent_result_and_input_arrives_in_order(
         self,
     ) -> None:
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         token = opening["handoff"]
         helper.send({"type": "fallback", "handoff": token, "reason": "no_candidates"})
         helper.send({"type": "viewer", "handoff": token, "transport": "websocket"})
@@ -187,9 +205,26 @@ class TailnetHandoffTests(unittest.TestCase):
             {"type": "done"},
         ):
             helper.send(input_message(opening, message))
-        result = result_of(receive_message(connection))
-        self.assertEqual("done", result["outcome"])
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 4)
+        repeated = result_of(
+            self.command("tab.handoff", {"reason": "Sign in with your password"})
+        )
+        self.assertEqual(f"https://{HOST}/h/{token}/", repeated["link"])
+        self.assertEqual(True, repeated["already_handed_over"])
+        self.assertEqual(True, repeated["viewing"])
+        self.assertEqual("no_candidates", repeated["view_fallback"])
+        result = self.take_back()
+        self.assertEqual("taken_back", result["outcome"])
         self.assertEqual("no_candidates", result["view_fallback"])
+        self.assertIn("browser blocks WebRTC", str(result["view_fallback_detail"]))
+        self.assertTrue(
+            str(result["view_fallback_detail"]).endswith(
+                "the next time they open a handoff link"
+            )
+        )
+        self.assertTrue(
+            str(repeated["view_fallback_detail"]).endswith("once they reload the link")
+        )
         self.assertEqual(
             [
                 (self.tab_id, PointerAim(DriverPoint(3, 4.5))),
@@ -199,7 +234,7 @@ class TailnetHandoffTests(unittest.TestCase):
             ],
             self.driver.forwarded_inputs,
         )
-        self.assertEqual("done", helper.expect_message("close")["outcome"])
+        self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
         self._stack.close()
         helper.drain()
         self.assertEqual(
@@ -209,13 +244,81 @@ class TailnetHandoffTests(unittest.TestCase):
             header = sent.message if isinstance(sent, MessageFrame) else sent.header
             self.assertNotIn("no_candidates", json.dumps(header))
 
+    def test_the_agent_hears_of_a_fallback_while_the_link_still_works(self) -> None:
+        helper, opening = self.begin_handoff()
+        token = opening["handoff"]
+        helper.send({"type": "fallback", "handoff": token, "reason": "no_candidates"})
+        (handed_over,) = self.broker._handoffs.values()
+        wait_until(lambda: handed_over.handoff.view_fallback is not None)
+        listed = self.command("tab.list")
+        self.assertEqual("succeeded", listed["status"], listed)
+        self.assertEqual(
+            [
+                {
+                    "code": "handoff_view_fell_back",
+                    "detail": (
+                        f"tab {self.tab_id}: the view fell back to frames over its "
+                        "WebSocket because the person's browser blocks WebRTC; tell "
+                        "them that allowing WebRTC in that browser, in its settings "
+                        "or an extension that blocks it, makes the view sharper and "
+                        "quicker once they reload the link"
+                    ),
+                }
+            ],
+            listed["warnings"],
+        )
+        self.assertNotIn("warnings", self.command("tab.list"))
+        refused = error_of(self.command("page.read"))
+        self.assertTrue(
+            str(refused["detail"]).endswith("once they reload the link"), refused
+        )
+        self.assertFalse(handed_over.handoff.ending.done())
+        self.assertEqual("taken_back", self.take_back()["outcome"])
+        self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
+
+    def test_an_ending_forwards_the_input_already_sent_and_releases_what_is_held(
+        self,
+    ) -> None:
+        helper, opening = self.begin_handoff({"timeout_ms": 1_000})
+        token = opening["handoff"]
+        helper.send({"type": "viewer", "handoff": token, "transport": "websocket"})
+        helper.expect_media()
+        self.addCleanup(self.driver.forwarding.set)
+        self.driver.forwarding.clear()
+        helper.send(input_message(opening, {"type": "keydown", "key": "Shift"}))
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        helper.send(input_message(opening, {"type": "text", "text": "ab"}))
+        helper.send(input_message(opening, {"type": "keydown", "key": "c"}))
+        wait_until(lambda: self.queued(token) == 2)
+        self.assertEqual("timed_out", helper.expect_message("close")["outcome"])
+        time.sleep(0.2)
+        self.assertEqual(1, len(self.driver.forwarded_inputs))
+        self.driver.forwarding.set()
+        self.assertEqual("timed_out", self.take_back()["outcome"])
+        self.assertEqual(
+            [
+                KeyPress("Shift", True),
+                TextEntry("ab"),
+                KeyPress("c", True),
+                KeyPress("c", False),
+                KeyPress("Shift", False),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertEqual(("stop", self.tab_id), self.driver.stream_events[-1])
+
+    def queued(self, token: object) -> int:
+        view = cast("TailnetView", self.broker._handoff_server)
+        viewing = view._viewings.get(str(token))
+        return 0 if viewing is None else viewing.pending.qsize()
+
     def test_webrtc_viewer_gets_encoded_units_and_drives_the_encoder(self) -> None:
         unit = EncodedMessage(
             {"type": "frame", "codec": "h264", "composite": 1, "key": True},
             b"\x00\x00\x00\x01\x67unit",
         )
         self.driver.encoded_messages = [unit]
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         token = opening["handoff"]
         helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
         media = helper.expect_media()
@@ -235,9 +338,9 @@ class TailnetHandoffTests(unittest.TestCase):
         helper.send({"type": "frame_rate", "handoff": token, "max_fps": 0})
         helper.send({"type": "frame_rate", "handoff": token, "max_fps": "15"})
         helper.send({"type": "viewer_gone", "handoff": token})
-        helper.send(input_message(opening, {"type": "done"}))
-        result = result_of(receive_message(connection))
-        self.assertEqual("done", result["outcome"])
+        wait_until(lambda: len(self.driver.stream_controls) == 3)
+        result = self.take_back()
+        self.assertEqual("taken_back", result["outcome"])
         self.assertNotIn("view_fallback", result)
         self.assertEqual(
             [
@@ -260,7 +363,7 @@ class TailnetHandoffTests(unittest.TestCase):
             b"\x00\x00\x00\x01\x65key",
         )
         self.driver.encoded_messages = [unit]
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         token = opening["handoff"]
         helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
         self.assertEqual(unit.payload, helper.expect_media().payload)
@@ -279,8 +382,7 @@ class TailnetHandoffTests(unittest.TestCase):
             [(self.tab_id, KeyPress("a", True)), (self.tab_id, KeyPress("a", False))],
             self.driver.forwarded_inputs,
         )
-        helper.send(input_message(opening, {"type": "done"}))
-        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual("taken_back", self.take_back()["outcome"])
         self.assertEqual(
             [
                 ("encoded-start", self.tab_id),
@@ -294,7 +396,7 @@ class TailnetHandoffTests(unittest.TestCase):
     def test_back_and_forward_from_the_viewer_traverse_the_handed_over_tab(
         self,
     ) -> None:
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         for message in (
             {"type": "history", "direction": "back"},
             {"type": "history", "direction": "up"},
@@ -310,19 +412,18 @@ class TailnetHandoffTests(unittest.TestCase):
             ],
             self.driver.history_calls,
         )
-        helper.send(input_message(opening, {"type": "done"}))
-        result = result_of(receive_message(connection))
+        result = self.take_back()
         self.assertEqual(
-            ("done", SIGN_IN_URL, "Sign in"),
+            ("taken_back", SIGN_IN_URL, "Sign in"),
             (result["outcome"], result["url"], result["title"]),
         )
-        self.assertEqual("done", helper.expect_message("close")["outcome"])
+        self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
 
     def test_a_browser_without_h264_moves_the_viewer_to_frames_and_tells_the_agent(
         self,
     ) -> None:
         self.driver.encodes = False
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         token = opening["handoff"]
         helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
         self.assertEqual(
@@ -335,15 +436,15 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertEqual(
             "jpeg", cast("Mapping[str, object]", media.header["media"])["codec"]
         )
-        helper.send(input_message(opening, {"type": "done"}))
-        result = result_of(receive_message(connection))
-        self.assertEqual("done", result["outcome"])
+        result = self.take_back()
+        self.assertEqual("taken_back", result["outcome"])
         self.assertEqual("no_h264", result["view_fallback"])
+        self.assertIn("nothing in the person's", str(result["view_fallback_detail"]))
         self.assertEqual([], self.driver.encoded_requests)
 
     def test_the_cli_prints_the_fallback_for_the_agent(self) -> None:
         with ThreadPoolExecutor(1) as pool:
-            done = pool.submit(
+            started = pool.submit(
                 run_cli,
                 self.root,
                 ("handoff", "Sign in with your password"),
@@ -359,22 +460,33 @@ class TailnetHandoffTests(unittest.TestCase):
                     "link": f"https://{HOST}/h/{token}/",
                 }
             )
-            helper.send({"type": "fallback", "handoff": token, "reason": "ice_timeout"})
-            helper.send(input_message(opening, {"type": "done"}))
-            completed = done.result()
+            self.assertEqual(0, started.result().returncode, started.result().stderr)
+        helper.send({"type": "fallback", "handoff": token, "reason": "ice_timeout"})
+        wait_until(lambda: "view_fallback" in self.repeated_start())
+        completed = run_cli(self.root, ("takeback",), session="agent")
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
-            f"outcome: done\ntab_id: {self.tab_id}\nurl: {SIGN_IN_URL}\n"
-            "title: Sign in\nview_fallback: ice_timeout\nNext:\n  betake read\n",
+            f"outcome: taken_back\ntab_id: {self.tab_id}\nurl: {SIGN_IN_URL}\n"
+            "title: Sign in\nview_fallback: the view fell back to frames over its "
+            "WebSocket because the person's browser could not connect over WebRTC "
+            "in time, as when a browser setting, extension, firewall or VPN blocks "
+            "it; tell them that allowing WebRTC in that browser, in its settings "
+            "or an extension that blocks it, makes the view sharper and quicker "
+            "the next time they open a handoff link\nNext:\n  betake read\n",
             completed.stdout,
         )
         self.assertNotIn(str(token), completed.stdout + completed.stderr)
+
+    def repeated_start(self) -> Mapping[str, object]:
+        return result_of(
+            self.command("tab.handoff", {"reason": "Sign in with your password"})
+        )
 
     def test_the_viewers_reported_area_sizes_the_window_until_the_end(
         self,
     ) -> None:
         self.driver.room = ROOM
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         token = opening["handoff"]
         helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
         helper.send(report_message(opening, {"type": "area", "width": 475}))
@@ -391,8 +503,7 @@ class TailnetHandoffTests(unittest.TestCase):
             report_message(opening, {"type": "area", "width": 840, "height": 700})
         )
         wait_until(lambda: len(self.driver.window_sizes) == 2)
-        helper.send(input_message(opening, {"type": "done"}))
-        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual("taken_back", self.take_back()["outcome"])
         self.assertEqual(
             [
                 (self.tab_id, WindowSize(600, 840)),
@@ -405,7 +516,7 @@ class TailnetHandoffTests(unittest.TestCase):
 
     def test_broker_shutdown_restores_the_normal_window(self) -> None:
         self.driver.room = ROOM
-        _, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         helper.send(
             {"type": "viewer", "handoff": opening["handoff"], "transport": "webrtc"}
         )
@@ -420,12 +531,13 @@ class TailnetHandoffTests(unittest.TestCase):
         )
 
     def test_helper_messages_for_another_handoff_are_ignored(self) -> None:
-        connection, helper, opening = self.begin_handoff()
+        helper, opening = self.begin_handoff()
         helper.send({"type": "fallback", "handoff": "other", "reason": "ice_timeout"})
         helper.send({"type": "input", "handoff": "other", "message": '{"type":"done"}'})
         helper.send({"type": "fallback", "handoff": opening["handoff"], "reason": "x"})
         helper.send(input_message(opening, {"type": "done"}))
-        result = result_of(receive_message(connection))
+        result = self.take_back()
+        self.assertEqual("taken_back", result["outcome"])
         self.assertNotIn("view_fallback", result)
         self.assertEqual([], self.driver.forwarded_inputs)
 

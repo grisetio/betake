@@ -11,6 +11,7 @@ import math
 import re
 import secrets
 import struct
+import time
 import unicodedata
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
@@ -95,6 +96,7 @@ _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
 _VIEWER_CLOSE_SECONDS: Final = 2.0
+INPUT_DRAIN_SECONDS: Final = 3.0
 _WEBSOCKET_GUID: Final = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _FRAME_HEADER: Final = struct.Struct(">II")
 _CLOSE_NORMAL: Final = 1000
@@ -121,8 +123,7 @@ _REASONS: Final[dict[int, str]] = {
 
 
 class HandoffOutcome(StrEnum):
-    DONE = "done"
-    CANCELLED = "cancelled"
+    TAKEN_BACK = "taken_back"
     TIMED_OUT = "timed_out"
     CLOSED = "closed"
 
@@ -151,15 +152,26 @@ class Handoff:
     tab_id: str
     site: str
     reason: str
+    clock: Callable[[], float] = field(default=time.monotonic, repr=False)
     name: str = field(default_factory=_new_token, repr=False)
     view_fallback: str | None = None
     ending: asyncio.Future[HandoffOutcome] = field(
         default_factory=_new_ending, repr=False
     )
+    input_at: float | None = field(default=None, repr=False)
+    forwarding: bool = field(default=False, repr=False)
 
     def finish(self, outcome: HandoffOutcome) -> None:
         if not self.ending.done():
             self.ending.set_result(outcome)
+
+    def note_input(self) -> None:
+        self.input_at = self.clock()
+
+    def active(self, window_seconds: float) -> bool:
+        return self.forwarding or (
+            self.input_at is not None and self.clock() - self.input_at < window_seconds
+        )
 
 
 class HandoffView(Protocol):
@@ -412,7 +424,7 @@ def _history_step(message: dict[str, object]) -> HistoryStep | None:
 
 def parse_viewer_message(
     payload: str,
-) -> ForwardedInput | HistoryStep | HandoffOutcome | PasteMiss | None:
+) -> ForwardedInput | HistoryStep | PasteMiss | None:
     try:
         message = json.loads(payload)
     except ValueError:
@@ -420,10 +432,6 @@ def parse_viewer_message(
     if not isinstance(message, dict):
         return None
     kind = message.get("type")
-    if kind == "done":
-        return HandoffOutcome.DONE
-    if kind == "cancel":
-        return HandoffOutcome.CANCELLED
     if kind == "text":
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
@@ -503,7 +511,7 @@ def moves_focus(event: ForwardedInput) -> bool:
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]
 
 
-ViewerEvent = ForwardedInput | HistoryStep | HandoffOutcome | PasteMiss | None
+ViewerEvent = ForwardedInput | HistoryStep | PasteMiss | None
 
 
 async def _report_field(
@@ -529,6 +537,32 @@ async def _report_miss(report: FieldReport | None, miss: PasteMiss) -> None:
             await report(paste_miss_message(miss))
 
 
+@dataclass
+class _Pressed:
+    keys: dict[str, None] = field(default_factory=dict)
+    buttons: dict[PointerButton, DriverPoint] = field(default_factory=dict)
+
+    def note(self, event: ForwardedInput) -> None:
+        if isinstance(event, KeyPress):
+            self.keys.pop(event.key, None)
+            if event.pressed:
+                self.keys[event.key] = None
+        elif isinstance(event, PointerPress):
+            self.buttons.pop(event.button, None)
+            if event.pressed:
+                self.buttons[event.button] = event.point
+
+    def releases(self) -> list[ForwardedInput]:
+        keys = [KeyPress(key, pressed=False) for key in reversed(self.keys)]
+        buttons = [
+            PointerPress(point, button, pressed=False)
+            for button, point in self.buttons.items()
+        ]
+        self.keys.clear()
+        self.buttons.clear()
+        return [*keys, *buttons]
+
+
 async def forward_viewer_input(
     driver: SemanticDriver,
     handoff: Handoff,
@@ -537,6 +571,7 @@ async def forward_viewer_input(
 ) -> None:
     held: list[ViewerEvent] = []
     reported: list[object] = []
+    pressed = _Pressed()
     traversals: set[asyncio.Task[None]] = set()
     unreported = False
     try:
@@ -546,14 +581,15 @@ async def forward_viewer_input(
                 await _report_field(driver, handoff, report, reported)
             event = held.pop() if held else await pending.get()
             if event is None:
-                return
-            if isinstance(event, HandoffOutcome):
-                handoff.finish(event)
+                for release in pressed.releases():
+                    with contextlib.suppress(Exception):
+                        await driver.forward_input(handoff.tab_id, release)
                 return
             if isinstance(event, PasteMiss):
                 await _report_miss(report, event)
                 continue
             if isinstance(event, HistoryStep):
+                handoff.note_input()
                 traversal = asyncio.Task(
                     _traverse(driver, handoff.tab_id, event),
                     loop=asyncio.get_running_loop(),
@@ -573,10 +609,17 @@ async def forward_viewer_input(
                     break
                 run.append(queued)
             event = merged_run(run)
+            handoff.note_input()
+            handoff.forwarding = True
             forwarded = False
-            with contextlib.suppress(Exception):
-                await driver.forward_input(handoff.tab_id, event)
-                forwarded = True
+            try:
+                with contextlib.suppress(Exception):
+                    await driver.forward_input(handoff.tab_id, event)
+                    forwarded = True
+                    pressed.note(event)
+            finally:
+                handoff.forwarding = False
+                handoff.note_input()
             if not forwarded and isinstance(event, PastedText):
                 await _report_miss(report, PasteMiss.NOT_TAKEN)
             unreported = unreported or moves_focus(event)
@@ -584,6 +627,17 @@ async def forward_viewer_input(
         for traversal in traversals:
             traversal.cancel()
         await asyncio.gather(*traversals, return_exceptions=True)
+
+
+async def finish_forwarding(
+    forwarder: asyncio.Future[None], pending: asyncio.Queue[ViewerEvent]
+) -> None:
+    if forwarder.done():
+        return
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(INPUT_DRAIN_SECONDS):
+            await pending.put(None)
+            await asyncio.wait({forwarder})
 
 
 def _is_ping(payload: str) -> bool:
@@ -779,7 +833,9 @@ class HandoffServer:
         viewer = self._viewers.get(handoff)
         if viewer is not None:
             task = viewer.task
-            done, _ = await asyncio.wait({task}, timeout=_VIEWER_CLOSE_SECONDS)
+            done, _ = await asyncio.wait(
+                {task}, timeout=INPUT_DRAIN_SECONDS + _VIEWER_CLOSE_SECONDS
+            )
             if not done:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
@@ -842,8 +898,12 @@ class HandoffServer:
                 await self._respond(reader, writer)
         finally:
             writer.close()
-            with contextlib.suppress(ConnectionError):
-                await writer.wait_closed()
+            try:
+                async with asyncio.timeout(_VIEWER_CLOSE_SECONDS):
+                    with contextlib.suppress(ConnectionError):
+                        await writer.wait_closed()
+            except TimeoutError:
+                writer.transport.abort()
 
     async def _respond(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -984,8 +1044,6 @@ class HandoffServer:
                     parsed = parse_viewer_message(payload)
                     if parsed is not None:
                         await pending.put(parsed)
-                    if isinstance(parsed, HandoffOutcome):
-                        return
             await pending.put(None)
 
         await socket.send_text(
@@ -1015,6 +1073,10 @@ class HandoffServer:
                         {sender, forwarder, superseded, handoff.ending},
                         return_when=asyncio.FIRST_COMPLETED,
                     )
+                    if handoff.ending.done():
+                        reader.cancel()
+                        await asyncio.gather(reader, return_exceptions=True)
+                        await finish_forwarding(forwarder, pending)
                 finally:
                     for task in tasks:
                         task.cancel()

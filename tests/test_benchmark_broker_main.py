@@ -15,7 +15,6 @@ from unittest import mock
 from benchmark.broker_main import (
     BLANK_PAGE,
     NO_SITE,
-    FileNotice,
     LoadFile,
     SiteLock,
     broker_command,
@@ -33,12 +32,13 @@ from betake.firefox_driver import (
     FirefoxDriver,
 )
 from betake.firefox_signals import FirefoxPageLoads
-from betake.handoff_notice import HandoffNotice, desktop_handoff_notifier
+from betake.handoff import Handoff, HandoffServer
 from betake.journal import JournalEvent, PageLoadEvent
 from betake.machine_identity import DATA_DIR_ENV, encoded_identity, identity_path
 from betake.machine_measure import measure_machine
 from betake.page_classifier import LOOPBACK_SITE
 from betake.protocol import ProtocolError
+from tests.broker_test_support import FakeDriver
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 SITE = "shop.example"
@@ -220,23 +220,30 @@ class SiteLockTests(unittest.TestCase):
 
 
 class HandoffNoticeTests(unittest.TestCase):
-    def test_replaces_the_desktop_alert_with_a_private_file(self) -> None:
+    def test_records_each_admitted_handoff_in_a_private_file(self) -> None:
+        admit = HandoffServer.admit
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             path = Path(directory) / "notice" / "handoff.json"
             viewer = Path(directory) / "viewer" / "handoff-url.json"
             path.parent.mkdir()
             viewer.parent.mkdir()
             notify_by_file(stack, path, viewer)
-            notifier = installation.desktop_handoff_notifier()
-            assert isinstance(notifier, FileNotice)
-            asyncio.run(notifier(HandoffNotice("example.test", "r", 60, "http://v/")))
+            server = HandoffServer(FakeDriver())
+
+            async def admitted() -> str:
+                try:
+                    return await server.admit(Handoff("tab-1", "example.test", "r"))
+                finally:
+                    await server.close()
+
+            url = asyncio.run(admitted())
 
             self.assertEqual(
                 {"count": 1, "site": "example.test"}, json.loads(path.read_text())
             )
-            self.assertEqual({"url": "http://v/"}, json.loads(viewer.read_text()))
+            self.assertEqual({"url": url}, json.loads(viewer.read_text()))
             self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
-        self.assertIs(desktop_handoff_notifier, installation.desktop_handoff_notifier)
+        self.assertIs(admit, HandoffServer.admit)
 
     def test_the_command_carries_only_the_requested_files(self) -> None:
         self.assertEqual(["-m", "benchmark.broker_main"], broker_command()[1:])

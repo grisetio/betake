@@ -358,8 +358,8 @@ func TestWebRTCViewerReceivesUnitsStillsAndSendsInputInOrder(t *testing.T) {
 	if control := client.Await("control"); control["message"].(map[string]any)["type"] != "focus" {
 		t.Fatalf("control = %v", control)
 	}
-	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "done"}, nil)
-	if ended := client.Await("ended"); ended["outcome"] != "done" {
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "taken_back"}, nil)
+	if ended := client.Await("ended"); ended["outcome"] != "taken_back" {
 		t.Fatalf("ended = %v", ended)
 	}
 	if status := client.Closed(t); status != websocket.StatusNormalClosure {
@@ -401,7 +401,7 @@ func TestBlockedWebRTCFallsBackAndTellsOnlyTheBroker(t *testing.T) {
 	f.media(handoffID, units[0].Header, units[0].Payload)
 	f.handle(view.Control{Type: "control", Handoff: handoffID, Message: json.RawMessage(`{"type":"focus","editable":false}`)}, nil)
 	client.Await("control")
-	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "cancelled"}, nil)
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "timed_out"}, nil)
 	client.Await("ended")
 	for _, message := range client.Seen() {
 		if viewtest.Mentions(message, "fallback", view.FallbackNoCandidates, view.FallbackICETimeout, "websocket", "geometry") {
@@ -501,8 +501,8 @@ func TestANewerViewerReplacesTheEarlierOne(t *testing.T) {
 	}
 	sendInputs(t, newer, 5)
 	awaitInputs(t, f.broker, 5)
-	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "done"}, nil)
-	if ended := newer.Await("ended"); ended["outcome"] != "done" {
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "taken_back"}, nil)
+	if ended := newer.Await("ended"); ended["outcome"] != "taken_back" {
 		t.Fatalf("ended = %v", ended)
 	}
 	for _, message := range earlier.Seen() {
@@ -515,7 +515,7 @@ func TestANewerViewerReplacesTheEarlierOne(t *testing.T) {
 func TestAViewerArrivingAfterTheEndIsTurnedAway(t *testing.T) {
 	f := start(t)
 	f.open(handoffID)
-	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "done"}, nil)
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "taken_back"}, nil)
 	var gone *viewtest.StatusError
 	if _, err := f.dial(handoffID, rtctest.Options{}); !errors.As(err, &gone) || gone.Code != http.StatusNotFound {
 		t.Fatalf("a viewer reached an ended handoff: %v", err)
@@ -662,7 +662,7 @@ func TestAViewerReturningAfterTheEndIsTurnedAway(t *testing.T) {
 	f := start(t)
 	f.open(handoffID)
 	client := watchedAs(t, f, viewerA)
-	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "done"}, nil)
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "taken_back"}, nil)
 	client.Await("ended")
 	var gone *viewtest.StatusError
 	if _, err := f.dialAs(handoffID, viewerA, rtctest.Options{}); !errors.As(err, &gone) || gone.Code != http.StatusNotFound {

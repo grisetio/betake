@@ -16,14 +16,15 @@ from typing import IO, cast
 from tests.handoff_viewer_support import wait_until
 from tests.phone_viewer_support import (
     CONNECTED,
-    CONTROLS_ENABLED,
     ENDED,
     ENDED_SECONDS,
+    ENDING_CONTROLS,
     FIELD_WANTED,
     FITTED,
     HISTORY_ENTRIES,
     INPUT_TIMEOUT,
     QUIET_SECONDS,
+    TAKEN_BACK,
     Box,
     PhoneBrowser,
 )
@@ -158,11 +159,19 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.tap_at(self.surface_point(0.5, 0.5))
         self.wait_for("tap")
 
+    def test_an_open_view_without_ending_controls_says_the_agent_took_the_tab(
+        self,
+    ) -> None:
+        self.until(CONNECTED)
+        self.assertFalse(self.page.evaluate(ENDING_CONTROLS))
+        self.close_handoff("taken_back")
+        wait_until(lambda: self.page.evaluate(TAKEN_BACK), ENDED_SECONDS)
+
     def test_a_view_away_when_the_handoff_ends_says_it_ended(self) -> None:
-        self.assertEqual(("Reconnecting…", False), self.lose_socket_and_stay_away())
+        self.assertEqual(("Reconnecting…", True), self.lose_socket_and_stay_away())
         self.close_handoff("closed")
         wait_until(lambda: self.page.evaluate(ENDED), ENDED_SECONDS)
-        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+        self.assertFalse(self.page.evaluate(ENDING_CONTROLS))
 
     def test_a_replaced_view_stops_until_it_is_reloaded(self) -> None:
         self.until(CONNECTED)
@@ -171,7 +180,7 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.until(
             "document.getElementById('status').textContent.startsWith('Opened in another')"
         )
-        self.assertFalse(self.page.evaluate(CONTROLS_ENABLED))
+        self.assertFalse(self.page.evaluate(ENDING_CONTROLS))
         sockets = self.page.evaluate("window.__sockets.length")
         self.page.wait_for_timeout(3000)
         self.assertEqual(sockets, self.page.evaluate("window.__sockets.length"))
@@ -247,7 +256,7 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
 
     def test_once_the_handoff_ends_back_leaves_the_view(self) -> None:
         self.assert_back_leaves_the_view_once_the_handoff_ends(
-            self, lambda: self.close_handoff("done")
+            self, lambda: self.close_handoff("taken_back")
         )
 
     def test_a_replaced_desktop_view_lets_back_leave_it(self) -> None:

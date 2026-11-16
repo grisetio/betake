@@ -18,10 +18,13 @@ _OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
 _BOX = re.compile(r"(?P<x>\d+),(?P<y>\d+),(?P<width>\d+),(?P<height>\d+)")
 POINTER_COORDINATE_LIMIT: Final = 100_000
 VIEW_SETUP_OPERATION: Final = "view.setup"
+HANDOFF_OPERATION: Final = "tab.handoff"
+TAKE_BACK_OPERATION: Final = "tab.take_back"
 _DRAG_ENDS: Final = frozenset({"ref", "to_ref", "from_point", "to_point", "by"})
-HANDOFF_DEFAULT_TIMEOUT_MS: Final = 10 * 60_000
 HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
+HANDOFF_DEFAULT_TIMEOUT_MS: Final = HANDOFF_MAX_TIMEOUT_MS
 HANDOFF_REASON_CHARS: Final = 200
+HANDOFF_PERSON_ACTIVE_SECONDS: Final = 5.0
 
 
 class Audience(Enum):
@@ -97,6 +100,7 @@ class PlainResult(Enum):
     ROUND_TURNS = "round_turns"
     SAVED = "saved"
     HANDOFF = "handoff"
+    HANDOFF_STARTED = "handoff_started"
     LATE_DOWNLOADS = "late_downloads"
 
 
@@ -507,7 +511,7 @@ class Command:
             raise ValueError("--path needs a SOURCE")
         if self.operation == "page.data" and "path" in values:
             parse_path(cast("str", values["path"]))
-        if self.operation == "tab.handoff":
+        if self.operation == HANDOFF_OPERATION:
             reason = cast("str", values["reason"])
             if not reason.strip() or len(reason) > HANDOFF_REASON_CHARS:
                 raise ValueError(
@@ -1478,15 +1482,30 @@ REGISTRY: Final[tuple[Command, ...]] = (
     ),
     _session(
         ("handoff",),
-        "tab.handoff",
-        "Give the tab to the user until Done or Cancel; REASON says what to do "
-        f"in at most {HANDOFF_REASON_CHARS} characters.",
+        HANDOFF_OPERATION,
+        "Give the tab to the person and print at once its link, or why the "
+        "view cannot open; REASON says what to do in at most "
+        f"{HANDOFF_REASON_CHARS} characters. It ends at takeback, at --timeout "
+        f"({HANDOFF_DEFAULT_TIMEOUT_MS // 60_000} minutes by default) or if the "
+        "tab closes.",
         ACT,
         after_handoff=AfterHandoff.UNGUARDED,
         arguments=(TEXT("reason", "REASON"),),
-        plain_result=PlainResult.HANDOFF,
+        plain_result=PlainResult.HANDOFF_STARTED,
         timeout_default_ms=HANDOFF_DEFAULT_TIMEOUT_MS,
         recovery_tags=frozenset({"hand_off"}),
+    ),
+    _session(
+        ("takeback",),
+        TAKE_BACK_OPERATION,
+        "Take a handed-over tab back once the person has replied, and print "
+        "how its handoff ended.",
+        ACT,
+        after_handoff=AfterHandoff.UNGUARDED,
+        plain_result=PlainResult.HANDOFF,
+        timeout_default_ms=10_000,
+        gates=frozenset(),
+        targets_existing_tab=False,
     ),
     _session(
         ("logs",),
@@ -1700,6 +1719,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("security_update_pending", None): (),
     ("site_blocked", None): (),
     ("challenge_needs_human", None): ("hand_off",),
+    ("tab_handed_over", None): (),
 }
 
 WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {

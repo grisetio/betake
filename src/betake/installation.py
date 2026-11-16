@@ -28,7 +28,6 @@ from .firefox_releases import (
     ReleaseLine,
     release_line_from_environment,
 )
-from .handoff_notice import desktop_handoff_notifier
 from .journal import JournalError, SQLiteJournal
 from .launch_failures import LaunchCheckError, LaunchFailureCause
 from .machine_identity import identity_path
@@ -372,7 +371,6 @@ def create_production_broker(
         download_dir=paths.download_dir,
         account_sites=paths.account_sites,
         protected_paths=(paths.data_dir, paths.runtime_dir),
-        handoff_notifier=desktop_handoff_notifier(),
         security_hold=patched_build_hold(config, paths.data_dir, paths.release_line),
         machine_setup=machine,
         handoff_view=tailnet_view,

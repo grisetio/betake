@@ -131,9 +131,12 @@ class ViewerMessageTests(unittest.TestCase):
             TextEntry("code 1234 é"),
             parse_viewer_message('{"type": "text", "text": "code 1234 é"}'),
         )
-        self.assertIs(HandoffOutcome.DONE, parse_viewer_message('{"type": "done"}'))
-        self.assertIs(
-            HandoffOutcome.CANCELLED, parse_viewer_message('{"type": "cancel"}')
+        for ending in ("done", "cancel", "cancelled", "ended", "close"):
+            with self.subTest(ending=ending):
+                self.assertIsNone(parse_viewer_message(f'{{"type": "{ending}"}}'))
+        self.assertEqual(
+            {"taken_back", "timed_out", "closed"},
+            {outcome.value for outcome in HandoffOutcome},
         )
 
     def test_coalesced_points_keep_the_viewers_timestamps(self) -> None:
@@ -659,14 +662,14 @@ class ViewerHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(handoff.ending.done())
         self.assertEqual([], reports)
 
-    async def test_a_slow_step_does_not_hold_back_done_and_stops_with_the_view(
+    async def test_a_slow_step_does_not_hold_back_the_end_and_stops_with_the_view(
         self,
     ) -> None:
         driver = HistoryDriver(hangs=True)
         handoff, _ = await self.forwarded(
-            driver, HistoryStep(HistoryDirection.FORWARD), HandoffOutcome.DONE
+            driver, HistoryStep(HistoryDirection.FORWARD), None
         )
-        self.assertIs(HandoffOutcome.DONE, handoff.ending.result())
+        self.assertFalse(handoff.ending.done())
         self.assertTrue(driver.cancelled.is_set())
 
 

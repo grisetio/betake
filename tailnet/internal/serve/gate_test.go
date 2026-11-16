@@ -207,8 +207,8 @@ func TestTheLinkOpensTheViewOnTheOwnersDevicesOnly(t *testing.T) {
 	if status := earlier.Closed(t); status != 4002 {
 		t.Fatalf("close status %d", status)
 	}
-	handle(t, views, view.Close{Type: "close", Handoff: handoffID, Outcome: "done"})
-	if ended := newer.Await("ended"); ended["outcome"] != "done" {
+	handle(t, views, view.Close{Type: "close", Handoff: handoffID, Outcome: "taken_back"})
+	if ended := newer.Await("ended"); ended["outcome"] != "taken_back" {
 		t.Fatalf("ended = %v", ended)
 	}
 }

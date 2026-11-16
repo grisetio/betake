@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import socket
+import itertools
 import threading
 import time
 from collections.abc import AsyncIterator, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,16 +16,24 @@ from unittest import mock
 
 from betake.broker import Broker
 from betake.driver import DriverFrame, FrameHandler, SemanticDriver
-from tests.broker_test_support import open_command_request, receive_message
+from tests.broker_test_support import (
+    open_command_request,
+    receive_message,
+    result_of,
+)
 from tests.camoufox_live_support import BROWSER_TIMEOUT_SECONDS, CamoufoxLiveHarness
 from tests.handoff_viewer_support import (
-    RecordingNotifier,
     ScriptedViewer,
     StreamedFrame,
     wait_until,
 )
 
 EVENT_TIMEOUT: Final = 10.0
+ENDING_CONTROLS: Final = (
+    "() => ['done', 'cancel'].some((id) => document.getElementById(id) !== null)"
+)
+STATUS: Final = "() => document.getElementById('status').textContent"
+TAKEN_BACK: Final = "The agent took the tab back. You can close this tab."
 REASON: Final = "Enter the code we texted you"
 JPEG_START: Final = b"\xff\xd8\xff"
 SEEN_PREFIX: Final = "seen:"
@@ -185,6 +194,12 @@ class ViewerBrowser:
             raise
         return self
 
+    def has_ending_controls(self) -> bool:
+        return bool(self.run(self.driver.run_page_script(self.tab_id, ENDING_CONTROLS)))
+
+    def status(self) -> str:
+        return str(self.run(self.driver.run_page_script(self.tab_id, STATUS)))
+
     def close(self) -> None:
         try:
             self.run(self.driver.stop())
@@ -206,18 +221,17 @@ class ViewerBrowser:
 
 
 class HandoffLiveHarness(CamoufoxLiveHarness):
-    notifier: RecordingNotifier
     frames: list[DriverFrame]
     running: Broker
 
     def setUp(self) -> None:
         super().setUp()
-        self.notifier = RecordingNotifier()
-        self.handoff_notifier = self.notifier
         self.frames = []
+        self.requests = itertools.count(1)
 
     def counted_broker(self) -> Broker:
         broker = self.broker()
+        broker._person_active_seconds = 0.0
         stream_tab = broker._driver.stream_tab
 
         @asynccontextmanager
@@ -253,19 +267,50 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
 
     def begin_handoff(
         self, session: str, arguments: dict[str, object] | None = None
-    ) -> tuple[socket.socket, str]:
-        count = len(self.notifier.notices) + 1
+    ) -> str:
+        return cast(
+            "str",
+            self.command(
+                session,
+                "tab.handoff",
+                {"reason": REASON, **(arguments or {})},
+            )["link"],
+        )
+
+    def take_back(self, session: str, tab_id: str | None = None) -> dict[str, object]:
+        wait_until(lambda: not self.forwarding(), EVENT_TIMEOUT)
+        return self.command(
+            session, "tab.take_back", {} if tab_id is None else {"tab_id": tab_id}
+        )
+
+    def take_back_watching(
+        self, session: str, viewer: ScriptedViewer, tab_id: str | None = None
+    ) -> tuple[dict[str, object], dict[str, object]]:
+        with ThreadPoolExecutor(1) as pool:
+            ended = pool.submit(viewer.receive_message, "ended", EVENT_TIMEOUT)
+            taken_back = self.take_back(session, tab_id)
+            return taken_back, ended.result(EVENT_TIMEOUT)
+
+    def take_back_from(self, session: str, viewer: ScriptedViewer) -> None:
+        taken_back, _ = self.take_back_watching(session, viewer)
+        self.assertEqual("taken_back", taken_back["outcome"])
+
+    def command(
+        self, session: str, operation: str, arguments: dict[str, object]
+    ) -> dict[str, object]:
         connection = open_command_request(
             self.root / "broker.sock",
             session=session,
-            request_id=f"handoff-{count}",
-            operation="tab.handoff",
-            arguments={"reason": REASON, **(arguments or {})},
+            request_id=f"{operation}-{next(self.requests)}",
+            operation=operation,
+            arguments=arguments,
             timeout=60,
         )
-        self.addCleanup(connection.close)
-        self.assertEqual("accepted", receive_message(connection)["type"])
-        return connection, self.notifier.wait_for_url(count)
+        with connection:
+            self.assertEqual("accepted", receive_message(connection)["type"])
+            message = receive_message(connection)
+            self.assertIn("result", message, message.get("error"))
+            return result_of(message)
 
     def viewer(self, url: str) -> ScriptedViewer:
         viewer = ScriptedViewer.connect(url)
@@ -283,10 +328,15 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         )
         return ViewerBrowser(self.engine.browsing(settings)).open(url)
 
+    def forwarding(self) -> bool:
+        return any(
+            handed.handoff.forwarding for handed in self.running._handoffs.values()
+        )
+
     def viewing(self) -> bool:
         server = self.running._handoff_server
         return any(
-            server.viewing(handoff) for handoff in self.running._handoffs.values()
+            server.viewing(handed.handoff) for handed in self.running._handoffs.values()
         )
 
     def assert_event(self, event: str) -> None:

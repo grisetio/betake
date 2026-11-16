@@ -58,10 +58,11 @@ GUIDANCE: Final[str] = (
     "retry a site that blocked or challenged you before it reopens.\n\n"
     "A request decides the steps it implies; take them without asking. When "
     "a step needs the person, such as a sign-in or a code sent to them, do "
-    "all you can around it, then run handoff once, unasked and unannounced. "
+    "all you can around it, then run handoff once, unasked. "
     "Give a REASON naming all that is left for them, such as a password they "
     "choose. They can click, type, and paste, but not use passkeys or browser "
-    "pop-ups. Then read again and finish."
+    "pop-ups. Put its link in your reply and end your turn; run takeback "
+    "only after they reply."
 )
 
 

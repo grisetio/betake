@@ -10,7 +10,7 @@ from betake.firefox_handoff import (
     stream_source,
 )
 from betake.private_browsing import PrivateBrowsing
-from tests.broker_test_support import RunningBroker, receive_message, result_of
+from tests.broker_test_support import RunningBroker
 from tests.firefox_build_support import read_displays_asleep
 from tests.handoff_live_support import (
     ANIMATING,
@@ -70,18 +70,14 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
                 if event.startswith(READY_PREFIX)
             )
             idle = self.idle_for(STREAM_SECONDS)
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_message("handoff")
             streamed, frames = self.watch_stream(viewer, STREAM_SECONDS)
             self.end_stream(viewer)
             after = self.idle_for(SETTLE_SECONDS)
             viewer = self.viewer(url)
-            viewer.send({"type": "cancel"})
-            viewer.receive_message("ended")
-            self.assertEqual(
-                "cancelled", result_of(receive_message(connection))["outcome"]
-            )
+            self.take_back_from(session, viewer)
         return ready, idle, streamed, after, frames
 
     def test_streaming_shows_the_page_nothing_it_would_not_see_idle(self) -> None:
@@ -122,15 +118,11 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, _ = self.opened("dense.html", DENSE, READY_PREFIX)
             idle = self.idle_for(DENSE_IDLE_SECONDS)
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_message("handoff")
             streamed, frames = self.watch_stream(viewer, DENSE_STREAM_SECONDS)
-            viewer.send({"type": "cancel"})
-            viewer.receive_message("ended")
-            self.assertEqual(
-                "cancelled", result_of(receive_message(connection))["outcome"]
-            )
+            self.take_back_from(session, viewer)
 
         self.assertGreaterEqual(len(frames), DENSE_FRAMES_AT_LEAST)
         idle_rate = long_gaps_per_minute(idle)
@@ -156,16 +148,12 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
                 self.fail(f"no running Firefox driver: {driver!r}")
             patches = driver._running.patches
             expected = driver._stream_source()
-            connection, url = self.begin_handoff(session)
+            url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_message("handoff")
             viewer.receive_frame()
             running = dict(driver._streams.sources)
-            viewer.send({"type": "cancel"})
-            viewer.receive_message("ended")
-            self.assertEqual(
-                "cancelled", result_of(receive_message(connection))["outcome"]
-            )
+            self.take_back_from(session, viewer)
 
         self.assertEqual({tab_id: expected}, running)
         carried = stream_source(patches, {FRAME_CAPTURE_GATE: "1"})

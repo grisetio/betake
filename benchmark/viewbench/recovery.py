@@ -25,8 +25,7 @@ INPUT_KINDS: Final = frozenset({"mousemove", "mousedown", "click"})
 ENDED_PREFIXES: Final = (
     "Disconnected",
     "Opened in another",
-    "Handed back",
-    "Cancelled",
+    "The agent took the tab back",
     "The handoff timed out",
     "The tab closed",
     "Ended",
@@ -71,8 +70,8 @@ EMULATION: Final = {
         "visibilitychange or pageshow reaches either page."
     ),
     "R7": (
-        "As R6 with a socket reset, after which the second viewer presses Done, so the handoff ends while the first is "
-        "stopped. A handoff that ends with no other viewer, by timeout or by the agent, is not emulated."
+        "As R6 with a socket reset, after which the agent takes the tab back, so the handoff ends while the first is "
+        "stopped and the second is open. A handoff that ends by timeout is not emulated."
     ),
 }
 
@@ -477,9 +476,9 @@ def _away(
                     session, second, now_ms(), deadline_seconds(session)
                 )
             if end:
-                second.evaluate("document.getElementById('done').click()")
-                record["ended_by_second"] = wait_for(
-                    lambda: not session.stack.handoff_open(),
+                record["taken_back"] = session.stack.take_back().get("outcome")
+                record["second_saw_end"] = wait_for(
+                    lambda: second.status_text().startswith(ENDED_PREFIXES),
                     deadline_seconds(session),
                 )
                 record["second_ended_with"] = second.status_text()
@@ -812,8 +811,9 @@ def away_result(
         out["second_still_working_after_watch"] = mark["second_after_watch"].get(
             "working"
         )
-    if "ended_by_second" in mark:
-        out["ended_by_second"] = mark["ended_by_second"]
+    if "second_saw_end" in mark:
+        out["taken_back"] = mark["taken_back"]
+        out["second_saw_end"] = mark["second_saw_end"]
         out["second_ended_with"] = mark["second_ended_with"]
     if "first_reload" in mark:
         out["first_reload_working"] = mark["first_reload"].get("reload_working")

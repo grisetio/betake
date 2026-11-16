@@ -20,7 +20,6 @@ from typing import TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from betake.broker import Broker
-from betake.handoff_notice import HandoffNotifier
 from betake.journal import SQLiteJournal
 from betake.registry import (
     CHALLENGE_WAIT_SECONDS,
@@ -1124,7 +1123,6 @@ class CamoufoxLiveHarness(LiveEngineCase):
     challenge_wait_seconds: float | None = None
     search_engines: tuple[SearchEngine, ...] | None = None
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
-    handoff_notifier: HandoffNotifier | None = None
     firefox_prefs: Mapping[str, object] = {}
 
     def setUp(self) -> None:
@@ -1209,7 +1207,6 @@ class CamoufoxLiveHarness(LiveEngineCase):
             search_engines=(
                 SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
-            handoff_notifier=self.handoff_notifier,
             security_hold=self.security_hold(),
         )
         return self.current_broker

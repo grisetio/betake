@@ -17,13 +17,13 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, cast
 
-from .camoufox_driver import STREAM_FRAME_QUALITY
 from .challenge_input import PRESS_DELAY_SECONDS, SETTLE_DELAY_SECONDS, Point
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import SCREEN_HEIGHT, SCREEN_WIDTH
 from .driver import (
     BITRATE_FLOOR_DETAIL,
     MIN_ENCODED_BITRATE,
+    STREAM_FRAME_QUALITY,
     UNSET,
     Crop,
     DriverFrame,

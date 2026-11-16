@@ -23,7 +23,16 @@ from .registry import MODAL_POLL_MS, MODAL_RELEASE_MS
 
 CLOSE_NAME: Final = re.compile(
     r"(?:close|dismiss)(?: (?:this )?(?:dialog|modal|popup|pop-up|banner|window|"
-    r"message|notification|overlay))?|no,? thanks|not now|maybe later|[×✕✖✗xX]",
+    r"message|notification|overlay))?|no,? thanks|not now|maybe later|"
+    r"fermer(?: (?:la (?:fenêtre|boîte de dialogue|bannière|notification)|"
+    r"le message|la fenêtre modale)| et revenir .+)?|"
+    r"non,? merci|plus tard|pas maintenant|"
+    r"(?:(?:dialog|fenster|hinweis|banner|meldung) )?schlie(?:ß|ss)en|"
+    r"nein,? danke|(?:vielleicht )?später|jetzt nicht|nicht jetzt|"
+    r"cerrar(?: (?:la )?(?:ventana|diálogo|mensaje|aviso|banner))?|"
+    r"no,? gracias|ahora no|(?:quizás )?más tarde|"
+    r"chiudi(?: (?:la )?(?:finestra|finestra di dialogo|messaggio|avviso|banner))?|"
+    r"no,? grazie|non ora|(?:forse )?più tardi|[×✕✖✗xX]",
     re.IGNORECASE,
 )
 CONSENT_WORDS: Final = re.compile(r"cookie|consent|privacy|gdpr", re.IGNORECASE)

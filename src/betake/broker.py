@@ -4000,18 +4000,21 @@ class Broker:
         finally:
             handoff.finish(HandoffOutcome.CLOSED)
             handed_over = self._handoffs[key]
-            await self._handoff_server.revoke(handoff)
-            del self._handoffs[key]
-            self._note_session_activity()
-            self._return_handed_over_tab(key)
-            outcome = handoff.ending.result()
-            if outcome is not HandoffOutcome.TAKEN_BACK:
-                self._ended_handoffs[key] = _EndedHandoff(
-                    outcome, handoff.view_fallback
+            try:
+                with contextlib.suppress(Exception):
+                    await self._handoff_server.revoke(handoff)
+            finally:
+                del self._handoffs[key]
+                self._note_session_activity()
+                self._return_handed_over_tab(key)
+                outcome = handoff.ending.result()
+                if outcome is not HandoffOutcome.TAKEN_BACK:
+                    self._ended_handoffs[key] = _EndedHandoff(
+                        outcome, handoff.view_fallback
+                    )
+                self._record_handoff(
+                    HandoffPhase(outcome.value), handed_over.context, key.workspace_id
                 )
-            self._record_handoff(
-                HandoffPhase(outcome.value), handed_over.context, key.workspace_id
-            )
 
     def _handoff_target(
         self, workspace_id: str, requested: object | None

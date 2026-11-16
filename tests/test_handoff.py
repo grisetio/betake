@@ -13,6 +13,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
+from unittest import mock
 from urllib.parse import urlsplit
 
 from betake.broker import Broker
@@ -45,7 +46,7 @@ from betake.driver import (
     WindowRoom,
     WindowSize,
 )
-from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
+from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES, Handoff
 from betake.journal import SQLiteJournal
 from betake.protocol.errors import WAIT_TIMEOUT
 from betake.reference import format_recovery
@@ -705,6 +706,25 @@ class HandoffBrokerTests(unittest.TestCase):
             terminal = receive_message(connection)
         self.assertEqual("taken_back", result_of(terminal)["outcome"])
         viewer.close()
+
+    def test_the_tab_returns_even_when_revoking_its_view_fails(self) -> None:
+        server = self.broker._handoff_server
+        revoke = server.revoke
+
+        async def failing(handoff: Handoff) -> None:
+            await revoke(handoff)
+            raise OSError("the window could not be restored")
+
+        with mock.patch.object(server, "revoke", failing):
+            url = self.begin_handoff()
+            self.assertEqual("taken_back", self.take_back()["outcome"])
+        self.assertTrue(_gone(url))
+        self.assertEqual({}, self.broker._handoffs)
+        self.assertEqual("succeeded", self.command("page.read")["status"])
+        self.assertEqual(
+            ["handoff.started", "handoff.taken_back"],
+            [row for row, _ in self.journal_rows()],
+        )
 
     def hand_back(self) -> dict[str, object]:
         self.begin_handoff()

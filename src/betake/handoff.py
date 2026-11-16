@@ -11,6 +11,7 @@ import math
 import re
 import secrets
 import struct
+import unicodedata
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from .driver import (
     DriverBox,
     DriverFrame,
     DriverPoint,
+    FilledLogin,
     FocusedField,
     ForwardedInput,
     HistoryDirection,
@@ -80,6 +82,8 @@ NAMED_KEYS: Final[frozenset[str]] = frozenset(
 MAX_TEXT_CHARS: Final = 2_048
 MAX_PASTE_CHARS: Final = 2_048
 PASTED_CONTROLS: Final = frozenset("\t\n\r")
+MAX_FILL_CHARS: Final = 1_024
+FILLED_SLOTS: Final = ("username", "password", "code")
 MAX_CLICKS: Final = 3
 MAX_KEY_STROKES: Final = 256
 MAX_PATH_POINTS: Final = 128
@@ -350,6 +354,26 @@ def _pasted_text(text: object, chord: object) -> PastedText | PasteMiss | None:
     return PastedText(text, chord=chord)
 
 
+def _filled_value(value: object) -> str | None:
+    if (
+        not isinstance(value, str)
+        or not 0 < len(value) <= MAX_FILL_CHARS
+        or any(unicodedata.category(character) == "Cc" for character in value)
+    ):
+        return None
+    return value
+
+
+def _filled_login(message: dict[str, object]) -> FilledLogin | None:
+    given = {slot: message[slot] for slot in FILLED_SLOTS if slot in message}
+    values = {slot: _filled_value(value) for slot, value in given.items()}
+    if not values or None in values.values():
+        return None
+    return FilledLogin(
+        values.get("username"), values.get("password"), values.get("code")
+    )
+
+
 def _count(value: object, limit: int) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= limit:
         return None
@@ -405,6 +429,8 @@ def parse_viewer_message(
         return None if text is None else TextEntry(text)
     if kind == "paste":
         return _pasted_text(message.get("text"), message.get("chord", False))
+    if kind == "fill":
+        return _filled_login(message)
     if kind == "moves":
         return _path(message)
     if kind in {"keydown", "keyup"}:
@@ -455,6 +481,8 @@ def field_message(field: FocusedField) -> dict[str, object]:
         "password": field.password,
         "rect": _rect(field.box),
         "caret": _rect(field.caret),
+        "login": field.login.value,
+        "paired": field.paired,
     }
 
 
@@ -467,7 +495,9 @@ def moves_focus(event: ForwardedInput) -> bool:
         return not event.pressed
     if isinstance(event, PanGesture):
         return event.phase is PanPhase.END
-    return isinstance(event, (PointerTap, TextEntry, PastedText, KeyStroke, KeyPress))
+    return isinstance(
+        event, (PointerTap, TextEntry, PastedText, FilledLogin, KeyStroke, KeyPress)
+    )
 
 
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]

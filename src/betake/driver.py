@@ -328,6 +328,13 @@ class PastedText:
 
 
 @dataclass(frozen=True)
+class FilledLogin:
+    username: str | None = field(default=None, repr=False)
+    password: str | None = field(default=None, repr=False)
+    code: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
 class PointerAim:
     point: DriverPoint
 
@@ -370,7 +377,16 @@ ForwardedInput = (
     | KeyStroke
     | TextEntry
     | PastedText
+    | FilledLogin
 )
+
+
+class LoginRole(StrEnum):
+    NONE = "none"
+    USERNAME = "username"
+    CURRENT_PASSWORD = "current-password"
+    NEW_PASSWORD = "new-password"
+    ONE_TIME_CODE = "one-time-code"
 
 
 @dataclass(frozen=True)
@@ -379,6 +395,8 @@ class FocusedField:
     password: bool
     box: DriverBox | None
     caret: DriverBox | None
+    login: LoginRole = LoginRole.NONE
+    paired: bool = False
 
 
 NO_FOCUSED_FIELD: Final = FocusedField(False, False, None, None)
@@ -406,8 +424,17 @@ def focused_field_of(value: object) -> FocusedField:
     box = _field_box(value.get("rect"))
     if box is None:
         return NO_FOCUSED_FIELD
+    try:
+        login = LoginRole(value.get("login", LoginRole.NONE))
+    except ValueError:
+        login = LoginRole.NONE
     return FocusedField(
-        True, value.get("password") is True, box, _field_box(value.get("caret"))
+        True,
+        value.get("password") is True,
+        box,
+        _field_box(value.get("caret")),
+        login,
+        login is not LoginRole.NONE and value.get("paired") is True,
     )
 
 

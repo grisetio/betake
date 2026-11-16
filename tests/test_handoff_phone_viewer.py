@@ -17,9 +17,11 @@ from betake.broker import Broker
 from betake.driver import (
     DriverBox,
     DriverFrame,
+    FilledLogin,
     FocusedField,
     KeyPress,
     KeyStroke,
+    LoginRole,
     PanGesture,
     PanPhase,
     PastedText,
@@ -65,6 +67,28 @@ NOT_TAKEN = (
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
+USERNAME = "ada@example.com"
+PASSWORD = "c0rrect horse é"
+ENTERED = (TextEntry, PastedText, KeyStroke, KeyPress, FilledLogin)
+SUBMITS_SCRIPT = """
+() => {
+  window.__submits = 0;
+  addEventListener("submit", () => { window.__submits += 1; }, true);
+}
+"""
+SUBMITTED_SCRIPT = """
+() => ({ submits: window.__submits, stayed: window.__submits !== undefined })
+"""
+LOGIN_SHOWN_SCRIPT = """
+([autocomplete, partners]) => {
+  const keys = document.getElementById("keys");
+  const enabled = [...keys.form.elements]
+    .filter((input) => input !== keys && !input.disabled)
+    .map((input) => input.name);
+  return keys.getAttribute("autocomplete") === autocomplete
+    && JSON.stringify(enabled) === JSON.stringify(partners);
+}
+"""
 
 
 def _jpeg() -> bytes:
@@ -490,6 +514,234 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertFalse(self.paste("after"))
         self.assertEqual([PastedText("after", chord=True)], self.wait_for(PastedText))
         self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
+
+    desktop = False
+
+    def report_login(self, login: LoginRole, *, paired: bool) -> None:
+        self.driver.focused = FocusedField(
+            editable=True,
+            password=login in {LoginRole.CURRENT_PASSWORD, LoginRole.NEW_PASSWORD},
+            box=DriverBox(400, 300, 300, 40),
+            caret=DriverBox(410, 310, 0, 20),
+            login=login,
+            paired=paired,
+        )
+        point = self.surface_point(0.4, 0.45)
+        if self.desktop:
+            self.page.mouse.click(*point)
+        else:
+            self.tap_at(point)
+        autocomplete = "off" if login is LoginRole.NONE else login.value
+        partner = {
+            LoginRole.USERNAME: "password",
+            LoginRole.CURRENT_PASSWORD: "username",
+            LoginRole.NEW_PASSWORD: "username",
+        }.get(login)
+        partners = [partner] if paired and partner is not None else []
+        wait_until(
+            lambda: self.page.evaluate(LOGIN_SHOWN_SCRIPT, [autocomplete, partners]),
+            INPUT_TIMEOUT,
+        )
+
+    def entered(self) -> list[object]:
+        return [event for event in self.forwarded() if isinstance(event, ENTERED)]
+
+    def assert_login_surfaces(self) -> None:
+        def field(
+            name: str, kind: str, autocomplete: str, *, enabled: bool = True
+        ) -> dict[str, object]:
+            return {
+                "name": name,
+                "type": kind,
+                "autocomplete": autocomplete,
+                "enabled": enabled,
+                "hidden": name != "keys" and not enabled,
+                "value": "",
+            }
+
+        idle_username = field("username", "text", "username", enabled=False)
+        idle_password = field("password", "password", "current-password", enabled=False)
+        for login, paired, fields in (
+            (
+                LoginRole.CURRENT_PASSWORD,
+                True,
+                [
+                    field("username", "text", "username"),
+                    field("keys", "password", "current-password"),
+                    idle_password,
+                ],
+            ),
+            (
+                LoginRole.USERNAME,
+                True,
+                [
+                    idle_username,
+                    field("keys", "text", "username"),
+                    field("password", "password", "current-password"),
+                ],
+            ),
+            (
+                LoginRole.USERNAME,
+                False,
+                [idle_username, field("keys", "text", "username"), idle_password],
+            ),
+            (
+                LoginRole.NEW_PASSWORD,
+                True,
+                [
+                    field("username", "text", "username"),
+                    field("keys", "password", "new-password"),
+                    idle_password,
+                ],
+            ),
+            (
+                LoginRole.CURRENT_PASSWORD,
+                False,
+                [
+                    idle_username,
+                    field("keys", "password", "current-password"),
+                    idle_password,
+                ],
+            ),
+            (
+                LoginRole.ONE_TIME_CODE,
+                True,
+                [idle_username, field("keys", "text", "one-time-code"), idle_password],
+            ),
+            (
+                LoginRole.NONE,
+                False,
+                [idle_username, field("keys", "text", "off"), idle_password],
+            ),
+        ):
+            with self.subTest(login=login, paired=paired):
+                self.report_login(login, paired=paired)
+                self.assertEqual(
+                    {"form": "form", "focused": True, "fields": fields},
+                    self.login_surface(),
+                )
+
+    def assert_fills_send_one_message_each(self) -> None:
+        empty = ["", "", ""]
+        for login, values, input_type, filled in (
+            (
+                LoginRole.CURRENT_PASSWORD,
+                [("username", USERNAME), ("keys", PASSWORD)],
+                None,
+                FilledLogin(USERNAME, PASSWORD),
+            ),
+            (
+                LoginRole.CURRENT_PASSWORD,
+                [("keys", PASSWORD)],
+                None,
+                FilledLogin(password=PASSWORD),
+            ),
+            (
+                LoginRole.USERNAME,
+                [("keys", USERNAME), ("password", PASSWORD)],
+                None,
+                FilledLogin(USERNAME, PASSWORD),
+            ),
+            (
+                LoginRole.USERNAME,
+                [("keys", USERNAME)],
+                "insertReplacementText",
+                FilledLogin(username=USERNAME),
+            ),
+            (
+                LoginRole.ONE_TIME_CODE,
+                [("keys", "482193")],
+                None,
+                FilledLogin(code="482193"),
+            ),
+        ):
+            with self.subTest(login=login, values=[name for name, _ in values]):
+                self.report_login(login, paired=True)
+                before = len(self.entered())
+                self.fill(values, input_type)
+                wait_until(
+                    lambda before=before: len(self.entered()) > before,
+                    INPUT_TIMEOUT,
+                )
+                self.page.wait_for_timeout(200)
+                self.assertEqual([filled], self.entered()[before:])
+                self.assertEqual(
+                    empty,
+                    [field["value"] for field in self.login_surface()["fields"]],
+                )
+        self.report_login(LoginRole.NONE, paired=False)
+        before = len(self.entered())
+        self.fill([("keys", USERNAME)])
+        self.page.wait_for_timeout(300)
+        self.assertEqual([], self.entered()[before:])
+        self.assertEqual(
+            empty, [field["value"] for field in self.login_surface()["fields"]]
+        )
+
+    def test_a_login_report_presents_a_login_form_focused_on_the_matching_field(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        self.assert_login_surfaces()
+
+    def test_a_managers_fill_sends_one_fill_and_leaves_the_fields_empty(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        self.assert_fills_send_one_message_each()
+
+    def test_typing_on_a_login_form_sends_what_it_sends_elsewhere(self) -> None:
+        self.page.click("#keyboard")
+        sent = []
+        for login in (LoginRole.NONE, LoginRole.CURRENT_PASSWORD, LoginRole.USERNAME):
+            with self.subTest(login=login):
+                self.report_login(login, paired=True)
+                before = len(self.entered())
+                self.android_type("hello")
+                self.input_event("deleteContentBackward")
+                self.input_event("insertLineBreak")
+                self.paste("pasted")
+                self.compose(("w", "wo", "word"))
+                wait_until(
+                    lambda before=before: len(self.entered()) >= before + 6,
+                    INPUT_TIMEOUT,
+                )
+                self.page.wait_for_timeout(300)
+                sent.append(self.entered()[before:])
+                self.assertEqual(
+                    "", self.page.evaluate("document.getElementById('keys').value")
+                )
+        self.assertEqual([sent[0]] * 3, sent)
+        self.assertFalse(any(isinstance(event, FilledLogin) for event in sent[0]))
+
+    def test_a_desktop_view_presents_the_login_form_and_sends_its_fill(
+        self,
+    ) -> None:
+        self.switch_to_desktop(self.url)
+        self.desktop = True
+        self.assert_login_surfaces()
+        self.assert_fills_send_one_message_each()
+        self.report_login(LoginRole.CURRENT_PASSWORD, paired=True)
+        self.page.evaluate(SUBMITS_SCRIPT)
+        before = len(self.entered())
+        self.page.keyboard.type("ab")
+        self.page.keyboard.press("Enter")
+        wait_until(lambda: len(self.entered()) >= before + 6, INPUT_TIMEOUT)
+        self.assertEqual(
+            [
+                KeyPress("a", True),
+                KeyPress("a", False),
+                KeyPress("b", True),
+                KeyPress("b", False),
+                KeyPress("Enter", True),
+                KeyPress("Enter", False),
+            ],
+            self.entered()[before:],
+        )
+        self.page.evaluate("document.getElementById('keys').form.requestSubmit()")
+        self.assertEqual(
+            {"submits": 1, "stayed": True}, self.page.evaluate(SUBMITTED_SCRIPT)
+        )
 
     def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:
         self.driver.focused = FocusedField(

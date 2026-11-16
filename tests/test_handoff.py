@@ -30,6 +30,7 @@ from betake.driver import (
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
+    FilledLogin,
     FocusedField,
     HistoryDirection,
     KeyPress,
@@ -435,6 +436,8 @@ class HandoffBrokerTests(unittest.TestCase):
                 "password": True,
                 "rect": {"x": 10, "y": 20, "width": 300, "height": 40},
                 "caret": {"x": 12, "y": 30, "width": 0, "height": 18},
+                "login": "none",
+                "paired": False,
             },
             viewer.receive_message("field"),
         )
@@ -734,6 +737,50 @@ class HandoffBrokerTests(unittest.TestCase):
             [WheelTurn(DriverPoint(10, 10), DriverPoint(0, 48))] * 5,
             [event for _, event in self.driver.forwarded_inputs],
         )
+
+    def test_a_fill_queued_behind_a_slow_forward_stays_one_input_in_order(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "wheel", "x": 10, "y": 10, "dx": 0, "dy": 1})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        for message in (
+            {"type": "aim", "x": 10, "y": 20},
+            {"type": "fill", "username": "ada@example.com", "password": "hunter2"},
+            {"type": "tap", "x": 10, "y": 20},
+            {"type": "fill", "password": "hunter3"},
+            {"type": "fill", "password": "hunter4"},
+            {"type": "paste", "text": "hunter5"},
+            {"type": "key", "key": "Enter"},
+            {"type": "fill", "password": "bad\x00"},
+            {"type": "fill", "selector": "#password"},
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [
+                WheelTurn(DriverPoint(10, 10), DriverPoint(0, 1)),
+                PointerAim(DriverPoint(10, 20)),
+                FilledLogin("ada@example.com", "hunter2"),
+                PointerTap(DriverPoint(10, 20)),
+                FilledLogin(password="hunter3"),
+                FilledLogin(password="hunter4"),
+                PastedText("hunter5"),
+                KeyStroke("Enter"),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        journal_bytes = b"".join(
+            path.read_bytes() for path in (self.root / "journal").iterdir()
+        )
+        for secret in (b"ada@example.com", b"hunter2", b"hunter3", b"hunter4"):
+            self.assertNotIn(secret, journal_bytes)
 
     def test_a_paste_queued_behind_a_slow_forward_stays_one_input_in_order(
         self,

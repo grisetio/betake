@@ -23,6 +23,7 @@ from betake.driver import (
     UNREADY_DETAILS,
     UNREADY_GUIDANCE,
     DriverFailureError,
+    FilledLogin,
     PastedText,
     TextEntry,
 )
@@ -1135,6 +1136,17 @@ class CamoufoxForwardedTextTests(DriverTargetFixture):
             [("insert_text", "typed"), ("insert_text", "first\nsecond")],
             element.events,
         )
+
+    async def test_a_login_fill_does_nothing_and_raises_nothing(self) -> None:
+        element = FakeElement([])
+        driver, tab_id, _ = self.driver_with_target(
+            element, page=TypingPage(element.events)
+        )
+
+        await driver.forward_input(tab_id, FilledLogin("ada", "c0rrect horse"))
+        await driver.forward_input(tab_id, TextEntry("typed"))
+
+        self.assertEqual([("insert_text", "typed")], element.events)
 
 
 if __name__ == "__main__":

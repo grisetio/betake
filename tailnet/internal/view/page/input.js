@@ -28,6 +28,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     not_sent: "Not pasted: the view is not connected to the tab.",
     not_taken: "The paste did not reach the page. Click or tap the field, then paste again.",
   };
+  const maxFilledChars = 1024;
   const areaSettleMs = 250;
   const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
@@ -45,6 +46,15 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     insertLineBreak: "Enter",
     insertParagraph: "Enter",
   };
+  const loginSlots = {
+    username: "username",
+    "current-password": "password",
+    "new-password": "password",
+    "one-time-code": "code",
+  };
+  const partners = { username: "password", password: "username" };
+  const login = keys.form;
+  const pair = login ? [login.elements.namedItem("username"), login.elements.namedItem("password")] : [];
   const heldKeys = new Set();
   const heldButtons = new Set();
   const touches = new Map();
@@ -86,6 +96,9 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   function pasteMissed(reason) {
     tell(pasteMisses[reason] || pasteMisses.not_taken);
   }
+  let edited = false;
+  let filled = {};
+  let fillTimer = 0;
 
   function box() {
     return surface.getBoundingClientRect();
@@ -546,6 +559,30 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     }
   }
 
+  function slotOf(input) {
+    if (input !== keys) {
+      return input.name;
+    }
+    return Object.hasOwn(loginSlots, keys.autocomplete) ? loginSlots[keys.autocomplete] : null;
+  }
+
+  function sendFill() {
+    fillTimer = 0;
+    send({ type: "fill", ...filled });
+    filled = {};
+  }
+
+  function takeFill(input) {
+    const slot = slotOf(input);
+    if (slot !== null && input.value && input.value.length <= maxFilledChars) {
+      filled[slot] = input.value;
+      if (!fillTimer) {
+        fillTimer = setTimeout(sendFill, 0);
+      }
+    }
+    input.value = "";
+  }
+
   function retype(from, to) {
     let same = 0;
     while (same < from.length && same < to.length && from[same] === to[same]) {
@@ -632,6 +669,10 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     }
   });
 
+  keys.addEventListener("beforeinput", (event) => {
+    edited = !event.defaultPrevented;
+  });
+
   keys.addEventListener("compositionstart", () => {
     composed = touchFirst.matches ? "" : null;
   });
@@ -653,10 +694,22 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   });
 
   keys.addEventListener("input", (event) => {
+    if (!event.isComposing && (!edited || keys.matches(":-webkit-autofill"))) {
+      takeFill(keys);
+    }
+    edited = false;
     if (!event.isComposing) {
       keys.value = "";
     }
   });
+
+  for (const input of pair) {
+    input.addEventListener("input", () => takeFill(input));
+    input.addEventListener("focus", () => keys.focus({ preventScroll: true }));
+  }
+  if (login) {
+    login.addEventListener("submit", (event) => event.preventDefault());
+  }
 
   window.addEventListener("blur", () => {
     pasteChord = false;
@@ -746,9 +799,15 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       rect: message.rect || null,
       caret: message.caret || null,
     };
-    const type = field.password ? "password" : "text";
+    const role = field.editable && Object.hasOwn(loginSlots, message.login) ? message.login : "off";
+    const type = field.password || loginSlots[role] === "password" ? "password" : "text";
     if (keys.type !== type) {
       keys.type = type;
+    }
+    keys.autocomplete = role;
+    for (const input of pair) {
+      input.disabled = !(message.paired === true && partners[slotOf(keys)] === input.name);
+      input.setAttribute("aria-hidden", String(input.disabled));
     }
     if (!field.editable && keyboardOpen() && touchFirst.matches) {
       keys.blur();

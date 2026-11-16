@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from playwright.sync_api import Browser, CDPSession, Page, ViewportSize
 
 PHONE = "Pixel 7"
+DESKTOP = {"width": 1280, "height": 800}
 INPUT_TIMEOUT = 10.0
 SURFACE_SCRIPT = """
 () => {
@@ -45,6 +46,50 @@ PASTE_SCRIPT = """
           inputType, dataTransfer: transfer, bubbles: true, cancelable: true
         })
   );
+}
+"""
+LOGIN_SCRIPT = """
+() => {
+  const keys = document.getElementById("keys");
+  const form = keys.form;
+  const shown = (input) => ({
+    name: input === keys ? "keys" : input.name,
+    type: input.type,
+    autocomplete: input.getAttribute("autocomplete"),
+    enabled: !input.disabled,
+    hidden: input.getAttribute("aria-hidden") === "true",
+    value: input.value,
+  });
+  return {
+    form: form === null ? null : form.localName,
+    focused: document.activeElement === keys,
+    fields: form === null ? [shown(keys)] : [...form.elements].map(shown),
+  };
+}
+"""
+FILL_SCRIPT = """
+([values, inputType]) => {
+  const keys = document.getElementById("keys");
+  for (const [name, value] of values) {
+    const input = name === "keys" ? keys : keys.form.elements.namedItem(name);
+    const focused = document.activeElement === input;
+    const fire = (type) => input.dispatchEvent(new Event(type, { bubbles: true }));
+    if (!focused) {
+      fire("focus");
+    }
+    fire("keydown");
+    input.value = value;
+    input.dispatchEvent(
+      inputType === null
+        ? new Event("input", { bubbles: true })
+        : new InputEvent("input", { inputType, data: value, bubbles: true })
+    );
+    fire("change");
+    fire("keyup");
+    if (!focused) {
+      fire("blur");
+    }
+  }
 }
 """
 SHORTCUT_SCRIPT = """
@@ -686,6 +731,29 @@ class PhoneBrowser:
     def notice(self) -> str | None:
         shown = self.page.evaluate(NOTICE_SCRIPT)
         return None if shown is None else str(shown)
+
+    def login_surface(self) -> dict[str, Any]:
+        return self.page.evaluate(LOGIN_SCRIPT)
+
+    def fill(
+        self, values: list[tuple[str, str]], input_type: str | None = None
+    ) -> None:
+        self.page.evaluate(FILL_SCRIPT, [values, input_type])
+
+    def compose(self, steps: tuple[str, ...]) -> None:
+        for text in steps[:-1]:
+            self.cdp.send(
+                "Input.imeSetComposition",
+                {"text": text, "selectionStart": len(text), "selectionEnd": len(text)},
+            )
+        self.cdp.send("Input.insertText", {"text": steps[-1]})
+
+    def switch_to_desktop(self, url: str) -> None:
+        self.page.context.close()
+        self.context_options = {"viewport": DESKTOP}
+        self.page = self.new_page(url)
+        self.until("document.getElementById('stage').getBoundingClientRect().width > 0")
+        self.cdp = self.page.context.new_cdp_session(self.page)
 
     def paste_shortcut(self, modifier: str) -> bool:
         return bool(self.page.evaluate(SHORTCUT_SCRIPT, modifier))

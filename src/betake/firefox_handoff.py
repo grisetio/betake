@@ -31,6 +31,7 @@ from .driver import (
     EncodedCodec,
     EncodedHandler,
     EncodedProfile,
+    FilledLogin,
     FocusedField,
     ForwardedInput,
     FrameHandler,
@@ -498,6 +499,9 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             paste = self._paste_chord if event.chord else self._paste
             await paste(tab_id, event.text, plan, held)
             return
+        if isinstance(event, FilledLogin):
+            await self._fill(tab_id, event)
+            return
         if isinstance(event, KeyStroke):
             steps = stroke_steps(handoff_key(event.key), event.count)
             await self._type(tab_id, steps, plan, held)
@@ -680,6 +684,19 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         await self._restore(tab_id, released)
         if not isinstance(ran, Mapping) or ran.get("pasted") is not True:
             raise ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+
+    async def _fill(self, tab_id: str, login: FilledLogin) -> None:
+        values = {
+            slot: value
+            for slot, value in (
+                ("username", login.username),
+                ("password", login.password),
+                ("code", login.code),
+            )
+            if value is not None
+        }
+        async with self._exclusive():
+            await self._call("field_fill", {"tab": self._handle(tab_id), **values})
 
     async def _forward(
         self, tab_id: str, plan: Plan, stop: Stop | None = None

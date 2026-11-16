@@ -751,12 +751,6 @@ class BuildTests(unittest.TestCase):
         self.assertIs(Engine.FIREFOX_SIGNED, build.engine)
         self.assertEqual("20261102114232", build.record()["build_id"])
 
-    def test_camoufox_is_recognised_by_its_executable(self) -> None:
-        fake_app(self.root / "camoufox", "Camoufox", "camoufox", patched=False)
-        self.assertIs(
-            Engine.CAMOUFOX, identify("camoufox", self.root / "camoufox").engine
-        )
-
     def test_a_build_role_keeps_its_directory(self) -> None:
         app = fake_app(self.root / "signed", "Firefox", "firefox", patched=False)
         build = Build(BASELINE, (self.root / "signed").resolve(), Engine.FIREFOX_SIGNED)

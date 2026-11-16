@@ -19,7 +19,6 @@ from benchmark.engine.live import (
 )
 from benchmark.engine.scoring import (
     BASELINE,
-    CAMOUFOX,
     CANDIDATE,
     REFERENCE,
     Comparison,
@@ -85,7 +84,7 @@ def load_range(results: Mapping[str, Any]) -> str:
 def tells_lines(results: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     found = results.get("tells", {})
-    for role in (REFERENCE, CANDIDATE, BASELINE, CAMOUFOX):
+    for role in (REFERENCE, CANDIDATE, BASELINE):
         durations = [
             float(entry["detect_seconds"])
             for entry in results.get("tells_conditions", ())
@@ -95,7 +94,7 @@ def tells_lines(results: Mapping[str, Any]) -> list[str]:
             lines.append(
                 f"  {role} detection page: {min(durations):.1f}–{max(durations):.1f} s"
             )
-    for role in (CANDIDATE, BASELINE, CAMOUFOX):
+    for role in (CANDIDATE, BASELINE):
         role_tells = found.get(role)
         if role_tells is None:
             continue
@@ -165,7 +164,6 @@ def render_comparison(comparison: Comparison) -> list[str]:
 def add_run_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--reference", type=Path)
-    parser.add_argument("--camoufox", type=Path)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--tell-runs", type=int, default=3)
     parser.add_argument(
@@ -215,8 +213,6 @@ def measure(arguments: argparse.Namespace, argv: Sequence[str]) -> dict[str, Any
         builds[REFERENCE] = identify(REFERENCE, reference_dir)
         if builds[REFERENCE].engine is not Engine.FIREFOX_SIGNED:
             raise SystemExit("the tells reference must be Mozilla's signed build")
-    if arguments.camoufox is not None:
-        builds[CAMOUFOX] = identify(CAMOUFOX, arguments.camoufox)
     metrics = [Metric(name) for name in arguments.metric or [m.value for m in Metric]]
     out = refuse_tree_output(arguments.out or default_output())
     print(f"results: {out}", flush=True)

@@ -12,7 +12,6 @@ RESULTS_SCHEMA: Final = 1
 CANDIDATE: Final = "candidate"
 BASELINE: Final = "baseline"
 REFERENCE: Final = "reference"
-CAMOUFOX: Final = "camoufox"
 OBJECTIVE: Final = (
     "memory_20",
     "memory_1",

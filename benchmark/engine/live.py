@@ -49,14 +49,12 @@ from benchmark.engine.extract import (
 from benchmark.engine.plan import mouse_plan
 from benchmark.engine.scoring import (
     BASELINE,
-    CAMOUFOX,
     CANDIDATE,
     REFERENCE,
     RESULTS_SCHEMA,
     percentile,
 )
 from betake.broker import Broker
-from betake.camoufox_driver import create_or_load_identity, read_browser_build
 from betake.driver import (
     DriverFrame,
     DriverPoint,
@@ -73,7 +71,7 @@ from betake.firefox_driver import (
     read_release,
 )
 from betake.firefox_identity import firefox_presentation
-from betake.private_browsing import camoufox_browsing, firefox_browsing
+from betake.private_browsing import firefox_browsing
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
@@ -102,7 +100,6 @@ from tests.live_engines import (
     LIVE_PATTERN,
     BrowsingSettings,
     Engine,
-    camoufox_config,
     firefox_config,
     kill_browsers_launched_under,
     release_tree_acls,
@@ -117,7 +114,7 @@ BENCHMARK_IDENTITY: Final = dataclasses.replace(SYNTHETIC_IDENTITY, refresh_rate
 TAB_COUNTS: Final = (1, 20)
 TABS_POLL_SECONDS: Final = 0.1
 PROBE_ENGINES: Final = frozenset({Engine.FIREFOX_PATCHED})
-DRIVEN_ENGINES: Final = frozenset({Engine.FIREFOX_PATCHED, Engine.CAMOUFOX})
+DRIVEN_ENGINES: Final = frozenset({Engine.FIREFOX_PATCHED})
 CADENCE_PAGE: Final = "cadence.html"
 CADENCE_REPORT: Final = "cadence"
 CADENCE_RELEASE_REPORT: Final = "driver"
@@ -178,11 +175,6 @@ class Build:
 
     @property
     def app(self) -> Path:
-        if self.engine is Engine.CAMOUFOX:
-            apps = sorted(self.browser_dir.glob("*.app"))
-            if len(apps) != 1:
-                raise BenchmarkError(f"expected one app in {self.browser_dir}")
-            return apps[0]
         return find_app(self.browser_dir)
 
     def record(self) -> dict[str, object]:
@@ -191,9 +183,6 @@ class Build:
             "app": str(self.app),
             "engine": self.engine.value,
         }
-        if self.engine is Engine.CAMOUFOX:
-            record["version"] = read_browser_build(self.browser_dir)
-            return record
         release = read_release(self.app)
         record |= {"version": release.version, "build_id": release.build_id}
         manifest = self.app / PATCH_MANIFEST_IN_APP
@@ -207,8 +196,6 @@ class Build:
 
 def identify(role: str, browser_dir: Path) -> Build:
     browser_dir = browser_dir.resolve()
-    if any(browser_dir.glob("*.app/Contents/MacOS/camoufox")):
-        return Build(role, browser_dir, Engine.CAMOUFOX)
     app = find_app(browser_dir)
     patched = (app / PATCH_MANIFEST_IN_APP).is_file()
     return Build(
@@ -453,11 +440,6 @@ def driver_for(build: Build, root: Path) -> SemanticDriver:
         disable_addons=True,
         idle_stop_seconds=0,
     )
-    if build.engine is Engine.CAMOUFOX:
-        create_or_load_identity(settings.profile_dir / "identity.json")
-        return camoufox_browsing(
-            camoufox_config(build.browser_dir, settings), idle_stop_seconds=0
-        )
     config = firefox_config(FIREFOX_BUILDS[build.engine], build.browser_dir, settings)
     if build.engine is Engine.FIREFOX_PATCHED:
         config = dataclasses.replace(config, machine_identity=BENCHMARK_IDENTITY)
@@ -764,7 +746,7 @@ class Runner:
             raise BenchmarkError("tells need a reference build")
         roles = [
             role
-            for role in (REFERENCE, CANDIDATE, BASELINE, CAMOUFOX)
+            for role in (REFERENCE, CANDIDATE, BASELINE)
             if role in self.builds and (role == REFERENCE or driven(self.builds[role]))
         ]
         runs = {role: TellRuns() for role in roles}

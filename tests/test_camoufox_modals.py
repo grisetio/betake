@@ -10,7 +10,7 @@ from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
     snapshot_ref,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import Engine, engine_neutral
 
 COVERED = ("Home", "Settings", "View Portfolio", "Add Widget")
 
@@ -117,6 +117,82 @@ TIMED = (
 )
 
 
+PURPOSES = ("Mesure d'audience", "Personnalisation", "Publicité")
+CONSENT = (
+    '<html><head><meta charset="utf-8"><title>Clinic</title><style>'
+    "body{margin:0;font-family:sans-serif}"
+    ".layer{position:fixed;inset:0;background:rgba(0,0,0,.4)}"
+    "#preferences{z-index:2}#notice{z-index:1}"
+    ".view{position:fixed;left:20%;top:5%;width:60%;background:#fff;padding:16px}"
+    "</style></head><body>"
+    '<div id="app"><button type="button" id="book">Prendre rendez-vous</button>'
+    '<p id="status">clinic ready</p></div>'
+    '<div id="preferences" class="layer"><div class="view" role="dialog" '
+    'aria-modal="true" aria-labelledby="preferences-title">'
+    '<h2 id="preferences-title">Vos données, vos choix</h2>'
+    '<button type="button" aria-label="fermer et revenir à la vue de gestion de '
+    'consentement">×</button>'
+    + "".join(
+        f'<div role="radiogroup" aria-label="{purpose}"><span>{purpose}</span> '
+        f'<button type="button" role="radio" aria-checked="false" '
+        f'aria-label="Refuser {purpose}" data-purpose="{purpose}" '
+        f'data-choice="refuse">Refuser</button> '
+        f'<button type="button" role="radio" aria-checked="false" '
+        f'aria-label="Accepter {purpose}" data-purpose="{purpose}" '
+        f'data-choice="accept">Accepter</button></div>'
+        for purpose in PURPOSES
+    )
+    + '<button type="button" id="save" disabled>Enregistrer vos préférences et '
+    "fermer</button></div></div>"
+    '<div id="notice" class="layer"><div class="view" role="dialog" '
+    'aria-modal="true" aria-label="Gestion du consentement">'
+    "<h2>Nous respectons votre vie privée</h2>"
+    '<button type="button">En savoir plus: Configurer vos consentements</button> '
+    '<button type="button" id="reject" aria-label="Refuser: Refuser notre '
+    'traitement des données et fermer">Refuser</button> '
+    '<button type="button" id="accept" aria-label="Accepter: Accepter notre '
+    'traitement des données et fermer">Accepter</button></div></div>'
+    "<script>"
+    "const app=document.getElementById('app');app.inert=true;"
+    "const status=document.getElementById('status');"
+    "const save=document.getElementById('save');"
+    "const choices=new Map();"
+    "const finish=(result)=>{document.getElementById('preferences').remove();"
+    "document.getElementById('notice').remove();app.inert=false;"
+    "status.textContent='consent '+result;};"
+    "const choose=(radio)=>{for(const other of radio.parentNode.querySelectorAll("
+    "'[role=radio]'))other.setAttribute('aria-checked',String(other===radio));"
+    "choices.set(radio.dataset.purpose,radio.dataset.choice);"
+    "save.disabled=choices.size<" + str(len(PURPOSES)) + ";};"
+    "for(const radio of document.querySelectorAll('[role=radio]'))"
+    "radio.addEventListener('click',()=>choose(radio));"
+    "choose(document.querySelector('[data-purpose=Publicité][data-choice=refuse]'));"
+    "save.addEventListener('click',()=>finish([...choices.values()]"
+    ".includes('accept')?'accepted':'refused'));"
+    "document.getElementById('reject').addEventListener('click',"
+    "()=>finish('refused'));"
+    "document.getElementById('accept').addEventListener('click',"
+    "()=>finish('accepted'));"
+    "document.getElementById('book').addEventListener('click',()=>{"
+    "status.textContent='booking opened';});"
+    "</script></body></html>"
+)
+HANDLER_MS = 4_000
+HANDLED_CONSENT = CONSENT.replace(
+    '<p id="status">clinic ready</p>',
+    '<p id="status">clinic ready</p><p id="race">no race</p>',
+).replace(
+    "</script>",
+    "const handler=document.createElement('div');"
+    "handler.className='ConsentOMatic-Progress-Dialog-Modal';"
+    "document.body.append(handler);"
+    f"setTimeout(()=>handler.remove(),{HANDLER_MS});"
+    "document.addEventListener('click',()=>{if(handler.isConnected)"
+    "document.getElementById('race').textContent='raced the handler';},true);"
+    "</script>",
+)
+
+
 CLOSE_BUTTON = '<button id="promo-close" type="button">Close</button>'
 SHEET_BUTTONS = (
     '<label>Role <input type="text" value="Designer"></label> '
@@ -182,6 +258,52 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
     def listed(self, look: dict[str, object]) -> dict[str, str]:
         rows = cast("list[dict[str, str]]", look["refs"])
         return {row["name"]: row["ref"] for row in rows if row.get("name")}
+
+    def test_a_consent_dialog_left_half_done_is_refused_and_frees_the_page(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_tab("consent.html", CONSENT, "Vos données, vos choix")
+
+            read = self.session_result(session, "read")
+
+            self.assertEqual(
+                [
+                    {
+                        "role": "dialog",
+                        "name": "Gestion du consentement",
+                        "consent": "refused",
+                    }
+                ],
+                read["modal_dismissed"],
+            )
+            self.assertNotIn("modal", read)
+            self.assertIn("consent refused", cast("str", read["content"]))
+            listed = self.listed(self.session_result(session, "look"))
+            self.session_result(session, "click", listed["Prendre rendez-vous"])
+            self.session_result(session, "wait", "--text", "booking opened")
+            self.stop_browser()
+
+    def test_a_consent_dialog_is_left_alone_while_the_consent_handler_works(
+        self,
+    ) -> None:
+        if self.engine.name is Engine.CAMOUFOX:
+            self.skipTest(
+                "only the Firefox driver reads the consent handler's progress"
+            )
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_tab(
+                "handled.html", HANDLED_CONSENT, "Vos données, vos choix"
+            )
+
+            read = self.session_result(session, "read")
+
+            content = cast("str", read["content"])
+            [dismissed] = cast("list[dict[str, str]]", read["modal_dismissed"])
+            self.assertEqual("refused", dismissed["consent"])
+            self.assertIn("consent refused", content)
+            self.assertIn("no race", content)
+            self.stop_browser()
 
     def test_a_delayed_promotion_is_dismissed_before_the_look_and_reported(
         self,

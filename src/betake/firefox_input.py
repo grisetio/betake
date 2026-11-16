@@ -22,9 +22,11 @@ from .challenge_input import (
     widget_checkbox_box,
 )
 from .date_keys import SegmentFacts, segment_keys
-from .deadlines import DeadlineExpired, engine_timeout_ms
+from .deadlines import DeadlineClock, DeadlineExpired, EventLoopClock, engine_timeout_ms
 from .driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
+    UNREADY_DETAILS,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
     DriverPoint,
@@ -34,11 +36,13 @@ from .driver import (
     VisibleInputMarker,
     drop_outside_after_scroll,
     invalid_target,
+    unready_target,
 )
 from .firefox_channel import DROPDOWN_CLOSED_DETAIL
 from .firefox_page import FirefoxTarget
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, STALE_REF
+from .registry import TARGET_READY_GRACE_MS
 
 POINTER_SPACING_MS: Final = 8.0
 GLIDE_BASE_SECONDS: Final = 0.1
@@ -56,6 +60,7 @@ DROPDOWN_KEY_BURST: Final = 40
 DROPDOWN_EDGE_SAVING: Final = 8
 DROPDOWN_TYPEAHEAD_SAVING: Final = 4
 WAIT_POLL_SECONDS: Final = 0.05
+COVERED_KIND: Final = "uncovered"
 REVEAL_ROUNDS: Final = 8
 TAB_LIMIT: Final = 24
 DOUBLE_CLICK_SECONDS: Final = 0.5
@@ -629,6 +634,41 @@ class InputState:
     held: dict[str, DriverPoint] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     holder: asyncio.Task[object] | None = None
+    clock: DeadlineClock = field(default_factory=EventLoopClock)
+
+
+@dataclass
+class ReadyGrace:
+    clock: DeadlineClock
+    ends_at: float = 0.0
+    short: bool = False
+    reason: str | None = None
+    seen: set[str] = field(default_factory=set)
+
+    def __post_init__(self) -> None:
+        self._restart()
+
+    def _restart(self) -> None:
+        remaining = engine_timeout_ms() / 1000
+        grace = TARGET_READY_GRACE_MS / 1000
+        self.short = remaining < grace
+        self.ends_at = self.clock.time() + min(remaining, grace)
+
+    def note(self, kind: str | None, reason: str | None) -> None:
+        self.reason = reason
+        if kind is None or kind in self.seen:
+            return
+        if self.seen:
+            self._restart()
+        self.seen.add(kind)
+
+    def expired(self) -> bool:
+        return self.clock.time() >= self.ends_at
+
+    def failure(self) -> Exception:
+        if self.reason is None or self.short:
+            return DeadlineExpired()
+        return unready_target(self.reason)
 
 
 class FirefoxInputOperations:
@@ -821,9 +861,10 @@ class FirefoxInputOperations:
         target: FirefoxTarget,
         states: Sequence[str],
         aim: Callable[[Box], Point] | None = None,
+        grace: ReadyGrace | None = None,
     ) -> tuple[Box, View, Point | None]:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + engine_timeout_ms() / 1000
+        clock = self._input.clock
+        grace = grace or ReadyGrace(clock)
         while True:
             state = await self._read(
                 tab_id,
@@ -831,21 +872,26 @@ class FirefoxInputOperations:
                 "actionable",
                 {"target": target.marker(), "states": list(states)},
             )
+            kind = str(state.get("state")) if isinstance(state, Mapping) else None
+            unready = UNREADY_DETAILS.get(kind) if kind is not None else None
             if isinstance(state, Mapping) and state.get("ready"):
                 box, view = Box.of(state["box"]), View.of(state["view"])
                 if aim is None:
                     return box, view, None
                 point = aim(box)
-                if await self._uncovered(tab_id, target, point):
+                covering = await self._covering(tab_id, target, point)
+                if covering is None:
                     return box, view, point
-            if loop.time() >= deadline:
-                raise DeadlineExpired
-            await asyncio.sleep(WAIT_POLL_SECONDS)
+                kind, unready = COVERED_KIND, f"{COVERED_REF_DETAIL}: {covering}"
+            grace.note(kind if unready is not None else None, unready)
+            if grace.expired():
+                raise grace.failure()
+            await clock.sleep_until(clock.time() + WAIT_POLL_SECONDS)
 
-    async def _uncovered(
+    async def _covering(
         self, tab_id: str, target: FirefoxTarget, point: Point
-    ) -> bool:
-        covered = await self._call(
+    ) -> object:
+        return await self._call(
             "input_covered",
             {
                 "tab": self._handle(tab_id),
@@ -854,7 +900,11 @@ class FirefoxInputOperations:
                 "point": [point.x, point.y],
             },
         )
-        return covered is None
+
+    async def _uncovered(
+        self, tab_id: str, target: FirefoxTarget, point: Point
+    ) -> bool:
+        return await self._covering(tab_id, target, point) is None
 
     async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None:
         for _ in range(REVEAL_ROUNDS):
@@ -951,18 +1001,23 @@ class FirefoxInputOperations:
         aim: Callable[[Box], Point] | None = None,
     ) -> tuple[Box, View, Point, dict[str, object]]:
         rng = self._input.rng
+        grace = ReadyGrace(self._input.clock)
         if point is not None:
-            box, _, _ = await self._ready(tab_id, target, ("visible",))
+            box, _, _ = await self._ready(tab_id, target, ("visible",), grace=grace)
             if not (0 <= point.x <= box.width and 0 <= point.y <= box.height):
                 raise invalid_target(POINT_OUTSIDE_DETAIL)
             await self._reveal(tab_id, target)
-            box, view, _ = await self._ready(tab_id, target, ("visible",))
+            box, view, _ = await self._ready(tab_id, target, ("visible",), grace=grace)
             spot = Point(box.x + point.x, box.y + point.y)
         else:
-            await self._ready(tab_id, target, states)
+            await self._ready(tab_id, target, states, grace=grace)
             await self._reveal(tab_id, target)
             box, view, aimed = await self._ready(
-                tab_id, target, states, aim or (lambda box: aim_inside(box, rng))
+                tab_id,
+                target,
+                states,
+                aim or (lambda box: aim_inside(box, rng)),
+                grace=grace,
             )
             assert aimed is not None
             spot = aimed

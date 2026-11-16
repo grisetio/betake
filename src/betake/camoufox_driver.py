@@ -55,9 +55,11 @@ from .device_identity import (
 )
 from .downloads import DownloadedFile
 from .driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
     FIXED_WINDOW_DETAIL,
     PAGE_ORIGIN,
+    UNREADY_DETAILS,
     UNROUTED_SCROLL_DETAIL,
     UNSET,
     BrowserMode,
@@ -133,6 +135,7 @@ from .driver import (
     invalid_target,
     navigation_failure,
     parse_observation_lookup_kind,
+    unready_target,
 )
 from .held_dialogs import HeldDialogs
 from .observation import (
@@ -198,7 +201,7 @@ from .protocol.errors import (
     UNSUPPORTED_OPERATION,
     WAIT_TIMEOUT,
 )
-from .registry import LOOK_CLICKABLE_LIMIT
+from .registry import LOOK_CLICKABLE_LIMIT, TARGET_READY_GRACE_MS
 from .response_bodies import ResponseBodies
 from .uploads import UploadFile
 
@@ -2273,9 +2276,17 @@ async def _press_choice(element: CamoufoxElement, checked: bool | None) -> None:
 
 
 async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> None:
-
+    loop = asyncio.get_running_loop()
+    give_up_at = loop.time() + engine_timeout_ms(TARGET_READY_GRACE_MS) / 1000
     for state in states:
-        await element.wait_for_element_state(state, timeout=engine_timeout_ms())
+        try:
+            await element.wait_for_element_state(
+                state, timeout=max(1, math.ceil((give_up_at - loop.time()) * 1000))
+            )
+        except Exception as error:
+            if state not in UNREADY_DETAILS or not _is_engine_timeout(error):
+                raise
+            raise unready_target(UNREADY_DETAILS[state]) from None
 
 
 async def _clickable_point(element: CamoufoxElement) -> Point | None:
@@ -2289,10 +2300,10 @@ async def _wait_until_pointer_ready(element: CamoufoxElement, *states: str) -> N
     await _wait_for_element_states(element, *states)
     await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + engine_timeout_ms() / 1000
+    deadline = loop.time() + engine_timeout_ms(TARGET_READY_GRACE_MS) / 1000
     while await element.evaluate(_UNCOVERED_SCRIPT) is not True:
         if loop.time() >= deadline:
-            raise DeadlineExpired
+            raise unready_target(COVERED_REF_DETAIL)
         await asyncio.sleep(_WAIT_POLL_SECONDS)
 
 
@@ -5415,6 +5426,9 @@ class CamoufoxDriver:
                 error, page=page, failure_detail="the page's dialogs could not be read"
             )
         return _inertness(result, len(targets) if targets else None)
+
+    async def consent_handler_busy(self, tab_id: str) -> bool:
+        return False
 
     async def behind_dialog(
         self, tab_id: str, dialog: object, targets: Sequence[object]

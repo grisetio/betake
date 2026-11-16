@@ -945,6 +945,8 @@ _RENDERED_PARTS_SCRIPT = (
   const isCell = (element) => getComputedStyle(element).display === 'table-cell';
   const columnValueChars = 32;
   const columnSourceChars = 8192;
+  const markable = 'a[href], button, input, select, textarea, img, svg, canvas, video, iframe,'
+    + ' frame, object, embed, [role], [tabindex], [aria-label], [contenteditable], [onclick]';
   const flowsInRow = (element) => {
     const style = getComputedStyle(element);
     if (style.visibility === 'hidden') return false;
@@ -963,17 +965,22 @@ _RENDERED_PARTS_SCRIPT = (
     }
     return false;
   };
-  const shortValues = (element) => {
+  const renderedText = (element) => (('innerText' in element
+    ? element.innerText
+    : element.textContent) || '').trim();
+  const columnText = (element) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let total = 0;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       total += node.data.length;
-      if (total > columnSourceChars) return false;
-      if (node.data.replace(/\s+/g, ' ').trim().length > columnValueChars) return false;
+      if (total > columnSourceChars) return null;
+      if (node.data.replace(/\s+/g, ' ').trim().length > columnValueChars) return null;
     }
-    return (element.innerText || '').split('\n')
-      .every((line) => line.trim().length <= columnValueChars);
+    return renderedText(element);
   };
+  const columnValues = (value) => value.split('\n').map((line) => line.trim()).filter(Boolean);
+  const isColumnValue = (value) => value.length <= columnValueChars
+    && /^\S+$/.test(value) && /\d/.test(value);
   const stacked = (element) => {
     const range = document.createRange();
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -988,95 +995,135 @@ _RENDERED_PARTS_SCRIPT = (
     }
     return false;
   };
-  const holdsText = (node) => (node.nodeType === Node.TEXT_NODE
-    ? Boolean(node.data.trim())
-    : node.nodeType === Node.ELEMENT_NODE && visible(node)
-      && hasText(node));
+  const inert = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return !node.data.trim();
+    if (node.nodeType !== Node.ELEMENT_NODE || !visible(node)) return true;
+    if (renderedText(node)) return false;
+    return [node, ...node.querySelectorAll('*')].every((part) => !visible(part)
+      || (!part.matches(markable) && backgroundOf(part) === null));
+  };
   const nothingBetween = (children) => {
     const members = new Set(children);
     const last = children[children.length - 1];
     for (let node = children[0]; node !== last; node = node.nextSibling) {
-      if (!members.has(node) && holdsText(node)) return false;
+      if (!members.has(node) && !inert(node)) return false;
     }
     return true;
   };
-  const visualLines = (element) => {
-    const lines = [];
-    let previous = null;
+  const holdsRow = new Set();
+  const columnLines = (element) => {
+    const forward = getComputedStyle(element).direction === 'rtl'
+      ? (rect, last) => rect.right <= last.left + 1
+      : (rect, last) => rect.left >= last.right - 1;
+    const bands = [];
+    let band = null;
+    let last = null;
     for (const child of element.children) {
-      if (!('innerText' in child)) continue;
       const rect = child.getBoundingClientRect();
-      if (!rect.width || !rect.height || !hasText(child)) continue;
-      const beside = previous !== null
-        && rect.top < previous.bottom - 1 && rect.bottom > previous.top + 1
-        && (rect.left >= previous.right - 1 || rect.right <= previous.left + 1);
-      if (beside) lines[lines.length - 1].children.push(child);
-      else lines.push({ children: [child], columns: false });
-      previous = rect;
+      if (!rect.width || !rect.height || !visible(child) || !hasText(child)) continue;
+      const value = columnText(child);
+      if (value === '') continue;
+      if (band !== null && rect.top < band.bottom - 1 && rect.bottom > band.top + 1) {
+        if (!forward(rect, last)) return [];
+        band.top = Math.min(band.top, rect.top);
+        band.bottom = Math.max(band.bottom, rect.bottom);
+      } else if (band === null || rect.top >= band.bottom - 1) {
+        band = { top: rect.top, bottom: rect.bottom, members: [] };
+        bands.push(band);
+      } else {
+        return [];
+      }
+      band.members.push({ child, value });
+      last = rect;
     }
-    for (const line of lines) {
-      line.columns = line.children.length > 1
-        && nothingBetween(line.children)
-        && line.children.every(shortValues)
-        && line.children.filter(stacked).length > 1;
-    }
-    return lines.some((line) => line.columns) ? lines : null;
+    return bands.filter(({ members }) => members.length > 1
+      && members.every(({ child, value }) => value !== null && !holdsRow.has(child)
+        && columnValues(value).every(isColumnValue))
+      && members.filter(({ child, value }) => columnValues(value).length > 1
+        && stacked(child)).length > 1
+      && nothingBetween(members.map(({ child }) => child)))
+      .map(({ members }) => ({
+        row: element,
+        children: members.map(({ child }) => child),
+        values: members.map(({ value }) => value),
+      }));
   };
-  const rows = new Map();
-  const columnChildren = new Set();
-  const rowAncestors = new Set();
-  let skipped = null;
-  for (const element of [root, ...root.getElementsByTagName('*')]) {
-    if (skipped !== null && skipped.contains(element)) continue;
-    skipped = null;
-    if (columnChildren.has(element)) { skipped = element; continue; }
+  const candidates = [];
+  const elements = [root, ...root.getElementsByTagName('*')];
+  for (let index = elements.length - 1; index >= 0; index -= 1) {
+    const element = elements[index];
     if (element.childElementCount < 2 || !flowsInRow(element)) continue;
-    const lines = visualLines(element);
-    if (lines === null) continue;
-    rows.set(element, lines);
-    for (const line of lines) {
-      if (line.columns) for (const child of line.children) columnChildren.add(child);
-    }
-    for (let node = element; node && node !== root.parentNode; node = node.parentNode) {
-      if (rowAncestors.has(node)) break;
-      rowAncestors.add(node);
+    const lines = columnLines(element);
+    if (!lines.length) continue;
+    candidates.push(...lines);
+    for (let node = element; node && !holdsRow.has(node); node = node.parentNode) {
+      holdsRow.add(node);
     }
   }
-  const joinColumns = (values) => values
-    .map((value) => value.split('\n').map((line) => line.trim()).filter(Boolean).join(' '))
-    .join(' | ');
-  const placeLine = (value, from, until, values) => {
-    let end = from;
-    let start = -1;
-    for (const piece of values) {
-      const at = value.indexOf(piece, end);
-      if (at < 0 || at + piece.length > until) return null;
-      if (start >= 0 && value.slice(end, at).trim()) return null;
-      if (start < 0) start = at;
-      end = at + piece.length;
-    }
-    return { start, end };
+  const atLineEdge = (value, at, step) => {
+    let index = step < 0 ? at - 1 : at;
+    while (value[index] === ' ' || value[index] === '\t') index += step;
+    return index < 0 || index >= value.length || value[index] === '\n';
   };
+  const findLine = (value, from, pieces) => {
+    const [first, ...rest] = pieces;
+    for (let start = value.indexOf(first, from); start >= 0;
+      start = value.indexOf(first, start + 1)) {
+      if (!atLineEdge(value, start, -1)) continue;
+      let end = start + first.length;
+      for (const piece of rest) {
+        let next = end;
+        while (next < value.length && /\s/.test(value[next])) next += 1;
+        end = next > end && value.startsWith(piece, next) ? next + piece.length : -1;
+        if (end < 0) break;
+      }
+      if (end >= 0 && atLineEdge(value, end, 1)) return { start, end };
+    }
+    return null;
+  };
+  const joined = [];
+  let rootText = null;
+  if (candidates.length) {
+    rootText = root.innerText || '';
+    const keyOf = (line) => line.values.join('\0');
+    const wanted = new Map();
+    for (const line of candidates) wanted.set(keyOf(line), (wanted.get(keyOf(line)) || 0) + 1);
+    const found = new Map();
+    for (const line of candidates) {
+      const key = keyOf(line);
+      if (!found.has(key)) {
+        let count = 0;
+        for (let at = findLine(rootText, 0, line.values); at !== null;
+          at = findLine(rootText, at.end, line.values)) count += 1;
+        found.set(key, count);
+      }
+      if (found.get(key) === wanted.get(key)) joined.push(line);
+    }
+    joined.sort((one, other) => (one.children[0].compareDocumentPosition(other.children[0])
+      & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  }
+  const rows = new Map();
+  const rowAncestors = new Set();
+  for (const line of joined) {
+    if (!rows.has(line.row)) rows.set(line.row, []);
+    rows.get(line.row).push(line);
+    for (let node = line.row; node && node !== root.parentNode && !rowAncestors.has(node);
+      node = node.parentNode) rowAncestors.add(node);
+  }
+  const joinedText = (line) => line.values
+    .map((value) => columnValues(value).join(' '))
+    .join(' | ');
   const shownText = (element) => {
-    const value = element.innerText || '';
-    if (joining || !rowAncestors.has(element)) return value;
+    if (!rowAncestors.has(element)) return element.innerText || '';
+    const value = element === root ? rootText : element.innerText || '';
     let result = '';
     let cursor = 0;
-    for (const [row, lines] of rows) {
-      if (!element.contains(row)) continue;
-      const whole = (row.innerText || '').trim();
-      const at = whole ? value.indexOf(whole, cursor) : -1;
-      if (at < 0 || value.indexOf(whole, at + 1) >= 0) continue;
-      let from = at;
-      for (const line of lines) {
-        if (!line.columns) continue;
-        const values = line.children.map((child) => (child.innerText || '').trim());
-        const placed = placeLine(value, from, at + whole.length, values);
-        if (placed === null) continue;
-        result += value.slice(cursor, placed.start) + joinColumns(values);
-        cursor = placed.end;
-        from = placed.end;
-      }
+    for (const line of joined) {
+      if (!element.contains(line.row)) continue;
+      const placed = findLine(value, cursor, line.values);
+      if (placed === null) continue;
+      result += value.slice(cursor, placed.start) + joinedText(line);
+      cursor = placed.end;
     }
     return result + value.slice(cursor);
   };
@@ -1234,7 +1281,7 @@ _RENDERED_PARTS_SCRIPT = (
       previousBlock = block;
     } else if (!hasFrame && !containing.has(element)) {
       append(shownText(element), !cell && (isBlock(element) || holdsBlock(element)));
-    } else if (!hasFrame && rows.has(element) && !joining) {
+    } else if (!hasFrame && rows.has(element)) {
       const block = !cell && isBlock(element);
       if (block) breakLine();
       const lineOf = new Map();
@@ -1242,26 +1289,27 @@ _RENDERED_PARTS_SCRIPT = (
         for (const child of line.children) lineOf.set(child, line);
       }
       let open = null;
+      let seen = 0;
       for (const child of element.childNodes) {
         const line = lineOf.get(child);
-        if (line !== undefined && line !== open && open !== null) {
-          joining = false;
-          open = null;
-          previousBlock = true;
-        }
-        if (line !== undefined && line.columns && open === null) {
+        if (line !== undefined && open === null) {
           breakLine();
           joining = true;
           open = line;
-        } else if (line !== undefined && line === open) {
+        } else if (line !== undefined) {
           text = text.replace(/ +$/, '');
           for (const mark of marks) mark.at = Math.min(mark.at, text.length);
           text += ' | ';
           previousBlock = false;
         }
         visit(child);
+        if (line !== undefined && (seen += 1) === open.children.length) {
+          joining = false;
+          open = null;
+          seen = 0;
+          previousBlock = true;
+        }
       }
-      joining = false;
       if (block) breakLine();
       previousBlock = block;
     } else {

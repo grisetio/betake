@@ -105,12 +105,12 @@ AGENDA = (
     + "\n</div><div>Other dates</div></body></html>"
 )
 WEEK_DAYS = (
-    ("Lun. 16/11", "09:00", "10:00"),
-    ("Mar. 17/11", "11:00", "11:20"),
-    ("Mer. 18/11", "08:00", "09:00", "09:40"),
-    ("Jeu. 19/11", "14:00", "15:00"),
-    ("Ven. 20/11", "16:20", "17:00"),
-    ("Sam. 21/11", "10:40", "11:20"),
+    ("16/11", "09:00", "10:00"),
+    ("17/11", "11:00", "11:20"),
+    ("18/11", "08:00", "09:00", "09:40"),
+    ("19/11", "14:00", "15:00"),
+    ("20/11", "16:20", "17:00"),
+    ("21/11", "10:40", "11:20"),
 )
 WEEK = (
     "<html><head><title>Week</title><style>"
@@ -137,7 +137,7 @@ REPEATED_SLOTS = (
     '<div><button type="button">09:00</button></div>'
     '<div><button type="button">09:00</button><button type="button">09:40</button>'
     "</div>"
-    '<div><span class="unseen">Mercredi</span><button type="button">09:00</button>'
+    '<div><span class="unseen">18/11</span><button type="button">09:00</button>'
     '<button type="button">10:20</button></div>'
     "</div><div>Between rows</div>"
     '<div class="slots">'
@@ -151,7 +151,7 @@ REPEATED_SLOTS = (
 REPEATED_SLOT_COUNTS = {
     "Next available": 1,
     "Choose a slot": 1,
-    "Mercredi": 1,
+    "18/11": 1,
     "Between rows": 1,
     "After the slots": 1,
     "09:00": 4,
@@ -217,6 +217,206 @@ def layout_reading(card_gap: str) -> str:
 
 
 AS_TEXT = re.compile(r"<(/?)(?:button|a)\b[^>]*>")
+COLUMN_STYLE = (
+    "body{font:16px sans-serif;width:720px}"
+    ".row{display:flex;gap:8px}"
+    ".row>div{display:flex;flex-direction:column;width:120px}"
+    ".gone{visibility:hidden}"
+    ".run>div{display:inline-block;vertical-align:top;width:120px}"
+    ".run>div>*{display:block}"
+    ".weeks{display:flex;gap:24px}"
+    ".cards{display:grid;grid-template-columns:repeat(3,200px);gap:12px}"
+    ".narrow>div{width:40px}"
+)
+
+
+def column_page(title: str, body: str) -> str:
+    return (
+        f'<html><head><meta charset="utf-8"><title>{title}</title>'
+        f"<style>{COLUMN_STYLE}</style></head><body>{body}</body></html>"
+    )
+
+
+def slots(*values: str) -> str:
+    return (
+        "<div>"
+        + "".join(f'<button type="button">{value}</button>' for value in values)
+        + "</div>"
+    )
+
+
+def lines(*values: str) -> str:
+    return "<div>" + "".join(f"<div>{value}</div>" for value in values) + "</div>"
+
+
+def row(*columns: str, style: str = "") -> str:
+    shown = f' style="{style}"' if style else ""
+    return f'<div class="row"{shown}>' + "".join(columns) + "</div>"
+
+
+JOINED_COLUMNS = {
+    "trailing": (
+        column_page(
+            "Trailing",
+            row(
+                slots("07:40", "08:00"),
+                slots("09:00", "09:20"),
+                '<span style="display:contents"><button type="button">12:00</button>'
+                "</span>",
+            )
+            + row(slots("10:00", "10:20"), slots("11:00", "11:20"), "Later")
+            + "<div>After</div>",
+        ),
+        "07:40 08:00 | 09:00 09:20\n12:00\n10:00 10:20 | 11:00 11:20\nLater\nAfter",
+    ),
+    "hidden": (
+        column_page(
+            "Hidden",
+            row(
+                slots("07:40", "08:00"),
+                '<div><span class="gone">13:00</span><span class="gone">13:20</span>'
+                "</div>",
+                slots("10:00", "10:20"),
+            )
+            + row(
+                slots("14:00", "14:20"),
+                slots("15:00", "15:20"),
+                '<div><span class="gone">16:00</span><span class="gone">16:20</span>'
+                "</div>",
+            ),
+        ),
+        "07:40 08:00 | 10:00 10:20\n14:00 14:20 | 15:00 15:20",
+    ),
+    "repeated": (
+        column_page(
+            "Repeated",
+            "<div><div>First week</div>"
+            + row(slots("07:40", "08:00"), slots("09:00", "09:20"))
+            + "<div>Second week</div>"
+            + row(slots("07:40", "08:00"), slots("09:00", "09:20"))
+            + "</div>",
+        ),
+        "First week\n07:40 08:00 | 09:00 09:20\nSecond week\n07:40 08:00 | 09:00 09:20",
+    ),
+    "inline-blocks": (
+        column_page(
+            "Inline blocks",
+            '<div class="run">'
+            + slots("07:40", "08:00")
+            + " "
+            + slots("09:00", "09:20")
+            + "</div>",
+        ),
+        "07:40 08:00 | 09:00 09:20",
+    ),
+    "nested": (
+        column_page(
+            "Nested",
+            '<div class="weeks">'
+            + row(slots("07:40", "08:00"), slots("09:00", "09:20"))
+            + row(slots("10:00", "10:20"), slots("11:00", "11:20"))
+            + "</div>",
+        ),
+        "07:40 08:00 | 09:00 09:20\n10:00 10:20 | 11:00 11:20",
+    ),
+}
+UNJOINED_COLUMNS = {
+    "short-cards": (
+        column_page(
+            "Short cards",
+            '<div class="cards">'
+            + "".join(
+                f'<div><div>{name}</div><div>{price}</div><a href="plain.html">Buy</a>'
+                "</div>"
+                for name, price in LAYOUT_CARDS
+            )
+            + "</div>",
+        ),
+        "\n".join(f"{name}\n{price}\nBuy" for name, price in LAYOUT_CARDS),
+    ),
+    "footer": (
+        column_page(
+            "Footer",
+            row(
+                *(
+                    "<div><div>"
+                    + heading
+                    + "</div>"
+                    + "".join(f'<a href="plain.html">{link}</a>' for link in links)
+                    + "</div>"
+                    for heading, *links in (
+                        ("Company", "About", "Careers"),
+                        ("Help", "Contact", "FAQ"),
+                        ("Legal", "Privacy", "Terms"),
+                    )
+                )
+            ),
+        ),
+        "Company\nAbout\nCareers\nHelp\nContact\nFAQ\nLegal\nPrivacy\nTerms",
+    ),
+    "plans": (
+        column_page(
+            "Plans",
+            row(
+                lines("Basic", "$9 / month", "10 GB"),
+                lines("Pro", "$29 / month", "100 GB"),
+                lines("Team", "$99 / month", "1 TB"),
+            ),
+        ),
+        "Basic\n$9 / month\n10 GB\nPro\n$29 / month\n100 GB\nTeam\n$99 / month\n1 TB",
+    ),
+    "addresses": (
+        column_page(
+            "Addresses",
+            row(
+                lines("Anna Smith", "Bob Jones", "12 Main St"),
+                lines("Carol White", "3 High St", "Leeds"),
+            ),
+        ),
+        "Anna Smith\nBob Jones\n12 Main St\nCarol White\n3 High St\nLeeds",
+    ),
+    "long-and-spaced-values": (
+        column_page(
+            "Long values",
+            row(
+                slots("07:40", "08:00"),
+                slots("09:00", "09:20"),
+                lines("No appointments available this week"),
+            )
+            + row(slots("10:00 AM", "10:20 AM"), slots("11:00 AM", "11:20 AM")),
+        ),
+        (
+            "07:40\n08:00\n09:00\n09:20\nNo appointments available this week\n"
+            "10:00 AM\n10:20 AM\n11:00 AM\n11:20 AM"
+        ),
+    ),
+    "wrapped-values": (
+        column_page(
+            "Wrapped values",
+            '<div class="row narrow">'
+            + lines("07:40-08:20")
+            + lines("09:00-09:40")
+            + "</div>",
+        ),
+        "07:40-08:20\n09:00-09:40",
+    ),
+    "reordered": (
+        column_page(
+            "Reordered",
+            row(
+                slots("07:40", "08:00"),
+                slots("09:00", "09:20"),
+                style="flex-direction:row-reverse",
+            )
+            + '<div class="row"><div style="order:2">'
+            + '<button type="button">10:00</button><button type="button">10:20</button>'
+            + '</div><div style="order:1">'
+            + '<button type="button">11:00</button><button type="button">11:20</button>'
+            + "</div></div>",
+        ),
+        "07:40\n08:00\n09:00\n09:20\n10:00\n10:20\n11:00\n11:20",
+    ),
+}
 
 TEXT_BUTTONS = (
     "<html><head><title>Text buttons</title></head><body>"
@@ -695,7 +895,44 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                         REPEATED_SLOT_COUNTS,
                         {value: content.count(value) for value in REPEATED_SLOT_COUNTS},
                     )
-                    self.assertIn("09:00 | 09:00 09:40 | Mercredi 09:00 10:20", content)
+                    self.assertIn("09:00 | 09:00 09:40 | 18/11 09:00 10:20", content)
+                    self.assertIn("08:00\n08:20\n12:00\n14:00\n14:20", content)
+
+    def assert_column_readings(self, cases: dict[str, tuple[str, str]]) -> None:
+        plain_url = self.fixture_url("plain.html", PLAIN)
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", plain_url)
+            for name, (page, expected) in cases.items():
+                with self.subTest(name):
+                    page_url = self.fixture_url(f"{name}.html", page)
+                    text_url = self.fixture_url(
+                        f"text-{name}.html", AS_TEXT.sub(r"<\1span>", page)
+                    )
+                    self.session_result(session, "open", page_url)
+                    marked = str(self.session_result(session, "read")["content"])
+                    refs = [int(ref) for ref in re.findall(r" \[@e(\d+)\]", marked)]
+                    self.assertEqual(sorted(set(refs)), refs)
+                    self.assertEqual(
+                        len(re.findall(r"<(?:button|a)\b", page)), len(refs)
+                    )
+                    self.assertEqual(expected, re.sub(r" \[@e\d+\]", "", marked))
+                    self.session_result(session, "open", text_url)
+                    self.assertEqual(
+                        {"content": expected}, self.session_result(session, "read")
+                    )
+                    [fetched] = cast(
+                        "list[dict[str, object]]",
+                        self.session_result(session, "fetch", text_url)["pages"],
+                    )
+                    self.assertEqual(expected, fetched["content"])
+
+    def test_columns_of_short_numeric_values_join_once_and_in_place(self) -> None:
+        self.assert_column_readings(JOINED_COLUMNS)
+
+    def test_rows_outside_the_column_rule_keep_their_reading(self) -> None:
+        self.assert_column_readings(UNJOINED_COLUMNS)
 
     def test_rows_of_lines_cells_and_cards_keep_their_reading(self) -> None:
         layouts_url = self.fixture_url("layouts.html", UNCHANGED_LAYOUTS)

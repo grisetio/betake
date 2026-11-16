@@ -49,6 +49,9 @@ MENTION_WORDING: dict[str, tuple[str, ...]] = {
     "vercel_checkpoint": ("Vercel Security Checkpoint",),
     "vercel_checkpoint_text": ("We're verifying your browser",),
     "anubis_pow": ("Making sure you're not a bot",),
+    "nginx_lua_anti_ddos_title": (
+        "www.example.com | Anti-DDoS Flood Protection and Firewall",
+    ),
     "perimeterx_press_hold": (
         "Press & Hold",
         "Please verify you are a human",

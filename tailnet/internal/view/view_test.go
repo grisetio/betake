@@ -94,7 +94,7 @@ func (f *fixture) handle(header any, payload []byte) {
 func openMessage(id string) view.Open {
 	return view.Open{
 		Type: "open", Handoff: id, Site: "bank.example", Reason: "Sign in", NamedKeys: []string{"Enter"},
-		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000},
+		Profile: "constrained-baseline", Caps: view.Caps{Min: 100_000, Initial: 1_000_000, Max: 4_000_000}, PathPoints: 128,
 	}
 }
 

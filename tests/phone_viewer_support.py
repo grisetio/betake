@@ -121,6 +121,7 @@ RECORD_SCRIPT = """
 CONNECTED = "document.getElementById('status').textContent.startsWith('Connected')"
 CONTROLS_ENABLED = "!document.getElementById('done').disabled"
 ENDED = "document.getElementById('status').textContent.startsWith('Ended')"
+SIZED = "document.getElementById('stage').getBoundingClientRect().width > 0"
 FITTED = (
     "Math.abs(document.getElementById('stage').getBoundingClientRect().width"
     " - innerWidth) < 2"
@@ -211,7 +212,7 @@ class PhoneBrowser:
         }
         self.page = self.new_page(url)
         context = self.page.context
-        self.until("document.getElementById('stage').getBoundingClientRect().width > 0")
+        self.until(SIZED)
         self.cdp = context.new_cdp_session(self.page)
 
     def new_page(self, url: str) -> Page:
@@ -379,7 +380,7 @@ class PhoneBrowser:
         page.goto(self.url)
         self.page = page
         self.cdp = context.new_cdp_session(page)
-        self.until("document.getElementById('stage').getBoundingClientRect().width > 0")
+        self.until(SIZED)
         return page
 
     def assert_back_returns_to_the_chat(self, case: unittest.TestCase) -> None:
@@ -579,6 +580,7 @@ class PhoneBrowser:
         page.goto(self.page.url)
         self.until(CONNECTED, page)
         self.until(PARKED, page)
+        self.until(SIZED, page)
         box = page.evaluate(SURFACE_SCRIPT)
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         self.until(ARMED, page)

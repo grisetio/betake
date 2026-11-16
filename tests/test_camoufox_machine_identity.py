@@ -25,15 +25,10 @@ DISPLAY_ASLEEP: Final = (
     " rate holding while it is awake"
 )
 DISPLAY_CHANGED: Final = "the display woke or slept during the sample"
-FIREFOX_TESTS: Final = (
-    "tests.test_camoufox_machine_identity.FirefoxMachineIdentityTests"
-)
-CAMOUFOX_TESTS: Final = (
-    "tests.test_camoufox_machine_identity.CamoufoxGeneratedIdentityTests"
-)
+MACHINE_IDENTITY: Final = "#260"
 
 
-@engine_specific(Engine.FIREFOX_PATCHED, covered_by=CAMOUFOX_TESTS)
+@engine_specific(Engine.FIREFOX_PATCHED, covered_by=MACHINE_IDENTITY)
 class FirefoxMachineIdentityTests(PresentedDeviceCase):
     async def test_frames_keep_the_claimed_rate_with_the_display_asleep(
         self,
@@ -82,32 +77,6 @@ class FirefoxMachineIdentityTests(PresentedDeviceCase):
         report = (await self.device_sample()).report
 
         self.assertEqual([], locale_problems(report, SYNTHETIC_CAPTURE))
-
-
-@engine_specific(Engine.CAMOUFOX, covered_by=FIREFOX_TESTS)
-class CamoufoxGeneratedIdentityTests(PresentedDeviceCase):
-    async def test_frames_miss_the_captured_rate(self) -> None:
-        self.assertNotEqual([], await self.frames(SYNTHETIC_IDENTITY.refresh_rate))
-
-    async def test_moves_sent_faster_than_frames_arrive_several_a_frame(
-        self,
-    ) -> None:
-        sample = await self.device_sample()
-
-        self.assertNotEqual([], batching_problems(sample.report, MOVES))
-
-    async def test_event_screen_offsets_contradict_the_window(self) -> None:
-        self.assertNotEqual([], offset_problems((await self.device_sample()).report))
-
-    async def test_the_display_differs_from_the_capture(self) -> None:
-        report = (await self.device_sample()).report
-
-        self.assertNotEqual([], display_problems(report, SYNTHETIC_CAPTURE))
-
-    async def test_the_time_zone_and_languages_differ_from_the_capture(self) -> None:
-        report = (await self.device_sample()).report
-
-        self.assertNotEqual([], locale_problems(report, SYNTHETIC_CAPTURE))
 
 
 if __name__ == "__main__":

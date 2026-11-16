@@ -15,10 +15,9 @@ from betake.private_browsing import PrivateBrowsing, firefox_browsing
 from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_CRASHED, BROWSER_UNAVAILABLE
 from tests.addon_support import FIXTURE_PATH
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxAddonCase
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxAddonCase
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_PRIVATE_TESTS = "tests.test_private_camoufox_driver.PrivateCamoufoxDriverTests"
 CONSENT_TIMEOUT = 90.0
 RECOVERY_SECONDS = 60.0
 POLL_SECONDS = 0.2
@@ -37,7 +36,7 @@ def stable_prefs(profile: Path) -> list[str]:
     ]
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_PRIVATE_TESTS)
+@engine_neutral
 class FirefoxPrivateBrowserTests(FirefoxAddonCase):
     async def browsing(
         self,

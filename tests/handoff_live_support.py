@@ -275,7 +275,6 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
 
     def viewer_browser(self, url: str) -> ViewerBrowser:
         profile_dir = self.root / "viewer-profile"
-        self.engine.prepare_profile(profile_dir)
         settings = dataclasses.replace(
             self.browsing_settings(),
             profile_dir=profile_dir,

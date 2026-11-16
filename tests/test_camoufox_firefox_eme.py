@@ -42,10 +42,11 @@ from tests.firefox_eme import (
     openh264_download_ended,
     saved_prefs,
 )
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, mozilla_app
+from tests.firefox_live_support import FirefoxCase, mozilla_app
 from tests.live_engines import (
     Engine,
     LiveEngineCase,
+    engine_neutral,
     engine_specific,
 )
 from tests.outside_requests import OutsideRequestRecorder
@@ -126,7 +127,7 @@ class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
         self.assertEqual(eme_outcome(mozilla), eme_outcome(patched))
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+@engine_neutral
 class EmeOffTests(FirefoxCase):
     async def eme_answers(
         self,
@@ -196,7 +197,7 @@ class EmeOffTests(FirefoxCase):
                 )
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+@engine_neutral
 class PrivateOpenH264Tests(FirefoxCase):
     async def installed_openh264(self, profile: Path) -> str | None:
         deadline = time.monotonic() + GMP_CHECK_SECONDS

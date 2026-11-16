@@ -7,10 +7,8 @@ from typing import Final, cast
 from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
-from tests.firefox_live_support import FIREFOX_ENGINES
-from tests.live_engines import engine_neutral, engine_specific
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_REPLACEMENT: Final = "#289"
 REPLY_SECONDS: Final = CHANGE_REPORT_LIMITS.settle_ms / 1000
 SHOWN: Final = (
     '<p id="shown">loading</p><p id="globals">globals unchecked</p>'
@@ -123,7 +121,7 @@ class CamoufoxNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
             self.stop_browser()
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+@engine_neutral
 class FirefoxCachedHistoryTests(NavigatingSettleCase, unittest.TestCase):
     def test_history_moves_into_cached_pages_keep_them_cacheable_and_reply_promptly(
         self,

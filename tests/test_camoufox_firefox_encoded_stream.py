@@ -16,12 +16,9 @@ from betake.driver import (
 from betake.firefox_driver import FirefoxDriver
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_specific
+from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_engines import Engine, engine_neutral
 
-HANDOFF_STREAM_TESTS: Final = (
-    "tests.test_camoufox_handoff_stream.FirefoxHandoffStreamTests"
-)
 ANIMATION_MS: Final = 1500
 ANIMATED_PAGE: Final = f"""<!doctype html><title>encoded</title>
 <style>html,body{{margin:0;background:#fff}}
@@ -68,7 +65,7 @@ async def until(test: Callable[[], bool]) -> bool:
     return True
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=HANDOFF_STREAM_TESTS)
+@engine_neutral
 class FirefoxEncodedStreamTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = FixtureServer(pages={"/animated": ANIMATED_PAGE})

@@ -13,7 +13,6 @@ from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, QuietHandler
-from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.live_engines import BrowsingSettings, engine_neutral
 
 FIXED_BUTTONS = ("North", "West", "South", "East", "Up", "Down")
@@ -185,8 +184,6 @@ class CamoufoxWheelPointTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def browsing_settings(self) -> BrowsingSettings:
         settings = super().browsing_settings()
-        if self.engine.name not in FIREFOX_ENGINES:
-            return settings
         return dataclasses.replace(settings, firefox_prefs=TWO_DEVICE_PIXELS)
 
     def ref_of(self, session: str, role: str, name: str) -> str:
@@ -237,10 +234,9 @@ class CamoufoxWheelPointTests(CamoufoxLiveHarness, unittest.TestCase):
                 if same(first, second)
             ],
         )
-        if self.engine.name in FIREFOX_ENGINES:
-            self.assertTrue(
-                any(coordinate % 1 for point in turned for coordinate in point), turns
-            )
+        self.assertTrue(
+            any(coordinate % 1 for point in turned for coordinate in point), turns
+        )
 
 
 if __name__ == "__main__":

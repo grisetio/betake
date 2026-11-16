@@ -13,8 +13,7 @@ from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
     looked_refs,
 )
-from tests.firefox_live_support import FIREFOX_ENGINES
-from tests.live_engines import engine_neutral, engine_specific
+from tests.live_engines import engine_neutral
 
 CANVAS = (
     "<html><head><title>Canvas</title><style>body{margin:0}"
@@ -371,11 +370,6 @@ STRIPES = (
     "#fine{position:absolute;left:0;top:0;width:400px;height:200px;"
     "background:repeating-linear-gradient(90deg,#000 0 0.25px,#fff 0.25px 0.5px)}"
     '</style></head><body><div id="fine"></div></body></html>'
-)
-
-REGION_COVER = (
-    "tests.test_camoufox_pointer.CamoufoxPointerTests."
-    "test_a_click_in_a_zoomed_region_lands_on_the_page_pixel_it_shows"
 )
 
 
@@ -1149,7 +1143,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertIn("run look again", str(refused["detail"]))
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=REGION_COVER)
+@engine_neutral
 class FirefoxRegionTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_a_region_is_rendered_at_its_enlargement_not_scaled_up(self) -> None:
         from PIL import Image

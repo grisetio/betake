@@ -61,7 +61,6 @@ class PresentedDeviceCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
 
     async def sample_in(self, root: Path) -> tuple[Mapping[str, Any], float]:
         profile = root / "profile"
-        self.engine.prepare_profile(profile)
         driver = self.engine.browsing(
             BrowsingSettings(
                 profile_dir=profile,

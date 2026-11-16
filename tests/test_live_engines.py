@@ -108,14 +108,15 @@ class EngineSelectionTests(unittest.TestCase):
         self.addCleanup(self._temporary.cleanup)
         self.browser_dir = Path(self._temporary.name)
 
-    def test_unset_and_named_camoufox_select_the_same_camoufox_browser(self) -> None:
-        directory = {BROWSER_DIR_ENVS[Engine.CAMOUFOX]: str(self.browser_dir)}
+    def test_an_unset_engine_selects_the_patched_build(self) -> None:
+        directory = {BROWSER_DIR_ENVS[Engine.FIREFOX_PATCHED]: str(self.browser_dir)}
         unset = live_engine({SMOKE_ENV: "1", **directory})
-        named = live_engine({ENGINE_ENV: "camoufox", **directory})
+        named = live_engine({ENGINE_ENV: "firefox-patched", **directory})
+        self.assertIs(Engine.FIREFOX_PATCHED, DEFAULT_ENGINE)
         self.assertEqual(DEFAULT_ENGINE, unset.name)
         self.assertEqual(unset, named)
         self.assertEqual(self.browser_dir, named.browser_dir)
-        self.assertIs(ENGINE_DRIVERS[Engine.CAMOUFOX], named.driver)
+        self.assertIs(ENGINE_DRIVERS[Engine.FIREFOX_PATCHED], named.driver)
 
     def test_each_engine_reads_its_own_browser_directory(self) -> None:
         for engine, variable in BROWSER_DIR_ENVS.items():
@@ -131,14 +132,18 @@ class EngineSelectionTests(unittest.TestCase):
                 live_engine({ENGINE_ENV: engine.value, **others})
 
     def test_a_browser_directory_that_does_not_exist_is_a_setup_error(self) -> None:
-        variable = BROWSER_DIR_ENVS[Engine.CAMOUFOX]
+        variable = BROWSER_DIR_ENVS[DEFAULT_ENGINE]
         missing = self.browser_dir / "missing"
         with self.assertRaisesRegex(LiveEngineSetupError, "is not a directory"):
             live_engine({SMOKE_ENV: "1", variable: str(missing)})
 
     def test_an_unknown_engine_is_a_setup_error(self) -> None:
-        with self.assertRaisesRegex(LiveEngineSetupError, "names no engine"):
-            live_engine({ENGINE_ENV: "chromium"})
+        for name in ("chromium", "camoufox"):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(LiveEngineSetupError, "names no engine"),
+            ):
+                live_engine({ENGINE_ENV: name})
 
     def test_every_engine_selects_its_registered_driver(self) -> None:
         for engine in Engine:
@@ -185,22 +190,22 @@ class BrowserOutputTests(unittest.TestCase):
 
 
 class LiveSkipTests(unittest.TestCase):
-    camoufox_only = EngineSpecific(frozenset({Engine.CAMOUFOX}), "#292")
+    patched_only = EngineSpecific(frozenset({Engine.FIREFOX_PATCHED}), "#292")
 
     def test_the_live_suite_runs_only_when_asked(self) -> None:
         self.assertIsNotNone(skip_reason(EngineNeutral(), {}))
         self.assertIsNone(skip_reason(EngineNeutral(), {SMOKE_ENV: "1"}))
-        self.assertIsNone(skip_reason(EngineNeutral(), {ENGINE_ENV: "camoufox"}))
+        self.assertIsNone(skip_reason(EngineNeutral(), {ENGINE_ENV: "firefox-signed"}))
         self.assertIsNone(skip_reason(EngineNeutral(), {ENGINE_ENV: "unknown"}))
 
     def test_an_engine_specific_test_skips_other_engines_and_names_its_cover(
         self,
     ) -> None:
-        self.assertIsNone(skip_reason(self.camoufox_only, {SMOKE_ENV: "1"}))
-        reason = skip_reason(self.camoufox_only, {ENGINE_ENV: "firefox-signed"})
+        self.assertIsNone(skip_reason(self.patched_only, {SMOKE_ENV: "1"}))
+        reason = skip_reason(self.patched_only, {ENGINE_ENV: "firefox-signed"})
         self.assertIsNotNone(reason)
         self.assertIn("#292", str(reason))
-        self.assertIsNone(skip_reason(self.camoufox_only, {ENGINE_ENV: "unknown"}))
+        self.assertIsNone(skip_reason(self.patched_only, {ENGINE_ENV: "unknown"}))
 
     def test_public_targets_need_their_own_opt_in(self) -> None:
         public = PublicTarget("BETAKE_PUBLIC_FIXTURE")
@@ -214,18 +219,20 @@ class LiveGateTests(unittest.TestCase):
     def test_the_gate_fails_on_any_failure_or_undeclared_skip(self) -> None:
         passed = GateOutcome("a", "passed")
         declared = GateOutcome("b", "skipped", declared_skip=True)
-        self.assertTrue(EngineResult("camoufox", [passed, declared]).passed_gate)
+        self.assertTrue(EngineResult("firefox-patched", [passed, declared]).passed_gate)
         for problem in (
             GateOutcome("c", "failed"),
             GateOutcome("c", "error"),
             GateOutcome("c", "skipped"),
         ):
             with self.subTest(outcome=problem.outcome):
-                result = EngineResult("camoufox", [passed, declared, problem])
+                result = EngineResult("firefox-patched", [passed, declared, problem])
                 self.assertFalse(result.passed_gate)
                 self.assertEqual([problem], result.problems)
-        self.assertFalse(EngineResult("camoufox", []).passed_gate)
-        self.assertFalse(EngineResult("camoufox", [passed], exit_code=2).passed_gate)
+        self.assertFalse(EngineResult("firefox-patched", []).passed_gate)
+        self.assertFalse(
+            EngineResult("firefox-patched", [passed], exit_code=2).passed_gate
+        )
 
     def test_a_failing_or_erroring_subtest_fails_the_gate(self) -> None:
         class Subtests(unittest.TestCase):
@@ -237,10 +244,10 @@ class LiveGateTests(unittest.TestCase):
                         if part == "broken":
                             raise RuntimeError("broken")
 
-        result = GateResult(Engine.CAMOUFOX)
+        result = GateResult(Engine.FIREFOX_PATCHED)
         with contextlib.redirect_stderr(io.StringIO()):
             Subtests("test_parts").run(result)
-        gate = EngineResult(Engine.CAMOUFOX, result.outcomes)
+        gate = EngineResult(Engine.FIREFOX_PATCHED, result.outcomes)
         self.assertFalse(gate.passed_gate)
         self.assertEqual(
             [("failed", "part='wrong'"), ("error", "part='broken'")],
@@ -259,7 +266,7 @@ class LiveGateTests(unittest.TestCase):
             if declaration_of(case) is not None
             and not isinstance(declaration_of(case), PublicTarget)
         ]
-        for engine in (Engine.CAMOUFOX, Engine.FIREFOX_PATCHED):
+        for engine in Engine:
             applicable = {
                 f"setUpClass ({case.__module__}.{case.__qualname__})"
                 for case in classes

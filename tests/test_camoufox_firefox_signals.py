@@ -9,10 +9,9 @@ from typing import Final, Self
 from betake.driver import DriverPageLoad, LoadState
 from betake.firefox_signals import cookie_request
 from betake.page_classifier import AbckState
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_SIGNAL_TESTS: Final = "tests.test_camoufox_challenges.CamoufoxChallengeTests"
 SECRET: Final = "secret-value"
 SET_COOKIES: Final = (
     f"_abck={SECRET}~0~tail; Path=/",
@@ -66,7 +65,7 @@ class SignalServer:
         self._thread.join(5)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_SIGNAL_TESTS)
+@engine_neutral
 class FirefoxSignalLiveTests(FirefoxCase):
     async def test_only_protection_cookie_names_and_the_abck_state_leave_the_parent(
         self,

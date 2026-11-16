@@ -12,7 +12,6 @@ from betake.firefox_handoff import (
 from betake.private_browsing import PrivateBrowsing
 from tests.broker_test_support import RunningBroker, receive_message, result_of
 from tests.firefox_build_support import read_displays_asleep
-from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.handoff_live_support import (
     ANIMATING,
     DENSE,
@@ -28,9 +27,8 @@ from tests.handoff_live_support import (
     tick_of,
 )
 from tests.handoff_viewer_support import StreamedFrame
-from tests.live_engines import engine_specific
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_HANDOFF_TESTS: Final = "tests.test_camoufox_handoff.CamoufoxHandoffTests"
 DISPLAY_ASLEEP: Final = (
     "the host display is asleep; E6 (#267) saw the frame rate move with "
     "streaming only then, so it is compared only while the display is awake"
@@ -59,7 +57,7 @@ def ticks_of(events: list[str]) -> list[Tick]:
     return [tick for event in events if (tick := tick_of(event)) is not None]
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_HANDOFF_TESTS)
+@engine_neutral
 class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
     def streamed_after_idle(
         self,

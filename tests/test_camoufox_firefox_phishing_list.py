@@ -47,7 +47,6 @@ class PhishingListTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
             Path(source), self.root / "ublock", self.server.origin
         )
         self.profile_dir = self.root / "profile"
-        self.engine.prepare_profile(self.profile_dir)
 
     async def wait_for(self, prefix: str) -> bool:
         return await asyncio.to_thread(

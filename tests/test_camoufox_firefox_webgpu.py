@@ -7,14 +7,10 @@ from typing import Final
 
 from betake.browser_processes import PsProcessTable
 from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
+from tests.firefox_live_support import FirefoxCase
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, WEBGPU_PAGE, WEBGPU_REPORT
-from tests.live_engines import engine_specific
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_DISABLES_WEBGPU: Final = (
-    "tests.test_device_identity.DeviceIdentityTests"
-    ".test_webgpu_is_disabled_for_every_launch"
-)
 GPU_PROCESS_TYPE: Final = "gpu"
 GPU_PROCESS_WAIT_SECONDS: Final = 10.0
 GPU_PROCESS_POLL_SECONDS: Final = 0.2
@@ -38,7 +34,7 @@ def gpu_processes(browser_pid: int) -> list[int]:
     ]
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_DISABLES_WEBGPU)
+@engine_neutral
 class HeadlessWebGpuTests(FirefoxCase):
     maxDiff = None
 

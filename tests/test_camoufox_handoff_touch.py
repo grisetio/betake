@@ -11,10 +11,9 @@ from unittest import mock
 
 from betake.firefox_driver import FirefoxDriver
 from tests.broker_test_support import RunningBroker
-from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.handoff_live_support import EVENT_TIMEOUT, HandoffLiveHarness
 from tests.handoff_viewer_support import ScriptedViewer, wait_until
-from tests.live_engines import engine_neutral, engine_specific
+from tests.live_engines import engine_neutral
 
 PAGE_PREFIX: Final = "touch:"
 TOUCH: Final = (
@@ -304,10 +303,7 @@ class HandoffTouchTests(TouchHarness, unittest.TestCase):
             self.assertEqual([], touch.viewport_changes())
 
 
-@engine_specific(
-    *FIREFOX_ENGINES,
-    covered_by="tests.test_firefox_handoff.TouchPlanTests",
-)
+@engine_neutral
 class HandoffNativePanTests(TouchHarness, unittest.TestCase):
     def test_a_drag_runs_as_a_native_touchpad_pan_and_a_tap_glides_then_clicks(
         self,

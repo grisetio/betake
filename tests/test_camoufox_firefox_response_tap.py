@@ -17,13 +17,11 @@ from betake.driver import DriverMediaBody
 from betake.firefox_channel import FirefoxChannel
 from betake.firefox_driver import FirefoxDriver
 from tests.firefox_live_support import (
-    FIREFOX_ENGINES,
     REPORT_TIMEOUT_SECONDS,
     FirefoxCase,
 )
-from tests.live_engines import engine_specific
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_PAGE_DATA_TESTS: Final = "tests.test_camoufox_page_data.CamoufoxPageDataTests"
 FIRST_BYTE_DELAY_SECONDS: Final = 0.4
 STREAM_PAUSE_SECONDS: Final = 0.6
 TIMING_TOLERANCE_MS: Final = 250.0
@@ -407,7 +405,7 @@ def timing(report: dict[str, object], name: str) -> dict[str, float]:
     return cast("dict[str, float]", report.pop(name))
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_PAGE_DATA_TESTS)
+@engine_neutral
 class FirefoxResponseTapLiveTests(FirefoxCase):
     async def measured(
         self, driver: FirefoxDriver

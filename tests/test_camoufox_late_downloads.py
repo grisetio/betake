@@ -14,11 +14,9 @@ from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
-from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.handoff_viewer_support import wait_until
-from tests.live_engines import engine_specific
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_RETIREMENT: Final = "#308"
 CONTENT: Final = b"when,amount\n2026-11-01,12\n"
 WITHIN_WAIT_S: Final = 0.8
 PAST_WAIT_S: Final = 5.0
@@ -93,7 +91,7 @@ class SlowDownloads:
         self._thread.join(5)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_RETIREMENT)
+@engine_neutral
 class DelayedDownloadTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def exports(self) -> Iterator[str]:

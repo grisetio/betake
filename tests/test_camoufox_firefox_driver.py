@@ -36,12 +36,9 @@ from betake.private_browsing import firefox_browsing
 from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_LAUNCH_TESTS = "tests.test_camoufox_driver.CamoufoxLifecycleTests"
-CAMOUFOX_RECOVERY_TESTS = "tests.test_camoufox_recovery.CamoufoxRecoveryTests"
-FRESH_TAB_OBSERVATIONS = "tests.test_camoufox_observations"
 PRIVATE_JAR = "fresh-tab"
 KEPT_SIZE_PROBE = """async () => {
   const loaded = [innerWidth, innerHeight];
@@ -221,7 +218,7 @@ class FailedCheck:
     release_on_disk: FirefoxRelease | None = None
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_LAUNCH_TESTS)
+@engine_neutral
 class FirefoxChannelLiveTests(FirefoxCase):
     async def test_nothing_listens_and_the_only_outside_socket_is_the_channel(
         self,
@@ -496,7 +493,7 @@ class FirefoxChannelLiveTests(FirefoxCase):
                 self.assertEqual([], list((config.browser_home / "tmp").iterdir()))
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=FRESH_TAB_OBSERVATIONS)
+@engine_neutral
 class FirefoxFreshTabTests(FirefoxCase):
     async def test_a_fresh_tab_loads_only_what_the_driver_asks_for(self) -> None:
         server = self.enterContext(FixtureServer())
@@ -535,7 +532,7 @@ class FirefoxFreshTabTests(FirefoxCase):
                 self.assertEqual(0, report["resized"], report)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_RECOVERY_TESTS)
+@engine_neutral
 class FirefoxSupervisionLiveTests(CamoufoxLiveHarness, unittest.TestCase):
     def browser_tree(self) -> dict[int, str]:
         records = [

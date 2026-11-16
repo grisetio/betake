@@ -5,17 +5,16 @@ import unittest
 from typing import Final
 
 from tests.firefox_build_support import FixtureServer
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
-from tests.live_engines import engine_specific
+from tests.firefox_live_support import FirefoxCase
+from tests.live_engines import engine_neutral
 
-CAMOUFOX_REPLACEMENT: Final = "#289"
 FIRST_WINDOW_PAGE: Final = "first-window.html"
 FIRST_WINDOW_REPORT: Final = "first-window"
 LAUNCHES: Final = 5
 REPORT_SECONDS: Final = 15.0
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+@engine_neutral
 class FirstWindowFocusTests(FirefoxCase):
     async def test_a_tab_opened_at_launch_loads_in_the_active_window(self) -> None:
         reports = []

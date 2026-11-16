@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import re
 import time
 import unittest
 from typing import TYPE_CHECKING, Final, cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
-from tests.live_engines import Engine, engine_neutral
+from tests.live_engines import engine_neutral
 
 if TYPE_CHECKING:
     _WorkflowBase = CamoufoxLiveHarness
@@ -19,17 +18,14 @@ POP_UP_TIMEOUT_SECONDS: Final = 10.0
 OPENER_PAGE: Final = "shop.html"
 POP_UP_PAGE: Final = "sign-in-window.html"
 SIZED_POP_UP: Final = "320x240"
-OPENER_SIZE: Final = re.compile(r"opener inner (\d+x\d+)")
 OPENER_UNCHANGED: Final = "visibility visible, 0 changes"
 SIZED_POP_UP_PAGES: Final = {
     OPENER_PAGE: (
         "<!doctype html><title>Shop</title>"
-        '<p id="size"></p><p id="visibility"></p><p id="pop-up">no pop-up</p>'
+        '<p id="visibility"></p><p id="pop-up">no pop-up</p>'
         '<button id="open" type="button">Sign in with a pop-up</button><script>'
         "const visibility = document.getElementById('visibility');"
         "const status = document.getElementById('pop-up');"
-        "document.getElementById('size').textContent ="
-        " `opener inner ${innerWidth}x${innerHeight}`;"
         "let changes = 0;"
         "const show = () => { visibility.textContent ="
         " `visibility ${document.visibilityState}, ${changes} changes`; };"
@@ -72,17 +68,6 @@ class SizedPopUpWorkflow(_WorkflowBase):
     def open_sized_pop_up(self, session: str) -> str:
         raise NotImplementedError
 
-    def pop_up_size(self, opener_size: str) -> str:
-        raise NotImplementedError
-
-    def opener_size(self, session: str, opener: str) -> str:
-        content = cast(
-            "str", self.session_result(session, "snapshot", "--tab", opener)["content"]
-        )
-        found = OPENER_SIZE.search(content)
-        assert found is not None, content
-        return found.group(1)
-
     def wait_for_pop_up(self, session: str) -> str:
         deadline = time.monotonic() + POP_UP_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
@@ -109,9 +94,13 @@ class SizedPopUpWorkflow(_WorkflowBase):
             opener = self.open_sized_pop_up(owner)
             popup = self.wait_for_pop_up(owner)
 
-            size = self.pop_up_size(self.opener_size(owner, opener))
             self.session_result(
-                owner, "wait", "--text", f"inner {size} with opener", "--tab", popup
+                owner,
+                "wait",
+                "--text",
+                f"inner {SIZED_POP_UP} with opener",
+                "--tab",
+                popup,
             )
             self.session_result(
                 owner, "wait", "--text", OPENER_UNCHANGED, "--tab", opener
@@ -152,9 +141,6 @@ class ClickedSizedPopUpTests(
             f"@{snapshot_ref(content, 'button "Sign in with a pop-up"')}",
         )
         return opener
-
-    def pop_up_size(self, opener_size: str) -> str:
-        return opener_size if self.engine.name == Engine.CAMOUFOX else SIZED_POP_UP
 
 
 if __name__ == "__main__":

@@ -1020,9 +1020,7 @@ _RENDERED_PARTS_SCRIPT = (
     let last = null;
     for (const child of element.children) {
       const rect = child.getBoundingClientRect();
-      if (!rect.width || !rect.height || !visible(child) || !hasText(child)) continue;
-      const value = columnText(child);
-      if (value === '') continue;
+      if (!rect.width || !rect.height || !hasText(child)) continue;
       if (band !== null && rect.top < band.bottom - 1 && rect.bottom > band.top + 1) {
         if (!forward(rect, last)) return [];
         band.top = Math.min(band.top, rect.top);
@@ -1033,20 +1031,31 @@ _RENDERED_PARTS_SCRIPT = (
       } else {
         return [];
       }
-      band.members.push({ child, value });
+      band.members.push(child);
       last = rect;
     }
-    return bands.filter(({ members }) => members.length > 1
-      && members.every(({ child, value }) => value !== null && !holdsRow.has(child)
-        && columnValues(value).every(isColumnValue))
-      && members.filter(({ child, value }) => columnValues(value).length > 1
-        && stacked(child)).length > 1
-      && nothingBetween(members.map(({ child }) => child)))
-      .map(({ members }) => ({
-        row: element,
-        children: members.map(({ child }) => child),
-        values: members.map(({ value }) => value),
-      }));
+    const lines = [];
+    for (const { members } of bands) {
+      if (members.length < 2) continue;
+      const children = [];
+      const values = [];
+      let fits = true;
+      for (const child of members) {
+        if (!visible(child)) continue;
+        const value = holdsRow.has(child) ? null : columnText(child);
+        if (value === '') continue;
+        fits = value !== null && columnValues(value).every(isColumnValue);
+        if (!fits) break;
+        children.push(child);
+        values.push(value);
+      }
+      if (!fits || children.length < 2) continue;
+      if (children.filter((child, index) => columnValues(values[index]).length > 1
+        && stacked(child)).length < 2) continue;
+      if (!nothingBetween(children)) continue;
+      lines.push({ row: element, children, values });
+    }
+    return lines;
   };
   const candidates = [];
   const elements = [root, ...root.getElementsByTagName('*')];

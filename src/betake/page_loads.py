@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections import deque
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Final
-from urllib.parse import urldefrag, urlsplit
+from typing import Final
+from urllib.parse import urldefrag
 
 from .challenges import ChallengeResolution
 from .driver import DriverPageLoad, SemanticDriver
@@ -18,27 +18,18 @@ from .journal import (
     PageLoadEvent,
 )
 from .page_classifier import (
-    ABCK_COOKIE,
-    BODY_PREFIX_LIMIT,
     CLASSIFICATION_BUDGET_SECONDS,
     CLEARED_OUTCOMES,
     AbckState,
     ChallengeOutcome,
     Classification,
     PageSignals,
-    abck_state,
     classify,
     classify_within_budget,
-    protection_cookie_names,
     registrable_site,
 )
 
 MAX_PENDING_LOADS_PER_TAB: Final[int] = 16
-WEB_SCHEMES: Final = frozenset({"http", "https"})
-_LANDING_PROBE: Final[str] = (
-    "() => [location.href, performance.getEntriesByType('navigation')"
-    ".map(entry => entry.responseStatus)[0]]"
-)
 _CONTROL_SELECTOR: Final[str] = (
     "button, input:not([type=hidden]), select, textarea, [role=button]"
 )
@@ -54,111 +45,8 @@ def _document_key(url: str) -> str:
     return urldefrag(url).url
 
 
-class PageLoadTracker:
-    def __init__(self) -> None:
-        self._staged: dict[object, tuple[str, int]] = {}
-        self._pending: dict[str, deque[DriverPageLoad]] = {}
-
-    def response(self, page: object, response: Any) -> None:
-        try:
-            request = response.request
-            if not request.is_navigation_request() or request.frame.parent_frame:
-                return
-            self._staged[page] = (str(response.url), int(response.status))
-        except Exception:  # noqa: BLE001
-            return
-
-    def navigated(self, page: object, tab_id: str, url: str) -> None:
-        staged = self._staged.pop(page, None)
-        if staged is None or _document_key(staged[0]) != _document_key(url):
-            return
-        self.landed(tab_id, DriverPageLoad(url, staged[1]))
-
-    def landed(self, tab_id: str, load: DriverPageLoad) -> None:
-        self._pending.setdefault(
-            tab_id, deque(maxlen=MAX_PENDING_LOADS_PER_TAB)
-        ).append(load)
-
-    def forget(self, page: object, tab_id: str | None) -> None:
-        self._staged.pop(page, None)
-        if tab_id is not None:
-            self._pending.pop(tab_id, None)
-
-    def reset(self) -> None:
-        self._staged.clear()
-        self._pending.clear()
-
-    def tab_ids(self) -> tuple[str, ...]:
-        return tuple(tab_id for tab_id, loads in self._pending.items() if loads)
-
-    def take(self, tab_id: str) -> tuple[DriverPageLoad, ...]:
-        return tuple(self._pending.pop(tab_id, ()))
-
-
-def on_the_web(url: str) -> bool:
-    return urlsplit(url).scheme in WEB_SCHEMES
-
-
-async def landing_load(page: Any, url: str) -> DriverPageLoad:
-    try:
-        href, status = await page.evaluate(_LANDING_PROBE)
-    except Exception:  # noqa: BLE001
-        return DriverPageLoad(url, None)
-    if (
-        not isinstance(href, str)
-        or _document_key(href) != _document_key(url)
-        or type(status) is not int
-        or not 100 <= status <= 599
-    ):
-        return DriverPageLoad(url, None)
-    return DriverPageLoad(url, status)
-
-
-async def read_current_signals(
-    page: Any,
-    cookies_for: Callable[[str], Any],
-    status: int | None,
-) -> PageSignals:
-    current = page.url
-    title, body, cookies = await asyncio.gather(
-        page.title(),
-        page.evaluate(_BODY_PROBE, BODY_PREFIX_LIMIT),
-        cookies_for(current),
-    )
-    prefix, length, links, controls, content_type = body
-    frames: Sequence[Any] = page.frames
-    names = tuple(str(cookie["name"]) for cookie in cookies)
-    abck = next(
-        (str(cookie["value"]) for cookie in cookies if cookie["name"] == ABCK_COOKIE),
-        None,
-    )
-    return PageSignals(
-        url=current,
-        title=title,
-        status=status,
-        frame_urls=tuple(str(frame.url) for frame in frames),
-        cookie_names=protection_cookie_names(names),
-        abck_state=abck_state(abck),
-        body_prefix=str(prefix),
-        body_length=int(length),
-        link_count=int(links),
-        control_count=int(controls),
-        content_type=str(content_type),
-    )
-
-
 def status_only_signals(load: DriverPageLoad) -> PageSignals:
     return PageSignals(load.url, "", load.status, (), (), AbckState.ABSENT, "", 0)
-
-
-async def read_page_signals(
-    page: Any,
-    cookies_for: Callable[[str], Any],
-    load: DriverPageLoad,
-) -> PageSignals:
-    if _document_key(page.url) != _document_key(load.url):
-        return status_only_signals(load)
-    return await read_current_signals(page, cookies_for, load.status)
 
 
 @dataclass(slots=True)

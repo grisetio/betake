@@ -744,15 +744,6 @@ PROTECTION_COOKIE_PATTERNS: Final[tuple[str, ...]] = tuple(
 )
 
 
-def abck_state(value: str | None) -> AbckState:
-    if value is None:
-        return AbckState.ABSENT
-    return next(
-        (state for marker, state in ABCK_MARKERS if marker in value),
-        AbckState.UNKNOWN,
-    )
-
-
 def protection_cookie_names(names: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(
         sorted(

@@ -6,7 +6,7 @@ import math
 import os
 import signal
 import subprocess
-from collections import defaultdict, deque
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -439,33 +439,6 @@ class BrowserProcesses:
             lineage.append(parent)
             parent_pid = parent.parent_pid
         return None
-
-
-def launched_profile(
-    table: ProcessTable, parent_pid: int, executable: str
-) -> Path | None:
-    live = {record.pid: record for record in table.snapshot() if not record.defunct}
-    children: dict[int, list[int]] = defaultdict(list)
-    for record in live.values():
-        children[record.parent_pid].append(record.pid)
-    executables = frozenset((executable, os.path.realpath(executable)))
-    pending = deque(children[parent_pid])
-    visited: set[int] = set()
-    while pending:
-        pid = pending.popleft()
-        if pid in visited:
-            continue
-        visited.add(pid)
-        record = live[pid]
-        tokens = record.command.split()
-        if (
-            BrowserProcesses._is_pinned_browser(record, executables)
-            and "-contentproc" not in tokens
-            and "-profile" in tokens[:-1]
-        ):
-            return Path(tokens[tokens.index("-profile") + 1])
-        pending.extend(children[pid])
-    return None
 
 
 def _as_exception(error: BaseException | None) -> Exception | None:

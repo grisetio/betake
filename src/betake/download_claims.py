@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from .page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB
+from .downloads import MAX_PENDING_DOWNLOADS_PER_TAB
 
 if TYPE_CHECKING:
     from .downloads import DownloadedFile

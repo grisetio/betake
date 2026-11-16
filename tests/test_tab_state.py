@@ -5,6 +5,7 @@ import unittest
 
 from betake.driver import DriverPageOpened, DriverTab
 from betake.protocol import ProtocolError
+from betake.protocol.errors import BROWSER_CRASHED, NOT_FOUND
 from betake.tab_state import TabLoad, TabState
 from tests.broker_test_support import FakeDriver
 
@@ -201,6 +202,37 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
             tuple(snapshot.tab.tab_id for snapshot in await tabs.snapshots()),
         )
         self.assertEqual({"tab-1"}, set(driver.tabs))
+
+    async def test_a_stray_page_already_gone_is_not_an_error_but_a_failed_close_is(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        tabs = TabState(
+            driver,
+            workspace_limit=2,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        failures = iter(
+            (
+                ProtocolError(NOT_FOUND, "the tab is gone"),
+                ProtocolError(BROWSER_CRASHED, "the browser is not running"),
+            )
+        )
+
+        async def failing_close(tab_id: str) -> None:
+            raise next(failures)
+
+        driver.close_tab = failing_close
+        gone = driver._new_tab("https://gone.test/", "Gone")
+        stuck = driver._new_tab("https://stuck.test/", "Stuck")
+
+        self.assertIsNone(await tabs.page_opened(DriverPageOpened(gone, None)))
+        with self.assertRaises(ProtocolError) as raised:
+            await tabs.page_opened(DriverPageOpened(stuck, None))
+
+        self.assertEqual(BROWSER_CRASHED, raised.exception.code)
+        self.assertEqual((), await tabs.snapshots())
 
     async def test_failed_ownership_assignment_closes_the_created_tab(self) -> None:
         driver = FakeDriver()

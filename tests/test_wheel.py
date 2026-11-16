@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import configparser
 import os
-import subprocess
-import sys
 import unittest
 import zipfile
 from email.message import Message
@@ -59,32 +57,6 @@ class WheelArtifact:
             member.filename for member in self.archive.infolist() if not member.is_dir()
         }
 
-    def pinned_browser_build(self) -> str:
-        inspection = (
-            "import sys; "
-            "sys.path.insert(0, sys.argv[1]); "
-            "from betake.camoufox_driver import pinned_browser_build; "
-            "print(pinned_browser_build())"
-        )
-        completed = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-c",
-                inspection,
-                str(self.path.resolve()),
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if completed.returncode != 0:
-            raise AssertionError(
-                "could not inspect the packaged browser build:\n"
-                f"{completed.stderr.strip()}"
-            )
-        return completed.stdout.strip()
-
 
 @unittest.skipUnless(WHEEL_PATH, "BETAKE_WHEEL is not set")
 class WheelContractTests(unittest.TestCase):
@@ -121,7 +93,7 @@ class WheelContractTests(unittest.TestCase):
                     self.wheel.read(license_name),
                 )
 
-    def test_wheel_records_the_tested_camoufox_set(self) -> None:
+    def test_wheel_records_the_tested_dependency_set(self) -> None:
         self.assertEqual(
             {
                 "camoufox==0.5.8 ; extra == 'camoufox'",
@@ -131,7 +103,6 @@ class WheelContractTests(unittest.TestCase):
             },
             set(self.wheel.metadata.get_all("Requires-Dist") or ()),
         )
-        self.assertEqual("158.0.1-beta.41", self.wheel.pinned_browser_build())
 
     def test_wheel_contains_no_journal_runtime_artifacts(self) -> None:
         for member in self.wheel.packaged_files:

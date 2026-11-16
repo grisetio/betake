@@ -7,8 +7,6 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 from uuid import UUID
 
 from betake.broker import Broker
@@ -32,13 +30,7 @@ from betake.page_classifier import (
     classify,
 )
 from betake.page_loads import (
-    MAX_PENDING_LOADS_PER_TAB,
     PageLoadRecorder,
-    PageLoadTracker,
-    landing_load,
-    on_the_web,
-    read_current_signals,
-    read_page_signals,
 )
 from betake.session import session_identity
 from tests.broker_test_support import (
@@ -64,200 +56,8 @@ SESSION = "page-load-session"
 SESSION_SCOPE = QueryScope.workspace(session_identity(SESSION).workspace_id)
 
 
-def response(url: str, status: int, *, subframe: bool = False) -> Any:
-    frame = SimpleNamespace(parent_frame=object() if subframe else None)
-    request = SimpleNamespace(
-        is_navigation_request=lambda: True,
-        frame=frame,
-    )
-    return SimpleNamespace(url=url, status=status, request=request)
-
-
 def signals(url: str, status: int | None, title: str = "") -> PageSignals:
     return PageSignals(url, title, status, (), (), AbckState.ABSENT, SECRET_BODY, 18)
-
-
-class PageLoadTrackerTests(unittest.TestCase):
-    def test_a_committed_navigation_is_recorded_once_with_its_status(self) -> None:
-        tracker = PageLoadTracker()
-        page = object()
-        tracker.response(page, response("http://127.0.0.1:1/a", 403))
-        tracker.navigated(page, "tab-1", "http://127.0.0.1:1/a")
-        self.assertEqual(("tab-1",), tracker.tab_ids())
-        self.assertEqual(
-            (DriverPageLoad("http://127.0.0.1:1/a", 403),), tracker.take("tab-1")
-        )
-        self.assertEqual((), tracker.take("tab-1"))
-        self.assertEqual((), tracker.tab_ids())
-
-    def test_a_server_redirect_records_only_the_final_document(self) -> None:
-        tracker = PageLoadTracker()
-        page = object()
-        tracker.response(page, response("http://127.0.0.1:1/old", 302))
-        tracker.response(page, response("http://127.0.0.1:1/new", 200))
-        tracker.navigated(page, "tab-1", "http://127.0.0.1:1/new")
-        self.assertEqual(
-            (DriverPageLoad("http://127.0.0.1:1/new", 200),), tracker.take("tab-1")
-        )
-
-    def test_same_document_navigation_without_a_response_is_not_a_load(self) -> None:
-        tracker = PageLoadTracker()
-        tracker.navigated(object(), "tab-1", "http://127.0.0.1:1/a#section")
-        self.assertEqual((), tracker.tab_ids())
-
-    def test_fragment_differences_still_match_the_committed_document(self) -> None:
-        tracker = PageLoadTracker()
-        page = object()
-        tracker.response(page, response("http://127.0.0.1:1/a", 200))
-        tracker.navigated(page, "tab-1", "http://127.0.0.1:1/a#top")
-        self.assertEqual(1, len(tracker.take("tab-1")))
-
-    def test_subframe_and_mismatched_responses_are_ignored(self) -> None:
-        tracker = PageLoadTracker()
-        page = object()
-        tracker.response(page, response("http://127.0.0.1:1/frame", 200, subframe=True))
-        tracker.navigated(page, "tab-1", "http://127.0.0.1:1/frame")
-        tracker.response(page, response("http://127.0.0.1:1/staged", 200))
-        tracker.navigated(page, "tab-1", "http://127.0.0.1:1/other")
-        self.assertEqual((), tracker.tab_ids())
-
-    def test_malformed_responses_are_ignored(self) -> None:
-        tracker = PageLoadTracker()
-        page = object()
-        tracker.response(page, object())
-        tracker.navigated(page, "tab-1", "http://127.0.0.1:1/a")
-        self.assertEqual((), tracker.tab_ids())
-
-    def test_pending_loads_per_tab_are_bounded_and_forgotten_with_the_page(
-        self,
-    ) -> None:
-        tracker = PageLoadTracker()
-        page = object()
-        for index in range(MAX_PENDING_LOADS_PER_TAB + 5):
-            url = f"http://127.0.0.1:1/{index}"
-            tracker.response(page, response(url, 200))
-            tracker.navigated(page, "tab-1", url)
-        self.assertEqual(MAX_PENDING_LOADS_PER_TAB, len(tracker.take("tab-1")))
-        tracker.response(page, response("http://127.0.0.1:1/x", 200))
-        tracker.navigated(page, "tab-1", "http://127.0.0.1:1/x")
-        tracker.forget(page, "tab-1")
-        self.assertEqual((), tracker.tab_ids())
-
-
-class FakeSignalPage:
-    def __init__(self, url: str) -> None:
-        self.url = url
-        self.frames = [SimpleNamespace(url=url), SimpleNamespace(url="http://f.test/")]
-
-    async def title(self) -> str:
-        return SECRET_TITLE
-
-    async def evaluate(self, expression: str, arg: object | None = None) -> object:
-        return [SECRET_BODY, 18, 3, 1, "text/plain"]
-
-
-class LandingPage:
-    def __init__(self, landing: object) -> None:
-        self.landing = landing
-
-    async def evaluate(self, expression: str, arg: object | None = None) -> object:
-        if isinstance(self.landing, Exception):
-            raise self.landing
-        return self.landing
-
-
-class LandingLoadTests(unittest.IsolatedAsyncioTestCase):
-    async def test_a_landing_keeps_its_url_and_takes_only_its_own_status(
-        self,
-    ) -> None:
-        url = "http://127.0.0.1:1/a"
-        for landing, status in (
-            ([url, 203], 203),
-            ([url + "#top", 200], 200),
-            (["http://127.0.0.1:1/next", 200], None),
-            ([url, 0], None),
-            ([url, None], None),
-            ([url, True], None),
-            ([url, 600], None),
-            (RuntimeError("closed"), None),
-        ):
-            with self.subTest(landing=landing):
-                self.assertEqual(
-                    DriverPageLoad(url, status),
-                    await landing_load(LandingPage(landing), url),
-                )
-
-    def test_only_http_and_https_pages_have_landings(self) -> None:
-        self.assertEqual(
-            [True, True, False, False, False],
-            [
-                on_the_web(url)
-                for url in (
-                    "http://127.0.0.1:1/",
-                    "https://a.test/",
-                    "about:blank",
-                    "data:text/html,x",
-                    "",
-                )
-            ],
-        )
-
-
-class ReadPageSignalsTests(unittest.IsolatedAsyncioTestCase):
-    async def test_current_pages_yield_every_documented_input(self) -> None:
-        async def cookies(url: str) -> list[dict[str, str]]:
-            return [
-                {"name": "cf_clearance", "value": "x"},
-                {"name": "session", "value": "y"},
-                {"name": "_abck", "value": "A~-1~B"},
-            ]
-
-        read = await read_page_signals(
-            FakeSignalPage("http://127.0.0.1:1/a"),
-            cookies,
-            DriverPageLoad("http://127.0.0.1:1/a#frag", 403),
-        )
-        self.assertEqual(403, read.status)
-        self.assertEqual(SECRET_TITLE, read.title)
-        self.assertEqual(("http://127.0.0.1:1/a", "http://f.test/"), read.frame_urls)
-        self.assertIn("cf_clearance", read.cookie_names)
-        self.assertNotIn("session", read.cookie_names)
-        self.assertIs(AbckState.INVALID, read.abck_state)
-        self.assertEqual((SECRET_BODY, 18), (read.body_prefix, read.body_length))
-        self.assertEqual(
-            (3, 1, "text/plain"),
-            (read.link_count, read.control_count, read.content_type),
-        )
-
-    async def test_superseded_loads_use_only_their_url_and_status(self) -> None:
-        async def cookies(url: str) -> list[dict[str, str]]:
-            raise AssertionError("superseded loads read nothing from the page")
-
-        read = await read_page_signals(
-            FakeSignalPage("http://127.0.0.1:1/later"),
-            cookies,
-            DriverPageLoad("http://127.0.0.1:1/earlier", 200),
-        )
-        self.assertEqual(
-            ("http://127.0.0.1:1/earlier", "", 200, ""),
-            (read.url, read.title, read.status, read.body_prefix),
-        )
-
-
-class ReadCurrentSignalsTests(unittest.IsolatedAsyncioTestCase):
-    async def test_the_current_document_is_read_without_a_recorded_load(self) -> None:
-        async def cookies(url: str) -> list[dict[str, str]]:
-            return [{"name": "cf_clearance", "value": "x"}]
-
-        read = await read_current_signals(
-            FakeSignalPage("http://127.0.0.1:1/now"), cookies, None
-        )
-
-        self.assertEqual("http://127.0.0.1:1/now", read.url)
-        self.assertIsNone(read.status)
-        self.assertEqual(SECRET_TITLE, read.title)
-        self.assertEqual(("cf_clearance",), read.cookie_names)
-        self.assertEqual((SECRET_BODY, 18), (read.body_prefix, read.body_length))
 
 
 class RecorderHarness(unittest.IsolatedAsyncioTestCase):

@@ -17,7 +17,7 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
 )
-from tests.test_driver_exit_confirmation import DriverFixture, SpawningTransport
+from tests.test_driver_exit_confirmation import DriverFixture, SpawningDriver
 
 
 def make_broker(root: Path, driver: SemanticDriver) -> Broker:
@@ -141,10 +141,10 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
-    def broker_over(self, root: Path) -> tuple[RunningBroker, SpawningTransport]:
-        driver, transport = self.make(root)
+    def broker_over(self, root: Path) -> tuple[RunningBroker, SpawningDriver]:
+        driver = self.make(root)
         running = RunningBroker(make_broker(root, driver))
-        return running, transport
+        return running, driver
 
     def close(self, running: RunningBroker) -> None:
         asyncio.run_coroutine_threadsafe(running.broker.close(), running.loop).result(5)
@@ -152,8 +152,8 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
     def test_close_confirms_the_browser_tree_is_gone_before_returning(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            running, transport = self.broker_over(root)
-            transport.exit_delay_snapshots = 6
+            running, driver = self.broker_over(root)
+            driver.exit_delay_snapshots = 6
             with running:
                 self.assertTrue(self.survivors())
                 self.close(running)
@@ -167,8 +167,8 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
     def test_close_terminates_a_hung_browser_within_the_shutdown_bounds(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            running, transport = self.broker_over(root)
-            transport.closes = "hang"
+            running, driver = self.broker_over(root)
+            driver.closes = "hang"
             with running:
                 started = time.monotonic()
                 self.close(running)
@@ -184,8 +184,8 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            running, transport = self.broker_over(root)
-            transport.closes = "hang"
+            running, driver = self.broker_over(root)
+            driver.closes = "hang"
             with running:
                 self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
                 with self.assertRaises(ProtocolError) as caught:

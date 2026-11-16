@@ -3,15 +3,12 @@ from __future__ import annotations
 import time
 from collections import deque
 from collections.abc import Callable
-from typing import Any, Final
+from typing import Final
 
 from .driver import DriverDialog
 
 MAX_PENDING_DIALOGS_PER_TAB: Final[int] = 8
 MAX_EXTERNAL_APP_SCHEMES_PER_TAB: Final[int] = 8
-TRACKED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
-    {"document", "fetch", "script", "stylesheet", "xhr"}
-)
 
 SETTLE_REQUEST_HOLD_SECONDS: Final[float] = 1.5
 
@@ -49,29 +46,11 @@ class RequestsInFlight:
 
 
 class PageActivityTracker:
-    def __init__(self, requests: RequestsInFlight | None = None) -> None:
+    def __init__(self) -> None:
         self._dialogs: dict[str, deque[DriverDialog]] = {}
         self._unanswered_file_choosers: set[str] = set()
         self._external_apps: dict[str, list[str]] = {}
         self._prints: set[str] = set()
-        self._requests = RequestsInFlight() if requests is None else requests
-
-    def request_started(self, page: object, request: Any) -> None:
-        try:
-            if request.resource_type not in TRACKED_RESOURCE_TYPES:
-                return
-        except Exception:  # noqa: BLE001
-            return
-        self._requests.started(page, request)
-
-    def request_ended(self, page: object, request: Any) -> None:
-        self._requests.ended(page, request)
-
-    def pending_requests(self, page: object) -> int:
-        return self._requests.holding(page)
-
-    def requests_in_flight(self, page: object, within_s: float) -> int:
-        return self._requests.started_within(page, within_s)
 
     def dialog_opened(self, tab_id: str, kind: str, message: str) -> None:
         self._dialogs.setdefault(
@@ -105,17 +84,14 @@ class PageActivityTracker:
         self._prints.discard(tab_id)
         return requested
 
-    def forget(self, page: object, tab_id: str | None) -> None:
-        self._requests.forget(page)
-        if tab_id is not None:
-            self._dialogs.pop(tab_id, None)
-            self._unanswered_file_choosers.discard(tab_id)
-            self._external_apps.pop(tab_id, None)
-            self._prints.discard(tab_id)
+    def forget(self, tab_id: str) -> None:
+        self._dialogs.pop(tab_id, None)
+        self._unanswered_file_choosers.discard(tab_id)
+        self._external_apps.pop(tab_id, None)
+        self._prints.discard(tab_id)
 
     def reset(self) -> None:
         self._dialogs.clear()
         self._unanswered_file_choosers.clear()
         self._external_apps.clear()
         self._prints.clear()
-        self._requests.reset()

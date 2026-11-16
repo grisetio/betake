@@ -5,23 +5,26 @@ import signal
 import tempfile
 import time
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import cast
 
 from betake.broker import Broker
-from betake.camoufox_driver import (
-    CamoufoxDriver,
-    CamoufoxDriverConfig,
-    CamoufoxLaunch,
-    executable_path,
+from betake.firefox_channel import FirefoxChannel
+from betake.firefox_driver import (
+    FirefoxBuild,
+    FirefoxDriver,
+    FirefoxDriverConfig,
+    FirefoxRelease,
+    _Running,
 )
+from betake.firefox_install import MACOS
 from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_CRASHED, PROFILE_IN_USE
 from betake.supervision import SupervisionPolicy
-from tests.broker_test_support import (
-    RunningBroker,
-)
+from tests.broker_test_support import RunningBroker
 from tests.browser_process_fakes import (
+    LEFTOVER_TREE,
     FakeProcessTable,
     browser_pids,
     browser_records,
@@ -30,74 +33,141 @@ from tests.browser_process_fakes import (
     record,
 )
 from tests.test_browser_supervision import _ManualClock
-from tests.test_camoufox_driver import (
-    FakeContext,
-    FakeTransport,
-    make_browser_dir,
-    seed_identity,
-)
+
+RELEASE = FirefoxRelease("153.6.0", "20261022211647")
 
 
-class SpawningTransport(FakeTransport):
-    def __init__(self, table: FakeProcessTable) -> None:
-        super().__init__()
+class FakeBrowser:
+    def __init__(self, table: FakeProcessTable, base: int) -> None:
         self.table = table
-        self.generation = 0
+        self.base = base
+        self.pid = base
         self.closes = "exit"
         self.exit_delay_snapshots = 0
-        self.launch_leaves_process = False
+        self.quit = False
 
-    def spawn(self, profile: Path) -> None:
-        self.generation += 1
-        base = 300 * self.generation
-        for item in browser_records(profile, base):
+    def terminate(self) -> None:
+        if self.closes == "exit":
+            self.exit()
+
+    def exit(self) -> None:
+        self.quit = True
+        pids = browser_pids(self.base)
+        if self.exit_delay_snapshots:
+            for offset, pid in enumerate(pids):
+                self.table.exits_after_snapshots[pid] = (
+                    self.table.snapshots + self.exit_delay_snapshots + offset
+                )
+        else:
+            self.table.exit_all(*pids)
+
+    async def wait(self) -> int:
+        while not self.quit and set(browser_pids(self.base)) & set(self.table.records):
+            await asyncio.sleep(0.01)
+        return 0
+
+
+class FakeChannel:
+    def __init__(self, browser: FakeBrowser) -> None:
+        self.browser = browser
+        self.closed = False
+        self.ping_failure: Exception | None = None
+
+    @property
+    def is_open(self) -> bool:
+        return not self.closed
+
+    def set_event_handler(self, handler: object) -> None:
+        pass
+
+    def set_binary_handler(self, handler: object) -> None:
+        pass
+
+    async def call(
+        self,
+        method: str,
+        params: Mapping[str, object] | None = None,
+        *,
+        timeout: float,
+    ) -> object:
+        if method == "ping" and self.ping_failure is not None:
+            raise self.ping_failure
+        if method == "quit":
+            if self.browser.closes == "hang":
+                await asyncio.Event().wait()
+            self.browser.exit()
+        return None
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class SpawningDriver(FirefoxDriver):
+    def __init__(self, config: FirefoxDriverConfig, table: FakeProcessTable) -> None:
+        super().__init__(config, processes=fake_processes(table, config.profile_dir))
+        self.table = table
+        self.launches: list[FakeBrowser] = []
+        self.launch_failure: BaseException | None = None
+        self.closes = "exit"
+        self.exit_delay_snapshots = 0
+
+    @property
+    def channel(self) -> FakeChannel:
+        assert self._running is not None
+        return cast("FakeChannel", self._running.channel)
+
+    async def _launch(self) -> _Running:
+        base = 300 * (len(self.launches) + 1)
+        for item in browser_records(self._config.profile_dir, base):
             self.table.records[item.pid] = item
-
-    async def launch(self, launch: CamoufoxLaunch) -> FakeContext:
-        assert launch.user_data_dir is not None
-        self.spawn(launch.user_data_dir)
+        browser = FakeBrowser(self.table, base)
+        browser.closes = self.closes
+        browser.exit_delay_snapshots = self.exit_delay_snapshots
+        self.launches.append(browser)
+        self._process = cast("asyncio.subprocess.Process", browser)
         if self.launch_failure is not None:
-            if not self.launch_leaves_process:
-                self.table.exit_all(*browser_pids(300 * self.generation))
             raise self.launch_failure
-        return await super().launch(launch)
-
-    async def shutdown(self, context: object) -> None:
-        await super().shutdown(context)
-        pids = browser_pids(300 * self.generation)
-        if self.closes == "hang":
-            await asyncio.Event().wait()
-        elif self.closes == "exit":
-            if self.exit_delay_snapshots:
-                for offset, pid in enumerate(pids):
-                    self.table.exits_after_snapshots[pid] = (
-                        self.table.snapshots + self.exit_delay_snapshots + offset
-                    )
-            else:
-                self.table.exit_all(*pids)
+        return _Running(
+            cast("asyncio.subprocess.Process", browser),
+            cast("FirefoxChannel", FakeChannel(browser)),
+            None,
+        )
 
 
 class DriverFixture:
-    def make(self, root: Path) -> tuple[CamoufoxDriver, SpawningTransport]:
-        seed_identity(root)
-        config = CamoufoxDriverConfig(
+    def make(self, root: Path) -> SpawningDriver:
+        app = root / "browser" / "Firefox.app"
+        (app / MACOS.executable).parent.mkdir(parents=True)
+        (app / MACOS.executable).touch()
+        (app / "Contents" / "Resources").mkdir()
+        (app / "Contents" / "Resources" / "application.ini").write_text(
+            f"[App]\nVersion={RELEASE.version}\nBuildID={RELEASE.build_id}\n"
+        )
+        config = FirefoxDriverConfig(
             profile_dir=root / "profile",
-            browser_dir=make_browser_dir(root),
-            identity_path=root / "state" / "identity.json",
+            browser_dir=root / "browser",
+            build=FirefoxBuild.SIGNED,
+            release=RELEASE,
             profile_authority_path=root / "runtime" / "profile-authority.json",
+            platform=MACOS,
         )
         self.table = FakeProcessTable()
-        transport = SpawningTransport(self.table)
         self.authority = config.profile_authority_path
-        driver = CamoufoxDriver(
-            config,
-            transport=transport,
-            processes=fake_processes(self.table, config.profile_dir),
-        )
-        return driver, transport
+        return SpawningDriver(config, self.table)
 
     def survivors(self, generation: int = 1) -> set[int]:
         return set(browser_pids(300 * generation)) & set(self.table.records)
+
+    def add_leftover(
+        self, driver: SpawningDriver, parent_pid: int = 1, base: int = 400
+    ) -> None:
+        for item in leftover_records(
+            driver._config.profile_dir,
+            base=base,
+            parent_pid=parent_pid,
+            executable=str(driver._config.executable),
+        ):
+            self.table.records[item.pid] = item
 
 
 class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
@@ -105,8 +175,8 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.exit_delay_snapshots = 6
+            driver = self.make(Path(directory))
+            driver.exit_delay_snapshots = 6
             await driver.start()
             lock_held_while_alive: list[bool] = []
             self.table.observers.append(
@@ -123,8 +193,8 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_a_hung_close_is_terminated_and_stop_still_returns(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.closes = "hang"
+            driver = self.make(Path(directory))
+            driver.closes = "hang"
             await driver.start()
 
             await asyncio.wait_for(driver.stop(), 5)
@@ -138,8 +208,8 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_a_terminate_resistant_browser_is_killed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.closes = "hang"
+            driver = self.make(Path(directory))
+            driver.closes = "hang"
             await driver.start()
             self.table.immune = {(300, signal.SIGTERM)}
 
@@ -153,8 +223,8 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.closes = "hang"
+            driver = self.make(Path(directory))
+            driver.closes = "hang"
             await driver.start()
             self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
 
@@ -169,8 +239,8 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.closes = "hang"
+            driver = self.make(Path(directory))
+            driver.closes = "hang"
             await driver.start()
             self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
 
@@ -181,29 +251,29 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ProtocolError):
                 await asyncio.wait_for(driver.start(), 5)
 
-            self.assertEqual(1, len(transport.launches))
+            self.assertEqual(1, len(driver.launches))
 
             self.table.immune.clear()
-            transport.closes = "exit"
+            driver.closes = "exit"
             await asyncio.wait_for(driver.recover(), 5)
 
-            self.assertEqual(2, len(transport.launches))
+            self.assertEqual(2, len(driver.launches))
             self.assertEqual(set(), self.survivors(1))
             self.assertTrue(self.authority.exists())
 
     async def test_recover_launches_only_after_the_old_tree_is_gone(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.exit_delay_snapshots = 5
+            driver = self.make(Path(directory))
+            driver.exit_delay_snapshots = 5
             await driver.start()
             survivors_at_launch: list[set[int]] = []
-            original = transport.launch
+            launch = driver._launch
 
-            async def observed_launch(launch: CamoufoxLaunch) -> FakeContext:
+            async def observed_launch() -> _Running:
                 survivors_at_launch.append(self.survivors(1))
-                return await original(launch)
+                return await launch()
 
-            transport.launch = observed_launch
+            driver._launch = observed_launch
 
             await driver.recover()
 
@@ -213,9 +283,9 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.launch_failure = RuntimeError("juggler timed out")
-            transport.launch_leaves_process = True
+            driver = self.make(Path(directory))
+            driver.launch_failure = RuntimeError("the channel never connected")
+            driver.closes = "hang"
             self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
 
             with self.assertRaises(ProtocolError) as caught:
@@ -226,61 +296,46 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_a_failed_launch_with_a_clean_exit_releases_the_profile(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
-            transport.launch_failure = RuntimeError("juggler timed out")
+            driver = self.make(Path(directory))
+            driver.launch_failure = RuntimeError("the channel never connected")
 
-            with self.assertRaises(ProtocolError):
-                await driver.start()
+            with self.assertRaises(RuntimeError):
+                await asyncio.wait_for(driver.start(), 5)
 
             self.assertFalse(self.authority.exists())
             self.assertEqual([], self.table.sent)
 
 
-LEFTOVER_PIDS: tuple[int, ...] = (400, 401, 402)
-
-
 class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
-    def add_leftover(
-        self, driver: CamoufoxDriver, parent_pid: int = 1, base: int = 400
-    ) -> None:
-        config = driver._config
-        for item in leftover_records(
-            config.profile_dir,
-            base=base,
-            parent_pid=parent_pid,
-            executable=executable_path(config.browser_dir),
-        ):
-            self.table.records[item.pid] = item
-
     async def test_start_terminates_an_orphaned_leftover_before_launching(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
+            driver = self.make(Path(directory))
             self.add_leftover(driver)
             alive_at_launch: list[set[int]] = []
-            original = transport.launch
+            launch = driver._launch
 
-            async def observed_launch(launch: CamoufoxLaunch) -> FakeContext:
-                alive_at_launch.append(set(LEFTOVER_PIDS) & set(self.table.records))
-                return await original(launch)
+            async def observed_launch() -> _Running:
+                alive_at_launch.append(set(self.table.records) & set(LEFTOVER_TREE))
+                return await launch()
 
-            transport.launch = observed_launch
+            driver._launch = observed_launch
 
             await asyncio.wait_for(driver.start(), 5)
 
             self.assertEqual([set()], alive_at_launch)
             self.assertEqual(
-                {(pid, signal.SIGTERM) for pid in LEFTOVER_PIDS}, set(self.table.sent)
+                {(pid, signal.SIGTERM) for pid in LEFTOVER_TREE}, set(self.table.sent)
             )
             self.assertTrue(self.authority.exists())
-            self.assertEqual(1, len(transport.launches))
+            self.assertEqual(1, len(driver.launches))
 
     async def test_start_leaves_a_leftover_under_a_live_parent_alone_and_reports_the_profile_in_use(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
+            driver = self.make(Path(directory))
             self.table.records[700] = record(700, 1, "/bin/zsh")
             self.add_leftover(driver, parent_pid=700)
 
@@ -289,16 +344,16 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
 
             self.assertEqual(PROFILE_IN_USE, caught.exception.code)
             self.assertEqual([], self.table.sent)
-            self.assertEqual([], transport.launches)
+            self.assertEqual([], driver.launches)
             self.assertFalse(self.authority.exists())
-            for pid in LEFTOVER_PIDS:
+            for pid in LEFTOVER_TREE:
                 self.assertIn(pid, self.table.records)
 
     async def test_start_reports_the_profile_in_use_when_the_leftover_survives(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
+            driver = self.make(Path(directory))
             self.add_leftover(driver)
             self.table.immune = {(400, signal.SIGTERM), (400, signal.SIGKILL)}
 
@@ -306,20 +361,20 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
                 await asyncio.wait_for(driver.start(), 5)
 
             self.assertEqual(PROFILE_IN_USE, caught.exception.code)
-            self.assertEqual([], transport.launches)
+            self.assertEqual([], driver.launches)
             self.assertFalse(self.authority.exists())
 
             self.table.immune.clear()
             await asyncio.wait_for(driver.start(), 5)
 
-            self.assertEqual(1, len(transport.launches))
+            self.assertEqual(1, len(driver.launches))
             self.assertTrue(self.authority.exists())
 
     async def test_start_signals_nothing_when_the_process_table_is_unavailable(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver, transport = self.make(Path(directory))
+            driver = self.make(Path(directory))
             self.add_leftover(driver)
             self.table.failing = True
 
@@ -328,24 +383,24 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
 
             self.assertEqual(PROFILE_IN_USE, caught.exception.code)
             self.assertEqual([], self.table.sent)
-            self.assertEqual([], transport.launches)
+            self.assertEqual([], driver.launches)
             self.assertFalse(self.authority.exists())
 
     async def test_start_does_not_touch_the_browsers_of_other_profiles(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            driver, _transport = self.make(root)
+            driver = self.make(root)
             self.add_leftover(driver)
             for item in leftover_records(
                 root / "managed-profile",
                 base=500,
-                executable=executable_path(driver._config.browser_dir),
+                executable=str(driver._config.executable),
             ):
                 self.table.records[item.pid] = item
 
             await asyncio.wait_for(driver.start(), 5)
 
-            self.assertEqual({400, 401, 402}, {pid for pid, _ in self.table.sent})
+            self.assertEqual(set(LEFTOVER_TREE), {pid for pid, _ in self.table.sent})
             for pid in (500, 501, 502):
                 self.assertIn(pid, self.table.records)
 
@@ -377,7 +432,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            driver, transport = self.make(root)
+            driver = self.make(root)
             clock = _ManualClock()
             broker = Broker(
                 root / "broker.sock",
@@ -386,9 +441,8 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                 clock=clock,
             )
             with RunningBroker(broker) as running:
-                transport.closes = "hang"
-                assert transport.context is not None
-                transport.context.cookies_failure = RuntimeError("frozen")
+                driver.launches[0].closes = "hang"
+                driver.channel.ping_failure = RuntimeError("frozen")
                 self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
 
                 self.advance(running, clock, 15.0)
@@ -400,7 +454,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                             and self.status(running) == "failed"
                         )
                     )
-                    self.assertEqual(1, len(transport.launches))
+                    self.assertEqual(1, len(driver.launches))
                     self.assertIn(300, self.table.records)
                     self.assertTrue(self.authority.exists())
                     if attempt == 3:
@@ -409,7 +463,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
 
                 self.wait_until(lambda: self.status(running) == "running")
 
-            self.assertEqual(2, len(transport.launches))
+            self.assertEqual(2, len(driver.launches))
             self.assertNotIn(300, self.table.records)
 
     def test_a_leftover_that_cannot_be_reaped_fails_the_start_and_the_supervisor_retries(
@@ -417,15 +471,10 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            driver, transport = self.make(root)
+            driver = self.make(root)
             clock = _ManualClock()
             self.table.records[700] = record(700, 1, "/bin/zsh")
-            for item in leftover_records(
-                driver._config.profile_dir,
-                parent_pid=700,
-                executable=executable_path(driver._config.browser_dir),
-            ):
-                self.table.records[item.pid] = item
+            self.add_leftover(driver, parent_pid=700)
             broker = Broker(
                 root / "broker.sock",
                 driver=driver,
@@ -436,7 +485,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                 with self.assertRaises(ProtocolError) as failed:
                     running.launch_browser()
                 state = self.status(running)
-                for pid in (400, 401, 402, 700):
+                for pid in (*LEFTOVER_TREE, 700):
                     self.table.records.pop(pid)
                 self.advance(running, clock, running.broker._next_restart_at)
                 self.wait_until(lambda: self.status(running) == "running")
@@ -444,7 +493,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
         self.assertEqual(PROFILE_IN_USE, failed.exception.code)
         self.assertEqual("failed", state)
         self.assertEqual([], self.table.sent)
-        self.assertEqual(1, len(transport.launches))
+        self.assertEqual(1, len(driver.launches))
 
     def kill_attempts(self) -> int:
         return sum(

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import itertools
+import json
+import logging
 import re
 import socket
 import sqlite3
@@ -82,6 +85,15 @@ def _gone(url: str) -> bool:
         return http_request(url).status == 404
     except OSError:
         return True
+
+
+class _Kept(logging.Handler):
+    def __init__(self, level: int) -> None:
+        super().__init__(level)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
 
 
 class HandoffBrokerTests(unittest.TestCase):
@@ -704,6 +716,63 @@ class HandoffBrokerTests(unittest.TestCase):
             [event for _, event in self.driver.forwarded_inputs],
         )
         self.assertEqual("ended", viewer.receive_message("ended")["type"])
+
+    def test_a_pasted_text_reaches_no_log_journal_usage_record_or_result(
+        self,
+    ) -> None:
+        marker = "Kq9pasted7f3"
+        handler = _Kept(logging.DEBUG)
+        records = handler.records
+        root = logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        self.addCleanup(root.removeHandler, handler)
+        root.addHandler(handler)
+        root.setLevel(logging.DEBUG)
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            connection, url = self.begin_handoff()
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send({"type": "paste", "text": f"{marker} delivered"})
+            wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+            for text in (
+                marker + "x" * MAX_PASTE_CHARS,
+                f"{marker}\x1b[2J",
+                f"{marker}\ud800",
+            ):
+                viewer.send({"type": "paste", "text": text})
+                viewer.receive_message("paste_missed")
+            self.driver.forward_error = ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+            viewer.send({"type": "paste", "text": f"{marker} lost"})
+            viewer.receive_message("paste_missed")
+            self.driver.forward_error = RuntimeError("engine failed")
+            viewer.send({"type": "paste", "text": f"{marker} failed"})
+            viewer.receive_message("paste_missed")
+            viewer.send({"type": "done"})
+            result = receive_message(connection)
+            usage = self.command("usage.report", {"since_ms": 86_400_000})
+        self.assertEqual("succeeded", result["status"])
+        self.assertEqual("succeeded", usage["status"], usage)
+        self.assertEqual(
+            ["handoff.started", "handoff.done"],
+            [event_type for event_type, _ in self.journal_rows()],
+        )
+        self.assertEqual(3, len(self.driver.forwarded_inputs))
+        stored = b"".join(
+            path.read_bytes() for path in self.root.rglob("*") if path.is_file()
+        )
+        self.assertTrue(stored)
+        for form in ("utf-8", "utf-16-le", "utf-16-be"):
+            self.assertNotIn(marker.encode(form), stored)
+        formatter = logging.Formatter()
+        for written in (
+            json.dumps(result),
+            json.dumps(usage),
+            errors.getvalue(),
+            repr(self.notifier.notices),
+            *(formatter.format(record) for record in records),
+        ):
+            self.assertNotIn(marker, written)
 
     def test_done_returns_the_tab_with_stale_refs_and_kills_the_token(
         self,

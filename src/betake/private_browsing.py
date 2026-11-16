@@ -8,13 +8,6 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
-from .camoufox_driver import (
-    CamoufoxDriver,
-    CamoufoxDriverConfig,
-    CamoufoxTransport,
-    PrivateCamoufoxDriver,
-    PrivateCamoufoxTransport,
-)
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .downloads import DownloadedFile
 from .driver import (
@@ -78,23 +71,6 @@ _Result = TypeVar("_Result")
 class PrivateBrowser(SemanticDriver, Protocol):
     @property
     def running(self) -> bool: ...
-
-
-def camoufox_browsing(
-    config: CamoufoxDriverConfig,
-    *,
-    transport: CamoufoxTransport | None = None,
-    private_transport: PrivateCamoufoxTransport | None = None,
-    idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS,
-) -> PrivateBrowsing:
-    tab_numbers = itertools.count(1)
-    return PrivateBrowsing(
-        CamoufoxDriver(config, transport=transport, tab_numbers=tab_numbers),
-        PrivateCamoufoxDriver(
-            config, transport=private_transport, tab_numbers=tab_numbers
-        ),
-        idle_stop_seconds=idle_stop_seconds,
-    )
 
 
 def firefox_browsing(

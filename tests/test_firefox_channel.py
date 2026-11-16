@@ -11,6 +11,7 @@ from betake.deadlines import DeadlineExpired
 from betake.diagnostics import DiagnosticStage, SanitizedCause
 from betake.driver import DriverFailureError
 from betake.firefox_channel import (
+    FOCUS_MOVED_DETAIL,
     FRAME_HEADER,
     MAX_FRAME_BYTES,
     PROTOCOL_NAME,
@@ -166,6 +167,15 @@ class DriverErrorMappingTests(unittest.TestCase):
         self.assertEqual(STALE_REF, page.code)
         assert isinstance(focus, DriverFailureError)
         self.assertEqual(SanitizedCause.INVALID_TARGET, focus.cause)
+
+    def test_focus_that_moved_off_the_field_before_the_keys_is_an_invalid_target(
+        self,
+    ) -> None:
+        moved = driver_error({"class": "focus_moved"})
+
+        assert isinstance(moved, DriverFailureError)
+        self.assertEqual(SanitizedCause.INVALID_TARGET, moved.cause)
+        self.assertEqual(FOCUS_MOVED_DETAIL, moved.detail)
 
     def test_a_page_closed_to_content_scripts_is_a_browser_page(self) -> None:
         error = driver_error(

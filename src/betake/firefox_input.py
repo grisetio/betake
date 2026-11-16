@@ -21,10 +21,12 @@ from .challenge_input import (
     Point,
     widget_checkbox_box,
 )
-from .date_keys import SegmentFacts, segment_keys
-from .deadlines import DeadlineExpired, engine_timeout_ms
+from .date_keys import SEGMENTED_TYPES, SegmentFacts, segment_keys
+from .deadlines import DeadlineClock, DeadlineExpired, EventLoopClock, engine_timeout_ms
 from .driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
+    UNREADY_DETAILS,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
     DriverPoint,
@@ -34,11 +36,13 @@ from .driver import (
     VisibleInputMarker,
     drop_outside_after_scroll,
     invalid_target,
+    unready_target,
 )
 from .firefox_channel import DROPDOWN_CLOSED_DETAIL
 from .firefox_page import FirefoxTarget
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, STALE_REF
+from .registry import TARGET_READY_GRACE_MS
 
 POINTER_SPACING_MS: Final = 8.0
 GLIDE_BASE_SECONDS: Final = 0.1
@@ -56,6 +60,7 @@ DROPDOWN_KEY_BURST: Final = 40
 DROPDOWN_EDGE_SAVING: Final = 8
 DROPDOWN_TYPEAHEAD_SAVING: Final = 4
 WAIT_POLL_SECONDS: Final = 0.05
+COVERED_KIND: Final = "uncovered"
 REVEAL_ROUNDS: Final = 8
 TAB_LIMIT: Final = 24
 DOUBLE_CLICK_SECONDS: Final = 0.5
@@ -109,6 +114,10 @@ FOCUS_LEFT_PAGE_DETAIL: Final = (
 FOCUS_MISSED_DETAIL: Final = (
     "the click did not focus the field, so no keys were sent; "
     "run look again and click the field itself"
+)
+FOCUS_KEPT_DETAIL: Final = (
+    "the click left focus on a field that already had it, so no keys were sent; "
+    "run look again and act on the focused field"
 )
 BROWSER_CHORD_DETAIL: Final = (
     "{key} is not an editing or caret key; the browser would handle it, not the page"
@@ -629,6 +638,41 @@ class InputState:
     held: dict[str, DriverPoint] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     holder: asyncio.Task[object] | None = None
+    clock: DeadlineClock = field(default_factory=EventLoopClock)
+
+
+@dataclass
+class ReadyGrace:
+    clock: DeadlineClock
+    ends_at: float = 0.0
+    short: bool = False
+    reason: str | None = None
+    seen: set[str] = field(default_factory=set)
+
+    def __post_init__(self) -> None:
+        self._restart()
+
+    def _restart(self) -> None:
+        remaining = engine_timeout_ms() / 1000
+        grace = TARGET_READY_GRACE_MS / 1000
+        self.short = remaining < grace
+        self.ends_at = self.clock.time() + min(remaining, grace)
+
+    def note(self, kind: str | None, reason: str | None) -> None:
+        self.reason = reason
+        if kind is None or kind in self.seen:
+            return
+        if self.seen:
+            self._restart()
+        self.seen.add(kind)
+
+    def expired(self) -> bool:
+        return self.clock.time() >= self.ends_at
+
+    def failure(self) -> Exception:
+        if self.reason is None or self.short:
+            return DeadlineExpired()
+        return unready_target(self.reason)
 
 
 class FirefoxInputOperations:
@@ -760,6 +804,8 @@ class FirefoxInputOperations:
         *,
         dropdown: bool = False,
         hold: bool = False,
+        note_focus: int | None = None,
+        focus: FirefoxTarget | None = None,
     ) -> object:
         if not plan.steps:
             return None
@@ -779,6 +825,10 @@ class FirefoxInputOperations:
                         "check": dict(check) if check is not None else None,
                         "dropdown": dropdown,
                         "hold": hold,
+                        "noteFocus": note_focus,
+                        "focus": None
+                        if focus is None
+                        else {"frame": focus.frame, "target": focus.marker()},
                     },
                 )
             except Exception as error:
@@ -821,9 +871,10 @@ class FirefoxInputOperations:
         target: FirefoxTarget,
         states: Sequence[str],
         aim: Callable[[Box], Point] | None = None,
+        grace: ReadyGrace | None = None,
     ) -> tuple[Box, View, Point | None]:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + engine_timeout_ms() / 1000
+        clock = self._input.clock
+        grace = grace or ReadyGrace(clock)
         while True:
             state = await self._read(
                 tab_id,
@@ -831,21 +882,26 @@ class FirefoxInputOperations:
                 "actionable",
                 {"target": target.marker(), "states": list(states)},
             )
+            kind = str(state.get("state")) if isinstance(state, Mapping) else None
+            unready = UNREADY_DETAILS.get(kind) if kind is not None else None
             if isinstance(state, Mapping) and state.get("ready"):
                 box, view = Box.of(state["box"]), View.of(state["view"])
                 if aim is None:
                     return box, view, None
                 point = aim(box)
-                if await self._uncovered(tab_id, target, point):
+                covering = await self._covering(tab_id, target, point)
+                if covering is None:
                     return box, view, point
-            if loop.time() >= deadline:
-                raise DeadlineExpired
-            await asyncio.sleep(WAIT_POLL_SECONDS)
+                kind, unready = COVERED_KIND, f"{COVERED_REF_DETAIL}: {covering}"
+            grace.note(kind if unready is not None else None, unready)
+            if grace.expired():
+                raise grace.failure()
+            await clock.sleep_until(clock.time() + WAIT_POLL_SECONDS)
 
-    async def _uncovered(
+    async def _covering(
         self, tab_id: str, target: FirefoxTarget, point: Point
-    ) -> bool:
-        covered = await self._call(
+    ) -> object:
+        return await self._call(
             "input_covered",
             {
                 "tab": self._handle(tab_id),
@@ -854,7 +910,11 @@ class FirefoxInputOperations:
                 "point": [point.x, point.y],
             },
         )
-        return covered is None
+
+    async def _uncovered(
+        self, tab_id: str, target: FirefoxTarget, point: Point
+    ) -> bool:
+        return await self._covering(tab_id, target, point) is None
 
     async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None:
         for _ in range(REVEAL_ROUNDS):
@@ -951,18 +1011,23 @@ class FirefoxInputOperations:
         aim: Callable[[Box], Point] | None = None,
     ) -> tuple[Box, View, Point, dict[str, object]]:
         rng = self._input.rng
+        grace = ReadyGrace(self._input.clock)
         if point is not None:
-            box, _, _ = await self._ready(tab_id, target, ("visible",))
+            box, _, _ = await self._ready(tab_id, target, ("visible",), grace=grace)
             if not (0 <= point.x <= box.width and 0 <= point.y <= box.height):
                 raise invalid_target(POINT_OUTSIDE_DETAIL)
             await self._reveal(tab_id, target)
-            box, view, _ = await self._ready(tab_id, target, ("visible",))
+            box, view, _ = await self._ready(tab_id, target, ("visible",), grace=grace)
             spot = Point(box.x + point.x, box.y + point.y)
         else:
-            await self._ready(tab_id, target, states)
+            await self._ready(tab_id, target, states, grace=grace)
             await self._reveal(tab_id, target)
             box, view, aimed = await self._ready(
-                tab_id, target, states, aim or (lambda box: aim_inside(box, rng))
+                tab_id,
+                target,
+                states,
+                aim or (lambda box: aim_inside(box, rng)),
+                grace=grace,
             )
             assert aimed is not None
             spot = aimed
@@ -1411,8 +1476,9 @@ class FirefoxInputOperations:
         target: FirefoxTarget,
         mark_visible_input: VisibleInputMarker,
         then: Callable[[Plan, float], None],
+        kind: str | None,
         aim: Callable[[Box], Point] | None = None,
-    ) -> None:
+    ) -> FirefoxTarget | None:
         loop = asyncio.get_running_loop()
         box, _, spot, check = await self._pointer_target(
             tab_id, target, EDITABLE_STATES, aim=aim
@@ -1427,17 +1493,67 @@ class FirefoxInputOperations:
                 min(box.width, box.height),
             )
             mark_visible_input()
-            await self._send(tab_id, press, (target.frame,), check)
+            ran = await self._send(
+                tab_id,
+                press,
+                (target.frame,),
+                check,
+                note_focus=None if kind is None else target.frame,
+            )
             pressed = loop.time()
-            control = await self._control(tab_id, target)
-            if not (control.get("focused") and control.get("documentFocused")):
-                raise invalid_target(FOCUS_MISSED_DETAIL)
+            stand_in = (
+                {"kind": kind, "before": ran["focusBefore"]}
+                if kind is not None
+                and isinstance(ran, Mapping)
+                and "focusBefore" in ran
+                else None
+            )
+            replacement = await self._typing_focus(tab_id, target, spot, stand_in)
             plan = Plan(self._input.rng)
             then(
                 plan,
                 max(0.0, PAUSE_BEFORE_KEYS.sample(plan.rng) - (loop.time() - pressed)),
             )
-            await self._send(tab_id, plan, (target.frame,))
+            await self._send(
+                tab_id,
+                plan,
+                (target.frame,),
+                focus=target if replacement is None else replacement,
+            )
+            return replacement
+
+    async def _typing_focus(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        spot: Point,
+        stand_in: Mapping[str, object] | None,
+    ) -> FirefoxTarget | None:
+        focus = await self._read(
+            tab_id,
+            target.frame,
+            "typingFocus",
+            {
+                "target": target.marker(),
+                "point": [spot.x, spot.y],
+                "standIn": None if stand_in is None else dict(stand_in),
+            },
+        )
+        if not isinstance(focus, Mapping) or focus.get("focused") is not True:
+            if isinstance(focus, Mapping) and focus.get("detached") is True:
+                raise ProtocolError(STALE_REF, "element is detached")
+            if isinstance(focus, Mapping) and focus.get("kept") is True:
+                raise invalid_target(FOCUS_KEPT_DETAIL)
+            raise invalid_target(FOCUS_MISSED_DETAIL)
+        marker = focus.get("replacement")
+        if marker is None:
+            return None
+        if stand_in is None or not isinstance(marker, Mapping):
+            raise invalid_target(FOCUS_MISSED_DETAIL)
+        handle, document = marker.get("$element"), marker.get("$document")
+        if not isinstance(handle, str) or not isinstance(document, str):
+            raise invalid_target(FOCUS_MISSED_DETAIL)
+        return FirefoxTarget(target.frame, document, handle)
 
     async def fill(
         self,
@@ -1446,11 +1562,13 @@ class FirefoxInputOperations:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> FirefoxTarget | None:
         scoped = self._target(target)
-        if await self._typable(tab_id, scoped) == "segments":
-            await self._key_segments(tab_id, scoped, text, mark_visible_input)
-            return
+        kind = await self._typable(tab_id, scoped)
+        if kind in SEGMENTED_TYPES:
+            return await self._key_segments(
+                tab_id, scoped, text, mark_visible_input, kind
+            )
 
         def replace(plan: Plan, pause: float) -> None:
             if text:
@@ -1463,7 +1581,9 @@ class FirefoxInputOperations:
             else:
                 plan.chord((key_named(CLEAR_KEY),))
 
-        await self._focus_editable(tab_id, scoped, mark_visible_input, replace)
+        return await self._focus_editable(
+            tab_id, scoped, mark_visible_input, replace, kind
+        )
 
     async def type_text(
         self,
@@ -1472,11 +1592,13 @@ class FirefoxInputOperations:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> FirefoxTarget | None:
         scoped = self._target(target)
-        if await self._typable(tab_id, scoped) == "segments":
-            await self._key_segments(tab_id, scoped, text, mark_visible_input)
-            return
+        kind = await self._typable(tab_id, scoped)
+        if kind in SEGMENTED_TYPES:
+            return await self._key_segments(
+                tab_id, scoped, text, mark_visible_input, kind
+            )
 
         def append(plan: Plan, pause: float) -> None:
             plan.wait(pause)
@@ -1484,7 +1606,9 @@ class FirefoxInputOperations:
             plan.wait(KEY_GAP.sample(plan.rng))
             plan.type(text)
 
-        await self._focus_editable(tab_id, scoped, mark_visible_input, append)
+        return await self._focus_editable(
+            tab_id, scoped, mark_visible_input, append, kind
+        )
 
     async def _typable(self, tab_id: str, target: FirefoxTarget) -> str:
         kind = await self._read(
@@ -1500,7 +1624,8 @@ class FirefoxInputOperations:
         target: FirefoxTarget,
         text: str,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        kind: str,
+    ) -> FirefoxTarget | None:
         reply = content_value(
             await self._call(
                 "input_segments",
@@ -1524,11 +1649,12 @@ class FirefoxInputOperations:
             else:
                 plan.type(keys)
 
-        await self._focus_editable(
+        return await self._focus_editable(
             tab_id,
             target,
             mark_visible_input,
             segments,
+            kind,
             lambda box: aim_inside(lead.within(box), self._input.rng),
         )
 
@@ -1570,7 +1696,7 @@ class FirefoxInputOperations:
                 plan.wait(pause)
                 plan.chord(keys)
 
-            await self._focus_editable(tab_id, scoped, mark_visible_input, chord)
+            await self._focus_editable(tab_id, scoped, mark_visible_input, chord, None)
             return
         async with self._exclusive():
             await self._focus_by_keyboard(tab_id, scoped, mark_visible_input)

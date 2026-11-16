@@ -52,6 +52,9 @@ PAGE_CHANGED_DETAIL: Final = (
 FOCUS_CHANGED_DETAIL: Final = (
     "focus left the page or frame during the keys, so the rest were not sent"
 )
+FOCUS_MOVED_DETAIL: Final = (
+    "focus moved off the field before the keys, so none were sent; run look again"
+)
 DROPDOWN_CLOSED_DETAIL: Final = (
     "the select's dropdown closed before the option was chosen"
 )
@@ -484,6 +487,8 @@ def driver_error(payload: object) -> Exception:
         if payload.get("document"):
             return ProtocolError(STALE_REF, PAGE_CHANGED_DETAIL)
         return invalid_target(FOCUS_CHANGED_DETAIL)
+    if error_class == "focus_moved":
+        return invalid_target(FOCUS_MOVED_DETAIL)
     if error_class == "dropdown_closed":
         return invalid_target(DROPDOWN_CLOSED_DETAIL)
     if error_class == "target_covered":

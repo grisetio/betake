@@ -710,6 +710,11 @@ class PrivateBrowsing:
             tab_id, lambda driver: driver.inertness(tab_id, dialogs=dialogs)
         )
 
+    async def consent_handler_busy(self, tab_id: str) -> bool:
+        return await self._run(
+            tab_id, lambda driver: driver.consent_handler_busy(tab_id)
+        )
+
     async def behind_dialog(
         self, tab_id: str, dialog: object, targets: Sequence[object]
     ) -> tuple[bool, ...]:
@@ -923,7 +928,7 @@ class PrivateBrowsing:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         return await self._run(
             tab_id,
             lambda driver: driver.fill(
@@ -938,7 +943,7 @@ class PrivateBrowsing:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         return await self._run(
             tab_id,
             lambda driver: driver.type_text(

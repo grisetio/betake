@@ -4,6 +4,7 @@ import asyncio
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
@@ -17,8 +18,15 @@ from betake.deadlines import (
     EventLoopClock,
     engine_deadline,
 )
-from betake.driver import DriverFailureError
+from betake.driver import (
+    COVERED_REF_DETAIL,
+    UNREADY_DETAILS,
+    UNREADY_GUIDANCE,
+    DriverFailureError,
+)
 from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET
+from betake.registry import TARGET_READY_GRACE_MS
 from tests.playwright_fakes import (
     PlaywrightError,
     PlaywrightTargetClosedError,
@@ -107,6 +115,14 @@ class FakeRequest:
         return True
 
 
+class FocusedHandle:
+    def __init__(self, element: FakeElement | None) -> None:
+        self.element = element
+
+    def as_element(self) -> FakeElement | None:
+        return self.element
+
+
 class FakeElement:
     def __init__(self, events: list[tuple[object, ...]]) -> None:
         self.events = events
@@ -115,6 +131,8 @@ class FakeElement:
         self.toggles = True
         self.hits: list[bool] = []
         self.segments: dict[str, object] | None = None
+        self.focus_verdict = "target"
+        self.focused: FakeElement | None = None
         self.box: dict[str, float] | None = {
             "x": 40.0,
             "y": 300.5,
@@ -133,8 +151,21 @@ class FakeElement:
         if expression == camoufox_driver._UNCOVERED_SCRIPT:
             self.events.append(("hit",))
             return self.hits.pop(0) if self.hits else True
+        if expression == camoufox_driver._FIELD_CENTRE_SCRIPT:
+            return [90.5, 315.5]
+        if expression == camoufox_driver._TYPING_FOCUS_SCRIPT:
+            return self.focus_verdict
         self.events.append(("evaluate",))
         return True
+
+    async def evaluate_handle(
+        self, expression: str, arg: object | None = None
+    ) -> FocusedHandle:
+        assert expression == camoufox_driver._FOCUSED_ELEMENT_SCRIPT
+        return FocusedHandle(self.focused)
+
+    async def focus(self) -> None:
+        self.events.append(("focus",))
 
     async def click(self, *, timeout: float | None = None) -> None:
         self.events.append(("click",))
@@ -246,15 +277,18 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             events,
         )
 
-    async def test_a_covered_target_expires_the_deadline_before_input(self) -> None:
+    async def test_a_target_that_stays_covered_fails_with_the_reason_before_input(
+        self,
+    ) -> None:
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
-        element.hits = [False] * 100
+        element.hits = [False] * 1000
         driver, tab_id, target = self.driver_with_target(element)
 
         with (
-            engine_deadline(Deadline(EventLoopClock(), 1)),
-            self.assertRaises(DeadlineExpired),
+            unittest.mock.patch("betake.camoufox_driver.TARGET_READY_GRACE_MS", 200),
+            engine_deadline(Deadline(EventLoopClock(), 20_000)),
+            self.assertRaises(ProtocolError) as refused,
         ):
             await driver.click(
                 tab_id,
@@ -262,6 +296,10 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 mark_visible_input=lambda: events.append(("mark",)),
             )
 
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertEqual(
+            f"{COVERED_REF_DETAIL}; {UNREADY_GUIDANCE}", refused.exception.detail
+        )
         self.assertIn(("hit",), events)
         self.assertNotIn(("mark",), events)
         self.assertNotIn(("click",), events)
@@ -482,6 +520,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 ("wait", "enabled"),
                 ("wait", "editable"),
                 ("mark",),
+                ("focus",),
                 ("fill", "replacement"),
             ],
             events,
@@ -505,6 +544,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 ("wait", "enabled"),
                 ("wait", "editable"),
                 ("mark",),
+                ("focus",),
                 (
                     "press",
                     "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End",
@@ -513,6 +553,55 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             ],
             events,
         )
+
+    async def test_type_and_fill_go_to_the_field_that_took_focus_in_its_place(
+        self,
+    ) -> None:
+        for operation in ("type_text", "fill"):
+            with self.subTest(operation=operation):
+                events: list[tuple[object, ...]] = []
+                taken: list[tuple[object, ...]] = []
+                element = FakeElement(events)
+                element.focus_verdict = "replacement"
+                element.focused = FakeElement(taken)
+                driver, tab_id, target = self.driver_with_target(element)
+
+                replacement = await getattr(driver, operation)(
+                    tab_id,
+                    "Psychiatre",
+                    target=target,
+                    mark_visible_input=lambda sink=events: sink.append(("mark",)),
+                )
+
+                self.assertEqual(("focus",), events[-1])
+                self.assertIn(
+                    ("fill" if operation == "fill" else "type", "Psychiatre"), taken
+                )
+                self.assertIsInstance(replacement, camoufox_driver._CamoufoxTarget)
+                assert isinstance(replacement, camoufox_driver._CamoufoxTarget)
+                self.assertIs(element.focused, replacement.element)
+
+    async def test_typing_sends_no_keys_when_focus_goes_elsewhere(self) -> None:
+        for verdict, code in (("missed", "invalid_target"), ("detached", "stale_ref")):
+            for operation in ("type_text", "fill"):
+                with self.subTest(verdict=verdict, operation=operation):
+                    events: list[tuple[object, ...]] = []
+                    element = FakeElement(events)
+                    element.focus_verdict = verdict
+                    driver, tab_id, target = self.driver_with_target(element)
+
+                    with self.assertRaises(ProtocolError) as refused:
+                        await getattr(driver, operation)(
+                            tab_id,
+                            "Psychiatre",
+                            target=target,
+                            mark_visible_input=lambda sink=events: sink.append(
+                                ("mark",)
+                            ),
+                        )
+
+                    self.assertEqual(code, refused.exception.code)
+                    self.assertEqual(("focus",), events[-1])
 
     async def test_type_keys_each_date_segment_in_the_page_locale_order(
         self,
@@ -544,6 +633,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 ("wait", "enabled"),
                 ("wait", "editable"),
                 ("mark",),
+                ("focus",),
                 ("type", "02112026"),
             ],
             events,
@@ -896,37 +986,67 @@ class InputFailureClassificationTests(DriverTargetFixture):
 
         self.assertIn(("mark",), events)
 
-    async def test_engine_timeouts_are_deadline_expiry_on_both_sides_of_input(
+    async def test_a_target_that_stays_unready_fails_fast_with_the_reason(
         self,
     ) -> None:
-        class TimingOut(FakeElement):
-            before_input = True
+        class Unready(FakeElement):
+            unready = ""
+            seen: list[float | None]
 
             async def wait_for_element_state(
                 self, state: str, *, timeout: float | None = None
             ) -> None:
-                if self.before_input:
-                    raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+                self.events.append(("wait", state))
+                if state == self.unready:
+                    self.seen.append(timeout)
+                    raise PlaywrightTimeoutError(f"Timeout {timeout}ms exceeded")
 
-            async def click(self, *, timeout: float | None = None) -> None:
-                if not self.before_input:
-                    raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
-
-        for before_input in (True, False):
-            with self.subTest(before_input=before_input):
+        for unready in ("visible", "enabled"):
+            with self.subTest(state=unready):
                 events: list[tuple[object, ...]] = []
-                element = TimingOut(events)
-                element.before_input = before_input
+                element = Unready(events)
+                element.unready = unready
+                element.seen = []
                 driver, tab_id, target = self.driver_with_target(element)
 
-                with self.assertRaises(DeadlineExpired):
+                with (
+                    engine_deadline(Deadline(EventLoopClock(), 20_000)),
+                    self.assertRaises(ProtocolError) as refused,
+                ):
                     await driver.click(
                         tab_id,
                         target=target,
                         mark_visible_input=lambda sink=events: sink.append(("mark",)),
                     )
 
-                self.assertIs(not before_input, ("mark",) in events)
+                self.assertEqual(INVALID_TARGET, refused.exception.code)
+                self.assertEqual(
+                    f"{UNREADY_DETAILS[unready]}; {UNREADY_GUIDANCE}",
+                    refused.exception.detail,
+                )
+                [timeout] = element.seen
+                assert timeout is not None
+                self.assertLessEqual(timeout, TARGET_READY_GRACE_MS)
+                self.assertNotIn(("mark",), events)
+
+    async def test_engine_timeouts_after_input_are_deadline_expiry(
+        self,
+    ) -> None:
+        class TimingOut(FakeElement):
+            async def click(self, *, timeout: float | None = None) -> None:
+                raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(TimingOut(events))
+
+        with self.assertRaises(DeadlineExpired):
+            await driver.click(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertIn(("mark",), events)
 
     async def test_target_closed_during_input_is_left_for_the_health_probe(
         self,

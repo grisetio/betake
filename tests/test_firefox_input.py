@@ -23,7 +23,10 @@ from betake.deadlines import (
     engine_deadline,
 )
 from betake.driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
+    UNREADY_DETAILS,
+    UNREADY_GUIDANCE,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
     DriverPoint,
@@ -37,6 +40,7 @@ from betake.firefox_input import (
     DROPDOWN_KEY_BURST,
     DROPDOWN_MISSED_DETAIL,
     DROPDOWN_UNOPENED_DETAIL,
+    FOCUS_KEPT_DETAIL,
     GLIDE_LIMITS_SECONDS,
     LEAVES_VIEW_DETAIL,
     NAMED_KEYS,
@@ -45,6 +49,7 @@ from betake.firefox_input import (
     PRINTABLE_KEYS,
     SAME_POINT_PX,
     SCROLL_STEP_VIEW_SHARE,
+    WAIT_POLL_SECONDS,
     WHEEL_LEAD_SECONDS,
     WHEEL_TRANSACTION_SECONDS,
     Box,
@@ -70,6 +75,7 @@ from betake.firefox_input import (
 from betake.firefox_page import FirefoxTarget
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
+from betake.registry import TARGET_READY_GRACE_MS
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
@@ -617,6 +623,9 @@ VIEW = {
     "screenY": 0,
 }
 DATE_BOX = [100.0, 100.0, 150.0, 24.0]
+BEFORE = {"$element": "h0", "$document": "d1"}
+REPLACEMENT = {"$element": "h9", "$document": "d1"}
+UNNOTED = object()
 DATE_SEGMENTS = {
     "type": "date",
     "value": "",
@@ -632,9 +641,14 @@ DATE_SEGMENTS = {
 
 
 class SegmentedSender(Sender):
+    before: object = BEFORE
+
     async def _call(
         self, method: str, params: Mapping[str, object] | None = None
     ) -> object:
+        if method == "input_run" and (params or {}).get("noteFocus") is not None:
+            self.calls.append((method, dict(params or {})))
+            return {} if self.before is UNNOTED else {"focusBefore": self.before}
         if method == "input_covered":
             self.calls.append((method, dict(params or {})))
             return None
@@ -644,7 +658,9 @@ class SegmentedSender(Sender):
         return await super()._call(method, params)
 
 
-def segmented_sender(typable: object) -> SegmentedSender:
+def segmented_sender(
+    typable: object, focus: Mapping[str, object] | None = None
+) -> SegmentedSender:
     ready = {"ready": True, "box": DATE_BOX, "view": VIEW}
     return SegmentedSender(
         3,
@@ -653,7 +669,7 @@ def segmented_sender(typable: object) -> SegmentedSender:
             "actionable": [ready, ready],
             "revealRoute": [None],
             "viewport": [VIEW] * 4,
-            "control": [{"focused": True, "documentFocused": True}],
+            "typingFocus": [{"focused": True} if focus is None else focus],
         },
     )
 
@@ -679,7 +695,7 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
     async def test_text_a_date_input_cannot_take_is_refused_before_input(
         self,
     ) -> None:
-        sender = segmented_sender("segments")
+        sender = segmented_sender("date")
         with self.assertRaises(ProtocolError) as refused:
             await sender.type_text(
                 "tab", "11/02/2026", target=self.target, mark_visible_input=unmarked
@@ -691,7 +707,7 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         for operation in ("type_text", "fill"):
-            sender = segmented_sender("segments")
+            sender = segmented_sender("date")
             with self.subTest(operation=operation):
                 await getattr(sender, operation)(
                     "tab",
@@ -709,7 +725,7 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_filling_a_date_with_nothing_clears_every_segment(self) -> None:
-        sender = segmented_sender("segments")
+        sender = segmented_sender("date")
         await sender.fill("tab", "", target=self.target, mark_visible_input=unmarked)
         _, keys = sender.sent()
         self.assertEqual(
@@ -720,6 +736,147 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
                 ("keyup", "Meta"),
             ],
             keys_of(keys),
+        )
+
+
+def asked_focus(sender: Sender) -> Mapping[str, object]:
+    (asked,) = [
+        params["args"]
+        for method, params in sender.calls
+        if method == "input_read" and params["name"] == "typingFocus"
+    ]
+    return cast("Mapping[str, object]", asked)
+
+
+def press_sender(focus: Mapping[str, object]) -> SegmentedSender:
+    ready = {"ready": True, "box": DATE_BOX, "view": VIEW}
+    return SegmentedSender(
+        3,
+        reads={
+            "actionable": [ready] * 4,
+            "control": [{"focused": False, "documentFocused": True}],
+            "revealRoute": [None],
+            "viewport": [VIEW] * 4,
+            "typingFocus": [focus],
+        },
+    )
+
+
+class TypingFocusTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=2, document="d1", handle="h1")
+
+    async def test_keys_go_to_the_field_that_took_focus_in_its_place(self) -> None:
+        for operation in ("type_text", "fill"):
+            sender = segmented_sender(
+                "line", {"focused": True, "replacement": REPLACEMENT}
+            )
+            with self.subTest(operation=operation):
+                replacement = await getattr(sender, operation)(
+                    "tab", "Psychiatre", target=self.target, mark_visible_input=unmarked
+                )
+                self.assertEqual(FirefoxTarget(2, "d1", "h9"), replacement)
+                press, keys = runs(sender)
+                self.assertTrue(
+                    keys_of(cast("list[Mapping[str, object]]", keys["steps"]))
+                )
+                self.assertEqual(
+                    {"kind": "line", "before": BEFORE}, asked_focus(sender)["standIn"]
+                )
+                self.assertEqual(2, press["noteFocus"])
+                self.assertEqual({"frame": 2, "target": REPLACEMENT}, keys["focus"])
+
+    async def test_a_stand_in_must_match_the_ref_kind_exactly(self) -> None:
+        for kind in ("line", "lines", "password", "number", "date", "time"):
+            sender = segmented_sender(kind)
+            with self.subTest(kind=kind):
+                await sender.fill(
+                    "tab", "", target=self.target, mark_visible_input=unmarked
+                )
+                standing = cast("Mapping[str, object]", asked_focus(sender)["standIn"])
+                self.assertEqual(kind, standing["kind"])
+
+    async def test_keys_to_the_ref_go_only_while_it_still_has_focus(self) -> None:
+        sender = segmented_sender("line")
+        self.assertIsNone(
+            await sender.type_text(
+                "tab", "x", target=self.target, mark_visible_input=unmarked
+            )
+        )
+        _, keys = runs(sender)
+        self.assertEqual({"frame": 2, "target": self.target.marker()}, keys["focus"])
+
+    async def test_focus_that_went_elsewhere_or_stayed_sends_no_keys(self) -> None:
+        for focus, code in (
+            ({"focused": False, "detached": False}, INVALID_TARGET),
+            ({"focused": False, "detached": True}, STALE_REF),
+            ({"focused": False, "detached": True, "kept": True}, STALE_REF),
+            ({"focused": False, "detached": False, "kept": True}, INVALID_TARGET),
+        ):
+            for operation in ("type_text", "fill"):
+                sender = segmented_sender("line", focus)
+                with (
+                    self.subTest(focus=focus, operation=operation),
+                    self.assertRaises(ProtocolError) as refused,
+                ):
+                    await getattr(sender, operation)(
+                        "tab", "x", target=self.target, mark_visible_input=unmarked
+                    )
+                self.assertEqual(code, refused.exception.code)
+                (press,) = sender.sent()
+                self.assertEqual([], keys_of(press))
+
+    async def test_a_field_that_already_had_focus_is_named_in_the_refusal(
+        self,
+    ) -> None:
+        sender = segmented_sender(
+            "line", {"focused": False, "detached": False, "kept": True}
+        )
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.type_text(
+                "tab", "x", target=self.target, mark_visible_input=unmarked
+            )
+        self.assertEqual(FOCUS_KEPT_DETAIL, refused.exception.detail)
+
+    async def test_without_a_record_of_focus_before_the_press_nothing_stands_in(
+        self,
+    ) -> None:
+        sender = segmented_sender("line", {"focused": True, "replacement": REPLACEMENT})
+        sender.before = UNNOTED
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.type_text(
+                "tab", "x", target=self.target, mark_visible_input=unmarked
+            )
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertIsNone(asked_focus(sender)["standIn"])
+        (press,) = sender.sent()
+        self.assertEqual([], keys_of(press))
+
+    async def test_press_toward_a_field_that_took_focus_is_refused(self) -> None:
+        sender = press_sender({"focused": True, "replacement": REPLACEMENT})
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.press(
+                "tab", "Enter", target=self.target, mark_visible_input=unmarked
+            )
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertIsNone(asked_focus(sender)["standIn"])
+        (press,) = runs(sender)
+        self.assertIsNone(press["noteFocus"])
+        self.assertEqual(
+            [], keys_of(cast("list[Mapping[str, object]]", press["steps"]))
+        )
+
+    async def test_press_on_the_focused_ref_sends_its_key_while_it_keeps_focus(
+        self,
+    ) -> None:
+        sender = press_sender({"focused": True})
+        await sender.press(
+            "tab", "Enter", target=self.target, mark_visible_input=unmarked
+        )
+        _, keys = runs(sender)
+        self.assertEqual({"frame": 2, "target": self.target.marker()}, keys["focus"])
+        self.assertIn(
+            ("keydown", "Enter"),
+            keys_of(cast("list[Mapping[str, object]]", keys["steps"])),
         )
 
 
@@ -1103,6 +1260,147 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(3):
             await asyncio.sleep(0)
         self.assertEqual([], sender.allowed)
+        self.assertEqual([], sender.sent())
+
+
+class ReadinessSender(GuardedSender):
+    def __init__(
+        self, states: list[Mapping[str, object]], covered: list[object] | None = None
+    ) -> None:
+        super().__init__()
+        self.resolved.set()
+        self.states = states
+        self.covered = covered or [None]
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        if method == "input_read" and (params or {}).get("name") == "actionable":
+            self.calls.append((method, dict(params or {})))
+            state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+            return {"value": state}
+        if method == "input_covered":
+            self.calls.append((method, dict(params or {})))
+            return self.covered.pop(0) if len(self.covered) > 1 else self.covered[0]
+        return await super()._call(method, params)
+
+
+DISABLED = {"ready": False, "state": "enabled"}
+HIDDEN = {"ready": False, "state": "visible"}
+MOVING = {"ready": False, "state": "stable"}
+GRACE_SECONDS = TARGET_READY_GRACE_MS / 1000
+
+
+class SteppingClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep_until(self, deadline: float) -> None:
+        self.now = max(self.now, deadline)
+        await asyncio.sleep(0)
+
+
+def polls(seconds: float) -> int:
+    return round(seconds / WAIT_POLL_SECONDS)
+
+
+class ReadinessTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    def clocked(self, sender: ReadinessSender) -> SteppingClock:
+        clock = SteppingClock()
+        sender._input.clock = clock
+        return clock
+
+    async def refused(
+        self, sender: ReadinessSender, budget_ms: int = 20_000
+    ) -> tuple[ProtocolError, float]:
+        clock = self.clocked(sender)
+        with (
+            engine_deadline(Deadline(clock, budget_ms)),
+            self.assertRaises(ProtocolError) as refused,
+        ):
+            await sender._press_target("tab", self.target, unmarked)
+        self.assertEqual([], sender.sent())
+        return refused.exception, clock.now
+
+    async def pressed(self, sender: ReadinessSender) -> float:
+        clock = self.clocked(sender)
+        with engine_deadline(Deadline(clock, 20_000)):
+            await sender._press_target("tab", self.target, unmarked)
+        self.assertEqual(1, len(sender.sent()))
+        return clock.now
+
+    async def test_a_target_that_stays_disabled_fails_after_the_grace_with_the_reason(
+        self,
+    ) -> None:
+        error, elapsed = await self.refused(ReadinessSender([DISABLED]))
+
+        self.assertEqual(INVALID_TARGET, error.code)
+        self.assertEqual(
+            f"{UNREADY_DETAILS['enabled']}; {UNREADY_GUIDANCE}", error.detail
+        )
+        self.assertGreaterEqual(elapsed, GRACE_SECONDS)
+        self.assertLess(elapsed, GRACE_SECONDS + 0.5)
+
+    async def test_a_target_that_stays_hidden_or_covered_names_the_reason(
+        self,
+    ) -> None:
+        for sender, reason in (
+            (ReadinessSender([HIDDEN]), UNREADY_DETAILS["visible"]),
+            (ReadinessSender([PRESS_READY], ["div"]), f"{COVERED_REF_DETAIL}: div"),
+        ):
+            with self.subTest(reason=reason):
+                error, _ = await self.refused(sender)
+                self.assertEqual(INVALID_TARGET, error.code)
+                self.assertEqual(f"{reason}; {UNREADY_GUIDANCE}", error.detail)
+
+    async def test_one_grace_covers_both_readiness_checks_of_a_click(self) -> None:
+        sender = ReadinessSender(
+            [*[MOVING] * polls(GRACE_SECONDS * 0.8), PRESS_READY, MOVING]
+        )
+
+        error, elapsed = await self.refused(sender)
+
+        self.assertEqual(
+            f"{UNREADY_DETAILS['stable']}; {UNREADY_GUIDANCE}", error.detail
+        )
+        self.assertLess(elapsed, GRACE_SECONDS + 0.5)
+
+    async def test_a_target_enabled_inside_the_grace_is_pressed(self) -> None:
+        sender = ReadinessSender([*[DISABLED] * polls(1.5), PRESS_READY])
+
+        elapsed = await self.pressed(sender)
+
+        self.assertGreaterEqual(elapsed, 1.5)
+
+    async def test_a_target_moving_to_a_new_unready_state_gets_a_new_grace(
+        self,
+    ) -> None:
+        late = GRACE_SECONDS * 0.8
+        sender = ReadinessSender(
+            [*[HIDDEN] * polls(late), *[DISABLED] * polls(late), PRESS_READY]
+        )
+
+        elapsed = await self.pressed(sender)
+
+        self.assertGreater(elapsed, GRACE_SECONDS)
+
+    async def test_a_request_deadline_inside_the_grace_is_reported_as_a_deadline(
+        self,
+    ) -> None:
+        sender = ReadinessSender([DISABLED])
+        clock = self.clocked(sender)
+
+        with (
+            engine_deadline(Deadline(clock, TARGET_READY_GRACE_MS // 2)),
+            self.assertRaises(DeadlineExpired),
+        ):
+            await sender._press_target("tab", self.target, unmarked)
+
         self.assertEqual([], sender.sent())
 
 

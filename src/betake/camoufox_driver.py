@@ -64,10 +64,12 @@ from .device_identity import (
 )
 from .downloads import DownloadedFile
 from .driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
     FIXED_WINDOW_DETAIL,
     PAGE_ORIGIN,
     STREAM_FRAME_QUALITY,
+    UNREADY_DETAILS,
     UNROUTED_SCROLL_DETAIL,
     UNSET,
     BrowserMode,
@@ -140,6 +142,7 @@ from .driver import (
     invalid_target,
     navigation_failure,
     parse_observation_lookup_kind,
+    unready_target,
 )
 from .held_dialogs import HeldDialogs
 from .observation import (
@@ -327,7 +330,7 @@ from .protocol.errors import (
     UNSUPPORTED_OPERATION,
     WAIT_TIMEOUT,
 )
-from .registry import LOOK_CLICKABLE_LIMIT
+from .registry import LOOK_CLICKABLE_LIMIT, TARGET_READY_GRACE_MS
 from .response_bodies import ResponseBodies
 from .uploads import UploadFile
 
@@ -438,6 +441,8 @@ class CamoufoxElement(Protocol):
     async def type(self, text: str, *, timeout: float | None = None) -> None: ...
 
     async def press(self, key: str, *, timeout: float | None = None) -> None: ...
+
+    async def focus(self) -> None: ...
 
     async def select_option(
         self, value: str, *, timeout: float | None = None
@@ -1515,9 +1520,17 @@ async def _press_choice(element: CamoufoxElement, checked: bool | None) -> None:
 
 
 async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> None:
-
+    loop = asyncio.get_running_loop()
+    give_up_at = loop.time() + engine_timeout_ms(TARGET_READY_GRACE_MS) / 1000
     for state in states:
-        await element.wait_for_element_state(state, timeout=engine_timeout_ms())
+        try:
+            await element.wait_for_element_state(
+                state, timeout=max(1, math.ceil((give_up_at - loop.time()) * 1000))
+            )
+        except Exception as error:
+            if state not in UNREADY_DETAILS or not _is_engine_timeout(error):
+                raise
+            raise unready_target(UNREADY_DETAILS[state]) from None
 
 
 async def _clickable_point(element: CamoufoxElement) -> Point | None:
@@ -1531,10 +1544,10 @@ async def _wait_until_pointer_ready(element: CamoufoxElement, *states: str) -> N
     await _wait_for_element_states(element, *states)
     await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + engine_timeout_ms() / 1000
+    deadline = loop.time() + engine_timeout_ms(TARGET_READY_GRACE_MS) / 1000
     while await element.evaluate(_UNCOVERED_SCRIPT) is not True:
         if loop.time() >= deadline:
-            raise DeadlineExpired
+            raise unready_target(COVERED_REF_DETAIL)
         await asyncio.sleep(_WAIT_POLL_SECONDS)
 
 
@@ -1575,6 +1588,100 @@ async def _segment_keys(element: CamoufoxElement, text: str) -> str | None:
     if facts is None:
         return None
     return segment_keys(facts.kind, text, facts.segments())
+
+
+_FOCUS_MOVED_DETAIL = (
+    "focusing the field moved focus to another element, so no keys were sent; "
+    "run look again"
+)
+
+_FIELD_CENTRE_SCRIPT = r"""
+(element) => {
+  const box = element.getBoundingClientRect();
+  return [box.left + box.width / 2, box.top + box.height / 2];
+}
+"""
+
+_TYPING_FOCUS_SCRIPT = r"""
+(element, [x, y]) => {
+  const parentOf = (node) => node.assignedSlot || node.parentElement
+    || (node.parentNode && node.parentNode.host) || null;
+  const holds = (outer, inner) => {
+    for (let node = inner; node; node = parentOf(node)) if (node === outer) return true;
+    return false;
+  };
+  const textTypes = ['text', 'search', 'url', 'tel', 'email', 'password', 'number'];
+  const segmentedTypes = ['date', 'time', 'datetime-local'];
+  const kindOf = (found) => {
+    if (found.isContentEditable || found.localName === 'textarea') return 'text';
+    if (found.localName !== 'input') return null;
+    if (textTypes.includes(found.type)) return 'text';
+    return segmentedTypes.includes(found.type) ? 'segments' : null;
+  };
+  const editable = (found) => found.isContentEditable
+    || (!found.readOnly && kindOf(found) !== null);
+  const document = element.ownerDocument;
+  let active = document.activeElement;
+  while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  if (element.isConnected && document.hasFocus() && holds(element, active)) {
+    return 'target';
+  }
+  const missed = element.isConnected ? 'missed' : 'detached';
+  if (!document.hasFocus() || !active || !editable(active)
+    || kindOf(active) !== kindOf(element)) return missed;
+  let hit = document.elementFromPoint(x, y);
+  while (hit && hit.shadowRoot) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  let combobox = null;
+  for (let node = element.isConnected ? element : null; node; node = parentOf(node)) {
+    if (node.getAttribute && node.getAttribute('role') === 'combobox') {
+      combobox = node;
+      break;
+    }
+  }
+  const popups = combobox
+    ? ['aria-controls', 'aria-owns']
+      .flatMap((name) => (combobox.getAttribute(name) || '').split(/\s+/).filter(Boolean))
+      .map((id) => combobox.getRootNode().getElementById(id))
+    : [];
+  const held = [combobox, ...popups].some((part) => part && holds(part, active));
+  return (hit && holds(active, hit)) || held ? 'replacement' : missed;
+}
+"""
+
+_FOCUSED_ELEMENT_SCRIPT = r"""
+(element) => {
+  let active = element.ownerDocument.activeElement;
+  while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active;
+}
+"""
+
+
+async def _typing_element(
+    element: CamoufoxElement,
+) -> tuple[CamoufoxElement, bool]:
+    centre = await element.evaluate(_FIELD_CENTRE_SCRIPT)
+    await element.focus()
+    verdict = await element.evaluate(_TYPING_FOCUS_SCRIPT, centre)
+    if verdict == "target":
+        return element, False
+    if verdict == "detached":
+        raise ProtocolError(STALE_REF, "element is detached")
+    if verdict == "replacement":
+        replacement = (
+            await element.evaluate_handle(_FOCUSED_ELEMENT_SCRIPT)
+        ).as_element()
+        if replacement is not None:
+            return replacement, True
+    raise invalid_target(_FOCUS_MOVED_DETAIL)
 
 
 async def _append_text(element: CamoufoxElement, text: str) -> None:
@@ -4505,6 +4612,9 @@ class CamoufoxDriver:
             )
         return _inertness(result, len(targets) if targets else None)
 
+    async def consent_handler_busy(self, tab_id: str) -> bool:
+        return False
+
     async def behind_dialog(
         self, tab_id: str, dialog: object, targets: Sequence[object]
     ) -> tuple[bool, ...]:
@@ -5027,14 +5137,24 @@ class CamoufoxDriver:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
+        replacement: _CamoufoxTarget | None = None
+
+        async def send(element: CamoufoxElement) -> None:
+            nonlocal replacement
+            typing, replaced = await _typing_element(element)
+            if replaced:
+                replacement = self._stand_in(target, typing)
+            await typing.fill(text, timeout=engine_timeout_ms())
+
         await self._run_element_input(
             tab_id,
             target,
             mark_visible_input,
             lambda element: _wait_for_element_states(element, *_EDITABLE_INPUT_STATES),
-            lambda element: element.fill(text, timeout=engine_timeout_ms()),
+            send,
         )
+        return replacement
 
     async def type_text(
         self,
@@ -5043,8 +5163,9 @@ class CamoufoxDriver:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> object | None:
         keys: str | None = None
+        replacement: _CamoufoxTarget | None = None
 
         async def prepare(element: CamoufoxElement) -> None:
             nonlocal keys
@@ -5052,12 +5173,20 @@ class CamoufoxDriver:
             await _wait_for_element_states(element, *_EDITABLE_INPUT_STATES)
 
         async def send(element: CamoufoxElement) -> None:
+            nonlocal replacement
+            typing, replaced = await _typing_element(element)
+            if replaced:
+                replacement = self._stand_in(target, typing)
             if keys is None:
-                await _append_text(element, text)
+                await _append_text(typing, text)
             else:
-                await element.type(keys, timeout=engine_timeout_ms())
+                await typing.type(keys, timeout=engine_timeout_ms())
 
         await self._run_element_input(tab_id, target, mark_visible_input, prepare, send)
+        return replacement
+
+    def _stand_in(self, target: object, element: CamoufoxElement) -> _CamoufoxTarget:
+        return _CamoufoxTarget(element, "", self._scoped_target(target).scope)
 
     async def press(
         self,

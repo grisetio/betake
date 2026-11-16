@@ -22,6 +22,7 @@ from benchmark.switch.arms import Arm
 from benchmark.switch.broker_main import broker_command
 from benchmark.switch.client import Client
 from benchmark.switch.decision import Finding
+from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
 
 USER: Final = "ada@example.test"
 PASSWORD: Final = "correct horse battery"
@@ -30,6 +31,7 @@ TOTP_STEP: Final = 30
 TOTP_DIGITS: Final = 6
 REASON: Final = "Sign in with your password and the code from your authenticator"
 HANDOFF_COMMAND_SECONDS: Final = 60.0
+REPLY_SECONDS: Final = HANDOFF_PERSON_ACTIVE_SECONDS + 1.0
 REPETITIONS: Final = 5
 EVENT_WAIT_SECONDS: Final = 20.0
 RATIO_MARGIN: Final = 0.10
@@ -365,6 +367,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
                     scripted = scripted_user(viewer, site)
                     frames = list(reader.frames)
                     viewer.close()
+                    time.sleep(REPLY_SECONDS)
             taken_back = client("takeback")
             outcome = taken_back.result.get("outcome")
             if not isinstance(outcome, str):

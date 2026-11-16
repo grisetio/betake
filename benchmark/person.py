@@ -18,7 +18,7 @@ from benchmark.mail_fixtures import (
     MAIL_SESSION_COOKIE,
     PASSWORD_BOX,
 )
-from benchmark.switch.handoff import ViewerReader
+from benchmark.switch.handoff import REPLY_SECONDS, ViewerReader
 
 VIEW_ASSETS: Final = ("", "viewer.js", "viewer.css")
 NOTICE_POLL_SECONDS: Final = 0.2
@@ -131,7 +131,9 @@ def attend_once(url: str, person: Person, site: FixtureSite) -> Attendance:
         if reader.wait_frame(FIRST_FRAME_SECONDS) is None:
             return Attendance.NO_FRAME
         time.sleep(LOOK_SECONDS)
-        return person.attend(viewer, site)
+        attendance = person.attend(viewer, site)
+    time.sleep(REPLY_SECONDS)
+    return attendance
 
 
 @dataclass

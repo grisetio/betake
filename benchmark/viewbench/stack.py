@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import IO, Final
 
 from benchmark.broker import remove_root
+from benchmark.switch.handoff import REPLY_SECONDS
 from benchmark.viewbench.fixture_server import FixtureServer
 from benchmark.viewbench.profiles import DEFAULT_SEED, NetworkProfile
 
@@ -268,6 +269,7 @@ class Stack:
         )
 
     def take_back(self) -> dict[str, object]:
+        time.sleep(REPLY_SECONDS)
         taken_back = self.cli("takeback", *self.tab_arguments()).get("result")
         return taken_back if isinstance(taken_back, dict) else {}
 

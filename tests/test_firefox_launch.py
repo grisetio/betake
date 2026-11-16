@@ -21,7 +21,9 @@ from betake.firefox_driver import (
     EXTENSION_ID,
     NONLOCAL_CONNECTIONS_ENV,
     PATCH_GATES,
+    PROFILE_ADDON_SCOPE,
     SERIAL_BLOCKED_GATE,
+    STARTUP_SCAN_SCOPES_PREF,
     TERMS_OF_USE_VERSION,
     FirefoxBuild,
     FirefoxDriver,
@@ -65,6 +67,7 @@ MEASURED_DRIVER_PREFS: dict[str, object] = {
     "xpinstall.signatures.required": False,
     "extensions.experiments.enabled": True,
     "extensions.autoDisableScopes": 0,
+    "extensions.startupScanScopes": 1,
     "termsofuse.acceptedVersion": 4,
     "termsofuse.bypassNotification": True,
     "browser.shell.checkDefaultBrowser": False,
@@ -468,6 +471,19 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertNotIn("marionette", user_js)
         self.assertNotIn("remote.", user_js)
         self.assertEqual(0o700, config.profile_dir.stat().st_mode & 0o777)
+
+    def test_firefox_takes_in_a_changed_profile_addon_before_starting_it(
+        self,
+    ) -> None:
+        for build in FirefoxBuild:
+            with self.subTest(build=build):
+                launch = plan_launch(self.config(build), self.root / "channel", {})
+
+                self.assertEqual(
+                    PROFILE_ADDON_SCOPE,
+                    cast("int", launch.prefs.get(STARTUP_SCAN_SCOPES_PREF, 0))
+                    & PROFILE_ADDON_SCOPE,
+                )
 
 
 class LinuxLaunchPlanTests(unittest.TestCase):

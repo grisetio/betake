@@ -9,7 +9,7 @@ from pathlib import Path
 
 from benchmark.broker import BrokerStartError
 from benchmark.isolation import (
-    ADDON_PATH_ENV,
+    BROWSER_DIR_ENV,
     IsolationError,
     resolve_claude_executable,
     resolve_pi_executable,
@@ -22,14 +22,8 @@ from benchmark.runner import (
     run_suite,
 )
 from benchmark.server import FixtureServer
-from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from benchmark.tasks import select_tasks
-from betake.installation import (
-    ADDON_PATHS_ENV,
-    BROWSER_DIR_ENVS,
-    PHISHING_LIST_ENV,
-    BrokerEngine,
-)
+from betake.installation import ADDON_PATHS_ENV, PHISHING_LIST_ENV
 from betake.skill import SKILL_NAME, render_skill
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -58,13 +52,6 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("pi", "claude"),
         default="pi",
         help="agent harness that runs each task",
-    )
-    run.add_argument(
-        "--engine",
-        type=BrokerEngine,
-        choices=tuple(BrokerEngine),
-        default=BrokerEngine.CAMOUFOX,
-        help="browser engine the isolated broker drives",
     )
     run.add_argument("--pi", default="pi", help="Pi executable, not a wrapper")
     run.add_argument(
@@ -97,14 +84,14 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
     if not (skill_dir / "SKILL.md").is_file():
         print(f"no SKILL.md in {skill_dir}", file=sys.stderr)
         return 2
-    engine: BrokerEngine = arguments.engine
-    browser_env = BROWSER_DIR_ENVS[engine]
-    browser_value = os.environ.get(browser_env)
+    browser_value = os.environ.get(BROWSER_DIR_ENV)
     if not browser_value:
-        print(f"set {browser_env} to the pinned {engine} directory", file=sys.stderr)
+        print(
+            f"set {BROWSER_DIR_ENV} to the pinned patched Firefox directory",
+            file=sys.stderr,
+        )
         return 2
-    patched = engine is BrokerEngine.FIREFOX_PATCHED
-    phishing_value = os.environ.get(PHISHING_LIST_ENV) if patched else None
+    phishing_value = os.environ.get(PHISHING_LIST_ENV)
     try:
         tasks = select_tasks(arguments.public, tuple(arguments.task), arguments.visual)
     except ValueError as error:
@@ -125,15 +112,13 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         tasks=tasks,
         results_dir=arguments.results_dir.resolve(),
         browser_dir=Path(browser_value),
-        addon_path=os.environ.get(ADDON_PATHS_ENV if patched else ADDON_PATH_ENV),
+        addon_path=os.environ.get(ADDON_PATHS_ENV),
         executable_dir=Path(sys.executable).parent,
         agent_executable=agent_executable,
         timeout_seconds=arguments.timeout,
         include_public=arguments.public,
         include_visual=arguments.visual,
         agent=arguments.agent,
-        engine=engine,
-        machine_identity=SYNTHETIC_IDENTITY if patched else None,
         phishing_list=Path(phishing_value) if phishing_value else None,
     )
     try:

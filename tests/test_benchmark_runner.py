@@ -14,7 +14,7 @@ from unittest import mock
 from benchmark import cli
 from benchmark.person import Attendant
 from benchmark.pi_stream import BashCall, PiRun
-from benchmark.runner import RunConfig, run_pi, run_task
+from benchmark.runner import RunConfig, run_pi, run_suite, run_task
 from benchmark.server import FixtureServer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from benchmark.tasks import select_tasks
@@ -129,6 +129,11 @@ class RunTaskTests(unittest.TestCase):
         self.assertIsNone(plain["person"])
         self.assertTrue(str(result["transcript"]).endswith("/t"))
 
+    def test_the_broker_presents_the_synthetic_identity(self) -> None:
+        _result, broker = self.run_one("form-register")
+
+        self.assertEqual(SYNTHETIC_IDENTITY, broker.options["machine_identity"])
+
     def test_the_attendant_watches_the_notice_the_broker_writes(self) -> None:
         watched: list[Path] = []
 
@@ -145,6 +150,14 @@ class RunTaskTests(unittest.TestCase):
         self.assertEqual(
             [Path(command[command.index("--handoff-viewer-file") + 1])], watched
         )
+
+
+class RunSuiteTests(unittest.TestCase):
+    def test_results_name_the_patched_engine(self) -> None:
+        with tempfile.TemporaryDirectory() as results, FixtureServer() as server:
+            document, _path = run_suite(config(Path(results)), server)
+
+        self.assertEqual("firefox-patched", document["engine"])
 
 
 class RunPiTests(unittest.TestCase):
@@ -167,20 +180,14 @@ class RunPiTests(unittest.TestCase):
         self.assertEqual(("one|two", 0, False), (run.final_answer, code, timed_out))
 
 
-class EngineOptionTests(unittest.TestCase):
-    def configured(self, *options: str) -> RunConfig:
+class EnvironmentTests(unittest.TestCase):
+    def configured(self, environment: dict[str, str]) -> RunConfig:
         seen: list[RunConfig] = []
 
         def suite(config: RunConfig, *_arguments: object) -> None:
             seen.append(config)
             raise cli.BrokerStartError("stop")
 
-        environment = {
-            BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
-            BROWSER_DIR_ENVS[BrokerEngine.CAMOUFOX]: "/camoufox",
-            ADDON_PATHS_ENV: "/ublock",
-            PHISHING_LIST_ENV: "/phishing.txt",
-        }
         with (
             tempfile.TemporaryDirectory() as directory,
             mock.patch.dict(os.environ, environment),
@@ -189,41 +196,22 @@ class EngineOptionTests(unittest.TestCase):
         ):
             skill = Path(directory)
             (skill / "SKILL.md").write_text("skill", encoding="utf-8")
-            arguments = cli.build_parser().parse_args(["run", "--model", "m", *options])
+            arguments = cli.build_parser().parse_args(["run", "--model", "m"])
             cli.run(arguments, skill)
         return seen[0]
 
-    def test_the_patched_engine_brings_its_add_ons_list_and_identity(self) -> None:
-        chosen = self.configured("--engine", "firefox-patched")
-
-        self.assertEqual(
-            (
-                BrokerEngine.FIREFOX_PATCHED,
-                Path("/patched"),
-                "/ublock",
-                Path("/phishing.txt"),
-                SYNTHETIC_IDENTITY,
-            ),
-            (
-                chosen.engine,
-                chosen.browser_dir,
-                chosen.addon_path,
-                chosen.phishing_list,
-                chosen.machine_identity,
-            ),
+    def test_the_patched_build_brings_its_add_ons_and_list(self) -> None:
+        chosen = self.configured(
+            {
+                BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]: "/patched",
+                ADDON_PATHS_ENV: "/ublock",
+                PHISHING_LIST_ENV: "/phishing.txt",
+            }
         )
 
-    def test_camoufox_stays_the_default_without_an_identity(self) -> None:
-        chosen = self.configured()
-
         self.assertEqual(
-            (BrokerEngine.CAMOUFOX, Path("/camoufox"), None, None),
-            (
-                chosen.engine,
-                chosen.browser_dir,
-                chosen.phishing_list,
-                chosen.machine_identity,
-            ),
+            (Path("/patched"), "/ublock", Path("/phishing.txt")),
+            (chosen.browser_dir, chosen.addon_path, chosen.phishing_list),
         )
 
 

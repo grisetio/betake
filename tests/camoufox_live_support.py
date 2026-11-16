@@ -378,7 +378,7 @@ class FixturePages:
             "at('overlay').addEventListener('mousedown',event=>{"
             "event.preventDefault();at('overlay').remove();});"
             "at('wandering').addEventListener('click',()=>"
-            "setTimeout(()=>at('wandered').focus(),40));"
+            "setTimeout(()=>at('wandered').focus(),90));"
             "document.addEventListener('keydown',event=>{"
             "at('log').value+=event.key;},true);"
             "at('kept').focus();"

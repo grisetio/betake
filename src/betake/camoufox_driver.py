@@ -5427,6 +5427,9 @@ class CamoufoxDriver:
             )
         return _inertness(result, len(targets) if targets else None)
 
+    async def consent_handler_busy(self, tab_id: str) -> bool:
+        return False
+
     async def behind_dialog(
         self, tab_id: str, dialog: object, targets: Sequence[object]
     ) -> tuple[bool, ...]:

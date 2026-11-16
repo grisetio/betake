@@ -23,6 +23,7 @@ from betake.observation import (
     ObservationPage,
 )
 from betake.reference import dismissed_notice, modal_notice
+from betake.registry import CONSENT_HANDLER_QUIET_MS, CONSENT_HANDLER_WAIT_MS
 from tests.broker_test_support import FakeDriver
 
 WORKSPACE = "workspace"
@@ -167,7 +168,11 @@ class ModalPage(FakeDriver):
         )
 
 
-PURPOSES = ("mesure d'audience", "personnalisation des contenus", "publicité")
+PURPOSES: tuple[str, ...] = (
+    "mesure d'audience",
+    "personnalisation des contenus",
+    "publicité",
+)
 NOTICE_REJECT = "Refuser: Refuser notre traitement des données et fermer"
 NOTICE_ACCEPT = "Accepter: Accepter notre traitement des données et fermer"
 SAVE = "Enregistrer vos préférences et fermer"
@@ -198,6 +203,16 @@ class ConsentPage(FakeDriver):
         self.targets: dict[str, Target] = {}
         self.preferences = self.target("preferences")
         self.notice = self.target("notice")
+        self.clock: FakeClock | None = None
+        self.busy_until = 0.0
+        self.handled_at: float | None = None
+        self.pressed_at: list[float] = []
+
+    def now(self) -> float:
+        return 0.0 if self.clock is None else self.clock.now
+
+    async def consent_handler_busy(self, tab_id: str) -> bool:
+        return self.now() < self.busy_until
 
     def target(self, label: str) -> Target:
         return self.targets.setdefault(label, Target(label))
@@ -245,6 +260,8 @@ class ConsentPage(FakeDriver):
         )
 
     def dialogs(self) -> list[ObservationNode]:
+        if self.handled_at is not None and self.now() >= self.handled_at:
+            self.preferences_open = self.notice_open = False
         shown = []
         if self.preferences_open:
             shown.append(self.preferences_dialog())
@@ -314,6 +331,7 @@ class ConsentPage(FakeDriver):
         mark_visible_input()
         name = next(name for name, known in self.targets.items() if known is target)
         self.actions.append(name)
+        self.pressed_at.append(self.now())
         if name in (NOTICE_REJECT, NOTICE_ACCEPT):
             self.close("refused" if name == NOTICE_REJECT else "accepted")
         elif name == self.save and self.complete():
@@ -537,6 +555,56 @@ class ModalGuardTests(unittest.TestCase):
             ],
             [describe_dismissed(modal) for modal in check.dismissed],
         )
+
+    def clocked(self, page: ConsentPage) -> tuple[ModalGuard, FakeClock]:
+        modals, _, clock = guard(page)
+        page.clock = clock
+        return modals, clock
+
+    def test_consent_is_refused_only_after_the_handler_has_stayed_quiet(
+        self,
+    ) -> None:
+        for busy_until in (0.0, 4.0):
+            with self.subTest(busy_until=busy_until):
+                page = ConsentPage(preferences=False)
+                page.busy_until = busy_until
+                modals, _ = self.clocked(page)
+
+                check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                self.assertIsNone(check.open)
+                self.assertEqual([NOTICE_REJECT], page.actions)
+                self.assertGreaterEqual(
+                    page.pressed_at[0], busy_until + CONSENT_HANDLER_QUIET_MS / 1000
+                )
+
+    def test_a_consent_dialog_the_handler_closes_is_left_to_it(self) -> None:
+        page = ConsentPage(preferences=False)
+        page.busy_until = page.handled_at = 3.0
+        modals, _ = self.clocked(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNone(check.open)
+        self.assertEqual((), check.dismissed)
+        self.assertEqual([], page.actions)
+
+    def test_a_handler_still_working_is_never_raced_and_is_retried_later(
+        self,
+    ) -> None:
+        page = ConsentPage(preferences=False)
+        page.busy_until = 1_000.0
+        modals, clock = self.clocked(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertEqual([], page.actions)
+        self.assertLessEqual(clock.now, CONSENT_HANDLER_WAIT_MS / 1000)
+        page.busy_until = clock.now
+        again = asyncio.run(modals.before(WORKSPACE, TAB))
+        self.assertIsNone(again.open)
+        self.assertEqual([NOTICE_REJECT], page.actions)
 
     def test_reject_controls_are_recognized_and_accepting_ones_never(self) -> None:
         for name, pressed in (

@@ -21,7 +21,13 @@ from .observation import (
 from .page_classifier import challenge_frame_vendor
 from .protocol import ProtocolError
 from .read_refs import FIELD_ROLES
-from .registry import MODAL_POLL_MS, MODAL_RELEASE_MS
+from .registry import (
+    CONSENT_HANDLER_QUIET_MS,
+    CONSENT_HANDLER_WAIT_MS,
+    MODAL_POLL_MS,
+    MODAL_RELEASE_MS,
+    TARGET_READY_GRACE_MS,
+)
 
 CLOSE_NAME: Final = re.compile(
     r"(?:close|dismiss)(?: (?:this )?(?:dialog|modal|popup|pop-up|banner|window|"
@@ -132,6 +138,7 @@ CHOICE_STATES: Final = ("checked", "checked=mixed", "pressed", "pressed=mixed")
 TYPED_FIELD_ROLES: Final = FIELD_ROLES - {"radio", *CONSENT_TOGGLE_ROLES}
 CONSENT_CONTROLS_NEEDED: Final = 2
 RELEASE_RESERVE_MS: Final = 500
+CONSENT_ACT_RESERVE_MS: Final = MODAL_RELEASE_MS + TARGET_READY_GRACE_MS
 REMEMBERED_DISMISSALS: Final = 4
 
 type TabKey = tuple[str, str]
@@ -244,12 +251,16 @@ class ModalGuard:
         *,
         release_ms: int = MODAL_RELEASE_MS,
         poll_ms: int = MODAL_POLL_MS,
+        consent_quiet_ms: int = CONSENT_HANDLER_QUIET_MS,
+        consent_wait_ms: int = CONSENT_HANDLER_WAIT_MS,
     ) -> None:
         self._driver = driver
         self._observations = observations
         self._clock = clock
         self._release_ms = release_ms
         self._poll_ms = poll_ms
+        self._consent_quiet_ms = consent_quiet_ms
+        self._consent_wait_ms = consent_wait_ms
         self._covered: set[TabKey] = set()
         self._kept: dict[TabKey, set[ModalIdentity]] = {}
         self._held_under: dict[TabKey, dict[ModalIdentity, frozenset[str]]] = {}
@@ -322,6 +333,15 @@ class ModalGuard:
             or (acting_on is not None and await self._holds(tab_id, modal, acting_on))
         ):
             return ModalCheck(open=modal)
+        if modal.refusable:
+            current, unattended = await self._unattended(workspace_id, tab_id, modal)
+            self._checked[workspace_id] = (tab_id, current)
+            if current is None:
+                await self.release(workspace_id, tab_id)
+                return ModalCheck(holding=await self._holder(key, acting_on))
+            if not unattended:
+                return ModalCheck(open=current)
+            modal = current
         self.keep(workspace_id, tab_id, modal)
         if modal.refusable:
             if not await self._refused(workspace_id, tab_id, modal):
@@ -349,6 +369,34 @@ class ModalGuard:
             if remaining is not None
             else await self._holder(key, acting_on),
         )
+
+    async def _unattended(
+        self, workspace_id: str, tab_id: str, modal: Modal
+    ) -> tuple[Modal | None, bool]:
+        budget_ms = min(
+            self._consent_wait_ms, max(0, engine_timeout_ms() - CONSENT_ACT_RESERVE_MS)
+        )
+        give_up_at = self._clock.time() + budget_ms / 1000
+        quiet_since: float | None = None
+        current: Modal | None = modal
+        while True:
+            now = self._clock.time()
+            if await self._driver.consent_handler_busy(tab_id):
+                quiet_since = None
+            else:
+                quiet_since = now if quiet_since is None else quiet_since
+                if now - quiet_since >= self._consent_quiet_ms / 1000:
+                    return current, True
+            if now >= give_up_at:
+                return current, False
+            await self._clock.sleep_until(min(give_up_at, now + self._poll_ms / 1000))
+            current = await self.inspect(workspace_id, tab_id)
+            if (
+                current is None
+                or current.identity != modal.identity
+                or not current.refusable
+            ):
+                return current, False
 
     async def _refused(self, workspace_id: str, tab_id: str, modal: Modal) -> bool:
         refusal = modal.refusal

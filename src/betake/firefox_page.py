@@ -121,6 +121,11 @@ LIVE_SOURCE: Final = "(pairs) => betakePage.live(pairs)"
 FRAME_ORIGIN_SOURCE: Final = "(frame) => betakePage.frameOrigin(frame)"
 CONNECTED_SOURCE: Final = "(element) => element.isConnected"
 SCALE_SOURCE: Final = "() => window.devicePixelRatio"
+CONSENT_HANDLER_BUSY_SOURCE: Final = (
+    "() => document.querySelector('"
+    ".ConsentOMatic-Progress-Dialog-Modal:not(.ConsentOMatic-Progress-Complete), "
+    ".ConsentOMatic-CMP-Hider, .ConsentOMatic-CMP-PIP') !== null"
+)
 BOX_SOURCE: Final = (
     "(element) => element.getClientRects().length === 0 ? null"
     " : ((box) => [box.x, box.y, box.width, box.height])"
@@ -1311,6 +1316,15 @@ class FirefoxPageReads:
                 tab_id, error, None, "the page's dialogs could not be read"
             )
         return _inertness(result, len(targets) if targets else None)
+
+    async def consent_handler_busy(self, tab_id: str) -> bool:
+        try:
+            result = await self._run(tab_id, TOP_FRAME, CONSENT_HANDLER_BUSY_SOURCE)
+        except Exception as error:  # noqa: BLE001
+            await self._element_failure(
+                tab_id, error, None, "the consent handler's progress could not be read"
+            )
+        return result is True
 
     async def behind_dialog(
         self, tab_id: str, dialog: object, targets: Sequence[object]

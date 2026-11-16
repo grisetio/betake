@@ -10,7 +10,7 @@ from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
     snapshot_ref,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import Engine, engine_neutral
 
 COVERED = ("Home", "Settings", "View Portfolio", "Add Widget")
 
@@ -177,6 +177,20 @@ CONSENT = (
     "status.textContent='booking opened';});"
     "</script></body></html>"
 )
+HANDLER_MS = 4_000
+HANDLED_CONSENT = CONSENT.replace(
+    '<p id="status">clinic ready</p>',
+    '<p id="status">clinic ready</p><p id="race">no race</p>',
+).replace(
+    "</script>",
+    "const handler=document.createElement('div');"
+    "handler.className='ConsentOMatic-Progress-Dialog-Modal';"
+    "document.body.append(handler);"
+    f"setTimeout(()=>handler.remove(),{HANDLER_MS});"
+    "document.addEventListener('click',()=>{if(handler.isConnected)"
+    "document.getElementById('race').textContent='raced the handler';},true);"
+    "</script>",
+)
 
 
 CLOSE_BUTTON = '<button id="promo-close" type="button">Close</button>'
@@ -268,6 +282,27 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             listed = self.listed(self.session_result(session, "look"))
             self.session_result(session, "click", listed["Prendre rendez-vous"])
             self.session_result(session, "wait", "--text", "booking opened")
+            self.stop_browser()
+
+    def test_a_consent_dialog_is_left_alone_while_the_consent_handler_works(
+        self,
+    ) -> None:
+        if self.engine.name is Engine.CAMOUFOX:
+            self.skipTest(
+                "only the Firefox driver reads the consent handler's progress"
+            )
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_tab(
+                "handled.html", HANDLED_CONSENT, "Vos données, vos choix"
+            )
+
+            read = self.session_result(session, "read")
+
+            content = cast("str", read["content"])
+            [dismissed] = cast("list[dict[str, str]]", read["modal_dismissed"])
+            self.assertEqual("refused", dismissed["consent"])
+            self.assertIn("consent refused", content)
+            self.assertIn("no race", content)
             self.stop_browser()
 
     def test_a_delayed_promotion_is_dismissed_before_the_look_and_reported(

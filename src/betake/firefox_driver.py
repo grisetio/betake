@@ -177,11 +177,14 @@ EXTERNAL_APP_REQUESTED_EVENT: Final = "external_app_requested"
 PRINT_REQUESTED_EVENT: Final = "print_requested"
 URL_SCHEME: Final = re.compile(r"[a-z][a-z0-9+.-]{0,31}")
 GPU_PROCESS_PREF: Final = "layers.gpu-process.allow-headless"
+STARTUP_SCAN_SCOPES_PREF: Final = "extensions.startupScanScopes"
+PROFILE_ADDON_SCOPE: Final = 1
 
 DRIVER_PREFS: Final[Mapping[str, object]] = {
     "xpinstall.signatures.required": False,
     "extensions.experiments.enabled": True,
     "extensions.autoDisableScopes": 0,
+    STARTUP_SCAN_SCOPES_PREF: PROFILE_ADDON_SCOPE,
     "termsofuse.acceptedVersion": TERMS_OF_USE_VERSION,
     "termsofuse.bypassNotification": True,
     "browser.shell.checkDefaultBrowser": False,

@@ -58,18 +58,23 @@ let lastBeat = Date.now();
 function signal(message) {
   if (socket !== null && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(message));
+    return true;
   }
+  return false;
 }
 
 function send(message) {
   if (!open) {
-    return;
+    return false;
   }
   if (mode === "websocket") {
-    signal({ type: "input", message });
-  } else if (inputChannel !== null && inputChannel.readyState === "open") {
-    inputChannel.send(JSON.stringify(message));
+    return signal({ type: "input", message });
   }
+  if (inputChannel !== null && inputChannel.readyState === "open") {
+    inputChannel.send(JSON.stringify(message));
+    return true;
+  }
+  return false;
 }
 
 function sendArea(message) {
@@ -312,6 +317,8 @@ function control(message) {
     }
   } else if (message.type === "control" && message.message && message.message.type === "field") {
     input.report(message.message);
+  } else if (message.type === "control" && message.message && message.message.type === "paste_missed") {
+    input.pasteMissed(message.message);
   } else if (message.type === "ended") {
     end(message.outcome);
   } else if (message.type === "replaced") {
@@ -678,6 +685,7 @@ const input = handoffInput({
     fit: document.getElementById("fit"),
     dismiss: document.getElementById("dismiss"),
   },
+  notice: document.getElementById("notice"),
   send,
   area: sendArea,
   shown: shownSize,

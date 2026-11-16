@@ -37,7 +37,9 @@ let lastBeat = Date.now();
 function send(message) {
   if (open && socket !== null && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(message));
+    return true;
   }
+  return false;
 }
 
 const input = handoffInput({
@@ -50,6 +52,7 @@ const input = handoffInput({
     fit: document.getElementById("fit"),
     dismiss: document.getElementById("dismiss"),
   },
+  notice: document.getElementById("notice"),
   send,
   area: send,
   shown: () => ({ width: frameWidth, height: frameHeight }),
@@ -254,6 +257,8 @@ function receive(event) {
       ready();
     } else if (message.type === "field") {
       input.report(message);
+    } else if (message.type === "paste_missed") {
+      input.pasteMissed(message);
     } else if (message.type === "ended") {
       const endings = {
         done: "Handed back. You can close this tab.",

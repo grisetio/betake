@@ -30,7 +30,8 @@ INPUT_EVENT_SCRIPT = """
 )
 """
 PASTE_SCRIPT = """
-([text, inputType]) => {
+([units, inputType]) => {
+  const text = String.fromCharCode(...units);
   const transfer = new DataTransfer();
   transfer.setData("text/plain", text);
   const keys = document.getElementById("keys");
@@ -51,6 +52,17 @@ SHORTCUT_SCRIPT = """
     key: "v", code: "KeyV", [modifier]: true, bubbles: true, cancelable: true
   })
 )
+"""
+KEY_SCRIPT = """
+([type, key, modifiers]) => document.getElementById("keys").dispatchEvent(
+  new KeyboardEvent(type, {key, ...modifiers, bubbles: true, cancelable: true})
+)
+"""
+NOTICE_SCRIPT = """
+() => {
+  const notice = document.getElementById("notice");
+  return notice.hidden ? null : notice.textContent;
+}
 """
 RIPPLE_SCRIPT = """
 () => {
@@ -304,7 +316,19 @@ class PhoneBrowser:
         )
 
     def paste(self, text: str, input_type: str | None = None) -> bool:
-        return bool(self.page.evaluate(PASTE_SCRIPT, [text, input_type]))
+        encoded = text.encode("utf-16-le", "surrogatepass")
+        units = [
+            int.from_bytes(encoded[index : index + 2], "little")
+            for index in range(0, len(encoded), 2)
+        ]
+        return bool(self.page.evaluate(PASTE_SCRIPT, [units, input_type]))
+
+    def key_event(self, kind: str, key: str, **modifiers: bool) -> bool:
+        return bool(self.page.evaluate(KEY_SCRIPT, [kind, key, modifiers]))
+
+    def notice(self) -> str | None:
+        shown = self.page.evaluate(NOTICE_SCRIPT)
+        return None if shown is None else str(shown)
 
     def paste_shortcut(self, modifier: str) -> bool:
         return bool(self.page.evaluate(SHORTCUT_SCRIPT, modifier))

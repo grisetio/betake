@@ -106,8 +106,11 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.server.stdin.flush()
 
     def report(self, **field: object) -> None:
+        self.control({"type": "field", **field})
+
+    def control(self, message: dict[str, object]) -> None:
         assert self.server.stdin is not None
-        self.server.stdin.write(json.dumps({"type": "field", **field}) + "\n")
+        self.server.stdin.write(json.dumps(message) + "\n")
         self.server.stdin.flush()
 
     def test_the_view_reconnects_by_itself_after_its_socket_drops(self) -> None:
@@ -229,6 +232,34 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
                 for entry in self.received()
                 if entry["type"] in {"paste", "text", "key", "keydown"}
             ],
+        )
+
+    def test_a_refused_or_lost_paste_is_told_to_the_person_and_never_sent(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        self.assertFalse(self.paste("x" * 2049))
+        self.assertEqual(
+            "Not pasted: a paste can hold at most 2,048 characters.", self.notice()
+        )
+        self.assertFalse(self.paste("lone\ud800"))
+        self.assertEqual(
+            "Not pasted: the copied text holds characters a page cannot take.",
+            self.notice(),
+        )
+        self.assertFalse(self.paste("page\x0cnext\x1b"))
+        self.assertEqual(
+            ["page next "], [entry["text"] for entry in self.wait_for("paste")]
+        )
+        self.control({"type": "paste_missed", "reason": "not_taken"})
+        self.until(
+            "document.getElementById('notice').textContent.startsWith("
+            "'The paste did not reach the page.')"
+        )
+        self.page.wait_for_timeout(200)
+        self.assertEqual(
+            [{"type": "paste", "text": "page next "}],
+            [entry for entry in self.received() if entry["type"] == "paste"],
         )
 
     def test_typing_and_field_reports_work_through_the_frames_view(self) -> None:

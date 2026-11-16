@@ -31,7 +31,9 @@ from betake.driver import (
     WindowRoom,
     WindowSize,
 )
+from betake.firefox_handoff import NOT_PASTED_DETAIL
 from betake.journal import SQLiteJournal
+from betake.protocol.errors import INVALID_TARGET, ProtocolError
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -50,6 +52,12 @@ from tests.phone_viewer_support import (
     PhoneBrowser,
 )
 
+TOO_LONG = "Not pasted: a paste can hold at most 2,048 characters."
+UNPASTABLE = "Not pasted: the copied text holds characters a page cannot take."
+EMPTY = "Not pasted: only text can be pasted here."
+NOT_TAKEN = (
+    "The paste did not reach the page. Click or tap the field, then paste again."
+)
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
@@ -286,34 +294,53 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.page.click("#keyboard")
         text = "first line\r\nsecond\tline\n"
         self.assertFalse(self.paste(text))
-        self.assertFalse(self.paste("x" * 2049))
         self.assertFalse(self.paste("hunter2", "insertFromPaste"))
         self.assertEqual(
             [PastedText(text), PastedText("hunter2")], self.wait_for(PastedText, 2)
         )
         self.page.wait_for_timeout(200)
-        self.assertEqual(
-            [PastedText(text), PastedText("hunter2")],
-            [
-                event
-                for event in self.forwarded()
-                if isinstance(event, (PastedText, TextEntry, KeyStroke, KeyPress))
-            ],
-        )
+        self.assertEqual([PastedText(text), PastedText("hunter2")], self.forwarded())
         self.assertEqual(
             "", self.page.evaluate("document.getElementById('keys').value")
         )
+        self.assertIsNone(self.notice())
 
-    def test_the_paste_chord_is_left_to_the_viewer_and_never_reaches_the_tab(
+    def test_a_paste_the_tab_cannot_take_is_refused_with_its_reason_alone(
         self,
     ) -> None:
         self.page.click("#keyboard")
-        for modifier in ("metaKey", "ctrlKey"):
-            with self.subTest(modifier=modifier):
-                self.assertTrue(self.paste_shortcut(modifier))
-        self.paste("after")
-        self.assertEqual([PastedText("after")], self.wait_for(PastedText))
-        self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
+        for text, shown in (
+            ("x" * 2049, TOO_LONG),
+            ("🔑" * 2049, TOO_LONG),
+            ("lone\ud800", UNPASTABLE),
+            ("\udc00reversed\ud83d", UNPASTABLE),
+            ("", EMPTY),
+        ):
+            with self.subTest(shown=shown, length=len(text)):
+                self.assertFalse(self.paste(text))
+                self.assertEqual(shown, self.notice())
+        self.assertFalse(self.paste("🔑" * 2048))
+        self.assertEqual([PastedText("🔑" * 2048)], self.wait_for(PastedText))
+        self.page.wait_for_timeout(200)
+        self.assertEqual([PastedText("🔑" * 2048)], self.forwarded())
+
+    def test_control_characters_in_a_paste_become_spaces_as_typed_text_does(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        self.assertFalse(self.paste("page\x0c\x1b[2Jnext\x7f\tend\r\n"))
+        self.assertEqual(
+            [PastedText("page [2Jnext \tend\r\n")], self.wait_for(PastedText)
+        )
+        self.assertIsNone(self.notice())
+
+    def test_a_paste_the_tab_did_not_take_tells_the_person(self) -> None:
+        self.page.click("#keyboard")
+        self.driver.forward_error = ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+        self.assertFalse(self.paste("hunter2"))
+        self.until("!document.getElementById('notice').hidden")
+        self.assertEqual(NOT_TAKEN, self.notice())
+        self.assertEqual([PastedText("hunter2")], self.forwarded())
 
     def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:
         self.driver.focused = FocusedField(

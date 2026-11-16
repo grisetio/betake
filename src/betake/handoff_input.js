@@ -1,6 +1,6 @@
 "use strict";
 
-function handoffInput({ surface, stage, keys, controls, send, area, shown, toPage, toFrame }) {
+function handoffInput({ surface, stage, keys, controls, notice, send: deliver, area, shown, toPage, toFrame }) {
   const buttonNames = ["left", "middle", "right"];
   const wheelLinePixels = 16;
   const longPressMs = 500;
@@ -18,6 +18,16 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   const fieldMarginPx = 12;
   const maxTypedChars = 2048;
   const maxPastedChars = 2048;
+  const unpastedControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g;
+  const loneSurrogate = /[\ud800-\udfff]/u;
+  const noticeMs = 6000;
+  const pasteMisses = {
+    too_long: `Not pasted: a paste can hold at most ${maxPastedChars.toLocaleString("en-US")} characters.`,
+    characters: "Not pasted: the copied text holds characters a page cannot take.",
+    empty: "Not pasted: only text can be pasted here.",
+    not_sent: "Not pasted: the view is not connected to the tab.",
+    not_taken: "The paste did not reach the page. Click or tap the field, then paste again.",
+  };
   const areaSettleMs = 250;
   const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
@@ -50,6 +60,25 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   let composed = null;
   let reportedArea = null;
   let areaTimer = 0;
+  let noticeTimer = 0;
+
+  function send(message) {
+    return deliver(message);
+  }
+
+  function tell(text) {
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      notice.hidden = true;
+      notice.textContent = "";
+    }, noticeMs);
+  }
+
+  function pasteMissed(reason) {
+    tell(pasteMisses[reason] || pasteMisses.not_taken);
+  }
 
   function box() {
     return surface.getBoundingClientRect();
@@ -483,8 +512,15 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
   }
 
   function paste(text) {
-    if (text && text.length <= maxPastedChars) {
-      send({ type: "paste", text });
+    const pasted = (text || "").replace(unpastedControls, " ");
+    if (!pasted) {
+      pasteMissed("empty");
+    } else if (loneSurrogate.test(pasted)) {
+      pasteMissed("characters");
+    } else if ([...pasted].length > maxPastedChars) {
+      pasteMissed("too_long");
+    } else if (!send({ type: "paste", text: pasted })) {
+      pasteMissed("not_sent");
     }
   }
 
@@ -757,6 +793,9 @@ function handoffInput({ surface, stage, keys, controls, send, area, shown, toPag
       pathPoints = handoff.path_points;
     },
     report,
+    pasteMissed(message) {
+      pasteMissed(message.reason);
+    },
     refit,
     announceArea() {
       clearTimeout(areaTimer);

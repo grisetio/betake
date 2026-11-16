@@ -507,7 +507,7 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
 
 @engine_specific(
     Engine.FIREFOX_PATCHED,
-    covered_by="tests.test_camoufox_input_units.CamoufoxForwardedTextTests",
+    covered_by="tests.test_firefox_handoff.ForwardedInputTests",
 )
 class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
     def browser_clipboard(self, tab_id: str) -> None:

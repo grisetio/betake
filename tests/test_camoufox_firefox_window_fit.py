@@ -22,7 +22,7 @@ from betake.handoff_window import ViewerArea, window_size
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import Engine, engine_specific
 
-CAMOUFOX_KEEPS_ITS_WINDOW: Final = "tests.test_camoufox_driver.CamoufoxWindowTests"
+WINDOW_TESTS: Final = "tests.test_firefox_handoff.WindowTests"
 FOLDED: Final = ViewerArea(475, 605)
 UNFOLDED: Final = ViewerArea(840, 700)
 SETTLE_MS: Final = 500
@@ -128,7 +128,7 @@ def corner_center(reading: Reading) -> DriverPoint:
     return DriverPoint(left + width / 2, top + height / 2)
 
 
-@engine_specific(Engine.FIREFOX_PATCHED, covered_by=CAMOUFOX_KEEPS_ITS_WINDOW)
+@engine_specific(Engine.FIREFOX_PATCHED, covered_by=WINDOW_TESTS)
 class FirefoxWindowFitTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(FixtureServer(pages=PAGES))

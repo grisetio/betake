@@ -143,7 +143,7 @@ def command_v(text: str) -> list[tuple[object, ...]]:
 
 @engine_specific(
     Engine.FIREFOX_PATCHED,
-    covered_by="tests.test_camoufox_input_units.CamoufoxForwardedTextTests",
+    covered_by="tests.test_firefox_handoff.ForwardedInputTests",
 )
 class FirefoxPasteTests(FirefoxCase):
     async def asyncSetUp(self) -> None:

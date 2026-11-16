@@ -121,6 +121,12 @@ class HandoffOutcome(StrEnum):
     CLOSED = "closed"
 
 
+class PasteMiss(StrEnum):
+    TOO_LONG = "too_long"
+    CHARACTERS = "characters"
+    NOT_TAKEN = "not_taken"
+
+
 def _new_token() -> str:
     return secrets.token_urlsafe(TOKEN_BYTES)
 
@@ -318,18 +324,23 @@ def _entered_text(text: object) -> str | None:
     return text
 
 
-def _pasted_text(text: object) -> str | None:
-    if (
-        not isinstance(text, str)
-        or not 0 < len(text) <= MAX_PASTE_CHARS
-        or any(
-            (ord(character) < 0x20 and character not in PASTED_CONTROLS)
-            or ord(character) == 0x7F
-            for character in text
-        )
-    ):
+def _unpastable(character: str) -> bool:
+    code = ord(character)
+    return (
+        (code < 0x20 and character not in PASTED_CONTROLS)
+        or code == 0x7F
+        or 0xD800 <= code <= 0xDFFF
+    )
+
+
+def _pasted_text(text: object) -> PastedText | PasteMiss | None:
+    if not isinstance(text, str) or not text:
         return None
-    return text
+    if len(text) > MAX_PASTE_CHARS:
+        return PasteMiss.TOO_LONG
+    if any(_unpastable(character) for character in text):
+        return PasteMiss.CHARACTERS
+    return PastedText(text)
 
 
 def _count(value: object, limit: int) -> int | None:
@@ -361,7 +372,9 @@ def _key_stroke(message: dict[str, object]) -> KeyStroke | None:
     return KeyStroke(key, count)
 
 
-def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None:
+def parse_viewer_message(
+    payload: str,
+) -> ForwardedInput | HandoffOutcome | PasteMiss | None:
     try:
         message = json.loads(payload)
     except ValueError:
@@ -377,8 +390,7 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
     if kind == "paste":
-        text = _pasted_text(message.get("text"))
-        return None if text is None else PastedText(text)
+        return _pasted_text(message.get("text"))
     if kind == "moves":
         return _path(message)
     if kind in {"keydown", "keyup"}:
@@ -430,6 +442,10 @@ def field_message(field: FocusedField) -> dict[str, object]:
     }
 
 
+def paste_miss_message(miss: PasteMiss) -> dict[str, object]:
+    return {"type": "paste_missed", "reason": miss.value}
+
+
 def moves_focus(event: ForwardedInput) -> bool:
     if isinstance(event, PointerPress):
         return not event.pressed
@@ -441,7 +457,7 @@ def moves_focus(event: ForwardedInput) -> bool:
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]
 
 
-ViewerEvent = ForwardedInput | HandoffOutcome | None
+ViewerEvent = ForwardedInput | HandoffOutcome | PasteMiss | None
 
 
 async def _report_field(
@@ -452,6 +468,12 @@ async def _report_field(
         if last != [message]:
             last[:] = [message]
             await report(message)
+
+
+async def _report_miss(report: FieldReport | None, miss: PasteMiss) -> None:
+    if report is not None:
+        with contextlib.suppress(Exception):
+            await report(paste_miss_message(miss))
 
 
 async def forward_viewer_input(
@@ -473,27 +495,26 @@ async def forward_viewer_input(
         if isinstance(event, HandoffOutcome):
             handoff.finish(event)
             return
+        if isinstance(event, PasteMiss):
+            await _report_miss(report, event)
+            continue
         run: list[ForwardedInput] = [event]
         while not pending.empty():
             queued = pending.get_nowait()
-            if (
-                queued is not None
-                and not isinstance(queued, HandoffOutcome)
-                and replaces_aim(run[0], queued)
-            ):
+            if isinstance(queued, ForwardedInput) and replaces_aim(run[0], queued):
                 run = [queued]
                 continue
-            if (
-                queued is None
-                or isinstance(queued, HandoffOutcome)
-                or not joins_run(run, queued)
-            ):
+            if not isinstance(queued, ForwardedInput) or not joins_run(run, queued):
                 held.append(queued)
                 break
             run.append(queued)
         event = merged_run(run)
+        forwarded = False
         with contextlib.suppress(Exception):
             await driver.forward_input(handoff.tab_id, event)
+            forwarded = True
+        if not forwarded and isinstance(event, PastedText):
+            await _report_miss(report, PasteMiss.NOT_TAKEN)
         unreported = unreported or moves_focus(event)
 
 

@@ -31,6 +31,7 @@ from betake.handoff import (
     MAX_PATH_POINTS,
     MAX_PATH_SPAN_MS,
     HandoffOutcome,
+    PasteMiss,
     field_message,
     joins_run,
     merged_run,
@@ -475,18 +476,31 @@ class PastedTextMessageTests(unittest.TestCase):
     def test_a_paste_over_its_bound_or_with_other_controls_is_refused_whole(
         self,
     ) -> None:
-        for text in (
-            "",
-            "x" * (MAX_PASTE_CHARS + 1),
-            "code\x00",
-            "\x1b[2J",
-            "form\x0cfeed",
-            "rub\x7fout",
-            None,
-            12345,
-            ["hunter2"],
-            {"text": "hunter2"},
+        for text, miss in (
+            ("x" * (MAX_PASTE_CHARS + 1), PasteMiss.TOO_LONG),
+            ("🔑" * (MAX_PASTE_CHARS + 1), PasteMiss.TOO_LONG),
+            ("code\x00", PasteMiss.CHARACTERS),
+            ("\x1b[2J", PasteMiss.CHARACTERS),
+            ("form\x0cfeed", PasteMiss.CHARACTERS),
+            ("rub\x7fout", PasteMiss.CHARACTERS),
+            ("lone\ud800", PasteMiss.CHARACTERS),
+            ("\udfffreversed\ud83d", PasteMiss.CHARACTERS),
         ):
+            with self.subTest(text=repr(text)[:20]):
+                self.assertIs(
+                    miss,
+                    parse_viewer_message(json.dumps({"type": "paste", "text": text})),
+                )
+
+    def test_a_paste_of_paired_surrogates_is_one_character_each(self) -> None:
+        payload = json.dumps({"type": "paste", "text": "🔑" * MAX_PASTE_CHARS})
+        self.assertIn("\\ud83d\\udd11", payload)
+        self.assertEqual(
+            PastedText("🔑" * MAX_PASTE_CHARS), parse_viewer_message(payload)
+        )
+
+    def test_a_malformed_paste_message_is_dropped(self) -> None:
+        for text in ("", None, 12345, ["hunter2"], {"text": "hunter2"}):
             with self.subTest(text=repr(text)[:20]):
                 self.assertIsNone(
                     parse_viewer_message(json.dumps({"type": "paste", "text": text}))

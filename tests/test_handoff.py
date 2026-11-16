@@ -44,9 +44,10 @@ from betake.driver import (
     WindowRoom,
     WindowSize,
 )
-from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
+from betake.firefox_handoff import NOT_PASTED_DETAIL
+from betake.handoff import FAST_POINTER_GAP_MS, MAX_PASTE_CHARS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
-from betake.protocol.errors import WAIT_TIMEOUT
+from betake.protocol.errors import INVALID_TARGET, WAIT_TIMEOUT, ProtocolError
 from betake.reference import format_recovery
 from tests.broker_test_support import (
     FakeDriver,
@@ -669,6 +670,40 @@ class HandoffBrokerTests(unittest.TestCase):
             ],
             [event for _, event in self.driver.forwarded_inputs],
         )
+
+    def test_a_refused_or_lost_paste_tells_the_viewer_why_and_nothing_more(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        for text, reason in (
+            ("x" * (MAX_PASTE_CHARS + 1), "too_long"),
+            ("form\x0cfeed", "characters"),
+            ("lone\ud800", "characters"),
+        ):
+            with self.subTest(reason=reason):
+                viewer.send({"type": "paste", "text": text})
+                self.assertEqual(
+                    {"type": "paste_missed", "reason": reason},
+                    viewer.receive_message("paste_missed"),
+                )
+        self.assertEqual([], self.driver.forwarded_inputs)
+        self.driver.forward_error = ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
+        viewer.send({"type": "paste", "text": "hunter2"})
+        self.assertEqual(
+            {"type": "paste_missed", "reason": "not_taken"},
+            viewer.receive_message("paste_missed"),
+        )
+        self.driver.forward_error = None
+        viewer.send({"type": "paste", "text": "hunter3"})
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [PastedText("hunter2"), PastedText("hunter3")],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertEqual("ended", viewer.receive_message("ended")["type"])
 
     def test_done_returns_the_tab_with_stale_refs_and_kills_the_token(
         self,

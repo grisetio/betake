@@ -28,7 +28,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.handoff import (
     FAST_POINTER_GAP_MS,
     MAX_PATH_SPAN_MS,
-    HandoffOutcome,
+    ViewerEvent,
     motion_run,
 )
 from betake.private_browsing import PrivateBrowsing
@@ -558,7 +558,7 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
         paths: list[PointerPath] = []
         parse = handoff_module.parse_viewer_message
 
-        def recorded(payload: str) -> ForwardedInput | HandoffOutcome | None:
+        def recorded(payload: str) -> ViewerEvent:
             parsed = parse(payload)
             if isinstance(parsed, PointerPath):
                 paths.append(parsed)

@@ -270,6 +270,7 @@ class FakeDriver:
         self.window_sizes: list[tuple[str, WindowSize | None]] = []
         self.forwarding = threading.Event()
         self.forwarding.set()
+        self.forward_error: Exception | None = None
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         return self.launch
@@ -1029,6 +1030,8 @@ class FakeDriver:
         self.forwarded_inputs.append((tab_id, event))
         if not self.forwarding.is_set():
             await asyncio.to_thread(self.forwarding.wait)
+        if self.forward_error is not None:
+            raise self.forward_error
 
     async def focused_field(self, tab_id: str) -> FocusedField:
         self.field_queries.append(tab_id)

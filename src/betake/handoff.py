@@ -43,7 +43,6 @@ from .handoff_window import VIEWER_GRACE_SECONDS, WindowFit, parse_viewer_report
 from .registry import POINTER_COORDINATE_LIMIT
 
 LOOPBACK_HOST: Final = "127.0.0.1"
-LOCAL_VIEW_HOST: Final = "localhost"
 TOKEN_BYTES: Final = 32
 HANDOFF_PATH: Final = re.compile(
     r"/h/(?P<name>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|input\.js|viewer\.css|ws)"
@@ -686,7 +685,7 @@ class HandoffServer:
 
     @property
     def _authority(self) -> str:
-        return f"{LOCAL_VIEW_HOST}:{self._port}"
+        return f"{LOOPBACK_HOST}:{self._port}"
 
     @property
     def _origin(self) -> str:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import re
+import socket
 import sqlite3
 import tempfile
 import time
@@ -12,6 +13,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
 
 from betake.broker import Broker
 from betake.driver import (
@@ -179,9 +181,9 @@ class HandoffBrokerTests(unittest.TestCase):
                 "WHERE event_type LIKE 'handoff.%' ORDER BY sequence"
             ).fetchall()
 
-    def test_url_is_on_localhost_with_a_fresh_long_token_per_handoff(self) -> None:
+    def test_url_is_on_loopback_with_a_fresh_long_token_per_handoff(self) -> None:
         url = self.begin_handoff()
-        self.assertRegex(url, r"^http://localhost:\d+/h/[A-Za-z0-9_-]{43}/$")
+        self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
         token = url.split("/")[-2]
         self.assertGreaterEqual(len(token) * 6, 128)
         self.assertGreaterEqual(TOKEN_BYTES * 8, 128)
@@ -225,13 +227,32 @@ class HandoffBrokerTests(unittest.TestCase):
         port = authority_of(url).split(":")[1]
         for host in (
             f"attacker.example:{port}",
-            f"127.0.0.1:{port}",
-            "localhost",
+            f"localhost:{port}",
+            f"[::1]:{port}",
+            "127.0.0.1",
             f"127.0.0.1:{int(port) + 1}",
         ):
             with self.subTest(host=host):
                 self.assertEqual(421, http_request(url, host=host).status)
                 self.assertEqual(421, ScriptedViewer.connect(url, host=host))
+
+    def test_a_listener_on_the_other_loopback_family_never_receives_the_link(
+        self,
+    ) -> None:
+        url = self.begin_handoff()
+        parts = urlsplit(url)
+        self.assertEqual("127.0.0.1", parts.hostname)
+        assert parts.port is not None
+        with socket.socket(socket.AF_INET6) as other:
+            try:
+                other.bind(("::1", parts.port))
+            except OSError:
+                self.skipTest("this machine has no IPv6 loopback")
+            other.listen()
+            other.setblocking(False)
+            self.assertEqual(200, http_request(url).status)
+            with self.assertRaises(BlockingIOError):
+                other.accept()
 
     def test_websocket_from_another_origin_is_refused(self) -> None:
         url = self.begin_handoff()
@@ -240,9 +261,9 @@ class HandoffBrokerTests(unittest.TestCase):
             None,
             "null",
             "http://attacker.example",
-            f"http://127.0.0.1:{port}",
-            f"https://localhost:{port}",
-            f"http://localhost:{int(port) + 1}",
+            f"http://localhost:{port}",
+            f"https://127.0.0.1:{port}",
+            f"http://127.0.0.1:{int(port) + 1}",
         ):
             with self.subTest(origin=origin):
                 self.assertEqual(403, ScriptedViewer.connect(url, origin=origin))
@@ -336,7 +357,7 @@ class HandoffBrokerTests(unittest.TestCase):
         self,
     ) -> None:
         url = self.begin_handoff()
-        self.assertRegex(url, r"^http://localhost:\d+/h/[A-Za-z0-9_-]{43}/$")
+        self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
         page = http_request(url)
         self.assertEqual(200, page.status)
         self.assertIn(b'src="viewer.js"', page.body)
@@ -826,7 +847,7 @@ class HandoffBrokerTests(unittest.TestCase):
         started = self.start_handoff()
         self.assertLess(time.monotonic() - began, 5)
         link = cast("str", started.pop("link"))
-        self.assertRegex(link, r"^http://localhost:\d+/h/[A-Za-z0-9_-]{43}/$")
+        self.assertRegex(link, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
         self.assertEqual(
             {
                 "tab_id": self.tab_id,

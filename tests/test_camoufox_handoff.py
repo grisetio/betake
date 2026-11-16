@@ -250,15 +250,15 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             port = authority_of(url).rsplit(":", 1)[1]
 
             self.assertIsNotNone(
-                re.fullmatch(r"http://localhost:\d+/h/[A-Za-z0-9_-]{43}/", url)
+                re.fullmatch(r"http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/", url)
             )
             self.assertEqual(200, http_request(url).status)
             self.assertEqual(404, http_request(url.replace(token, "A" * 43)).status)
-            for host in (f"attacker.example:{port}", f"127.0.0.1:{port}"):
+            for host in (f"attacker.example:{port}", f"localhost:{port}"):
                 with self.subTest(host=host):
                     self.assertEqual(421, http_request(url, host=host).status)
                     self.assertEqual(421, ScriptedViewer.connect(url, host=host))
-            for origin in ("http://attacker.example", f"http://127.0.0.1:{port}"):
+            for origin in ("http://attacker.example", f"http://localhost:{port}"):
                 with self.subTest(origin=origin):
                     self.assertEqual(403, ScriptedViewer.connect(url, origin=origin))
             self.assertEqual(403, ScriptedViewer.connect(url, origin=None))

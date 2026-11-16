@@ -28,6 +28,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send: deliver, a
     not_sent: "Not pasted: the view is not connected to the tab.",
     not_taken: "The paste did not reach the page. Click or tap the field, then paste again.",
   };
+  const chordModifiers = new Set(["Meta", "Control"]);
   const areaSettleMs = 250;
   const rippleLimitMs = 1000;
   const touchFirst = matchMedia("(pointer: coarse)");
@@ -61,8 +62,14 @@ function handoffInput({ surface, stage, keys, controls, notice, send: deliver, a
   let reportedArea = null;
   let areaTimer = 0;
   let noticeTimer = 0;
+  let withheld = null;
 
   function send(message) {
+    if (withheld !== null && message.type !== "moves" && message.type !== "paste") {
+      heldKeys.add(withheld.key);
+      deliver({ type: "keydown", key: withheld.key });
+      withheld = null;
+    }
     return deliver(message);
   }
 
@@ -554,9 +561,20 @@ function handoffInput({ surface, stage, keys, controls, notice, send: deliver, a
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
+      if (withheld !== null) {
+        withheld.pasted = true;
+      }
       return;
     }
     event.preventDefault();
+    if (
+      chordModifiers.has(event.key) &&
+      !heldKeys.has(event.key) &&
+      (withheld === null || withheld.key === event.key)
+    ) {
+      withheld ??= { key: event.key, pasted: false };
+      return;
+    }
     if (forwardable(event.key)) {
       heldKeys.add(event.key);
       send({ type: "keydown", key: event.key });
@@ -566,6 +584,16 @@ function handoffInput({ surface, stage, keys, controls, notice, send: deliver, a
   });
 
   keys.addEventListener("keyup", (event) => {
+    if (withheld !== null && withheld.key === event.key) {
+      event.preventDefault();
+      const { key, pasted } = withheld;
+      withheld = null;
+      if (!pasted) {
+        deliver({ type: "keydown", key });
+        deliver({ type: "keyup", key });
+      }
+      return;
+    }
     if (heldKeys.delete(event.key)) {
       event.preventDefault();
       send({ type: "keyup", key: event.key });
@@ -621,6 +649,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send: deliver, a
   });
 
   window.addEventListener("blur", () => {
+    withheld = null;
     for (const key of heldKeys) {
       send({ type: "keyup", key });
     }

@@ -23,7 +23,10 @@ from betake.deadlines import (
     engine_deadline,
 )
 from betake.driver import (
+    COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
+    UNREADY_DETAILS,
+    UNREADY_GUIDANCE,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
     DriverPoint,
@@ -46,6 +49,7 @@ from betake.firefox_input import (
     PRINTABLE_KEYS,
     SAME_POINT_PX,
     SCROLL_STEP_VIEW_SHARE,
+    WAIT_POLL_SECONDS,
     WHEEL_LEAD_SECONDS,
     WHEEL_TRANSACTION_SECONDS,
     Box,
@@ -71,6 +75,7 @@ from betake.firefox_input import (
 from betake.firefox_page import FirefoxTarget
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
+from betake.registry import TARGET_READY_GRACE_MS
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
@@ -1255,6 +1260,147 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(3):
             await asyncio.sleep(0)
         self.assertEqual([], sender.allowed)
+        self.assertEqual([], sender.sent())
+
+
+class ReadinessSender(GuardedSender):
+    def __init__(
+        self, states: list[Mapping[str, object]], covered: list[object] | None = None
+    ) -> None:
+        super().__init__()
+        self.resolved.set()
+        self.states = states
+        self.covered = covered or [None]
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        if method == "input_read" and (params or {}).get("name") == "actionable":
+            self.calls.append((method, dict(params or {})))
+            state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+            return {"value": state}
+        if method == "input_covered":
+            self.calls.append((method, dict(params or {})))
+            return self.covered.pop(0) if len(self.covered) > 1 else self.covered[0]
+        return await super()._call(method, params)
+
+
+DISABLED = {"ready": False, "state": "enabled"}
+HIDDEN = {"ready": False, "state": "visible"}
+MOVING = {"ready": False, "state": "stable"}
+GRACE_SECONDS = TARGET_READY_GRACE_MS / 1000
+
+
+class SteppingClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep_until(self, deadline: float) -> None:
+        self.now = max(self.now, deadline)
+        await asyncio.sleep(0)
+
+
+def polls(seconds: float) -> int:
+    return round(seconds / WAIT_POLL_SECONDS)
+
+
+class ReadinessTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    def clocked(self, sender: ReadinessSender) -> SteppingClock:
+        clock = SteppingClock()
+        sender._input.clock = clock
+        return clock
+
+    async def refused(
+        self, sender: ReadinessSender, budget_ms: int = 20_000
+    ) -> tuple[ProtocolError, float]:
+        clock = self.clocked(sender)
+        with (
+            engine_deadline(Deadline(clock, budget_ms)),
+            self.assertRaises(ProtocolError) as refused,
+        ):
+            await sender._press_target("tab", self.target, unmarked)
+        self.assertEqual([], sender.sent())
+        return refused.exception, clock.now
+
+    async def pressed(self, sender: ReadinessSender) -> float:
+        clock = self.clocked(sender)
+        with engine_deadline(Deadline(clock, 20_000)):
+            await sender._press_target("tab", self.target, unmarked)
+        self.assertEqual(1, len(sender.sent()))
+        return clock.now
+
+    async def test_a_target_that_stays_disabled_fails_after_the_grace_with_the_reason(
+        self,
+    ) -> None:
+        error, elapsed = await self.refused(ReadinessSender([DISABLED]))
+
+        self.assertEqual(INVALID_TARGET, error.code)
+        self.assertEqual(
+            f"{UNREADY_DETAILS['enabled']}; {UNREADY_GUIDANCE}", error.detail
+        )
+        self.assertGreaterEqual(elapsed, GRACE_SECONDS)
+        self.assertLess(elapsed, GRACE_SECONDS + 0.5)
+
+    async def test_a_target_that_stays_hidden_or_covered_names_the_reason(
+        self,
+    ) -> None:
+        for sender, reason in (
+            (ReadinessSender([HIDDEN]), UNREADY_DETAILS["visible"]),
+            (ReadinessSender([PRESS_READY], ["div"]), f"{COVERED_REF_DETAIL}: div"),
+        ):
+            with self.subTest(reason=reason):
+                error, _ = await self.refused(sender)
+                self.assertEqual(INVALID_TARGET, error.code)
+                self.assertEqual(f"{reason}; {UNREADY_GUIDANCE}", error.detail)
+
+    async def test_one_grace_covers_both_readiness_checks_of_a_click(self) -> None:
+        sender = ReadinessSender(
+            [*[MOVING] * polls(GRACE_SECONDS * 0.8), PRESS_READY, MOVING]
+        )
+
+        error, elapsed = await self.refused(sender)
+
+        self.assertEqual(
+            f"{UNREADY_DETAILS['stable']}; {UNREADY_GUIDANCE}", error.detail
+        )
+        self.assertLess(elapsed, GRACE_SECONDS + 0.5)
+
+    async def test_a_target_enabled_inside_the_grace_is_pressed(self) -> None:
+        sender = ReadinessSender([*[DISABLED] * polls(1.5), PRESS_READY])
+
+        elapsed = await self.pressed(sender)
+
+        self.assertGreaterEqual(elapsed, 1.5)
+
+    async def test_a_target_moving_to_a_new_unready_state_gets_a_new_grace(
+        self,
+    ) -> None:
+        late = GRACE_SECONDS * 0.8
+        sender = ReadinessSender(
+            [*[HIDDEN] * polls(late), *[DISABLED] * polls(late), PRESS_READY]
+        )
+
+        elapsed = await self.pressed(sender)
+
+        self.assertGreater(elapsed, GRACE_SECONDS)
+
+    async def test_a_request_deadline_inside_the_grace_is_reported_as_a_deadline(
+        self,
+    ) -> None:
+        sender = ReadinessSender([DISABLED])
+        clock = self.clocked(sender)
+
+        with (
+            engine_deadline(Deadline(clock, TARGET_READY_GRACE_MS // 2)),
+            self.assertRaises(DeadlineExpired),
+        ):
+            await sender._press_target("tab", self.target, unmarked)
+
         self.assertEqual([], sender.sent())
 
 

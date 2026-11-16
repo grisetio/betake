@@ -17,6 +17,7 @@ from .protocol.errors import (
     UNSUPPORTED_OPERATION,
     ProtocolError,
 )
+from .reference import command_invocation
 from .uploads import UploadFile
 
 
@@ -65,6 +66,18 @@ UNROUTED_SCROLL_DETAIL: Final = (
 FIXED_OUT_OF_VIEW_DETAIL: Final = (
     "the ref is fixed outside the viewport, so no scroll can bring it into view"
 )
+UNREADY_DETAILS: Final[Mapping[str, str]] = {
+    "visible": "the ref is hidden",
+    "enabled": "the ref is disabled",
+    "editable": "the ref is read-only",
+    "stable": "the ref is still moving",
+}
+COVERED_REF_DETAIL: Final = "the ref is covered by another element"
+UNREADY_GUIDANCE: Final = (
+    "it may still become ready: wait for the page to change, for example with "
+    f"{command_invocation('page.wait_text')}, or with "
+    f"{command_invocation('page.wait_ref')} while it is hidden, then try again"
+)
 
 
 def invalid_target(detail: str) -> DriverFailureError:
@@ -74,6 +87,10 @@ def invalid_target(detail: str) -> DriverFailureError:
         detail,
         INVALID_TARGET,
     )
+
+
+def unready_target(reason: str) -> DriverFailureError:
+    return invalid_target(f"{reason}; {UNREADY_GUIDANCE}")
 
 
 def _scroll_steps(before: DriverPoint, after: DriverPoint) -> str:
@@ -780,6 +797,8 @@ class SemanticDriver(Protocol):
     async def inertness(
         self, tab_id: str, *, dialogs: Sequence[object] = ()
     ) -> DriverInertness: ...
+
+    async def consent_handler_busy(self, tab_id: str) -> bool: ...
 
     async def behind_dialog(
         self, tab_id: str, dialog: object, targets: Sequence[object]

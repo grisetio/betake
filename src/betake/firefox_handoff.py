@@ -86,6 +86,7 @@ WINDOW_POLL_SECONDS: Final = 0.02
 VIEWER_SETTLE_SECONDS: Final = (0.02, 0.06)
 NO_ENCODED_STREAM_DETAIL: Final = "no encoded stream runs on this tab"
 ENCODED_STREAM_RUNNING_DETAIL: Final = "an encoded stream already runs on this tab"
+NOT_PASTED_DETAIL: Final = "nothing in the tab took the paste"
 
 
 def _refuse_below_floor(bitrate: int | None) -> None:
@@ -492,7 +493,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             await self._type(tab_id, typed_steps(event.text), plan, held)
             return
         if isinstance(event, PastedText):
-            await self._paste(tab_id, event.text, plan)
+            await self._paste(tab_id, event.text, plan, held)
             return
         if isinstance(event, KeyStroke):
             steps = stroke_steps(handoff_key(event.key), event.count)
@@ -633,6 +634,9 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         budget_ms = engine_timeout_ms() * TYPED_BUDGET_SHARE
         for typed in paced_plans(steps, plan, budget_ms):
             await self._forward(tab_id, typed)
+        await self._restore(tab_id, modifiers)
+
+    async def _restore(self, tab_id: str, modifiers: Sequence[Key]) -> None:
         if modifiers:
             restored = Plan(self._input.rng)
             restored.wait(KEY_GAP.sample(restored.rng))
@@ -640,10 +644,22 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                 restored.key("keydown", modifier)
             await self._forward(tab_id, restored)
 
-    async def _paste(self, tab_id: str, text: str, plan: Plan) -> None:
+    async def _paste(
+        self, tab_id: str, text: str, plan: Plan, held: Mapping[str, Key]
+    ) -> None:
+        modifiers = held_modifiers(held)
+        for modifier in reversed(modifiers):
+            plan.key("keyup", modifier)
+        if modifiers:
+            plan.wait(KEY_GAP.sample(plan.rng))
         async with self._exclusive():
             await self._forward(tab_id, plan)
-            await self._call("field_paste", {"tab": self._handle(tab_id), "text": text})
+            pasted = await self._call(
+                "field_paste", {"tab": self._handle(tab_id), "text": text}
+            )
+        await self._restore(tab_id, modifiers)
+        if pasted is not True:
+            raise ProtocolError(INVALID_TARGET, NOT_PASTED_DETAIL)
 
     async def _forward(self, tab_id: str, plan: Plan, stop: Stop | None = None) -> None:
         budget_ms = engine_timeout_ms()

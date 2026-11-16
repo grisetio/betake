@@ -49,6 +49,7 @@ from betake.firefox_handoff import (
     window_room_of,
 )
 from betake.firefox_input import InputState, Plan, View, admitted_ms
+from betake.protocol.errors import INVALID_TARGET, ProtocolError
 
 VIEW = {
     "clientWidth": 800,
@@ -82,6 +83,7 @@ class Handoff(FirefoxHandoffOperations):
         self.started = {} if started is None else started
         self.field: object = None
         self.alike: object = False
+        self.pasted: object = True
         self.aim_stops_at: Point | None = None
         self.stop_asked = asyncio.Event()
         self.aim_sent = asyncio.Event()
@@ -114,6 +116,8 @@ class Handoff(FirefoxHandoffOperations):
             return self.field
         if method == "pan_alike":
             return self.alike
+        if method == "field_paste":
+            return self.pasted
         if method == "input_stop":
             self.stop_asked.set()
         if method == "input_run" and "stop" in (params or {}):
@@ -419,20 +423,60 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
         handoff = Handoff()
         text = "first line\n\tsecond é"
 
-        await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
         await handoff.forward_input(TAB, PastedText(text))
 
-        self.assertEqual(["input_run", "input_run", "field_paste"], handoff.methods())
-        self.assertEqual(
-            [["keydown"], []],
-            [
-                [step["kind"] for step in cast("list[dict[str, object]]", run["steps"])]
-                for run in handoff.runs()
-            ],
-        )
+        self.assertEqual(["input_run", "field_paste"], handoff.methods())
+        self.assertEqual([[]], [run["steps"] for run in handoff.runs()])
         self.assertEqual(
             ("field_paste", {"tab": HANDLE, "text": text}), handoff.calls[-1]
         )
+
+    async def test_a_paste_never_lands_while_a_forwarded_modifier_is_down(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
+        await handoff.forward_input(TAB, PastedText("hunter2"))
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=False))
+
+        self.assertEqual(
+            ["input_run", "input_run", "field_paste", "input_run", "input_run"],
+            handoff.methods(),
+        )
+        self.assertEqual(
+            [
+                [("keydown", "Meta")],
+                [("keyup", "Meta")],
+                [("keydown", "Meta")],
+                [("keyup", "Meta")],
+            ],
+            [
+                [
+                    (step["kind"], step["key"])
+                    for step in cast("list[dict[str, object]]", run["steps"])
+                    if step["kind"] in {"keydown", "keyup"}
+                ]
+                for run in handoff.runs()
+            ],
+        )
+
+    async def test_a_paste_nothing_took_fails_without_naming_the_text(
+        self,
+    ) -> None:
+        for handoff in (Handoff(), Handoff(fails={"field_paste"})):
+            handoff.pasted = False
+            with self.subTest(fails=handoff.fails):
+                with self.assertRaises(Exception) as raised:
+                    await handoff.forward_input(TAB, PastedText("hunter2"))
+                self.assertEqual("field_paste", handoff.methods()[-1])
+                self.assertNotIn("hunter2", str(raised.exception))
+                self.assertNotIn("hunter2", repr(raised.exception))
+        refused = Handoff()
+        refused.pasted = False
+        with self.assertRaises(ProtocolError) as raised:
+            await refused.forward_input(TAB, PastedText("hunter2"))
+        self.assertEqual(INVALID_TARGET, raised.exception.code)
 
     async def test_a_tap_a_paste_and_enter_reach_the_tab_in_that_order(
         self,

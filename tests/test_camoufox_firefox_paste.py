@@ -6,7 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, cast
 
-from betake.driver import DriverPoint, KeyStroke, PastedText, PointerTap
+from betake.driver import DriverPoint, KeyPress, KeyStroke, PastedText, PointerTap
+from betake.protocol.errors import INVALID_TARGET, ProtocolError
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import Engine, engine_specific
 from tests.test_camoufox_firefox_input import pasteboard_change_count
@@ -176,13 +177,43 @@ class FirefoxPasteTests(FirefoxCase):
             (True, "refused text"), (seen[0]["trusted"], seen[0]["pasted"])
         )
 
-    async def test_a_paste_with_no_field_focused_does_nothing_and_raises_nothing(
+    async def test_a_paste_with_no_field_focused_fires_nothing_and_says_so(
         self,
     ) -> None:
         start = await self.focused(BLANK, "body")
-        await self.driver.forward_input(self.tab, PastedText("nowhere"))
+        with self.assertRaises(ProtocolError) as raised:
+            await self.driver.forward_input(self.tab, PastedText("nowhere"))
+        self.assertEqual(INVALID_TARGET, raised.exception.code)
+        self.assertNotIn("nowhere", str(raised.exception))
         await asyncio.sleep(0.5)
         self.assertEqual([], self.seen(start))
+
+    async def test_a_paste_while_meta_is_held_lands_with_meta_released(
+        self,
+    ) -> None:
+        start = await self.focused(FIELDS[0].point, FIELDS[0].name)
+        for event in (
+            KeyPress("Meta", pressed=True),
+            PastedText("4821"),
+            KeyPress("Meta", pressed=False),
+        ):
+            await self.driver.forward_input(self.tab, event)
+        seen = await self.until(
+            lambda seen: sum(r["kind"] == "keyup" for r in seen) == 2, start
+        )
+        self.assertEqual(
+            [
+                ("keydown", "Meta"),
+                ("keyup", "Meta"),
+                ("paste", None),
+                ("beforeinput", None),
+                ("input", None),
+                ("keydown", "Meta"),
+                ("keyup", "Meta"),
+            ],
+            [(r["kind"], r["key"]) for r in seen],
+        )
+        self.assertEqual("4821", next(r for r in seen if r["kind"] == "input")["value"])
 
     async def test_a_tap_a_paste_and_enter_act_in_that_order(self) -> None:
         start = self.reported()

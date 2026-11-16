@@ -18,7 +18,12 @@ from betake.deadlines import (
     EventLoopClock,
     engine_deadline,
 )
-from betake.driver import COVERED_REF_DETAIL, UNREADY_DETAILS, DriverFailureError
+from betake.driver import (
+    COVERED_REF_DETAIL,
+    UNREADY_DETAILS,
+    UNREADY_GUIDANCE,
+    DriverFailureError,
+)
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET
 from betake.registry import TARGET_READY_GRACE_MS
@@ -269,7 +274,9 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             )
 
         self.assertEqual(INVALID_TARGET, refused.exception.code)
-        self.assertEqual(COVERED_REF_DETAIL, refused.exception.detail)
+        self.assertEqual(
+            f"{COVERED_REF_DETAIL}; {UNREADY_GUIDANCE}", refused.exception.detail
+        )
         self.assertIn(("hit",), events)
         self.assertNotIn(("mark",), events)
         self.assertNotIn(("click",), events)
@@ -938,7 +945,10 @@ class InputFailureClassificationTests(DriverTargetFixture):
                     )
 
                 self.assertEqual(INVALID_TARGET, refused.exception.code)
-                self.assertEqual(UNREADY_DETAILS[unready], refused.exception.detail)
+                self.assertEqual(
+                    f"{UNREADY_DETAILS[unready]}; {UNREADY_GUIDANCE}",
+                    refused.exception.detail,
+                )
                 [timeout] = element.seen
                 assert timeout is not None
                 self.assertLessEqual(timeout, TARGET_READY_GRACE_MS)

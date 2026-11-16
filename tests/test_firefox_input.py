@@ -26,6 +26,7 @@ from betake.driver import (
     COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
     UNREADY_DETAILS,
+    UNREADY_GUIDANCE,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
     DriverPoint,
@@ -47,6 +48,7 @@ from betake.firefox_input import (
     PRINTABLE_KEYS,
     SAME_POINT_PX,
     SCROLL_STEP_VIEW_SHARE,
+    WAIT_POLL_SECONDS,
     WHEEL_LEAD_SECONDS,
     WHEEL_TRANSACTION_SECONDS,
     Box,
@@ -1098,14 +1100,13 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
             unittest.mock.patch(
                 "betake.firefox_input.engine_timeout_ms", return_value=0
             ),
-            self.assertRaises(ProtocolError) as refused,
+            self.assertRaises(DeadlineExpired),
         ):
             await sender._press_target("tab", target, unmarked)
 
         sender.resolved.set()
         for _ in range(3):
             await asyncio.sleep(0)
-        self.assertEqual(INVALID_TARGET, refused.exception.code)
         self.assertEqual([], sender.allowed)
         self.assertEqual([], sender.sent())
 
@@ -1134,59 +1135,121 @@ class ReadinessSender(GuardedSender):
 
 DISABLED = {"ready": False, "state": "enabled"}
 HIDDEN = {"ready": False, "state": "visible"}
+MOVING = {"ready": False, "state": "stable"}
+GRACE_SECONDS = TARGET_READY_GRACE_MS / 1000
+
+
+class SteppingClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep_until(self, deadline: float) -> None:
+        self.now = max(self.now, deadline)
+        await asyncio.sleep(0)
+
+
+def polls(seconds: float) -> int:
+    return round(seconds / WAIT_POLL_SECONDS)
 
 
 class ReadinessTests(unittest.IsolatedAsyncioTestCase):
     target = FirefoxTarget(frame=0, document="d1", handle="h1")
 
-    async def refused(self, sender: ReadinessSender) -> tuple[ProtocolError, float]:
-        started = time.monotonic()
+    def clocked(self, sender: ReadinessSender) -> SteppingClock:
+        clock = SteppingClock()
+        sender._input.clock = clock
+        return clock
+
+    async def refused(
+        self, sender: ReadinessSender, budget_ms: int = 20_000
+    ) -> tuple[ProtocolError, float]:
+        clock = self.clocked(sender)
         with (
-            engine_deadline(Deadline(EventLoopClock(), 20_000)),
+            engine_deadline(Deadline(clock, budget_ms)),
             self.assertRaises(ProtocolError) as refused,
         ):
             await sender._press_target("tab", self.target, unmarked)
         self.assertEqual([], sender.sent())
-        return refused.exception, time.monotonic() - started
+        return refused.exception, clock.now
 
-    async def test_a_target_that_stays_disabled_fails_fast_with_the_reason(
+    async def pressed(self, sender: ReadinessSender) -> float:
+        clock = self.clocked(sender)
+        with engine_deadline(Deadline(clock, 20_000)):
+            await sender._press_target("tab", self.target, unmarked)
+        self.assertEqual(1, len(sender.sent()))
+        return clock.now
+
+    async def test_a_target_that_stays_disabled_fails_after_the_grace_with_the_reason(
         self,
     ) -> None:
         error, elapsed = await self.refused(ReadinessSender([DISABLED]))
 
         self.assertEqual(INVALID_TARGET, error.code)
-        self.assertEqual(UNREADY_DETAILS["enabled"], error.detail)
-        self.assertGreaterEqual(elapsed, TARGET_READY_GRACE_MS / 1000)
-        self.assertLess(elapsed, TARGET_READY_GRACE_MS / 1000 + 1)
+        self.assertEqual(
+            f"{UNREADY_DETAILS['enabled']}; {UNREADY_GUIDANCE}", error.detail
+        )
+        self.assertGreaterEqual(elapsed, GRACE_SECONDS)
+        self.assertLess(elapsed, GRACE_SECONDS + 0.5)
 
     async def test_a_target_that_stays_hidden_or_covered_names_the_reason(
         self,
     ) -> None:
-        for sender, detail in (
+        for sender, reason in (
             (ReadinessSender([HIDDEN]), UNREADY_DETAILS["visible"]),
-            (
-                ReadinessSender([PRESS_READY], ["div"]),
-                f"{COVERED_REF_DETAIL}: div",
-            ),
+            (ReadinessSender([PRESS_READY], ["div"]), f"{COVERED_REF_DETAIL}: div"),
         ):
-            with (
-                self.subTest(detail=detail),
-                unittest.mock.patch("betake.firefox_input.TARGET_READY_GRACE_MS", 200),
-            ):
+            with self.subTest(reason=reason):
                 error, _ = await self.refused(sender)
                 self.assertEqual(INVALID_TARGET, error.code)
-                self.assertEqual(detail, error.detail)
+                self.assertEqual(f"{reason}; {UNREADY_GUIDANCE}", error.detail)
 
-    async def test_a_target_enabled_inside_the_grace_period_is_pressed(
+    async def test_one_grace_covers_both_readiness_checks_of_a_click(self) -> None:
+        sender = ReadinessSender(
+            [*[MOVING] * polls(GRACE_SECONDS * 0.8), PRESS_READY, MOVING]
+        )
+
+        error, elapsed = await self.refused(sender)
+
+        self.assertEqual(
+            f"{UNREADY_DETAILS['stable']}; {UNREADY_GUIDANCE}", error.detail
+        )
+        self.assertLess(elapsed, GRACE_SECONDS + 0.5)
+
+    async def test_a_target_enabled_inside_the_grace_is_pressed(self) -> None:
+        sender = ReadinessSender([*[DISABLED] * polls(1.5), PRESS_READY])
+
+        elapsed = await self.pressed(sender)
+
+        self.assertGreaterEqual(elapsed, 1.5)
+
+    async def test_a_target_moving_to_a_new_unready_state_gets_a_new_grace(
         self,
     ) -> None:
-        polls = math.floor(TARGET_READY_GRACE_MS / 1000 / 0.05 * 0.6)
-        sender = ReadinessSender([*[DISABLED] * polls, PRESS_READY])
+        late = GRACE_SECONDS * 0.8
+        sender = ReadinessSender(
+            [*[HIDDEN] * polls(late), *[DISABLED] * polls(late), PRESS_READY]
+        )
 
-        with engine_deadline(Deadline(EventLoopClock(), 20_000)):
+        elapsed = await self.pressed(sender)
+
+        self.assertGreater(elapsed, GRACE_SECONDS)
+
+    async def test_a_request_deadline_inside_the_grace_is_reported_as_a_deadline(
+        self,
+    ) -> None:
+        sender = ReadinessSender([DISABLED])
+        clock = self.clocked(sender)
+
+        with (
+            engine_deadline(Deadline(clock, TARGET_READY_GRACE_MS // 2)),
+            self.assertRaises(DeadlineExpired),
+        ):
             await sender._press_target("tab", self.target, unmarked)
 
-        self.assertEqual(1, len(sender.sent()))
+        self.assertEqual([], sender.sent())
 
 
 ROOMS = (1, 2, 4, 5)

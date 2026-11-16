@@ -4,7 +4,7 @@ import time
 import unittest
 from typing import cast
 
-from betake.driver import UNREADY_DETAILS
+from betake.driver import UNREADY_DETAILS, UNREADY_GUIDANCE
 from betake.registry import TARGET_READY_GRACE_MS
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
@@ -58,7 +58,9 @@ class CamoufoxUnreadyTargetTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertIn(f"Enregistrer [{save} disabled]", content)
             self.assertEqual("invalid_target", refused["code"])
-            self.assertEqual(UNREADY_DETAILS["enabled"], refused["detail"])
+            self.assertEqual(
+                f"{UNREADY_DETAILS['enabled']}; {UNREADY_GUIDANCE}", refused["detail"]
+            )
             self.assertGreaterEqual(elapsed, TARGET_READY_GRACE_MS / 1000)
             self.assertLess(elapsed, CLICK_TIMEOUT_SECONDS)
             self.stop_browser()

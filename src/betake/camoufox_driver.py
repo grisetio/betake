@@ -135,6 +135,7 @@ from .driver import (
     invalid_target,
     navigation_failure,
     parse_observation_lookup_kind,
+    unready_target,
 )
 from .held_dialogs import HeldDialogs
 from .observation import (
@@ -2285,7 +2286,7 @@ async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> No
         except Exception as error:
             if state not in UNREADY_DETAILS or not _is_engine_timeout(error):
                 raise
-            raise invalid_target(UNREADY_DETAILS[state]) from None
+            raise unready_target(UNREADY_DETAILS[state]) from None
 
 
 async def _clickable_point(element: CamoufoxElement) -> Point | None:
@@ -2302,7 +2303,7 @@ async def _wait_until_pointer_ready(element: CamoufoxElement, *states: str) -> N
     deadline = loop.time() + engine_timeout_ms(TARGET_READY_GRACE_MS) / 1000
     while await element.evaluate(_UNCOVERED_SCRIPT) is not True:
         if loop.time() >= deadline:
-            raise invalid_target(COVERED_REF_DETAIL)
+            raise unready_target(COVERED_REF_DETAIL)
         await asyncio.sleep(_WAIT_POLL_SECONDS)
 
 

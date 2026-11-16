@@ -17,6 +17,7 @@ from .protocol.errors import (
     UNSUPPORTED_OPERATION,
     ProtocolError,
 )
+from .reference import command_invocation
 from .uploads import UploadFile
 
 
@@ -72,6 +73,11 @@ UNREADY_DETAILS: Final[Mapping[str, str]] = {
     "stable": "the ref is still moving",
 }
 COVERED_REF_DETAIL: Final = "the ref is covered by another element"
+UNREADY_GUIDANCE: Final = (
+    "it may still become ready: wait for the page to change, for example with "
+    f"{command_invocation('page.wait_text')}, or with "
+    f"{command_invocation('page.wait_ref')} while it is hidden, then try again"
+)
 
 
 def invalid_target(detail: str) -> DriverFailureError:
@@ -81,6 +87,10 @@ def invalid_target(detail: str) -> DriverFailureError:
         detail,
         INVALID_TARGET,
     )
+
+
+def unready_target(reason: str) -> DriverFailureError:
+    return invalid_target(f"{reason}; {UNREADY_GUIDANCE}")
 
 
 def _scroll_steps(before: DriverPoint, after: DriverPoint) -> str:

@@ -15,6 +15,7 @@ DOWNLOAD_MAX_BYTES: Final[int] = MAX_CAPTURE_BYTES
 DOWNLOAD_NAME_MAX_CHARS: Final[int] = 100
 DOWNLOAD_FALLBACK_NAME: Final[str] = "download"
 DOWNLOAD_FALLBACK_TYPE: Final[str] = "application/octet-stream"
+MAX_PENDING_DOWNLOADS_PER_TAB: Final[int] = 8
 _EXTENSION_MAX_CHARS: Final[int] = 16
 _UNSAFE: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9._-]+")
 _EDGES: Final[str] = "._-"

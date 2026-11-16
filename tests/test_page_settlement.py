@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import unittest
 from collections.abc import Mapping
-from types import SimpleNamespace
 
 from betake.driver import DriverDialog
 from betake.firefox_dialogs import FirefoxDialogs
@@ -42,50 +41,31 @@ class Dialogs(FirefoxDialogs):
         await asyncio.gather(*self._dismissals)
 
 
-class ScriptedRequest:
-    def __init__(self, resource_type: str, page: object | None) -> None:
-        self.resource_type = resource_type
-        self.frame = SimpleNamespace(page=page)
-
-
-def request(resource_type: str, page: object | None = None) -> ScriptedRequest:
-    return ScriptedRequest(resource_type, page)
-
-
 class PageActivityTrackerTests(unittest.TestCase):
-    def test_only_script_driven_resource_types_count_as_pending(self) -> None:
-        tracker = PageActivityTracker()
-        page = object()
-        fetch, image = request("fetch"), request("image")
-
-        tracker.request_started(page, fetch)
-        tracker.request_started(page, image)
-
-        self.assertEqual(1, tracker.pending_requests(page))
-        tracker.request_ended(page, fetch)
-        self.assertEqual(0, tracker.pending_requests(page))
-
     def test_dialogs_are_taken_once_and_bounded(self) -> None:
         tracker = PageActivityTracker()
         for index in range(MAX_PENDING_DIALOGS_PER_TAB + 3):
-            tracker.dialog_opened("tab-1", "alert", f"message {index}")
+            tracker.dialog_opened(TAB, "alert", f"message {index}")
 
-        taken = tracker.take_dialogs("tab-1")
+        taken = tracker.take_dialogs(TAB)
 
         self.assertEqual(MAX_PENDING_DIALOGS_PER_TAB, len(taken))
         self.assertEqual(DriverDialog("alert", "message 3"), taken[0])
-        self.assertEqual((), tracker.take_dialogs("tab-1"))
+        self.assertEqual((), tracker.take_dialogs(TAB))
 
-    def test_closing_a_page_forgets_its_activity(self) -> None:
+    def test_closing_a_tab_forgets_its_activity(self) -> None:
         tracker = PageActivityTracker()
-        page = object()
-        tracker.request_started(page, request("xhr"))
-        tracker.dialog_opened("tab-1", "confirm", "Sure?")
+        tracker.dialog_opened(TAB, "confirm", "Sure?")
+        tracker.file_chooser_opened(TAB)
+        tracker.external_app_requested(TAB, "mailto")
+        tracker.print_requested(TAB)
 
-        tracker.forget(page, "tab-1")
+        tracker.forget(TAB)
 
-        self.assertEqual(0, tracker.pending_requests(page))
-        self.assertEqual((), tracker.take_dialogs("tab-1"))
+        self.assertEqual((), tracker.take_dialogs(TAB))
+        self.assertFalse(tracker.take_unanswered_file_chooser(TAB))
+        self.assertEqual((), tracker.take_external_app_requests(TAB))
+        self.assertFalse(tracker.take_print_request(TAB))
 
 
 class DialogTests(unittest.IsolatedAsyncioTestCase):

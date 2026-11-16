@@ -30,7 +30,6 @@ from betake.page_classifier import (
     PROTECTION_COOKIE_PATTERNS,
     AbckState,
     PageSignals,
-    abck_state,
 )
 from betake.page_loads import MAX_PENDING_LOADS_PER_TAB
 
@@ -112,14 +111,6 @@ class CookieChannelTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(reply=reply), self.assertRaises(_Malformed):
                 await SignalPage(reply).read_current_page_signals("tab-1")
-
-    def test_the_markers_sent_to_the_parent_derive_what_abck_state_derives(
-        self,
-    ) -> None:
-        for marker, state in ABCK_MARKERS:
-            self.assertIs(state, abck_state(f"0~{marker}~1"))
-        self.assertIs(AbckState.UNKNOWN, abck_state("0~2~1"))
-        self.assertIs(AbckState.ABSENT, abck_state(None))
 
     def test_patterns_use_only_the_globs_the_parent_matches(self) -> None:
         for pattern in PROTECTION_COOKIE_PATTERNS:

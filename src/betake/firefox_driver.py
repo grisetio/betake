@@ -1034,7 +1034,7 @@ class FirefoxDriver(
         self._input.pointers.pop(tab_id, None)
         self._input.wheeled.pop(tab_id, None)
         self._input.held.pop(tab_id, None)
-        self._activity.forget(handle, tab_id)
+        self._activity.forget(tab_id)
         self._dialogs.forget(tab_id)
         self._forget_downloads(tab_id)
         if handle is not None:

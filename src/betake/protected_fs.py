@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import itertools
 import os
 import stat
 import tempfile
@@ -88,31 +87,3 @@ def replace_private_file(path: Path, payload: bytes) -> None:
         _sync_directory(path.parent)
     finally:
         temporary_path.unlink(missing_ok=True)
-
-
-def replace_keeping_backup(path: Path, payload: bytes, backup_suffix: str) -> Path:
-
-    verify_private_directory(path.parent)
-    verify_private_file(path)
-    temporary_path = _stage_private_file(path, payload)
-    try:
-        backup = _link_backup(path, backup_suffix)
-        os.replace(temporary_path, path)
-        _sync_directory(path.parent)
-        return backup
-    finally:
-        temporary_path.unlink(missing_ok=True)
-
-
-def _link_backup(path: Path, suffix: str) -> Path:
-    candidates = (
-        path.with_name(f"{path.name}.{suffix}" + (f".{attempt}" if attempt else ""))
-        for attempt in itertools.count()
-    )
-    for candidate in candidates:
-        try:
-            os.link(path, candidate)
-        except FileExistsError:
-            continue
-        return candidate
-    raise AssertionError

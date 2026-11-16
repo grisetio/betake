@@ -5,7 +5,6 @@ import contextlib
 import math
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
 
 from .driver import DriverJsonResponse
 from .page_data import (
@@ -13,7 +12,6 @@ from .page_data import (
     DATA_FRESH_DOCUMENT_SECONDS,
     DATA_LOADING_POLL_SECONDS,
     DATA_MAX_READING,
-    DATA_REQUEST_TYPES,
     DATA_TAB_MAX_BYTES,
     DATA_TAB_MAX_ENTRIES,
     is_json_type,
@@ -46,14 +44,6 @@ class ResponseBodies:
         self._requested: dict[object, dict[object, int]] = {}
         self._committed: dict[object, float] = {}
 
-    def requested(self, page: object, request: Any) -> None:
-        try:
-            if request.resource_type not in DATA_REQUEST_TYPES:
-                return
-        except Exception:  # noqa: BLE001
-            return
-        self.started(page, request)
-
     def started(self, page: object, request: object) -> None:
         self._requested.setdefault(page, {})[request] = self._allocate()
 
@@ -62,22 +52,6 @@ class ResponseBodies:
 
     def loading(self, page: object) -> int:
         return len(self._requested.get(page, {})) + len(self._reading.get(page, ()))
-
-    def response(self, page: object, response: Any) -> None:
-        sequence = self._allocate()
-        try:
-            request = response.request
-            self.request_ended(page, request)
-            if request.is_navigation_request() and request.frame.parent_frame is None:
-                self._navigations[page] = sequence
-            headers = response.headers
-            declared = headers.get("content-type")
-            length = headers.get("content-length")
-            url = str(response.url)
-            body = response.body
-        except Exception:  # noqa: BLE001
-            return
-        self._expect_body(page, sequence, url, declared, length, body)
 
     def responded(
         self,

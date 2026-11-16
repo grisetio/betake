@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import Any, Final
+from typing import Final
 
 from .driver import DriverDialog
 
 MAX_PENDING_DIALOGS_PER_TAB: Final[int] = 8
 MAX_EXTERNAL_APP_SCHEMES_PER_TAB: Final[int] = 8
-TRACKED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
-    {"document", "fetch", "script", "stylesheet", "xhr"}
-)
 
 
 class PageActivityTracker:
@@ -18,23 +15,6 @@ class PageActivityTracker:
         self._unanswered_file_choosers: set[str] = set()
         self._external_apps: dict[str, list[str]] = {}
         self._prints: set[str] = set()
-        self._requests: dict[object, set[object]] = {}
-
-    def request_started(self, page: object, request: Any) -> None:
-        try:
-            if request.resource_type not in TRACKED_RESOURCE_TYPES:
-                return
-        except Exception:  # noqa: BLE001
-            return
-        self._requests.setdefault(page, set()).add(request)
-
-    def request_ended(self, page: object, request: Any) -> None:
-        pending = self._requests.get(page)
-        if pending is not None:
-            pending.discard(request)
-
-    def pending_requests(self, page: object) -> int:
-        return len(self._requests.get(page, ()))
 
     def dialog_opened(self, tab_id: str, kind: str, message: str) -> None:
         self._dialogs.setdefault(
@@ -68,17 +48,14 @@ class PageActivityTracker:
         self._prints.discard(tab_id)
         return requested
 
-    def forget(self, page: object, tab_id: str | None) -> None:
-        self._requests.pop(page, None)
-        if tab_id is not None:
-            self._dialogs.pop(tab_id, None)
-            self._unanswered_file_choosers.discard(tab_id)
-            self._external_apps.pop(tab_id, None)
-            self._prints.discard(tab_id)
+    def forget(self, tab_id: str) -> None:
+        self._dialogs.pop(tab_id, None)
+        self._unanswered_file_choosers.discard(tab_id)
+        self._external_apps.pop(tab_id, None)
+        self._prints.discard(tab_id)
 
     def reset(self) -> None:
         self._dialogs.clear()
         self._unanswered_file_choosers.clear()
         self._external_apps.clear()
         self._prints.clear()
-        self._requests.clear()

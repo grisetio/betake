@@ -15,7 +15,12 @@ from typing import cast
 
 from betake.broker import Broker
 from betake.deadlines import EventLoopClock
-from betake.downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
+from betake.downloads import (
+    DOWNLOAD_MAX_BYTES,
+    MAX_PENDING_DOWNLOADS_PER_TAB,
+    DownloadedFile,
+    DownloadFailure,
+)
 from betake.driver import (
     LOADING_KEY,
     DriverAccessibilityNode,
@@ -27,7 +32,6 @@ from betake.driver import (
     LoadState,
 )
 from betake.journal import SQLiteJournal
-from betake.page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB
 from betake.protocol.errors import WAIT_TIMEOUT
 from betake.registry import DOWNLOAD_START_WAIT_MS
 from tests.broker_test_support import (

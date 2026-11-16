@@ -22,7 +22,6 @@ from betake.page_classifier import (
     PageClass,
     PageSignals,
     Rule,
-    abck_state,
     challenge_kind,
     classify,
     classify_within_budget,
@@ -916,12 +915,6 @@ class VendorMentionTests(unittest.TestCase):
 
 
 class ProtectionCookieTests(unittest.TestCase):
-    def test_abck_validity_is_read_from_the_sensor_status_marker(self) -> None:
-        self.assertEqual(AbckState.ABSENT, abck_state(None))
-        self.assertEqual(AbckState.VALID, abck_state("A~0~B~C"))
-        self.assertEqual(AbckState.INVALID, abck_state("A~-1~B~C"))
-        self.assertEqual(AbckState.UNKNOWN, abck_state("opaque"))
-
     def test_only_known_protection_cookie_names_are_kept(self) -> None:
         names = (
             "session",

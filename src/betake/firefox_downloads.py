@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Final
 
 from .downloads import (
     DOWNLOAD_MAX_BYTES,
+    MAX_PENDING_DOWNLOADS_PER_TAB,
     DownloadedFile,
     DownloadFailure,
     download_name,
@@ -17,7 +18,6 @@ from .downloads import (
     read_bounded,
 )
 from .driver import DownloadWait
-from .page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB
 
 if TYPE_CHECKING:
     from .driver import DownloadStartedHandler

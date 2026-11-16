@@ -86,6 +86,7 @@ _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
 _VIEWER_CLOSE_SECONDS: Final = 2.0
+INPUT_DRAIN_SECONDS: Final = 3.0
 _WEBSOCKET_GUID: Final = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _FRAME_HEADER: Final = struct.Struct(">II")
 _CLOSE_NORMAL: Final = 1000
@@ -429,6 +430,32 @@ async def _report_field(
             await report(message)
 
 
+@dataclass
+class _Pressed:
+    keys: dict[str, None] = field(default_factory=dict)
+    buttons: dict[PointerButton, DriverPoint] = field(default_factory=dict)
+
+    def note(self, event: ForwardedInput) -> None:
+        if isinstance(event, KeyPress):
+            self.keys.pop(event.key, None)
+            if event.pressed:
+                self.keys[event.key] = None
+        elif isinstance(event, PointerPress):
+            self.buttons.pop(event.button, None)
+            if event.pressed:
+                self.buttons[event.button] = event.point
+
+    def releases(self) -> list[ForwardedInput]:
+        keys = [KeyPress(key, pressed=False) for key in reversed(self.keys)]
+        buttons = [
+            PointerPress(point, button, pressed=False)
+            for button, point in self.buttons.items()
+        ]
+        self.keys.clear()
+        self.buttons.clear()
+        return [*keys, *buttons]
+
+
 async def forward_viewer_input(
     driver: SemanticDriver,
     handoff: Handoff,
@@ -437,6 +464,7 @@ async def forward_viewer_input(
 ) -> None:
     held: list[ViewerEvent] = []
     reported: list[object] = []
+    pressed = _Pressed()
     unreported = False
     while True:
         if unreported and report is not None and not held and pending.empty():
@@ -444,6 +472,9 @@ async def forward_viewer_input(
             await _report_field(driver, handoff, report, reported)
         event = held.pop() if held else await pending.get()
         if event is None:
+            for release in pressed.releases():
+                with contextlib.suppress(Exception):
+                    await driver.forward_input(handoff.tab_id, release)
             return
         run: list[ForwardedInput] = [event]
         while not pending.empty():
@@ -458,7 +489,19 @@ async def forward_viewer_input(
         event = merged_run(run)
         with contextlib.suppress(Exception):
             await driver.forward_input(handoff.tab_id, event)
+            pressed.note(event)
         unreported = unreported or moves_focus(event)
+
+
+async def finish_forwarding(
+    forwarder: asyncio.Future[None], pending: asyncio.Queue[ViewerEvent]
+) -> None:
+    if forwarder.done():
+        return
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(INPUT_DRAIN_SECONDS):
+            await pending.put(None)
+            await asyncio.wait({forwarder})
 
 
 def _is_ping(payload: str) -> bool:
@@ -654,7 +697,9 @@ class HandoffServer:
         viewer = self._viewers.get(handoff)
         if viewer is not None:
             task = viewer.task
-            done, _ = await asyncio.wait({task}, timeout=_VIEWER_CLOSE_SECONDS)
+            done, _ = await asyncio.wait(
+                {task}, timeout=INPUT_DRAIN_SECONDS + _VIEWER_CLOSE_SECONDS
+            )
             if not done:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
@@ -892,6 +937,10 @@ class HandoffServer:
                         {sender, forwarder, superseded, handoff.ending},
                         return_when=asyncio.FIRST_COMPLETED,
                     )
+                    if handoff.ending.done():
+                        reader.cancel()
+                        await asyncio.gather(reader, return_exceptions=True)
+                        await finish_forwarding(forwarder, pending)
                 finally:
                     for task in tasks:
                         task.cancel()

@@ -232,6 +232,43 @@ class TailnetHandoffTests(unittest.TestCase):
             header = sent.message if isinstance(sent, MessageFrame) else sent.header
             self.assertNotIn("no_candidates", json.dumps(header))
 
+    def test_a_take_back_forwards_the_input_already_sent_and_releases_what_is_held(
+        self,
+    ) -> None:
+        helper, opening = self.begin_handoff()
+        token = opening["handoff"]
+        helper.send({"type": "viewer", "handoff": token, "transport": "websocket"})
+        helper.expect_media()
+        self.addCleanup(self.driver.forwarding.set)
+        self.driver.forwarding.clear()
+        helper.send(input_message(opening, {"type": "keydown", "key": "Shift"}))
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        helper.send(input_message(opening, {"type": "text", "text": "ab"}))
+        helper.send(input_message(opening, {"type": "keydown", "key": "c"}))
+        wait_until(lambda: self.queued(token) == 2)
+        with ThreadPoolExecutor(1) as pool:
+            taken_back = pool.submit(self.take_back)
+            self.assertEqual("taken_back", helper.expect_message("close")["outcome"])
+            self.assertFalse(taken_back.done())
+            self.driver.forwarding.set()
+            self.assertEqual("taken_back", taken_back.result(10)["outcome"])
+        self.assertEqual(
+            [
+                KeyPress("Shift", True),
+                TextEntry("ab"),
+                KeyPress("c", True),
+                KeyPress("c", False),
+                KeyPress("Shift", False),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertEqual(("stop", self.tab_id), self.driver.stream_events[-1])
+
+    def queued(self, token: object) -> int:
+        view = cast("TailnetView", self.broker._handoff_server)
+        viewing = view._viewings.get(str(token))
+        return 0 if viewing is None else viewing.pending.qsize()
+
     def test_webrtc_viewer_gets_encoded_units_and_drives_the_encoder(self) -> None:
         unit = EncodedMessage(
             {"type": "frame", "codec": "h264", "composite": 1, "key": True},

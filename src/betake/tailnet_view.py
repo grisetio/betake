@@ -37,6 +37,7 @@ from .handoff import (
     HandoffOutcome,
     ViewEntry,
     ViewerEvent,
+    finish_forwarding,
     forward_viewer_input,
     parse_viewer_message,
 )
@@ -167,6 +168,7 @@ class _Viewing:
         default_factory=asyncio.Queue
     )
     tasks: list[asyncio.Task[None]] = field(default_factory=list)
+    forwarder: asyncio.Task[None] | None = None
     encoded: bool = False
     watched: bool = False
 
@@ -291,6 +293,8 @@ class TailnetView:
                         }
                     ),
                 )
+        if viewing.forwarder is not None:
+            await finish_forwarding(viewing.forwarder, viewing.pending)
         await self._stop_viewing(viewing)
         await viewing.fit.restore()
 
@@ -389,12 +393,10 @@ class TailnetView:
                 ),
             )
 
-        viewing.tasks = [
-            asyncio.ensure_future(
-                forward_viewer_input(self._driver, handoff, viewing.pending, report)
-            ),
-            asyncio.ensure_future(self._stream(viewing)),
-        ]
+        viewing.forwarder = asyncio.ensure_future(
+            forward_viewer_input(self._driver, handoff, viewing.pending, report)
+        )
+        viewing.tasks = [viewing.forwarder, asyncio.ensure_future(self._stream(viewing))]
         return link
 
     def _open_waiting(self) -> None:

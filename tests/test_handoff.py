@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
@@ -492,6 +493,7 @@ class HandoffBrokerTests(unittest.TestCase):
                 PointerPress(DriverPoint(5, 5), PointerButton.LEFT, False),
                 KeyPress("a", True),
                 PointerPath((at(7, 0.0), at(8, 4.0))),
+                KeyPress("a", False),
             ],
             [event for _, event in self.driver.forwarded_inputs],
         )
@@ -547,6 +549,7 @@ class HandoffBrokerTests(unittest.TestCase):
                 PointerPress(point(60), PointerButton.LEFT, True),
                 PointerPress(point(60), PointerButton.LEFT, False),
                 PointerAim(point(70)),
+                KeyPress("a", False),
             ],
             [event for _, event in self.driver.forwarded_inputs],
         )
@@ -706,6 +709,43 @@ class HandoffBrokerTests(unittest.TestCase):
             terminal = receive_message(connection)
         self.assertEqual("taken_back", result_of(terminal)["outcome"])
         viewer.close()
+
+    def test_a_take_back_forwards_the_input_already_sent_and_releases_what_is_held(
+        self,
+    ) -> None:
+        viewer = self.viewer(self.begin_handoff())
+        viewer.receive_frame()
+        self.addCleanup(self.driver.forwarding.set)
+        self.driver.forwarding.clear()
+        viewer.send({"type": "keydown", "key": "Shift"})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        for message in (
+            {"type": "text", "text": "ab"},
+            {"type": "down", "x": 4, "y": 5, "button": "left", "clicks": 1},
+            {"type": "keydown", "key": "c"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        with ThreadPoolExecutor(1) as pool:
+            taken_back = pool.submit(self.take_back)
+            time.sleep(0.2)
+            self.assertFalse(taken_back.done())
+            self.driver.forwarding.set()
+            self.assertEqual("taken_back", taken_back.result(10)["outcome"])
+        point = DriverPoint(4, 5)
+        self.assertEqual(
+            [
+                KeyPress("Shift", True),
+                TextEntry("ab"),
+                PointerPress(point, PointerButton.LEFT, True),
+                KeyPress("c", True),
+                KeyPress("c", False),
+                KeyPress("Shift", False),
+                PointerPress(point, PointerButton.LEFT, False),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertEqual(("stop", self.tab_id), self.driver.stream_events[-1])
 
     def test_the_tab_returns_even_when_revoking_its_view_fails(self) -> None:
         server = self.broker._handoff_server

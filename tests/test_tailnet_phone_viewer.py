@@ -223,10 +223,17 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.page.click("#keyboard")
         text = "first line\r\nsecond\tline\n"
         self.assertFalse(self.paste(text))
-        self.assertEqual([text], [entry["text"] for entry in self.wait_for("paste")])
+        self.assertTrue(self.key_event("keydown", "v", metaKey=True))
+        self.assertFalse(self.paste("chord"))
+        self.assertEqual(
+            [text, "chord"], [entry["text"] for entry in self.wait_for("paste", 2)]
+        )
         self.page.wait_for_timeout(200)
         self.assertEqual(
-            [{"type": "paste", "text": text}],
+            [
+                {"type": "paste", "text": text, "chord": False},
+                {"type": "paste", "text": "chord", "chord": True},
+            ],
             [
                 entry
                 for entry in self.received()
@@ -258,7 +265,7 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         )
         self.page.wait_for_timeout(200)
         self.assertEqual(
-            [{"type": "paste", "text": "page next "}],
+            [{"type": "paste", "text": "page next ", "chord": False}],
             [entry for entry in self.received() if entry["type"] == "paste"],
         )
 

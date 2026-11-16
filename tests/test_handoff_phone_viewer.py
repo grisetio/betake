@@ -342,6 +342,74 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertEqual(NOT_TAKEN, self.notice())
         self.assertEqual([PastedText("hunter2")], self.forwarded())
 
+    def test_a_modifier_reaches_the_tab_when_it_is_pressed(self) -> None:
+        self.page.click("#keyboard")
+        for modifier, flag in (("Meta", "metaKey"), ("Control", "ctrlKey")):
+            with self.subTest(modifier=modifier):
+                self.assertFalse(self.key_event("keydown", modifier, **{flag: True}))
+                self.assertEqual(
+                    KeyPress(modifier, True), self.wait_for(KeyPress, 1)[-1]
+                )
+                self.assertFalse(self.key_event("keyup", modifier))
+                self.assertEqual(
+                    KeyPress(modifier, False), self.wait_for(KeyPress, 2)[-1]
+                )
+                self.driver.forwarded_inputs.clear()
+
+    def test_the_paste_chord_brings_its_paste_marked_as_the_chord_without_its_v(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        for modifier, flag in (("Meta", "metaKey"), ("Control", "ctrlKey")):
+            with self.subTest(modifier=modifier):
+                self.key_event("keydown", modifier, **{flag: True})
+                self.assertTrue(self.key_event("keydown", "v", **{flag: True}))
+                self.assertFalse(self.paste(f"chord {modifier}"))
+                self.key_event("keyup", "v", **{flag: True})
+                self.key_event("keyup", modifier)
+        self.assertFalse(self.paste("menu"))
+        self.assertEqual(
+            [
+                KeyPress("Meta", True),
+                PastedText("chord Meta", chord=True),
+                KeyPress("Meta", False),
+                KeyPress("Control", True),
+                PastedText("chord Control", chord=True),
+                KeyPress("Control", False),
+                PastedText("menu"),
+            ],
+            self.wait_for(object, 7),
+        )
+        self.page.wait_for_timeout(200)
+        self.assertEqual(7, len(self.forwarded()))
+
+    def test_a_paste_chord_that_brings_no_text_sends_no_paste(self) -> None:
+        self.page.click("#keyboard")
+        self.key_event("keydown", "Meta", metaKey=True)
+        self.key_event("keydown", "v", metaKey=True)
+        self.assertFalse(self.paste(""))
+        self.assertEqual(EMPTY, self.notice())
+        self.key_event("keydown", "v", metaKey=True)
+        self.key_event("keyup", "Meta")
+        self.assertFalse(self.paste("menu"))
+        self.assertEqual(
+            [KeyPress("Meta", True), KeyPress("Meta", False), PastedText("menu")],
+            self.wait_for(object, 3),
+        )
+        self.page.wait_for_timeout(200)
+        self.assertEqual(3, len(self.forwarded()))
+
+    def test_the_paste_chord_is_left_to_the_viewer_and_never_reaches_the_tab(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        for modifier in ("metaKey", "ctrlKey"):
+            with self.subTest(modifier=modifier):
+                self.assertTrue(self.paste_shortcut(modifier))
+        self.assertFalse(self.paste("after"))
+        self.assertEqual([PastedText("after", chord=True)], self.wait_for(PastedText))
+        self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
+
     def test_a_password_report_masks_the_field_and_zooms_to_it(self) -> None:
         self.driver.focused = FocusedField(
             editable=True,

@@ -61,6 +61,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   let reportedArea = null;
   let areaTimer = 0;
   let noticeTimer = 0;
+  let pasteChord = false;
 
   function tell(text) {
     notice.textContent = text;
@@ -508,6 +509,8 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   }
 
   function paste(text) {
+    const chord = pasteChord;
+    pasteChord = false;
     const pasted = (text || "").replace(unpastedControls, " ");
     if (!pasted) {
       pasteMissed("empty");
@@ -515,7 +518,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       pasteMissed("characters");
     } else if ([...pasted].length > maxPastedChars) {
       pasteMissed("too_long");
-    } else if (!send({ type: "paste", text: pasted })) {
+    } else if (!send({ type: "paste", text: pasted, chord })) {
       pasteMissed("not_sent");
     }
   }
@@ -549,7 +552,8 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     ) {
       return;
     }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
+    pasteChord = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v";
+    if (pasteChord) {
       return;
     }
     event.preventDefault();
@@ -562,6 +566,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   });
 
   keys.addEventListener("keyup", (event) => {
+    pasteChord = false;
     if (heldKeys.delete(event.key)) {
       event.preventDefault();
       send({ type: "keyup", key: event.key });
@@ -617,6 +622,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   });
 
   window.addEventListener("blur", () => {
+    pasteChord = false;
     for (const key of heldKeys) {
       send({ type: "keyup", key });
     }

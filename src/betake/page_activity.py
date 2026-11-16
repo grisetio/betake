@@ -35,13 +35,11 @@ class RequestsInFlight:
             started.pop(request, None)
 
     def holding(self, owner: object) -> int:
-        started = self._started.get(owner)
-        if not started:
-            return 0
-        expired = self._clock() - self._hold_s
-        for request in [request for request, at in started.items() if at <= expired]:
-            del started[request]
-        return len(started)
+        return self.started_within(owner, self._hold_s)
+
+    def started_within(self, owner: object, seconds: float) -> int:
+        since = self._clock() - seconds
+        return sum(1 for at in self._started.get(owner, {}).values() if at > since)
 
     def forget(self, owner: object) -> None:
         self._started.pop(owner, None)
@@ -71,6 +69,9 @@ class PageActivityTracker:
 
     def pending_requests(self, page: object) -> int:
         return self._requests.holding(page)
+
+    def requests_in_flight(self, page: object, within_s: float) -> int:
+        return self._requests.started_within(page, within_s)
 
     def dialog_opened(self, tab_id: str, kind: str, message: str) -> None:
         self._dialogs.setdefault(

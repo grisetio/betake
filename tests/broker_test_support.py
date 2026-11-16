@@ -244,6 +244,7 @@ class FakeDriver:
         self.script_calls: list[tuple[str, str, object | None]] = []
         self.main_text: object = None
         self.arriving_text: tuple[DriverRenderedText, object] | None = None
+        self.requests_pending = 0
         self.script_results: (
             Callable[[str, str, object | None], Awaitable[object]] | None
         ) = None
@@ -371,6 +372,9 @@ class FakeDriver:
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))
+
+    def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
+        return self.requests_pending
 
     async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
         if self.page_signals is None:

@@ -147,6 +147,24 @@ class RequestsInFlightTests(unittest.TestCase):
         self.now += SETTLE_REQUEST_HOLD_SECONDS / 2
         self.assertEqual(0, self.requests.holding("tab-1"))
 
+    def test_a_request_past_the_hold_stays_in_flight_until_it_ends(self) -> None:
+        self.requests.started("tab-1", "slow")
+        self.now += SETTLE_REQUEST_HOLD_SECONDS * 2
+
+        self.assertEqual(0, self.requests.holding("tab-1"))
+        self.assertEqual(
+            1,
+            self.requests.started_within("tab-1", SETTLE_REQUEST_HOLD_SECONDS * 3),
+        )
+        self.assertEqual(
+            0, self.requests.started_within("tab-1", SETTLE_REQUEST_HOLD_SECONDS)
+        )
+        self.requests.ended("tab-1", "slow")
+        self.assertEqual(
+            0,
+            self.requests.started_within("tab-1", SETTLE_REQUEST_HOLD_SECONDS * 3),
+        )
+
     def test_a_repeated_start_keeps_the_first_start(self) -> None:
         self.requests.started("tab-1", "1")
         self.now += SETTLE_REQUEST_HOLD_SECONDS

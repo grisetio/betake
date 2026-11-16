@@ -4249,6 +4249,11 @@ class CamoufoxDriver:
     ) -> DownloadWait:
         return DownloadWait(await self._downloads.wait_started(tab_id, 0.0))
 
+    def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
+        return self._activity.requests_in_flight(
+            self._page(tab_id), started_within_ms / 1000
+        )
+
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         page = self._page(tab_id)
         loop = asyncio.get_running_loop()

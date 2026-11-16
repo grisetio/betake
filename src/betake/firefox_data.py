@@ -152,6 +152,9 @@ class FirefoxResponseTap:
     def holding(self, tab_id: str) -> int:
         return self._in_flight.holding(tab_id)
 
+    def in_flight(self, tab_id: str, within_s: float) -> int:
+        return self._in_flight.started_within(tab_id, within_s)
+
     async def captured(
         self, tab_id: str, timeout_s: float
     ) -> tuple[DriverJsonResponse, ...]:
@@ -219,6 +222,10 @@ class FirefoxPageData(FirefoxPageReads):
 
     def _requests_holding(self, tab_id: str) -> int:
         return self._tap.holding(tab_id)
+
+    def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
+        self._handle(tab_id)
+        return self._tap.in_flight(tab_id, started_within_ms / 1000)
 
     async def page_data(self, tab_id: str) -> DriverPageData:
         self._handle(tab_id)

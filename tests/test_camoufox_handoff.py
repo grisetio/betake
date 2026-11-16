@@ -23,12 +23,14 @@ from betake.driver import (
     PointerMove,
     PointerPath,
     PointerPress,
+    PointerTap,
 )
 from betake.firefox_driver import FirefoxDriver
+from betake.firefox_input import Plan, key_named
 from betake.handoff import (
     FAST_POINTER_GAP_MS,
     MAX_PATH_SPAN_MS,
-    HandoffOutcome,
+    ViewerEvent,
     motion_run,
 )
 from betake.private_browsing import PrivateBrowsing
@@ -91,6 +93,33 @@ DOUBLE_CLICK = (
     "</script></body></html>"
 )
 
+SPIN_MS: Final = 1500
+MID_PASTE_SECONDS: Final = 0.5
+PASTE_END: Final = (
+    "<html><head><title>Code</title><style>"
+    "body{margin:0}#code{position:absolute;left:40px;top:40px;width:200px;height:30px}"
+    "</style></head><body><input id='code' aria-label='Code'><script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value));"
+    "const code=document.getElementById('code');"
+    "code.addEventListener('focus',()=>report('focus'));"
+    "code.addEventListener('keydown',(event)=>{if(event.key==='v'){"
+    f"const until=performance.now()+{SPIN_MS};while(performance.now()<until){{}}}}}});"
+    "code.addEventListener('paste',(event)=>{"
+    "report('pasted-at:'+Date.now());"
+    "report('paste:'+event.clipboardData.getData('text/plain'));});"
+    "report('paste-ready');"
+    "</script></body></html>"
+)
+CLIPBOARD_PROBE: Final = (
+    "<html><head><title>Probe</title><style>"
+    "body{margin:0}#clip{position:absolute;left:40px;top:40px;width:200px;height:30px}"
+    "</style></head><body><input id='clip' aria-label='Clip'><script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value));"
+    "document.getElementById('clip').addEventListener('paste',(event)=>"
+    "report('clip:'+event.clipboardData.getData('text/plain')));"
+    "report('probe-ready');"
+    "</script></body></html>"
+)
 POINTER_PREFIX: Final = "pointer:"
 POINTER: Final = (
     "<html><head><title>Pointer</title><style>"
@@ -392,7 +421,7 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                     self.session_result(session, *action)
                     held = action[1]
 
-    def test_text_pasted_while_command_is_held_is_typed_into_the_open_tab(
+    def test_text_entered_while_command_is_held_is_typed_into_the_open_tab(
         self,
     ) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
@@ -428,6 +457,30 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                 },
             )
 
+    def test_a_paste_from_the_viewer_lands_in_the_field_as_one_input(self) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened_sign_in()
+            _connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            start = len(self.pages.input_events())
+
+            self.click(viewer, 140, 55)
+            viewer.send({"type": "paste", "text": "otp 4821"})
+            viewer.send({"type": "keydown", "key": "Enter"})
+            viewer.send({"type": "keyup", "key": "Enter"})
+            self.assert_event("enter:true")
+            self.assertEqual(
+                ["input:true:otp 4821", "enter:true"],
+                [
+                    event
+                    for event in self.events_since(start)
+                    if event.startswith(("input:", "enter:"))
+                ],
+            )
+            viewer.send({"type": "done"})
+            viewer.receive_message("ended")
+
     def test_cancel_and_timeout_return_the_tab_and_end_the_token(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, tab_id = self.opened_sign_in()
@@ -454,6 +507,77 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                 http_request(url)
             self.assertEqual(
                 "Sign in", self.session_result(session, "get", "title")["title"]
+            )
+
+
+@engine_specific(
+    Engine.FIREFOX_PATCHED,
+    covered_by="tests.test_camoufox_input_units.CamoufoxForwardedTextTests",
+)
+class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
+    def browser_clipboard(self, tab_id: str) -> None:
+        driver = cast(
+            "FirefoxDriver", cast("PrivateBrowsing", self.running._driver)._main
+        )
+
+        async def press_command_v() -> None:
+            await driver.forward_input(tab_id, PointerTap(DriverPoint(140, 55)))
+            plan = Plan(driver._input.rng)
+            plan.chord((key_named("Meta"), key_named("v")))
+            await driver._send(tab_id, plan, (0,))
+
+        asyncio.run_coroutine_threadsafe(
+            press_command_v(), RunningBroker.of(self.running).loop
+        ).result(EVENT_TIMEOUT)
+
+    def test_a_handoff_that_ends_mid_paste_leaves_the_browser_clipboard_empty(
+        self,
+    ) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False) as running:
+            session, probe_tab = self.opened(
+                "probe.html", CLIPBOARD_PROBE, "probe-ready"
+            )
+            (self.root / "fixture-pages" / "paste-end.html").write_text(
+                PASTE_END, encoding="utf-8"
+            )
+            self.session_result(session, "tab", "new", self.page_url("paste-end.html"))
+            self.assert_event("paste-ready")
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send({"type": "move", "x": 140, "y": 55})
+            for kind in ("down", "up"):
+                viewer.send(
+                    {"type": kind, "x": 140, "y": 55, "button": "left", "clicks": 1}
+                )
+            self.assert_event("focus")
+            viewer.send({"type": "keydown", "key": "Meta"})
+            viewer.send({"type": "paste", "text": "otp 4821", "chord": True})
+            time.sleep(MID_PASTE_SECONDS)
+            (handoff,) = self.running._handoffs.values()
+            ended_at_ms = time.time() * 1000
+            running.loop.call_soon_threadsafe(
+                handoff.finish, handoff_module.HandoffOutcome.TIMED_OUT
+            )
+            self.assertEqual(
+                "timed_out", result_of(receive_message(connection))["outcome"]
+            )
+            self.assert_event("paste:otp 4821")
+            (pasted_at,) = [
+                float(event.removeprefix("pasted-at:"))
+                for event in self.pages.input_events()
+                if event.startswith("pasted-at:")
+            ]
+            self.assertLess(ended_at_ms, pasted_at)
+            self.browser_clipboard(probe_tab)
+            self.assert_event("clip:")
+            self.assertEqual(
+                ["clip:"],
+                [
+                    event
+                    for event in self.pages.input_events()
+                    if event.startswith("clip:")
+                ],
             )
 
 
@@ -534,7 +658,7 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
         paths: list[PointerPath] = []
         parse = handoff_module.parse_viewer_message
 
-        def recorded(payload: str) -> ForwardedInput | HandoffOutcome | None:
+        def recorded(payload: str) -> ViewerEvent:
             parsed = parse(payload)
             if isinstance(parsed, PointerPath):
                 paths.append(parsed)

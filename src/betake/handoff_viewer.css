@@ -147,6 +147,24 @@ main {
   caret-color: transparent;
 }
 
+#notice {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #b4473f;
+  border-radius: 6px;
+  background: #3a2224;
+  color: #f4dcda;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
 .tap-ripple {
   position: absolute;
   width: 44px;

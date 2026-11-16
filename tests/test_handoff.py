@@ -773,6 +773,46 @@ class HandoffBrokerTests(unittest.TestCase):
             [event for _, event in self.driver.forwarded_inputs],
         )
 
+    def test_a_paste_a_step_and_a_refused_paste_sent_together_land_once_in_order(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        for message in (
+            {"type": "paste", "text": "hunter2"},
+            {"type": "history", "direction": "back"},
+            {"type": "paste", "text": "x\x00"},
+        ):
+            viewer.send(message)
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        time.sleep(0.2)
+        self.assertEqual([], self.driver.history_calls)
+        self.driver.forwarding.set()
+        self.assertEqual(
+            {"type": "paste_missed", "reason": "characters"},
+            viewer.receive_message("paste_missed"),
+        )
+        self.assertEqual(
+            [(self.tab_id, HistoryDirection.BACK, LoadState.DOM_CONTENT_LOADED)],
+            self.driver.history_calls,
+        )
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        later: list[object] = []
+        while (received := viewer.receive()) is not None:
+            if isinstance(received, dict):
+                later.append(received["type"])
+                if received["type"] == "ended":
+                    break
+        self.assertNotIn("paste_missed", later)
+        self.assertEqual(
+            [PastedText("hunter2")],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+        self.assertEqual(1, len(self.driver.history_calls))
+
     def test_a_refused_or_lost_paste_tells_the_viewer_why_and_nothing_more(
         self,
     ) -> None:

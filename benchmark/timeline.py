@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typing import Final
 
 from benchmark.fixtures import Visit
-from benchmark.switch.trace import Row
+from benchmark.trace import Row
 
 MICROSECONDS: Final = 1_000_000
 TERMINAL_EVENT: Final = "request.terminal"

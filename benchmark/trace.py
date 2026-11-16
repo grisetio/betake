@@ -5,11 +5,9 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from benchmark.switch.safety import SafetyError
 from betake.diagnostics import DiagnosticStage
 
 JOURNAL_FILE: Final = Path("journal") / "operational-journal.sqlite3"
@@ -39,13 +37,6 @@ REFUSAL_STAGES: Final = frozenset({DiagnosticStage.TARGET_VALIDATION.value})
 REFUSAL_EVENT: Final = "driver.refusal"
 
 
-class Attribution(StrEnum):
-    PASSED = "passed"
-    TOOL = "tool"
-    AGENT = "agent"
-    TIMEOUT = "timeout"
-
-
 @dataclass(frozen=True)
 class Row:
     event_type: str
@@ -70,7 +61,6 @@ class Trace:
     error_codes: Mapping[str, int] = field(default_factory=dict)
     fault_events: Mapping[str, int] = field(default_factory=dict)
     operations: Mapping[str, int] = field(default_factory=dict)
-    page_loads: tuple[Mapping[str, str | None], ...] = ()
 
     @property
     def tool_faults(self) -> int:
@@ -90,7 +80,6 @@ class Trace:
             "fault_events": dict(self.fault_events),
             "tool_faults": self.tool_faults,
             "operations": dict(self.operations),
-            "page_loads": [dict(load) for load in self.page_loads],
         }
 
 
@@ -106,13 +95,12 @@ def load_moment(timestamp_us: int | None) -> str | None:
     )
 
 
-def summarize(rows: Iterable[Row], keep_loads: bool = False) -> Trace:
+def summarize(rows: Iterable[Row]) -> Trace:
     requests = 0
     spans_us = 0
     codes: Counter[str] = Counter()
     faults: Counter[str] = Counter()
     operations: Counter[str] = Counter()
-    loads = []
     for row in rows:
         if row.event_type == "request.terminal":
             requests += 1
@@ -125,23 +113,8 @@ def summarize(rows: Iterable[Row], keep_loads: bool = False) -> Trace:
             faults[REFUSAL_EVENT] += 1
         elif row.event_type in FAULT_EVENTS:
             faults[row.event_type] += 1
-        elif row.event_type == "page.load" and keep_loads:
-            loads.append(
-                {
-                    "site": row.site,
-                    "page_class": row.page_class,
-                    "vendor": row.vendor,
-                    "challenge_outcome": row.challenge_outcome,
-                    "at": load_moment(row.timestamp_us),
-                }
-            )
     return Trace(
-        requests,
-        spans_us / 1_000_000,
-        dict(codes),
-        dict(faults),
-        dict(operations),
-        tuple(loads),
+        requests, spans_us / 1_000_000, dict(codes), dict(faults), dict(operations)
     )
 
 
@@ -178,33 +151,3 @@ def read_rows(data_dir: Path) -> list[Row]:
         )
         for row in found
     ]
-
-
-def attribute(success: bool, timed_out: bool, trace: Trace) -> Attribution:
-    if success:
-        return Attribution.PASSED
-    if trace.tool_faults:
-        return Attribution.TOOL
-    if timed_out:
-        return Attribution.TIMEOUT
-    return Attribution.AGENT
-
-
-def breaker_holds(data_dir: Path) -> dict[str, datetime]:
-    path = data_dir / JOURNAL_FILE
-    if not path.is_file():
-        raise SafetyError(f"the isolated journal at {path} is missing")
-    connection = sqlite3.connect(read_only_uri(path), uri=True)
-    try:
-        found = connection.execute(
-            "SELECT site, reopens_at FROM site_breaker"
-        ).fetchall()
-    except sqlite3.Error as error:
-        raise SafetyError(
-            f"the isolated journal's site breakers are unreadable: {error}"
-        ) from error
-    finally:
-        connection.close()
-    return {
-        str(site): datetime.fromtimestamp(int(reopens), UTC) for site, reopens in found
-    }

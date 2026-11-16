@@ -7,6 +7,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   const tapSlopPx = 10;
   const doubleTapMs = 300;
   const doubleTapSlopPx = 24;
+  const touchMouseMs = 1000;
   const flingWindowMs = 100;
   const flingMinimum = 0.05;
   const flingStop = 0.02;
@@ -66,12 +67,15 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   let size = { width: 0, height: 0 };
   let gesture = null;
   let lastTap = null;
+  let touchReleased = -Infinity;
+  let fieldReleased = -Infinity;
   let fling = null;
   let rightArmed = false;
   let field = null;
   let fieldMove = "stay";
   let composed = null;
   let reportedArea = null;
+  let focusAsked = false;
   let areaTimer = 0;
   let historyAt = 0;
   let historyMiddle = 0;
@@ -149,6 +153,46 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     stage.style.width = `${size.width}px`;
     stage.style.height = `${size.height}px`;
     stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    place();
+  }
+
+  function fieldBox() {
+    if (field === null || !field.editable || field.rect === null || size.width === 0) {
+      return null;
+    }
+    const rect = box();
+    const target = frameRect(field.rect);
+    const left = Math.max(view.x + target.x * view.scale, 0);
+    const top = Math.max(view.y + target.y * view.scale, 0);
+    const right = Math.min(view.x + (target.x + target.width) * view.scale, rect.width);
+    const bottom = Math.min(view.y + (target.y + target.height) * view.scale, rect.height);
+    if (right - left < 1 || bottom - top < 1) {
+      return null;
+    }
+    return { left, top, width: right - left, height: bottom - top };
+  }
+
+  function place() {
+    const at = fieldBox();
+    for (const input of [keys, ...pair]) {
+      const over = at !== null && !input.disabled;
+      input.classList.toggle("over", over);
+      for (const side of ["left", "top", "width", "height"]) {
+        if (over) {
+          input.style[side] = `${at[side]}px`;
+        } else {
+          input.style.removeProperty(side);
+        }
+      }
+    }
+  }
+
+  function onField(event) {
+    return event.target === keys || pair.includes(event.target);
+  }
+
+  function fieldTouched() {
+    return (gesture !== null && gesture.onField) || performance.now() - fieldReleased < touchMouseMs;
   }
 
   function fit() {
@@ -164,6 +208,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       size = { width: now.width, height: now.height };
       fit();
     }
+    place();
   }
 
   function relayout() {
@@ -252,13 +297,31 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       pathOf(event);
     }
   });
+  function fromTouch() {
+    return performance.now() - touchReleased < touchMouseMs;
+  }
+
   surface.addEventListener("mousedown", (event) => {
-    keys.focus({ preventScroll: true });
+    if (fromTouch()) {
+      if (!onField(event)) {
+        event.preventDefault();
+      }
+      return;
+    }
+    focusKeys();
     fieldMove = "zoom";
     press("down", event);
   });
-  window.addEventListener("mouseup", (event) => press("up", event));
-  surface.addEventListener("contextmenu", (event) => event.preventDefault());
+  window.addEventListener("mouseup", (event) => {
+    if (!fromTouch()) {
+      press("up", event);
+    }
+  });
+  surface.addEventListener("contextmenu", (event) => {
+    if (gesture === null || !gesture.onField) {
+      event.preventDefault();
+    }
+  });
   surface.addEventListener(
     "wheel",
     (event) => {
@@ -327,6 +390,9 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     clearTimeout(gesture.timer);
     if (gesture.kind === "pending" && lifted) {
       tap(gesture.start, event.timeStamp);
+      if (gesture.onField) {
+        focusKeys();
+      }
     } else if (gesture.kind === "pan") {
       if (lifted) {
         startFling(gesture.anchor, gesture.samples, event.timeStamp);
@@ -391,19 +457,30 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     armRight(false);
   }
 
-  function longPress() {
-    if (gesture === null || gesture.kind !== "pending") {
-      return;
-    }
+  function startDrag() {
     const point = pagePoint({ clientX: gesture.start.x, clientY: gesture.start.y });
     if (point === null) {
-      return;
+      return false;
     }
     gesture.kind = "drag";
     fieldMove = "zoom";
     gesture.last = { clientX: gesture.start.x, clientY: gesture.start.y };
     heldButtons.add("left");
     send({ type: "down", ...point, button: "left", clicks: 1 });
+    return true;
+  }
+
+  function longPress() {
+    if (gesture === null || gesture.kind !== "pending") {
+      return;
+    }
+    if (gesture.onField) {
+      gesture.kind = "hold";
+      return;
+    }
+    if (!startDrag()) {
+      return;
+    }
     if (navigator.vibrate) {
       navigator.vibrate(10);
     }
@@ -413,14 +490,17 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     if (event.pointerType !== "touch") {
       return;
     }
-    event.preventDefault();
-    surface.setPointerCapture(event.pointerId);
+    if (!onField(event)) {
+      event.preventDefault();
+      surface.setPointerCapture(event.pointerId);
+    }
     stopFling();
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (touches.size === 1) {
       gesture = {
         kind: "pending",
         id: event.pointerId,
+        onField: onField(event),
         start: { x: event.clientX, y: event.clientY },
         timer: setTimeout(longPress, longPressMs),
       };
@@ -479,6 +559,14 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       };
       fieldMove = "stay";
       send({ type: "pan", phase: "begin", ...anchor, dx: 0, dy: 0 });
+    } else if (gesture.kind === "hold") {
+      if (distance(gesture.start, touch) <= tapSlopPx) {
+        return;
+      }
+      if (!startDrag()) {
+        gesture = null;
+        return;
+      }
     }
     if (gesture.kind === "pan") {
       const { dx, dy } = pageDelta(from.x - touch.x, from.y - touch.y);
@@ -495,10 +583,16 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
 
   for (const name of ["pointerup", "pointercancel"]) {
     surface.addEventListener(name, (event) => {
+      if (event.pointerType === "touch") {
+        touchReleased = performance.now();
+      }
       if (event.pointerType !== "touch" || !touches.delete(event.pointerId)) {
         return;
       }
       if (gesture !== null && gesture.kind !== "pinch" && event.pointerId === gesture.id) {
+        if (gesture.onField) {
+          fieldReleased = performance.now();
+        }
         if (gesture.kind === "drag") {
           gesture.last = event;
         }
@@ -705,7 +799,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
 
   for (const input of pair) {
     input.addEventListener("input", () => takeFill(input));
-    input.addEventListener("focus", () => keys.focus({ preventScroll: true }));
+    input.addEventListener("focus", focusKeys);
   }
   if (login) {
     login.addEventListener("submit", (event) => event.preventDefault());
@@ -718,6 +812,12 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     }
     heldKeys.clear();
   });
+
+  function focusKeys() {
+    focusAsked = true;
+    keys.focus({ preventScroll: true });
+    focusAsked = false;
+  }
 
   function keyboardOpen() {
     return document.activeElement === keys;
@@ -816,6 +916,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       zoomToField(fieldMove === "caret" || sameSpot(before, field));
     }
     fieldMove = "stay";
+    place();
     showKeyboardState();
   }
 
@@ -828,13 +929,19 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     if (keyboardOpen()) {
       keys.blur();
     } else {
-      keys.focus({ preventScroll: true });
+      focusKeys();
       zoomToField(false);
       fieldMove = "zoom";
     }
     showKeyboardState();
   });
-  keys.addEventListener("focus", showKeyboardState);
+  keys.addEventListener("focus", () => {
+    if (!focusAsked && touchFirst.matches && !fieldTouched()) {
+      keys.blur();
+      return;
+    }
+    showKeyboardState();
+  });
   keys.addEventListener("blur", () => {
     if (touchFirst.matches) {
       fit();

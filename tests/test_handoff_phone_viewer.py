@@ -15,6 +15,7 @@ from PIL import Image
 
 from betake.broker import Broker
 from betake.driver import (
+    NO_FOCUSED_FIELD,
     DriverBox,
     DriverFrame,
     FilledLogin,
@@ -50,6 +51,7 @@ from tests.phone_viewer_support import (
     CONTROLS_ENABLED,
     ENDED,
     ENDED_SECONDS,
+    FIELD_WANTED,
     FITTED,
     HISTORY_ENTRIES,
     INPUT_TIMEOUT,
@@ -66,6 +68,8 @@ NOT_TAKEN = (
 )
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
+TEXT_FIELD = (400, 300, 300, 40)
+MOVED_FIELD = (200, 150, 240, 50)
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 USERNAME = "ada@example.com"
 PASSWORD = "c0rrect horse é"
@@ -332,6 +336,24 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         right = cast("PointerTap", self.wait_for(PointerTap, 3)[2])
         self.assertEqual(PointerButton.RIGHT, right.button)
 
+    def test_mouse_events_a_browser_derives_from_a_tap_are_not_sent_again(
+        self,
+    ) -> None:
+        point = self.surface_point(0.5, 0.5)
+        self.tap_at(point)
+        self.touch_mouse(point)
+        self.wait_for(PointerTap)
+        self.page.wait_for_timeout(300)
+        self.assertEqual(
+            [PointerTap],
+            [
+                type(event)
+                for event in self.forwarded()
+                if not isinstance(event, PointerAim)
+            ],
+        )
+        self.assertFalse(self.keyboard_focused())
+
     def test_a_one_finger_drag_pans_the_page_with_momentum(self) -> None:
         dragged = self.drag_up(self.surface_point(0.5, 0.8))
         wait_until(
@@ -514,6 +536,183 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.assertFalse(self.paste("after"))
         self.assertEqual([PastedText("after", chord=True)], self.wait_for(PastedText))
         self.assertFalse(any(isinstance(event, KeyPress) for event in self.forwarded()))
+
+    def focus_text_field(self) -> int:
+        self.driver.focused = FocusedField(
+            editable=True,
+            password=False,
+            box=DriverBox(*TEXT_FIELD),
+            caret=DriverBox(410, 310, 0, 20),
+        )
+        self.tap_at(self.surface_point(0.4, 0.45))
+        self.until(FIELD_WANTED)
+        return len(self.forwarded())
+
+    def report_field(self, box: tuple[float, float, float, float]) -> None:
+        x, y, width, height = box
+        self.driver.focused = FocusedField(
+            editable=True,
+            password=False,
+            box=DriverBox(*box),
+            caret=DriverBox(x + 10, y + 10, 0, height - 20),
+        )
+        middle = (x + width / 2, y + height / 2, 0, 0)
+        left, top, _, _ = self.field_on_screen(middle, FRAME_WIDTH)
+        self.tap_at((left, top))
+
+    def sent_since(self, start: int) -> list[object]:
+        self.page.wait_for_timeout(300)
+        return [
+            event
+            for event in self.forwarded()[start:]
+            if not isinstance(event, PointerAim)
+        ]
+
+    def test_a_text_field_puts_the_input_over_it_where_the_view_shows_it(
+        self,
+    ) -> None:
+        self.assert_field_input_idle(self)
+        self.focus_text_field()
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.report_field(MOVED_FIELD)
+        self.assert_field_input_over(self, MOVED_FIELD, FRAME_WIDTH)
+        self.pinch_out(self.field_point(0.5, 0.5))
+        self.until(
+            "document.getElementById('stage').getBoundingClientRect().width"
+            " > innerWidth * 1.5"
+        )
+        self.assert_field_input_over(self, MOVED_FIELD, FRAME_WIDTH)
+        self.page.click("#keyboard")
+        self.until(
+            f"Math.abs(document.getElementById('stage').getBoundingClientRect().width"
+            f" - {FRAME_WIDTH * 28 / (MOVED_FIELD[3] - 20)}) < 2"
+        )
+        self.assert_field_input_over(self, MOVED_FIELD, FRAME_WIDTH)
+
+    def test_a_login_report_puts_its_partner_field_under_the_input(self) -> None:
+        self.report_login(LoginRole.USERNAME, paired=True)
+        shown = self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.assertEqual([shown["rect"]], shown["partners"])
+
+    def test_a_report_without_an_editable_field_puts_the_input_back(self) -> None:
+        self.focus_text_field()
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.driver.focused = NO_FOCUSED_FIELD
+        self.tap_at(self.surface_point(0.8, 0.8))
+        self.assert_field_input_idle(self)
+
+    def test_a_long_press_on_the_field_leaves_paste_to_the_system_menu(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.hold_clipboard("not pasted")
+        self.record_native_events()
+        self.long_press(self.field_point(0.5, 0.5))
+        self.assertEqual([], self.sent_since(start))
+        self.assertEqual(["pointerdown", "keys", False], self.native_events()[0])
+        self.assertFalse(self.paste("pasted"))
+        self.wait_for(PastedText)
+        self.assertEqual([PastedText("pasted")], self.sent_since(start))
+
+    def test_a_tap_on_the_field_reaches_the_tab_there_and_opens_the_keyboard(
+        self,
+    ) -> None:
+        self.focus_text_field()
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.assertFalse(self.keyboard_focused())
+        self.page.wait_for_timeout(400)
+        point = self.field_point(0.1, 0.5)
+        stage = self.stage()
+        scale = stage["width"] / FRAME_WIDTH
+        self.record_native_events()
+        self.tap_at(point)
+        tap = cast("PointerTap", self.wait_for(PointerTap, 2)[1])
+        self.assertEqual(1, tap.clicks)
+        self.assertAlmostEqual((point[0] - stage["x"]) / scale, tap.point.x, delta=2)
+        self.assertAlmostEqual((point[1] - stage["y"]) / scale, tap.point.y, delta=2)
+        self.until("document.activeElement.id === 'keys'")
+        self.assertEqual(
+            [["pointerdown", "keys", False], ["mousedown", "keys", False]],
+            self.native_events(),
+        )
+
+    def test_a_drag_or_pinch_on_the_field_moves_the_page_not_the_field(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        self.assert_field_input_over(self, TEXT_FIELD, FRAME_WIDTH)
+        self.drag_up(self.field_point(0.5, 0.5))
+        wait_until(
+            lambda: any(
+                isinstance(event, PanGesture) and event.phase is PanPhase.END
+                for event in self.forwarded()[start:]
+            ),
+            INPUT_TIMEOUT,
+        )
+        sent = self.sent_since(start)
+        self.assertTrue(all(isinstance(event, PanGesture) for event in sent))
+        self.assertFalse(self.keyboard_focused())
+        self.pinch_out(self.field_point(0.5, 0.5))
+        self.until(
+            "document.getElementById('stage').getBoundingClientRect().width"
+            " > innerWidth * 1.5"
+        )
+        self.assertFalse(self.keyboard_focused())
+
+    def test_a_long_press_that_drags_on_the_field_drags_without_pasting(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        self.hold_clipboard("not pasted")
+        self.long_press(self.field_point(0.5, 0.5), dragged=120)
+        wait_until(
+            lambda: (
+                sum(
+                    isinstance(event, PointerPress)
+                    for event in self.forwarded()[start:]
+                )
+                == 2
+            ),
+            INPUT_TIMEOUT,
+        )
+        sent = self.sent_since(start)
+        presses = [event for event in sent if isinstance(event, PointerPress)]
+        self.assertEqual([True, False], [press.pressed for press in presses])
+        self.assertIs(presses[0], sent[0])
+        self.assertIs(presses[1], sent[-1])
+        self.assertTrue(all(isinstance(event, PointerPath) for event in sent[1:-1]))
+        self.assertGreater(presses[0].point.y - presses[1].point.y, 100)
+
+    def test_a_long_press_beside_the_field_clicks_without_pasting(self) -> None:
+        start = self.focus_text_field()
+        self.hold_clipboard("not pasted")
+        self.long_press(self.surface_point(0.5, 0.6))
+        self.wait_for(PointerPress, 2)
+        sent = self.sent_since(start)
+        presses = [event for event in sent if isinstance(event, PointerPress)]
+        self.assertEqual([True, False], [press.pressed for press in presses])
+        self.assertFalse(any(isinstance(event, PastedText) for event in sent))
+
+    def test_a_keyboard_the_browser_hands_back_unasked_waits_to_be_reopened(
+        self,
+    ) -> None:
+        start = self.focus_text_field()
+        self.page.click("#keyboard")
+        self.hand_focus_back_unasked()
+        self.assert_the_keyboard_is_shown_closed_until_reopened(self)
+        self.wait_for(KeyStroke)
+        self.assertEqual([KeyStroke("Backspace")], self.sent_since(start))
+
+    def test_a_mousedown_a_browser_derives_from_a_tap_keeps_the_keyboard_open(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        point = self.surface_point(0.5, 0.8)
+        self.tap_at(point)
+        self.wait_for(PointerTap)
+        self.assertEqual([False, True, True], self.touch_mouse(point))
+        self.assertTrue(self.keyboard_focused())
 
     desktop = False
 

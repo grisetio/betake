@@ -219,6 +219,57 @@ HISTORY_CHORD_SCRIPT = """
   });
 })();
 """
+TOUCH_MOUSE_SCRIPT = """
+([x, y]) => {
+  const under = document.elementFromPoint(x, y);
+  const at = {clientX: x, clientY: y, button: 0, detail: 1, bubbles: true, cancelable: true};
+  return ["mousedown", "mouseup", "click"].map(
+    (type) => under.dispatchEvent(new MouseEvent(type, at))
+  );
+}
+"""
+FIELD_WANTED = "document.getElementById('keyboard').classList.contains('wanted')"
+LONG_PRESS_SECONDS = 0.7
+REFOCUS_SCRIPT = """
+() => {
+  const keys = document.getElementById("keys");
+  keys.blur();
+  window.dispatchEvent(new Event("blur"));
+  window.dispatchEvent(new Event("focus"));
+  keys.focus();
+}
+"""
+FIELD_INPUT_SCRIPT = """
+() => {
+  const keys = document.getElementById("keys");
+  const box = keys.getBoundingClientRect();
+  const rect = (input) => {
+    const shown = input.getBoundingClientRect();
+    return [shown.left, shown.top, shown.width, shown.height];
+  };
+  return {
+    rect: rect(keys),
+    over: keys.classList.contains("over"),
+    hit: document.elementFromPoint(
+      box.left + box.width / 2, box.top + box.height / 2
+    ) === keys,
+    partners: [...keys.form.elements]
+      .filter((input) => input !== keys && !input.disabled)
+      .map(rect),
+  };
+}
+"""
+NATIVE_EVENTS_SCRIPT = """
+() => {
+  window.__native = [];
+  for (const type of ["pointerdown", "mousedown"]) {
+    addEventListener(type, (event) => window.__native.push(
+      [type, event.target.id || event.target.name, event.defaultPrevented]
+    ));
+  }
+}
+"""
+KEYBOARD_PRESSED = "document.getElementById('keyboard').getAttribute('aria-pressed')"
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
@@ -679,6 +730,105 @@ class PhoneBrowser:
             self.touch("touchMove", (x, y - step * DRAG_STEP_PIXELS), at)
         self.touch("touchEnd", None, began + (DRAG_STEPS + 1) * DRAG_STEP_SECONDS)
         return DRAG_STEPS * DRAG_STEP_PIXELS
+
+    def touch_mouse(self, point: tuple[float, float]) -> list[bool]:
+        return self.page.evaluate(TOUCH_MOUSE_SCRIPT, list(point))
+
+    def hold_clipboard(self, text: str) -> None:
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        self.page.evaluate("(text) => navigator.clipboard.writeText(text)", text)
+
+    def surface_middle(self) -> tuple[float, float]:
+        surface = self.surface()
+        return (
+            surface["x"] + surface["width"] / 2,
+            surface["y"] + surface["height"] / 2,
+        )
+
+    def hand_focus_back_unasked(self) -> None:
+        self.page.evaluate(REFOCUS_SCRIPT)
+
+    def assert_the_keyboard_is_shown_closed_until_reopened(
+        self, case: unittest.TestCase
+    ) -> None:
+        case.assertFalse(self.keyboard_focused())
+        case.assertEqual("false", self.page.evaluate(KEYBOARD_PRESSED))
+        case.assertTrue(self.page.evaluate(FIELD_WANTED))
+        self.page.click("#keyboard")
+        case.assertTrue(self.keyboard_focused())
+        case.assertEqual("true", self.page.evaluate(KEYBOARD_PRESSED))
+        self.input_event("deleteContentBackward")
+
+    def field_input(self) -> dict[str, Any]:
+        return self.page.evaluate(FIELD_INPUT_SCRIPT)
+
+    def field_on_screen(
+        self, box: tuple[float, float, float, float], frame_width: int
+    ) -> list[float]:
+        stage = self.stage()
+        scale = stage["width"] / frame_width
+        x, y, width, height = box
+        return [
+            stage["x"] + x * scale,
+            stage["y"] + y * scale,
+            width * scale,
+            height * scale,
+        ]
+
+    def assert_field_input_over(
+        self,
+        case: unittest.TestCase,
+        box: tuple[float, float, float, float],
+        frame_width: int,
+    ) -> dict[str, Any]:
+        def placed() -> bool:
+            shown = self.field_input()
+            surface = self.surface()
+            x, y, width, height = self.field_on_screen(box, frame_width)
+            left = max(x, surface["x"])
+            top = max(y, surface["y"])
+            right = min(x + width, surface["x"] + surface["width"])
+            bottom = min(y + height, surface["y"] + surface["height"])
+            expected = [left, top, right - left, bottom - top]
+            return shown["over"] and all(
+                abs(got - want) < 1 for got, want in zip(shown["rect"], expected)
+            )
+
+        wait_until(placed, INPUT_TIMEOUT)
+        shown = self.field_input()
+        case.assertTrue(shown["hit"])
+        return shown
+
+    def assert_field_input_idle(self, case: unittest.TestCase) -> None:
+        surface = self.surface()
+        wait_until(lambda: not self.field_input()["over"], INPUT_TIMEOUT)
+        for want, got in zip(
+            [surface["x"], surface["y"], 1, 1], self.field_input()["rect"]
+        ):
+            case.assertAlmostEqual(want, got, delta=0.5)
+
+    def record_native_events(self) -> None:
+        self.page.evaluate(NATIVE_EVENTS_SCRIPT)
+
+    def native_events(self) -> list[list[Any]]:
+        return self.page.evaluate("window.__native")
+
+    def field_point(self, fx: float, fy: float) -> tuple[float, float]:
+        x, y, width, height = self.field_input()["rect"]
+        return (x + width * fx, y + height * fy)
+
+    def long_press(self, start: tuple[float, float], dragged: float = 0) -> None:
+        x, y = start
+        began = time.time()
+        self.touch("touchStart", (x, y), began)
+        self.page.wait_for_timeout(LONG_PRESS_SECONDS * 1000)
+        held = began + LONG_PRESS_SECONDS
+        self.touch("touchMove", (x + 3, y + 3), held)
+        if dragged:
+            for step in range(1, DRAG_STEPS + 1):
+                at = held + step * DRAG_STEP_SECONDS
+                self.touch("touchMove", (x, y - step * dragged / DRAG_STEPS), at)
+        self.touch("touchEnd", None, held + (DRAG_STEPS + 1) * DRAG_STEP_SECONDS)
 
     def android_type(self, text: str) -> None:
         unidentified = {"key": "Unidentified", "windowsVirtualKeyCode": 229}

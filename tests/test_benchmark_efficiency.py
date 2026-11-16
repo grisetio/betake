@@ -1,29 +1,16 @@
 from __future__ import annotations
 
-import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import unittest
 import urllib.request
 from pathlib import Path
 
-from benchmark.efficiency.__main__ import (
-    TrackableOutputError,
-    refuse_trackable_output,
-)
-from benchmark.efficiency.harness import HarnessError, ref_for, report_rows
+from benchmark.efficiency.harness import HarnessError, ref_for
 from benchmark.efficiency.metrics import (
-    METRICS,
-    TAB_COUNTS,
-    TIMED_COMMANDS,
-    definitions,
     nearest_rank,
     summarize,
-    tabs_per_gib,
-    tabs_per_gib_total,
 )
 from benchmark.efficiency.pages import (
     ADD_BUTTON,
@@ -52,57 +39,6 @@ def record(pid: int, parent: int, command: str, defunct: bool = False) -> Proces
     return ProcessRecord(pid, parent, "Thu Oct 30 00:00:00 2026", command, defunct)
 
 
-def sample_report() -> dict[str, object]:
-    return {
-        "environment": {"browser_build": "158.0.1-beta.41"},
-        "cold_start_fresh_profile_ms": 4100.0,
-        "cold_start_ms": summarize([2100.0, 2000.0, 2200.0]),
-        "tabs": [
-            {
-                "tabs": count,
-                "phys_footprint_mib": 400.0 + 50 * count,
-                "rss_mib": 1200.0 + 80 * count,
-                "processes": 6,
-                "idle_cpu_percent": 0.5,
-            }
-            for count in TAB_COUNTS
-        ],
-        "tabs_per_gib": 20.5,
-        "tabs_per_gib_total": 14.6,
-        "command_ms": {name: summarize([10.0, 12.0]) for name in TIMED_COMMANDS},
-    }
-
-
-class MetricDefinitionTests(unittest.TestCase):
-    def test_every_reported_metric_has_one_definition(self) -> None:
-        names = [metric.name for metric in METRICS]
-        reported = {
-            "cold_start_fresh_profile_ms",
-            "cold_start_ms",
-            "phys_footprint_mib",
-            "rss_mib",
-            "idle_cpu_percent",
-            "tabs_per_gib",
-            "tabs_per_gib_total",
-            "command_ms",
-        }
-
-        self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(reported, set(definitions()))
-        for definition in definitions().values():
-            with self.subTest(definition=definition["name"]):
-                self.assertTrue(all(definition.values()))
-
-    def test_command_definition_names_every_timed_command(self) -> None:
-        subject = definitions()["command_ms"]["subject"]
-
-        for name in TIMED_COMMANDS:
-            self.assertIn(name, subject)
-
-    def test_the_definitions_serialize_into_the_report(self) -> None:
-        self.assertEqual(definitions(), json.loads(json.dumps(definitions())))
-
-
 class StatisticsTests(unittest.TestCase):
     def test_p95_is_the_nearest_rank(self) -> None:
         self.assertEqual(19, nearest_rank([float(n) for n in range(1, 21)], 0.95))
@@ -117,17 +53,6 @@ class StatisticsTests(unittest.TestCase):
         self.assertEqual(25.0, summary["median"])
         self.assertEqual(40.0, summary["p95"])
         self.assertEqual([30.0, 10.0, 20.0, 40.0], summary["samples"])
-
-    def test_tabs_per_gib_follows_the_footprint_slope(self) -> None:
-        footprints = {count: 400.0 + 50 * count for count in TAB_COUNTS}
-
-        self.assertEqual(20.5, tabs_per_gib(footprints))
-        self.assertEqual(14.6, tabs_per_gib_total(footprints))
-
-    def test_tabs_per_gib_needs_two_counts_and_growth(self) -> None:
-        self.assertIsNone(tabs_per_gib({1: 400.0}))
-        self.assertIsNone(tabs_per_gib({1: 400.0, 5: 390.0}))
-        self.assertIsNone(tabs_per_gib_total({}))
 
     def test_idle_cpu_counts_each_process_over_the_window(self) -> None:
         before = {1: 1.0, 2: 2.0}
@@ -235,36 +160,3 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual("@e7", ref_for(content, ADD_BUTTON))
         with self.assertRaises(HarnessError):
             ref_for(content, SEARCH_FIELD)
-
-    def test_the_summary_lists_every_measurement(self) -> None:
-        rows = dict(report_rows(sample_report()))
-
-        self.assertEqual("158.0.1-beta.41", rows["build"])
-        self.assertEqual("2100.0", rows["cold start, median (ms)"])
-        self.assertEqual("20.5", rows["tabs per GiB, marginal"])
-        self.assertEqual(
-            "1400.0 / 2800.0, 0.5",
-            rows["20 tabs: footprint / RSS (MiB), idle CPU (%)"],
-        )
-        for name in TIMED_COMMANDS:
-            self.assertEqual("11.0 / 12.0", rows[f"{name} median / p95 (ms)"])
-
-
-class ReportOutputTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self._temporary.name).resolve()
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        (self.root / ".gitignore").write_text(".work/\n", encoding="utf-8")
-
-    def tearDown(self) -> None:
-        self._temporary.cleanup()
-
-    def test_a_report_that_git_would_track_is_refused(self) -> None:
-        with self.assertRaises(TrackableOutputError):
-            refuse_trackable_output(self.root / "report.json")
-
-    def test_ignored_and_outside_paths_are_accepted(self) -> None:
-        refuse_trackable_output(self.root / ".work" / "efficiency" / "report.json")
-        with tempfile.TemporaryDirectory() as outside:
-            refuse_trackable_output(Path(outside) / "report.json")

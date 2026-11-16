@@ -10,45 +10,10 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Final, NoReturn, cast
 
-from .camoufox_driver import (
-    _ARIA_ROLES,
-    _ATTRIBUTE_SCRIPT,
-    _BEHIND_DIALOG_SCRIPT,
-    _CLICKABLE_DETAILS_SCRIPT,
-    _CLICKABLE_SCAN_BUDGET,
-    _CLICKABLES_SCRIPT,
-    _GEOMETRY_SCRIPT,
-    _INERT_SCAN_LIMIT,
-    _INERTNESS_SCRIPT,
-    _INPUT_TYPE_SCRIPT,
-    _LABEL_CONTROL_ROLES,
-    _LINK_URL_SCRIPT,
-    _LOOK_FRAME_LIMIT,
-    _LOOK_QUIET_MS,
-    _LOOK_SETTLE_MS,
-    _LOOK_SETTLE_SCRIPT,
-    _MIN_MARK_SIDE,
-    _NEAR_ANIMATIONS_SCRIPT,
-    _RENDERED_PARTS_SCRIPT,
-    _ROW_TEXT_SCAN_CHARS,
-    _ROW_TEXT_SCRIPT,
-    _SAME_ELEMENT_SCRIPT,
-    _SAME_ELEMENTS_SCRIPT,
-    _SAVEABLE_MEDIA_SCRIPT,
-    _SCROLL_SCRIPT,
-    _SETTLE_SCRIPT,
-    _UNCOVERED_SCRIPT,
-    _VALUE_CARRYING_ROLES,
-    _VALUE_SCRIPT,
-    _VIEWPORT_ORIGIN_BOX,
-    _VIEWPORT_SCRIPT,
-    _VISIBILITY_SCRIPT,
-    _inertness,
-    _intersect,
-    _pixel_aligned,
-    _placement,
-    _scroll_point,
-    _viewport_box,
+from .aria_roles import (
+    ARIA_ROLES,
+    LABEL_CONTROL_ROLES,
+    VALUE_CARRYING_ROLES,
 )
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
@@ -93,6 +58,43 @@ from .observation import (
     target_required,
 )
 from .output_bounds import normalize_rendered_text, render_page_text
+from .page_scripts import (
+    ATTRIBUTE_SCRIPT,
+    BEHIND_DIALOG_SCRIPT,
+    CLICKABLE_DETAILS_SCRIPT,
+    CLICKABLE_SCAN_BUDGET,
+    CLICKABLES_SCRIPT,
+    GEOMETRY_SCRIPT,
+    INERT_SCAN_LIMIT,
+    INERTNESS_SCRIPT,
+    INPUT_TYPE_SCRIPT,
+    LINK_URL_SCRIPT,
+    LOOK_FRAME_LIMIT,
+    LOOK_QUIET_MS,
+    LOOK_SETTLE_MS,
+    LOOK_SETTLE_SCRIPT,
+    MIN_MARK_SIDE,
+    NEAR_ANIMATIONS_SCRIPT,
+    RENDERED_PARTS_SCRIPT,
+    ROW_TEXT_SCAN_CHARS,
+    ROW_TEXT_SCRIPT,
+    SAME_ELEMENT_SCRIPT,
+    SAME_ELEMENTS_SCRIPT,
+    SAVEABLE_MEDIA_SCRIPT,
+    SCROLL_SCRIPT,
+    SETTLE_SCRIPT,
+    UNCOVERED_SCRIPT,
+    VALUE_SCRIPT,
+    VIEWPORT_ORIGIN_BOX,
+    VIEWPORT_SCRIPT,
+    VISIBILITY_SCRIPT,
+    driver_inertness,
+    driver_placement,
+    intersect,
+    pixel_aligned,
+    scroll_point,
+    viewport_box,
+)
 from .protocol import ProtocolError
 from .protocol.errors import NOT_FOUND, OBSERVATION_FAILED, STALE_REF, WAIT_TIMEOUT
 from .registry import (
@@ -139,7 +141,7 @@ FRAME_BOXES_SOURCE: Final = (
 RENDERED_ELEMENT_SOURCE: Final = (
     "(root, arg) => { const frames = betakePage.frameElements(root);"
     " return { frames: frames.map(betakePage.frameIdOf), parts: ("
-    + _RENDERED_PARTS_SCRIPT
+    + RENDERED_PARTS_SCRIPT
     + ")(root, { ...arg, frames }) }; }"
 )
 RENDERED_BODY_SOURCE: Final = (
@@ -148,9 +150,9 @@ RENDERED_BODY_SOURCE: Final = (
 )
 CLICKABLES_SOURCE: Final = (
     "(arg) => { const found = ("
-    + _CLICKABLES_SCRIPT
+    + CLICKABLES_SCRIPT
     + ")(arg); return { found: Array.from(found), described: ("
-    + _CLICKABLE_DETAILS_SCRIPT
+    + CLICKABLE_DETAILS_SCRIPT
     + ")(found, arg.marks) }; }"
 )
 
@@ -685,7 +687,7 @@ class FirefoxPageReads:
         deadline = loop.time() + wait_seconds
         spec = {
             "interactive": sorted(INTERACTIVE_ROLES),
-            "valueRoles": sorted(_VALUE_CARRYING_ROLES),
+            "valueRoles": sorted(VALUE_CARRYING_ROLES),
             "lookup": None if lookup is None else dict(lookup),
         }
         while True:
@@ -813,7 +815,7 @@ class FirefoxPageReads:
         kind = selected_kind
         wanted_role = " ".join(query.split()).lower()
         wanted_name = None if name is None else " ".join(name.split()).lower()
-        if kind is ObservationLookupKind.ROLE and wanted_role not in _ARIA_ROLES:
+        if kind is ObservationLookupKind.ROLE and wanted_role not in ARIA_ROLES:
             return ()
         lookup: dict[str, object] = {"kind": "text", "query": query, "name": None}
         candidate: Callable[[_Entry], bool] = lambda _entry: True
@@ -822,7 +824,7 @@ class FirefoxPageReads:
             candidate = lambda entry: entry.role == wanted_role
         elif kind is ObservationLookupKind.LABEL:
             lookup = {"kind": "label", "query": query, "name": None}
-            candidate = lambda entry: entry.role in _LABEL_CONTROL_ROLES
+            candidate = lambda entry: entry.role in LABEL_CONTROL_ROLES
 
         try:
             snapshot = await self._observe(tab_id, lookup)
@@ -932,7 +934,7 @@ class FirefoxPageReads:
             if not await self._connected(tab_id, target):
                 raise ObservationAdapterError(ObservationAdapterFailure.TARGET_DETACHED)
             result = await self._run(
-                tab_id, target.frame, _LINK_URL_SCRIPT, receiver=target
+                tab_id, target.frame, LINK_URL_SCRIPT, receiver=target
             )
         except _BrowserPage:
             raise ObservationAdapterError(
@@ -976,7 +978,7 @@ class FirefoxPageReads:
         async def visible() -> bool:
             try:
                 result = await self._run(
-                    tab_id, element.frame, _VISIBILITY_SCRIPT, receiver=element
+                    tab_id, element.frame, VISIBILITY_SCRIPT, receiver=element
                 )
             except Exception as error:  # noqa: BLE001
                 await self._element_failure(
@@ -1225,7 +1227,7 @@ class FirefoxPageReads:
                 await self._run(
                     tab_id,
                     TOP_FRAME,
-                    _SETTLE_SCRIPT,
+                    SETTLE_SCRIPT,
                     {"quietMs": min(quiet_ms, remaining_ms), "maxMs": remaining_ms},
                 )
             except (ProtocolError, DeadlineExpired):
@@ -1255,7 +1257,7 @@ class FirefoxPageReads:
             if kind is ElementInspectionKind.TEXT:
                 input_type = _input_type(
                     await self._run(
-                        tab_id, element.frame, _INPUT_TYPE_SCRIPT, receiver=element
+                        tab_id, element.frame, INPUT_TYPE_SCRIPT, receiver=element
                     )
                 )
                 return DriverElementTextInspection(
@@ -1267,7 +1269,7 @@ class FirefoxPageReads:
             if kind is ElementInspectionKind.VALUE:
                 input_type, value = _inspection_payload(
                     await self._run(
-                        tab_id, element.frame, _VALUE_SCRIPT, receiver=element
+                        tab_id, element.frame, VALUE_SCRIPT, receiver=element
                     )
                 )
                 if not isinstance(value, str):
@@ -1280,7 +1282,7 @@ class FirefoxPageReads:
                 await self._run(
                     tab_id,
                     element.frame,
-                    _ATTRIBUTE_SCRIPT,
+                    ATTRIBUTE_SCRIPT,
                     attribute_name,
                     receiver=element,
                 )
@@ -1301,21 +1303,21 @@ class FirefoxPageReads:
             result = await self._run(
                 tab_id,
                 TOP_FRAME,
-                _INERTNESS_SCRIPT,
+                INERTNESS_SCRIPT,
                 {
                     "dialogs": [
                         target if target.frame == TOP_FRAME else None
                         for target in targets
                     ],
                     "explicit": bool(targets),
-                    "limit": _INERT_SCAN_LIMIT,
+                    "limit": INERT_SCAN_LIMIT,
                 },
             )
         except Exception as error:  # noqa: BLE001
             await self._element_failure(
                 tab_id, error, None, "the page's dialogs could not be read"
             )
-        return _inertness(result, len(targets) if targets else None)
+        return driver_inertness(result, len(targets) if targets else None)
 
     async def consent_handler_busy(self, tab_id: str) -> bool:
         try:
@@ -1337,7 +1339,7 @@ class FirefoxPageReads:
             result = await self._run(
                 tab_id,
                 TOP_FRAME,
-                _BEHIND_DIALOG_SCRIPT,
+                BEHIND_DIALOG_SCRIPT,
                 {
                     "dialog": dialog_target,
                     "targets": [
@@ -1381,7 +1383,7 @@ class FirefoxPageReads:
                 positions, kept = await self._run_live(
                     tab_id,
                     frame,
-                    _SAME_ELEMENTS_SCRIPT,
+                    SAME_ELEMENTS_SCRIPT,
                     {
                         "known": [
                             cast("FirefoxTarget", known[index])
@@ -1420,7 +1422,7 @@ class FirefoxPageReads:
             finished = await self._run(
                 tab_id,
                 around.frame,
-                _NEAR_ANIMATIONS_SCRIPT,
+                NEAR_ANIMATIONS_SCRIPT,
                 {"around": around, "margin": margin_px, "maxMs": timeout_ms},
             )
         except (ProtocolError, DeadlineExpired):
@@ -1438,13 +1440,13 @@ class FirefoxPageReads:
                 found, kept = await self._run_live(
                     tab_id,
                     frame,
-                    _ROW_TEXT_SCRIPT,
+                    ROW_TEXT_SCRIPT,
                     {
                         "elements": [
                             cast("FirefoxTarget", targets[index]) for index in indices
                         ]
                     },
-                    {"limit": _ROW_TEXT_SCAN_CHARS},
+                    {"limit": ROW_TEXT_SCAN_CHARS},
                 )
             except (ProtocolError, DeadlineExpired):
                 raise
@@ -1473,7 +1475,7 @@ class FirefoxPageReads:
                 value, kept = await self._run_live(
                     tab_id,
                     frame,
-                    _GEOMETRY_SCRIPT,
+                    GEOMETRY_SCRIPT,
                     {
                         "elements": [
                             cast("FirefoxTarget", targets[index]) for index in indices
@@ -1503,10 +1505,11 @@ class FirefoxPageReads:
                     OBSERVATION_FAILED, "the browser returned invalid geometry"
                 )
             if not framed:
-                scroll = _scroll_point(geometry[0])
-                viewport = _scroll_point(geometry[2])
+                scroll = scroll_point(geometry[0])
+                viewport = scroll_point(geometry[2])
             measured = [
-                _placement(placement) for placement in cast("list[object]", geometry[1])
+                driver_placement(placement)
+                for placement in cast("list[object]", geometry[1])
             ]
             if framed:
                 offset = await self._frame_offset(tab_id, frame)
@@ -1531,18 +1534,16 @@ class FirefoxPageReads:
     ) -> DriverBox | None:
         try:
             if (
-                await self._run(
-                    tab_id, target.frame, _UNCOVERED_SCRIPT, receiver=target
-                )
+                await self._run(tab_id, target.frame, UNCOVERED_SCRIPT, receiver=target)
                 is not True
             ):
                 return None
-            box = _intersect(await self._bounding_box(tab_id, target), area)
+            box = intersect(await self._bounding_box(tab_id, target), area)
         except (ProtocolError, DeadlineExpired):
             raise
         except Exception:  # noqa: BLE001
             return None
-        if box is None or min(box.width, box.height) < _MIN_MARK_SIDE:
+        if box is None or min(box.width, box.height) < MIN_MARK_SIDE:
             return None
         return DriverBox(box.x - area.x, box.y - area.y, box.width, box.height)
 
@@ -1562,7 +1563,7 @@ class FirefoxPageReads:
             {
                 "marks": list(marks),
                 "limit": limit,
-                "budget": _CLICKABLE_SCAN_BUDGET,
+                "budget": CLICKABLE_SCAN_BUDGET,
                 "root": root,
             },
         )
@@ -1606,7 +1607,7 @@ class FirefoxPageReads:
                 continue
             x, y, width, height = (float(cast("float", item)) for item in fields[:4])
             name = fields[4]
-            box = _intersect(DriverBox(x + offset.x, y + offset.y, width, height), area)
+            box = intersect(DriverBox(x + offset.x, y + offset.y, width, height), area)
             if box is None:
                 continue
             clickables.append(
@@ -1623,7 +1624,7 @@ class FirefoxPageReads:
     async def _frames_within(self, tab_id: str, area: DriverBox) -> list[int]:
         frames: list[int] = []
         pending: list[tuple[int, DriverPoint]] = [(TOP_FRAME, PAGE_ORIGIN)]
-        while pending and len(frames) < _LOOK_FRAME_LIMIT:
+        while pending and len(frames) < LOOK_FRAME_LIMIT:
             frame, offset = pending.pop(0)
             try:
                 holders = await self._run(tab_id, frame, FRAME_BOXES_SOURCE)
@@ -1643,7 +1644,7 @@ class FirefoxPageReads:
                 local = _box(box)
                 if type(child) is not int or local is None:
                     continue
-                shown = _intersect(_shift(local, offset), area)
+                shown = intersect(_shift(local, offset), area)
                 if shown is None:
                     continue
                 child_offset = await self._frame_offset(tab_id, cast("int", child))
@@ -1651,7 +1652,7 @@ class FirefoxPageReads:
                     continue
                 frames.append(cast("int", child))
                 pending.append((cast("int", child), child_offset))
-        return frames[:_LOOK_FRAME_LIMIT]
+        return frames[:LOOK_FRAME_LIMIT]
 
     async def _saveable_media(
         self,
@@ -1666,7 +1667,7 @@ class FirefoxPageReads:
                 found = await self._run(
                     tab_id,
                     frame,
-                    _SAVEABLE_MEDIA_SCRIPT,
+                    SAVEABLE_MEDIA_SCRIPT,
                     {
                         "media": [media[index] for index in indices],
                         "controls": [
@@ -1727,10 +1728,8 @@ class FirefoxPageReads:
 
     async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
         try:
-            viewport = _viewport_box(
-                await self._run(tab_id, TOP_FRAME, _VIEWPORT_SCRIPT)
-            )
-            area = _intersect(_pixel_aligned(_VIEWPORT_ORIGIN_BOX, box), viewport)
+            viewport = viewport_box(await self._run(tab_id, TOP_FRAME, VIEWPORT_SCRIPT))
+            area = intersect(pixel_aligned(VIEWPORT_ORIGIN_BOX, box), viewport)
             if area is None:
                 return None
             return await self._image(tab_id, area, CSS_PIXEL_SCALE)
@@ -1767,28 +1766,24 @@ class FirefoxPageReads:
             await self._run(
                 tab_id,
                 TOP_FRAME,
-                _LOOK_SETTLE_SCRIPT,
-                {"quietMs": _LOOK_QUIET_MS, "maxMs": _LOOK_SETTLE_MS},
+                LOOK_SETTLE_SCRIPT,
+                {"quietMs": LOOK_QUIET_MS, "maxMs": LOOK_SETTLE_MS},
             )
-            viewport = _viewport_box(
-                await self._run(tab_id, TOP_FRAME, _VIEWPORT_SCRIPT)
-            )
+            viewport = viewport_box(await self._run(tab_id, TOP_FRAME, VIEWPORT_SCRIPT))
             area = viewport
             target_box = viewport
             scroll = PAGE_ORIGIN
             if scoped_target is None:
-                scroll = _scroll_point(
-                    await self._run(tab_id, TOP_FRAME, _SCROLL_SCRIPT)
-                )
+                scroll = scroll_point(await self._run(tab_id, TOP_FRAME, SCROLL_SCRIPT))
             else:
                 await self._reveal(tab_id, scoped_target)
                 measured = await self._bounding_box(tab_id, scoped_target)
-                visible = _intersect(measured, viewport)
+                visible = intersect(measured, viewport)
                 if visible is None or measured is None:
                     raise ProtocolError(NOT_FOUND, "the ref has no visible area")
                 area, target_box = visible, measured
             if region is not None:
-                area = _intersect(_pixel_aligned(target_box, region), area)
+                area = intersect(pixel_aligned(target_box, region), area)
                 if area is None:
                     raise ProtocolError(NOT_FOUND, "the region has no visible area")
             boxes = list(
@@ -1813,7 +1808,7 @@ class FirefoxPageReads:
                 same = await self._run(
                     tab_id,
                     TOP_FRAME,
-                    _SAME_ELEMENT_SCRIPT,
+                    SAME_ELEMENT_SCRIPT,
                     {
                         "target": root,
                         "marks": [mark_targets[index] for index in candidates],

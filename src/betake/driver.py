@@ -264,6 +264,7 @@ class Unset(StrEnum):
 UNSET: Final = Unset.UNSET
 UNSUPPORTED_CODEC_DETAIL: Final = "the browser cannot encode this stream"
 MIN_ENCODED_BITRATE: Final = 100_000
+STREAM_FRAME_QUALITY: Final = 70
 BITRATE_FLOOR_DETAIL: Final = f"the encoder takes at least {MIN_ENCODED_BITRATE} bit/s"
 FIXED_WINDOW_DETAIL: Final = "this browser keeps its window at one size"
 

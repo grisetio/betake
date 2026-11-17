@@ -280,6 +280,7 @@ DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
 FIELD_LINE_PX = 28
+DOUBLE_TAP_MS = 400
 FIELD_MARGIN_PX = 12
 ZOOMED = (
     "document.getElementById('stage').getBoundingClientRect().width > innerWidth + 1"
@@ -291,6 +292,7 @@ SCROLLED_FIELD: Box = (400, 100, 300, 40)
 SCROLLED_CARET: Box = (410, 110, 0, 20)
 OTHER_FIELD: Box = (200, 500, 300, 40)
 OTHER_CARET: Box = (210, 510, 0, 20)
+SMALL_CARET: Box = (210, 510, 0, 10)
 TYPED_FIELD: Box = (400, 250, 300, 40)
 TYPED_CARET: Box = (650, 260, 0, 20)
 
@@ -989,6 +991,63 @@ class PhoneBrowser:
             shown["y"] + shown["height"], surface["y"] + surface["height"]
         )
         case.assertGreaterEqual(shown["x"], surface["x"])
+
+    def assert_typing_after_a_tap_that_changed_nothing_follows_the_caret(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.zoom_to_a_tapped_field()
+        zoomed = self.scale()
+        self.tap_at(self.middle(0.8))
+        self.answer("tap")
+        self.reported(2)
+        self.place_field(OTHER_FIELD, SMALL_CARET)
+        self.android_type("x")
+        self.answer("text")
+        self.reported(3)
+        case.assertAlmostEqual(zoomed, self.scale(), delta=0.01)
+        caret = self.on_screen(SMALL_CARET)
+        surface = self.surface()
+        case.assertGreaterEqual(caret["x"], surface["x"])
+        case.assertGreaterEqual(caret["y"], surface["y"])
+        case.assertLessEqual(
+            caret["y"] + caret["height"], surface["y"] + surface["height"]
+        )
+
+    def assert_the_keyboard_a_tap_on_the_field_opens_zooms_to_it(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.place_field(FIELD, CARET)
+        self.tap_at(self.middle())
+        self.answer("tap")
+        self.reported(1)
+        self.assert_field_input_over(case, FIELD, round(self.frame_width))
+        case.assertFalse(self.keyboard_focused())
+        self.page.wait_for_timeout(DOUBLE_TAP_MS)
+        self.tap_at(self.field_point(0.5, 0.5))
+        self.answer("tap")
+        self.reported(2)
+        case.assertTrue(self.keyboard_focused())
+        case.assertFalse(self.page.evaluate(ZOOMED))
+        self.page.evaluate(VISUAL_VIEWPORT_RESIZE_SCRIPT)
+        case.assertAlmostEqual(FIELD_LINE_PX / CARET[3], self.scale(), delta=0.01)
+
+    def assert_a_resize_keeps_the_zoom_the_person_chose(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.zoom_to_a_tapped_field()
+        self.pinch_out(self.middle())
+        self.page.wait_for_timeout(200)
+        chosen = self.scale()
+        case.assertGreater(chosen, FIELD_LINE_PX / CARET[3] + 0.1)
+        self.page.evaluate(VISUAL_VIEWPORT_RESIZE_SCRIPT)
+        case.assertTrue(self.keyboard_focused())
+        case.assertAlmostEqual(chosen, self.scale(), delta=0.01)
+        caret = self.on_screen(CARET)
+        surface = self.surface()
+        case.assertGreaterEqual(caret["y"], surface["y"])
+        case.assertLessEqual(
+            caret["y"] + caret["height"], surface["y"] + surface["height"]
+        )
 
     def assert_typing_follows_the_caret_at_the_chosen_zoom(
         self, case: unittest.TestCase

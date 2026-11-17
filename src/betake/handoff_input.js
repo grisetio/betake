@@ -64,10 +64,12 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   let mouseAt = null;
   let view = { scale: 1, x: 0, y: 0 };
   let fitted = true;
+  let chose = false;
   let size = { width: 0, height: 0 };
   let gesture = null;
   let lastTap = null;
   let touchReleased = -Infinity;
+  let touchDown = false;
   let fieldReleased = -Infinity;
   let fling = null;
   let rightArmed = false;
@@ -297,8 +299,15 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       pathOf(event);
     }
   });
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      touchDown = event.pointerType === "touch";
+    },
+    true,
+  );
   function fromTouch() {
-    return performance.now() - touchReleased < touchMouseMs;
+    return touchDown && performance.now() - touchReleased < touchMouseMs;
   }
 
   surface.addEventListener("mousedown", (event) => {
@@ -309,7 +318,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       return;
     }
     focusKeys();
-    fieldMove = "zoom";
+    fieldMove = "press";
     press("down", event);
   });
   window.addEventListener("mouseup", (event) => {
@@ -445,7 +454,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       return;
     }
     ripple(start);
-    fieldMove = "zoom";
+    fieldMove = "press";
     if (doublesLastTap(start, time)) {
       send({ type: "tap", ...lastTap.point, button: "left", clicks: 2 });
       lastTap = null;
@@ -463,7 +472,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       return false;
     }
     gesture.kind = "drag";
-    fieldMove = "zoom";
+    fieldMove = "press";
     gesture.last = { clientX: gesture.start.x, clientY: gesture.start.y };
     heldButtons.add("left");
     send({ type: "down", ...point, button: "left", clicks: 1 });
@@ -532,6 +541,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       const anchorY = (gesture.mid.y - rect.top - gesture.view.y) / gesture.view.scale;
       view = { scale, x: mid.x - rect.left - anchorX * scale, y: mid.y - rect.top - anchorY * scale };
       fitted = false;
+      chose = true;
       clampView();
       apply();
       return;
@@ -612,8 +622,12 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     return text.replace(/[\u0000-\u001f\u007f]+/g, " ");
   }
 
+  function zoomAsked() {
+    return fieldMove === "zoom" || fieldMove === "press";
+  }
+
   function typed(message) {
-    if (fieldMove !== "zoom") {
+    if (!zoomAsked()) {
       fieldMove = "caret";
     }
     return send(message);
@@ -779,6 +793,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       typed({ type: "text", text: typedText(data) });
     }
     composed = null;
+    edited = false;
     keys.value = "";
   });
 
@@ -851,6 +866,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     const caret = field.caret === null ? null : frameRect(field.caret);
     const line = caret !== null && caret.height > 0 ? caret.height : Math.min(target.height, 40);
     if (!follow) {
+      chose = false;
       view.scale = Math.min(Math.max(textLinePx / Math.max(line, 1), fitScale()), maxScale);
       const across = target.width * view.scale + 2 * fieldMarginPx;
       view.x = across <= area.width
@@ -912,10 +928,13 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     if (!field.editable && keyboardOpen() && touchFirst.matches) {
       keys.blur();
     }
-    if (field.editable && keyboardOpen() && fieldMove !== "stay") {
+    const answered = fieldMove !== "press" || message.pressed === true;
+    if (field.editable && keyboardOpen() && fieldMove !== "stay" && answered) {
       zoomToField(fieldMove === "caret" || sameSpot(before, field));
     }
-    fieldMove = "stay";
+    if (answered) {
+      fieldMove = "stay";
+    }
     place();
     showKeyboardState();
   }
@@ -940,6 +959,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       keys.blur();
       return;
     }
+    chose = false;
     showKeyboardState();
   });
   keys.addEventListener("blur", () => {
@@ -958,7 +978,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
 
   function resized() {
     if (keyboardOpen() && field !== null && field.editable) {
-      zoomToField(false);
+      zoomToField(chose && !zoomAsked());
     } else {
       relayout();
     }

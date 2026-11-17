@@ -85,6 +85,16 @@ SUBMITS_SCRIPT = """
 SUBMITTED_SCRIPT = """
 () => ({ submits: window.__submits, stayed: window.__submits !== undefined })
 """
+UNFINISHED_COMPOSITION_SCRIPT = """
+() => {
+  const keys = document.getElementById("keys");
+  keys.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
+  keys.dispatchEvent(new InputEvent("beforeinput", {
+    inputType: "insertCompositionText", data: "", bubbles: true, cancelable: true
+  }));
+  keys.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+}
+"""
 LOGIN_SHOWN_SCRIPT = """
 ([autocomplete, partners]) => {
   const keys = document.getElementById("keys");
@@ -375,6 +385,15 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             ],
         )
         self.assertFalse(self.keyboard_focused())
+
+    def test_a_mouse_click_right_after_a_tap_is_sent(self) -> None:
+        self.tap_at(self.surface_point(0.3, 0.3))
+        self.wait_for(PointerTap)
+        self.page.mouse.click(*self.surface_point(0.6, 0.6))
+        presses = self.wait_for(PointerPress, 2)
+        self.assertEqual(
+            [True, False], [cast("PointerPress", press).pressed for press in presses]
+        )
 
     def test_a_one_finger_drag_pans_the_page_with_momentum(self) -> None:
         dragged = self.drag_up(self.surface_point(0.5, 0.8))
@@ -911,6 +930,17 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         self.page.click("#keyboard")
         self.assert_fills_send_one_message_each()
 
+    def test_a_fill_after_a_composition_that_ended_without_input_is_sent(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        self.report_login(LoginRole.USERNAME, paired=False)
+        self.page.evaluate(UNFINISHED_COMPOSITION_SCRIPT)
+        before = len(self.entered())
+        self.fill([("keys", USERNAME)])
+        wait_until(lambda: len(self.entered()) > before, INPUT_TIMEOUT)
+        self.assertEqual([FilledLogin(username=USERNAME)], self.entered()[before:])
+
     def test_typing_on_a_login_form_sends_what_it_sends_elsewhere(self) -> None:
         self.page.click("#keyboard")
         sent = []
@@ -1002,6 +1032,17 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
 
     def test_typing_follows_the_caret_at_the_zoom_the_person_chose(self) -> None:
         self.assert_typing_follows_the_caret_at_the_chosen_zoom(self)
+
+    def test_the_keyboard_a_tap_on_the_field_opens_zooms_to_it(self) -> None:
+        self.assert_the_keyboard_a_tap_on_the_field_opens_zooms_to_it(self)
+
+    def test_a_resize_keeps_the_zoom_the_person_chose(self) -> None:
+        self.assert_a_resize_keeps_the_zoom_the_person_chose(self)
+
+    def test_typing_after_a_tap_that_changed_nothing_follows_the_caret(
+        self,
+    ) -> None:
+        self.assert_typing_after_a_tap_that_changed_nothing_follows_the_caret(self)
 
 
 if __name__ == "__main__":

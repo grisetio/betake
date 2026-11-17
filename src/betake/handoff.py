@@ -508,6 +508,12 @@ def moves_focus(event: ForwardedInput) -> bool:
     )
 
 
+def answers_press(event: ForwardedInput) -> bool:
+    return isinstance(event, PointerTap) or (
+        isinstance(event, PointerPress) and not event.pressed
+    )
+
+
 FieldReport = Callable[[dict[str, object]], Awaitable[None]]
 
 
@@ -515,13 +521,17 @@ ViewerEvent = ForwardedInput | HistoryStep | PasteMiss | None
 
 
 async def _report_field(
-    driver: SemanticDriver, handoff: Handoff, report: FieldReport, last: list[object]
+    driver: SemanticDriver,
+    handoff: Handoff,
+    report: FieldReport,
+    last: list[object],
+    pressed: bool,
 ) -> None:
     with contextlib.suppress(Exception):
         message = field_message(await driver.focused_field(handoff.tab_id))
-        if last != [message]:
+        if pressed or last != [message]:
             last[:] = [message]
-            await report(message)
+            await report({**message, "pressed": pressed})
 
 
 async def _traverse(driver: SemanticDriver, tab_id: str, step: HistoryStep) -> None:
@@ -574,11 +584,13 @@ async def forward_viewer_input(
     pressed = _Pressed()
     traversals: set[asyncio.Task[None]] = set()
     unreported = False
+    unanswered = False
     try:
         while True:
             if unreported and report is not None and not held and pending.empty():
                 unreported = False
-                await _report_field(driver, handoff, report, reported)
+                await _report_field(driver, handoff, report, reported, unanswered)
+                unanswered = False
             event = held.pop() if held else await pending.get()
             if event is None:
                 for release in pressed.releases():
@@ -623,6 +635,7 @@ async def forward_viewer_input(
             if not forwarded and isinstance(event, PastedText):
                 await _report_miss(report, PasteMiss.NOT_TAKEN)
             unreported = unreported or moves_focus(event)
+            unanswered = unanswered or answers_press(event)
     finally:
         for traversal in traversals:
             traversal.cancel()

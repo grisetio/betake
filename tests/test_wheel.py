@@ -16,7 +16,7 @@ from tests.runtime_artifact_test_support import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WHEEL_PATH = os.environ.get("BETAKE_WHEEL")
-UPSTREAM_LICENSES = ("camoufox-cli-MIT.txt", "readability-Apache-2.0.txt")
+UPSTREAM_LICENSES = ("playwright-Apache-2.0.txt", "readability-Apache-2.0.txt")
 
 
 class WheelArtifact:
@@ -96,8 +96,9 @@ class WheelContractTests(unittest.TestCase):
     def test_wheel_records_the_tested_dependency_set(self) -> None:
         self.assertEqual(
             {
-                "camoufox==0.5.8 ; extra == 'camoufox'",
-                "playwright==1.62.0 ; extra == 'camoufox'",
+                "numpy==2.5.3",
+                "pillow==13.0.0",
+                "playwright==1.62.0 ; extra == 'viewer'",
                 "publicsuffixlist==1.1.2.20261023",
                 "pyyaml==6.0.3",
             },

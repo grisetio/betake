@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Local browser broker and command-line client"
 readme = "README.md"
 license-files = [
-    "licenses/camoufox-cli-MIT.txt",
     "licenses/playwright-Apache-2.0.txt",
     "licenses/readability-Apache-2.0.txt",
 ]
@@ -17,8 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-camoufox = [
-    "camoufox==0.5.8",
+viewer = [
     "playwright==1.62.0",
 ]
 

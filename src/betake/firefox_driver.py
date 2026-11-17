@@ -208,6 +208,7 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "extensions.formautofill.creditCards.enabled": False,
     "widget.macos.native-context-menus": False,
     "browser.download.alwaysOpenPanel": False,
+    "browser.download.force_save_internally_handled_attachments": True,
     "print.always_print_silent": False,
     "print.prefer_system_dialog": False,
     "browser.toolbars.bookmarks.visibility": "never",

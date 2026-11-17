@@ -68,6 +68,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   let gesture = null;
   let lastTap = null;
   let touchReleased = -Infinity;
+  let touchDown = false;
   let fieldReleased = -Infinity;
   let fling = null;
   let rightArmed = false;
@@ -297,8 +298,15 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       pathOf(event);
     }
   });
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      touchDown = event.pointerType === "touch";
+    },
+    true,
+  );
   function fromTouch() {
-    return performance.now() - touchReleased < touchMouseMs;
+    return touchDown && performance.now() - touchReleased < touchMouseMs;
   }
 
   surface.addEventListener("mousedown", (event) => {

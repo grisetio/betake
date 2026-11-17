@@ -386,6 +386,15 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         )
         self.assertFalse(self.keyboard_focused())
 
+    def test_a_mouse_click_right_after_a_tap_is_sent(self) -> None:
+        self.tap_at(self.surface_point(0.3, 0.3))
+        self.wait_for(PointerTap)
+        self.page.mouse.click(*self.surface_point(0.6, 0.6))
+        presses = self.wait_for(PointerPress, 2)
+        self.assertEqual(
+            [True, False], [cast("PointerPress", press).pressed for press in presses]
+        )
+
     def test_a_one_finger_drag_pans_the_page_with_momentum(self) -> None:
         dragged = self.drag_up(self.surface_point(0.5, 0.8))
         wait_until(

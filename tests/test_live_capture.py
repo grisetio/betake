@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import json
+import unittest
+
+from tests.broker_test_support import RunningBroker
+from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
+
+
+@engine_neutral
+class LiveCaptureTests(LiveHarness, unittest.TestCase):
+    def test_failed_read_persists_real_accessibility_artifact(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            workspace = self.session_name()
+            self.session_result(workspace, "tab", "new", self.pages.rich_url)
+            started = self.cli(
+                workspace,
+                "diagnostics",
+                "capture",
+                "start",
+                "--operation",
+                "page.read",
+                "--duration",
+                "2m",
+                "--next-failure",
+                "--json",
+            )
+            self.assertEqual(0, started.returncode, started.stdout + started.stderr)
+            self.assertIn("authenticated page data", started.stdout)
+            error = self.session_error(workspace, "read", "@e999999")
+            self.assertEqual("not_found", error["code"])
+            artifacts = list((self.root / "capture").iterdir())
+            self.assertEqual(1, len(artifacts))
+            self.assertEqual(0o600, artifacts[0].stat().st_mode & 0o777)
+            self.assertIn("Fixture Controls", artifacts[0].read_text())
+            exported = self.cli(workspace, "logs", "export", "--json")
+            self.assertNotIn("Fixture Controls", exported.stdout)
+            status = self.cli(workspace, "diagnostics", "capture", "status", "--json")
+            self.assertFalse(json.loads(status.stdout)["result"]["active"])
+            self.stop_browser()

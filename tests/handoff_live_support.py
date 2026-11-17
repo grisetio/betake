@@ -23,12 +23,12 @@ from tests.broker_test_support import (
     receive_message,
     result_of,
 )
-from tests.camoufox_live_support import BROWSER_TIMEOUT_SECONDS, CamoufoxLiveHarness
 from tests.handoff_viewer_support import (
     ScriptedViewer,
     StreamedFrame,
     wait_until,
 )
+from tests.live_support import BROWSER_TIMEOUT_SECONDS, LiveHarness
 
 EVENT_TIMEOUT: Final = 10.0
 INPUT_LANDING_POLL_SECONDS: Final = 0.05
@@ -223,7 +223,7 @@ class ViewerBrowser:
         self.close()
 
 
-class HandoffLiveHarness(CamoufoxLiveHarness):
+class HandoffLiveHarness(LiveHarness):
     frames: list[DriverFrame]
     running: Broker
 

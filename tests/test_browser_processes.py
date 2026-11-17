@@ -589,7 +589,7 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.pinned = self.link("camoufox")
+        self.pinned = self.link("firefox")
         self.other = self.link("other-browser")
         self.profile = self.root / "profile"
         self.pids: list[int] = []

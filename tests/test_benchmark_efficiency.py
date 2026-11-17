@@ -31,7 +31,7 @@ from benchmark.efficiency.usage import (
 )
 from betake.browser_processes import ProcessRecord
 
-BROWSER_DIR = Path("/opt/browsers/camoufox")
+BROWSER_DIR = Path("/opt/browsers/firefox")
 HARNESS_PID = 100
 
 
@@ -65,9 +65,9 @@ class StatisticsTests(unittest.TestCase):
 
 class BrowserProcessTests(unittest.TestCase):
     def test_only_the_harness_browser_tree_counts(self) -> None:
-        main = f"{BROWSER_DIR}/Camoufox.app/Contents/MacOS/camoufox -headless"
+        main = f"{BROWSER_DIR}/Firefox.app/Contents/MacOS/firefox -headless"
         content = (
-            f"{BROWSER_DIR}/Camoufox.app/Contents/MacOS/plugin-container.app/"
+            f"{BROWSER_DIR}/Firefox.app/Contents/MacOS/plugin-container.app/"
             "Contents/MacOS/plugin-container -isForBrowser"
         )
         records = [
@@ -76,7 +76,7 @@ class BrowserProcessTests(unittest.TestCase):
             record(300, 200, main),
             record(301, 300, content),
             record(302, 300, content, defunct=True),
-            record(303, 300, f"{BROWSER_DIR}-other/camoufox -contentproc"),
+            record(303, 300, f"{BROWSER_DIR}-other/firefox -contentproc"),
             record(400, 1, main),
         ]
 
@@ -84,9 +84,9 @@ class BrowserProcessTests(unittest.TestCase):
 
     def test_the_process_list_keeps_whole_commands(self) -> None:
         output = (
-            "  300   200 /opt/browsers/camoufox/Camoufox.app/Contents/MacOS/camoufox "
+            "  300   200 /opt/browsers/firefox/Firefox.app/Contents/MacOS/firefox "
             "-headless\n"
-            "  301   300 /opt/browsers/camoufox/plugin-container -isForBrowser\n"
+            "  301   300 /opt/browsers/firefox/plugin-container -isForBrowser\n"
             "garbage\n"
         )
 
@@ -96,7 +96,7 @@ class BrowserProcessTests(unittest.TestCase):
             [(300, 200), (301, 300)], [(r.pid, r.parent_pid) for r in records]
         )
         self.assertEqual(
-            "/opt/browsers/camoufox/plugin-container -isForBrowser", records[1].command
+            "/opt/browsers/firefox/plugin-container -isForBrowser", records[1].command
         )
 
     @unittest.skipUnless(sys.platform == "darwin", "proc_pid_rusage is macOS only")

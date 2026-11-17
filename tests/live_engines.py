@@ -35,8 +35,8 @@ if TYPE_CHECKING:
     from betake.driver import SemanticDriver
 
 TESTS_DIR = Path(__file__).resolve().parent
-LIVE_PATTERN = "test_camoufox_*.py"
-SMOKE_ENV = "BETAKE_CAMOUFOX_SMOKE"
+LIVE_PATTERN = "test_live_*.py"
+LIVE_SUITE_ENV = "BETAKE_LIVE_SUITE"
 ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
 
@@ -182,7 +182,7 @@ class LiveEngine:
 
 
 def live_suite_enabled(environ: Mapping[str, str]) -> bool:
-    return environ.get(SMOKE_ENV) == "1" or ENGINE_ENV in environ
+    return environ.get(LIVE_SUITE_ENV) == "1" or ENGINE_ENV in environ
 
 
 def selected_engine_name(environ: Mapping[str, str]) -> str:
@@ -303,7 +303,7 @@ def declaration_of(case: type) -> LiveDeclaration | None:
 
 def skip_reason(declaration: LiveDeclaration, environ: Mapping[str, str]) -> str | None:
     if not live_suite_enabled(environ):
-        return f"set {SMOKE_ENV}=1 or {ENGINE_ENV} to run the live suite"
+        return f"set {LIVE_SUITE_ENV}=1 or {ENGINE_ENV} to run the live suite"
     if isinstance(declaration, PublicTarget):
         if environ.get(declaration.opt_in_env) != "1":
             return f"set {declaration.opt_in_env}=1 to load public targets"

@@ -3,28 +3,6 @@
 This repository records every copied or adapted upstream code segment here,
 with its license, source repository, pinned version, and local changes.
 
-## Bin-Huang/camoufox-cli persistent-identity file handling
-
-- Source repository: https://github.com/Bin-Huang/camoufox-cli
-- License: MIT, copied at `licenses/camoufox-cli-MIT.txt` and included in the wheel
-- Pinned version: 0.7.3 (`src/camoufox_cli/identity.py`)
-- Local changes (adapted into `src/betake/camoufox_driver.py`):
-  - Simplified from the CLI's profile/daemon plumbing into one driver-internal
-    identity loader that returns a raw JSON mapping for the launch transport.
-  - Frozen per-identity values extended: the identity stores the whole device
-    (screen, window, locale, time zone, media devices, fonts, speech voices
-    and WebGL), so launches never redraw them. It draws no audio seed, because
-    the pinned build renders audio as stock Firefox does.
-  - The device is a fixed Apple-Silicon Mac rather than a generated host-OS
-    fingerprint; only the navigator strings and the camoufox package's own
-    font, voice and WebGL draws are used, once, at creation.
-  - The local record is named `identity.json` and uses the `version: 3` and
-    `created_at` schema fields. It drops upstream's `locale` field, CLI
-    override updates, and proxy or GeoIP derivation. The identity is immutable
-    once written in the current version, except that an older version is
-    replaced once with the previous file kept beside it, and it lives inside
-    the broker-owned profile directory.
-
 ## cavi-au/Consent-O-Matic OneTrust rule and add-on
 
 - Source repository: https://github.com/cavi-au/Consent-O-Matic
@@ -40,8 +18,8 @@ with its license, source repository, pinned version, and local changes.
   https://addons.mozilla.org/firefox/downloads/file/4515369/consent_o_matic-1.1.5.xpi
   with SHA-256 `a2119abc329638d6e7af1ab4e5548a348465e02eec11de08dee0af84919923dc`
   runs unmodified in production: its stored-preference defaults reject every
-  non-essential category, and Camoufox rejects the onboarding tab it requests
-  at first start.
+  non-essential category, and the browser rejects the onboarding tab it
+  requests at first start.
 - Local changes (test-time copy only, `tests/addon_support.py`):
   - The upstream rule-list URL is replaced with a loopback URL.
   - A probe script is prepended to `service.js` to report background starts,
@@ -54,7 +32,7 @@ with its license, source repository, pinned version, and local changes.
   `licenses/playwright-Apache-2.0.txt` and included in the wheel
 - Pinned version: the tag and commit in `engine/playwright/REVISION`, at first
   1.62.0 (`e3950d9c140d007bd52853b45813c6274b24e36f`), the release the
-  Camoufox driver pins
+  `viewer` extra pins
 - Adapted: `src/betake/firefox_experiment/aria.js` bundles
   `packages/injected/src/{ariaSnapshot,ariaSnapshotDistiller,roleUtils,domUtils,selectorUtils}.ts`
   and `packages/isomorphic/{stringUtils,cssTokenizer}.ts`.
@@ -80,7 +58,7 @@ with its license, source repository, pinned version, and local changes.
 - Adapted: `filterCookies` and `isLocalHostname` from
   `packages/playwright-core/src/server/network.ts` as `sentTo` in
   `src/betake/firefox_experiment/signals_parent.js`, so the Firefox driver
-  selects the cookies for a page the way the Camoufox driver's
+  selects the cookies for a page the way Playwright's
   `context.cookies(url)` does.
 - Local changes:
   - Reads Firefox's `nsICookie` fields (`host`, `path`, `isSecure`) and the

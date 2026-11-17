@@ -33,7 +33,7 @@
 
   scripts.typecheck.exec = ''
     export UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv
-    uv sync --frozen --exact --extra camoufox --quiet
+    uv sync --frozen --exact --extra viewer --quiet
     basedpyright --pythonpath "$UV_PROJECT_ENVIRONMENT/bin/python" "$@"
   '';
 

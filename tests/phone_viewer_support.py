@@ -280,6 +280,7 @@ DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
 DRAG_STEP_SECONDS = 0.016
 FIELD_LINE_PX = 28
+DOUBLE_TAP_MS = 400
 FIELD_MARGIN_PX = 12
 ZOOMED = (
     "document.getElementById('stage').getBoundingClientRect().width > innerWidth + 1"
@@ -1011,6 +1012,24 @@ class PhoneBrowser:
         case.assertLessEqual(
             caret["y"] + caret["height"], surface["y"] + surface["height"]
         )
+
+    def assert_the_keyboard_a_tap_on_the_field_opens_zooms_to_it(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.place_field(FIELD, CARET)
+        self.tap_at(self.middle())
+        self.answer("tap")
+        self.reported(1)
+        self.assert_field_input_over(case, FIELD, round(self.frame_width))
+        case.assertFalse(self.keyboard_focused())
+        self.page.wait_for_timeout(DOUBLE_TAP_MS)
+        self.tap_at(self.field_point(0.5, 0.5))
+        self.answer("tap")
+        self.reported(2)
+        case.assertTrue(self.keyboard_focused())
+        case.assertFalse(self.page.evaluate(ZOOMED))
+        self.page.evaluate(VISUAL_VIEWPORT_RESIZE_SCRIPT)
+        case.assertAlmostEqual(FIELD_LINE_PX / CARET[3], self.scale(), delta=0.01)
 
     def assert_a_resize_keeps_the_zoom_the_person_chose(
         self, case: unittest.TestCase

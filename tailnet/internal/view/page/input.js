@@ -64,6 +64,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
   let mouseAt = null;
   let view = { scale: 1, x: 0, y: 0 };
   let fitted = true;
+  let chose = false;
   let size = { width: 0, height: 0 };
   let gesture = null;
   let lastTap = null;
@@ -540,6 +541,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       const anchorY = (gesture.mid.y - rect.top - gesture.view.y) / gesture.view.scale;
       view = { scale, x: mid.x - rect.left - anchorX * scale, y: mid.y - rect.top - anchorY * scale };
       fitted = false;
+      chose = true;
       clampView();
       apply();
       return;
@@ -864,6 +866,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     const caret = field.caret === null ? null : frameRect(field.caret);
     const line = caret !== null && caret.height > 0 ? caret.height : Math.min(target.height, 40);
     if (!follow) {
+      chose = false;
       view.scale = Math.min(Math.max(textLinePx / Math.max(line, 1), fitScale()), maxScale);
       const across = target.width * view.scale + 2 * fieldMarginPx;
       view.x = across <= area.width
@@ -956,6 +959,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       keys.blur();
       return;
     }
+    chose = false;
     showKeyboardState();
   });
   keys.addEventListener("blur", () => {
@@ -974,7 +978,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
 
   function resized() {
     if (keyboardOpen() && field !== null && field.editable) {
-      zoomToField(!zoomAsked());
+      zoomToField(chose && !zoomAsked());
     } else {
       relayout();
     }

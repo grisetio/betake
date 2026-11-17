@@ -1033,6 +1033,9 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
     def test_typing_follows_the_caret_at_the_zoom_the_person_chose(self) -> None:
         self.assert_typing_follows_the_caret_at_the_chosen_zoom(self)
 
+    def test_the_keyboard_a_tap_on_the_field_opens_zooms_to_it(self) -> None:
+        self.assert_the_keyboard_a_tap_on_the_field_opens_zooms_to_it(self)
+
     def test_a_resize_keeps_the_zoom_the_person_chose(self) -> None:
         self.assert_a_resize_keeps_the_zoom_the_person_chose(self)
 

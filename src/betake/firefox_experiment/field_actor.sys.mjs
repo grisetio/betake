@@ -231,8 +231,7 @@ const fillField = (field, value) => {
   return true;
 };
 
-const fill = (element, window, { username, password, code }) => {
-  const login = loginOf(element, window);
+const fill = (element, login, { username, password, code }) => {
   if (login.role === ONE_TIME_CODE) {
     return fillField(element, code);
   }
@@ -245,14 +244,37 @@ const fill = (element, window, { username, password, code }) => {
 
 export class BetakeFieldParent extends JSWindowActorParent {}
 
+const sameSiteAsTop = ({ browsingContext, docShell, document }) => {
+  if (browsingContext === browsingContext.top) {
+    return true;
+  }
+  const loadInfo = docShell?.currentDocumentChannel?.loadInfo;
+  const principal = document.nodePrincipal;
+  if (!loadInfo || loadInfo.isThirdPartyContextToTopWindow || !principal.isContentPrincipal) {
+    return false;
+  }
+  try {
+    const own = principal.URI.spec;
+    return [false, true]
+      .map(foreignAncestor => ChromeUtils.getPartitionKeyFromURL(own, own, foreignAncestor))
+      .includes(document.cookieJarSettings.partitionKey);
+  } catch (error) {
+    return false;
+  }
+};
+
 export class BetakeFieldChild extends JSWindowActorChild {
+  loginOf(element) {
+    return sameSiteAsTop(this) ? loginOf(element, this.contentWindow) : NO_LOGIN;
+  }
+
   receiveMessage({ name, data }) {
     if (name === "focused") {
       const element = focusedIn(this.document);
       if (!takesText(element)) {
         return null;
       }
-      const login = loginOf(element, this.contentWindow);
+      const login = this.loginOf(element);
       return {
         password: element.localName === "input" && element.type === "password",
         rect: box(element.getBoundingClientRect()),
@@ -262,7 +284,8 @@ export class BetakeFieldChild extends JSWindowActorChild {
       };
     }
     if (name === "fill") {
-      return fill(focusedIn(this.document), this.contentWindow, data);
+      const element = focusedIn(this.document);
+      return fill(element, this.loginOf(element), data);
     }
     if (name === "paste") {
       return typeof data.text === "string"

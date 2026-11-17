@@ -1,5 +1,30 @@
-{ pkgs, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 
+let
+  mozillaPin = lib.splitString " " (lib.trim (builtins.readFile ./engine/firefox/MOZILLA_BUILD));
+  mozillaTask = builtins.elemAt mozillaPin 0;
+  mozillaBuild = pkgs.stdenvNoCC.mkDerivation {
+    name = "firefox-mozilla-add-on-devel";
+    src = pkgs.fetchurl {
+      url = "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/${mozillaTask}/artifacts/public/build/target.dmg";
+      sha256 = builtins.elemAt mozillaPin 1;
+    };
+    nativeBuildInputs = [ pkgs._7zz ];
+    unpackPhase = ''
+      7zz x -y -bso0 -bsp0 -ovolume "$src" '*/*.app'
+    '';
+    installPhase = ''
+      mkdir -p "$out"
+      mv volume/*/*.app "$out/Firefox.app"
+    '';
+    dontFixup = true;
+  };
+in
 {
   packages = [
     pkgs._7zz
@@ -35,6 +60,10 @@
     export UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv
     uv sync --frozen --exact --extra viewer --quiet
     basedpyright --pythonpath "$UV_PROJECT_ENVIRONMENT/bin/python" "$@"
+  '';
+
+  enterShell = lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
+    export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
   '';
 
   enterTest = ''

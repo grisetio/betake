@@ -77,6 +77,7 @@ class WheelContractTests(unittest.TestCase):
                 "betake": "betake.cli:main",
                 "betake-broker": "betake.installation:serve_installation_from_environment",
                 "betake-security-watch": "betake.security_watch:entry",
+                "live-web": "betake.cli:former_name_main",
             },
             dict(entry_points["console_scripts"]),
         )
@@ -129,7 +130,7 @@ class WheelContractTests(unittest.TestCase):
         package_files = {
             source.relative_to(PROJECT_ROOT / "src").as_posix(): source
             for source in (PROJECT_ROOT / "src/betake").rglob("*")
-            if source.suffix in {".py", ".js", ".json"}
+            if source.suffix in {".py", ".js", ".mjs", ".json", ".css", ".html"}
         }
         expected_files = set(package_files)
         expected_files.update(

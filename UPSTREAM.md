@@ -214,7 +214,8 @@ with its license, source repository, pinned version, and local changes.
   (`build-macosx64-aarch64-add-on-devel/opt`, indexed as
   `gecko.v2.mozilla-release.revision.2887d9de….firefox.macosx64-aarch64-add-on-devel`),
   checks the hash recorded in `engine/firefox/MOZILLA_BUILD`, and unpacks the
-  app with 7-Zip without mounting the image. The image's SHA-512 matches that
+  app with 7-Zip without mounting the image. `devenv.nix` fetches and unpacks
+  the same image through Nix for the dev shell. The image's SHA-512 matches that
   task's `target.checksums`. The build is not stored in the repository.
 - Adapted, not copied: `engine/firefox/patches/*.patch` modify
   `widget/headless/HeadlessWidget.{h,cpp}`,

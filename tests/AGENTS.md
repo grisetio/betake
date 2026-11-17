@@ -6,7 +6,7 @@
 - `devenv shell -- uv run python -m tests.live_gate firefox-patched` runs the gate on the patched build. `--pattern` narrows it to the files a glob matches.
 - The gate reads each engine's browser from `BETAKE_FIREFOX_PATCHED_BROWSER_DIR` or `BETAKE_FIREFOX_SIGNED_BROWSER_DIR`.
 - The add-on cases read uBlock Origin from `BETAKE_UBLOCK_ORIGIN_PATH` and Consent-O-Matic from `BETAKE_CONSENT_O_MATIC_PATH`, one directory each.
-- The cases that compare against Mozilla's build read it from `BETAKE_FIREFOX_MOZILLA_APP`.
+- The cases that compare against Mozilla's build read it from `BETAKE_FIREFOX_MOZILLA_APP`. On Apple silicon the dev shell sets it, unless already set, to the build `engine/firefox/MOZILLA_BUILD` pins.
 - A patched build made before the latest change to `engine/firefox/patches/` fails the cases that need the newer patch.
 - A case that reaches a public site stays behind its own variable, such as `BETAKE_PUBLIC_SEARCH`.
 - `tests/test_handoff_phone_viewer.py` and `tests/test_tailnet_phone_viewer.py` drive the handoff view in Chromium as a phone. They skip unless `BETAKE_CHROME_PHONE` is 1 and Playwright is installed: `devenv shell -- uv run --extra viewer python -m unittest tests.test_handoff_phone_viewer tests.test_tailnet_phone_viewer`.

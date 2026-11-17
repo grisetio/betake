@@ -4,12 +4,13 @@ import math
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from .driver import (
     DriverBox,
     DriverEmbeddedScript,
     DriverInertness,
+    DriverMetaTag,
     DriverModalCover,
     DriverPlacement,
     DriverPoint,
@@ -705,7 +706,7 @@ VISIBILITY_SCRIPT = r"""
 """
 
 EMBEDDED_DATA_SCRIPT = r"""
-({ maxChars, maxTotal, maxScripts }) => {
+({ maxChars, maxTotal, maxScripts, maxMeta }) => {
   const state = /^\s*(?:(?:window|self|globalThis)\s*\.\s*)?__[A-Za-z0-9_]+__\s*=/;
   const found = [];
   let total = 0;
@@ -725,7 +726,17 @@ EMBEDDED_DATA_SCRIPT = r"""
     total += text.length;
     found.push([kind, script.id || '', text]);
   }
-  return found;
+  const meta = [];
+  for (const tag of document.querySelectorAll('meta[name][content]')) {
+    if (meta.length >= maxMeta) break;
+    const name = tag.getAttribute('name').trim();
+    const content = tag.getAttribute('content');
+    const size = name.length + content.length;
+    if (!name || size > maxChars || total + size > maxTotal) continue;
+    total += size;
+    meta.push([name, content]);
+  }
+  return { scripts: found, meta };
 }
 """
 
@@ -1235,10 +1246,17 @@ CLICKABLE_DETAILS_SCRIPT = (
 )
 
 
+def _found_list(found: object, key: str) -> list[object]:
+    if not isinstance(found, dict):
+        return []
+    listed = cast("dict[str, object]", found).get(key)
+    return cast("list[object]", listed) if isinstance(listed, list) else []
+
+
 def embedded_scripts(found: object) -> tuple[DriverEmbeddedScript, ...]:
     kinds = {kind.value: kind for kind in EmbeddedDataKind}
     scripts: list[DriverEmbeddedScript] = []
-    for item in found if isinstance(found, list) else ():
+    for item in _found_list(found, "scripts"):
         if (
             isinstance(item, list)
             and len(item) == 3
@@ -1248,6 +1266,17 @@ def embedded_scripts(found: object) -> tuple[DriverEmbeddedScript, ...]:
         ):
             scripts.append(DriverEmbeddedScript(kinds[item[0]], item[1], item[2]))
     return tuple(scripts)
+
+
+def meta_tags(found: object) -> tuple[DriverMetaTag, ...]:
+    return tuple(
+        DriverMetaTag(item[0], item[1])
+        for item in _found_list(found, "meta")
+        if isinstance(item, list)
+        and len(item) == 2
+        and isinstance(item[0], str)
+        and isinstance(item[1], str)
+    )
 
 
 INPUT_TYPE_SCRIPT = r"""

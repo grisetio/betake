@@ -52,6 +52,7 @@ from betake.driver import (
     DriverPoint,
     DriverRenderedText,
     DriverScroll,
+    DriverShownDocument,
     DriverSnapshotDocument,
     DriverTab,
     DriverView,
@@ -70,6 +71,7 @@ from betake.driver import (
     ObservationLookupKind,
     PageOpenedHandler,
     ScrollDirection,
+    ShownDocumentState,
     Unset,
     UnsupportedCodecError,
     VisibleInputMarker,
@@ -236,6 +238,7 @@ class FakeDriver:
         self.received_media_by_url: dict[str, DriverMediaBody] = {}
         self.requested_media_by_url: dict[str, DriverMediaBody] = {}
         self.media_calls: list[tuple[str, str, object]] = []
+        self.shown_documents: dict[str, DriverShownDocument] = {}
         self.download_waits: list[tuple[str, int]] = []
         self.download_start_waits: list[tuple[str, int, int]] = []
         self.downloads_starting: dict[str, list[DownloadedFile]] = {}
@@ -367,6 +370,15 @@ class FakeDriver:
     async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
         self.media_calls.append(("received", tab_id, url))
         return self.received_media_by_url.get(url)
+
+    async def shown_document(self, tab_id: str) -> DriverShownDocument:
+        self.media_calls.append(("shown", tab_id, None))
+        return self.shown_documents.get(
+            tab_id,
+            DriverShownDocument(
+                f"https://example.test/{tab_id}", ShownDocumentState.WEB_PAGE
+            ),
+        )
 
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
         self.media_calls.append(("requested", tab_id, url))

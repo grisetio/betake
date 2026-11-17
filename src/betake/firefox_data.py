@@ -15,7 +15,9 @@ from .driver import (
     DriverMedia,
     DriverMediaBody,
     DriverPageData,
+    DriverShownDocument,
     MediaKind,
+    ShownDocumentState,
 )
 from .firefox_page import TOP_FRAME, FirefoxPageReads, FirefoxTarget, _scoped
 from .page_activity import RequestsInFlight
@@ -23,6 +25,7 @@ from .page_data import (
     DATA_BODY_MAX_BYTES,
     DATA_EMBEDDED_MAX_SCRIPTS,
     DATA_MAX_READING,
+    DATA_META_MAX_TAGS,
     DATA_REQUEST_TYPES,
     DATA_TAB_MAX_BYTES,
     JSON_MEDIA_TYPES,
@@ -50,11 +53,13 @@ from .page_scripts import (
     VIEWPORT_SCRIPT,
     embedded_scripts,
     intersect,
+    meta_tags,
     viewport_box,
 )
 from .protocol import ProtocolError
 from .protocol.errors import NOT_FOUND
 from .response_bodies import ResponseBodies
+from .shown_documents import DOCUMENT_PAGE_TYPES, is_page_type
 
 DATA_EXPERIMENT_FILES: Final = ("data_schema.json", "data_parent.js")
 DATA_REQUEST_EVENT: Final = "data_request"
@@ -89,6 +94,10 @@ def data_watch_request() -> dict[str, object]:
             "maxBytes": MEDIA_TAB_MAX_BYTES,
             "maxBodyBytes": DOWNLOAD_MAX_BYTES,
         },
+        "document": {
+            "pageTypes": sorted(DOCUMENT_PAGE_TYPES),
+            "maxBodyBytes": DOWNLOAD_MAX_BYTES,
+        },
     }
 
 
@@ -111,6 +120,39 @@ def media_reply_body(reply: object) -> DriverMediaBody | None:
         return None
     declared = fields.get("type")
     return DriverMediaBody(content, declared if isinstance(declared, str) else None)
+
+
+def shown_document_reply(reply: object) -> DriverShownDocument:
+    fields = cast("dict[str, object]", reply) if isinstance(reply, dict) else {}
+    url = fields.get("url")
+    url = url if isinstance(url, str) else ""
+    held = fields.get("held")
+    if not isinstance(held, dict):
+        shown = fields.get("type")
+        return DriverShownDocument(
+            url,
+            ShownDocumentState.WEB_PAGE
+            if is_page_type(shown)
+            else ShownDocumentState.UNKEPT,
+        )
+    kept = cast("dict[str, object]", held)
+    for flag, state in (
+        ("page", ShownDocumentState.WEB_PAGE),
+        ("loading", ShownDocumentState.LOADING),
+        ("tooLarge", ShownDocumentState.TOO_LARGE),
+    ):
+        if kept.get(flag) is True:
+            return DriverShownDocument(url, state)
+    body = media_reply_body(kept)
+    if body is None:
+        return DriverShownDocument(url, ShownDocumentState.UNKEPT)
+    name = kept.get("name")
+    return DriverShownDocument(
+        url,
+        ShownDocumentState.KEPT,
+        body,
+        name if isinstance(name, str) else "",
+    )
 
 
 async def _no_body() -> bytes:
@@ -240,13 +282,16 @@ class FirefoxPageData(FirefoxPageReads):
                     "maxChars": DATA_BODY_MAX_BYTES,
                     "maxTotal": DATA_TAB_MAX_BYTES,
                     "maxScripts": DATA_EMBEDDED_MAX_SCRIPTS,
+                    "maxMeta": DATA_META_MAX_TAGS,
                 },
             )
         except Exception as error:  # noqa: BLE001
             await self._element_failure(
                 tab_id, error, None, "the page's embedded data could not be read"
             )
-        return DriverPageData(responses, embedded_scripts(found), loading)
+        return DriverPageData(
+            responses, embedded_scripts(found), loading, meta_tags(found)
+        )
 
     async def find_media(self, tab_id: str, *, target: object) -> DriverMedia:
         element = _scoped(target)
@@ -307,6 +352,13 @@ class FirefoxPageData(FirefoxPageReads):
         if area is None:
             raise ProtocolError(NOT_FOUND, "the ref has no visible area")
         return await self._image(tab_id, area)
+
+    async def shown_document(self, tab_id: str) -> DriverShownDocument:
+        reply = await self._call(
+            "document_shown",
+            {"tab": self._handle(tab_id), "waitMs": engine_timeout_ms() // 2},
+        )
+        return shown_document_reply(reply)
 
     async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
         reply = await self._call(

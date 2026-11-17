@@ -12,6 +12,8 @@ const betakeDataModule = (() => {
   ];
   const STOP_TOPIC = "http-on-stop-request";
   const ENDING_TOPICS = [STOP_TOPIC, "http-on-failed-opening-request"];
+  const COMMITTED_TOPIC = "window-global-created";
+  const DISCARDED_TOPIC = "window-global-destroyed";
   const ENCODINGS = ["gzip", "deflate", "br", "x-gzip", "x-deflate", "zstd"];
   const PLAIN_ENCODING = "identity";
   const NOT_MODIFIED = 304;
@@ -42,6 +44,7 @@ const betakeDataModule = (() => {
     requests: new Map(),
     reading: new Map(),
     media: new Map(),
+    documents: new Map(),
   };
 
   const keyOf = url => {
@@ -101,21 +104,23 @@ const betakeDataModule = (() => {
     if (!browser) {
       return null;
     }
+    const tab = tabOf(browser);
+    return tab === null
+      ? null
+      : { tab, kind, request: String(channel.channelId), url: channel.URI.specIgnoringRef };
+  };
+
+  const tabOf = browser => {
     for (const [tab, entry] of state.tabs.entries) {
       if (entry.tab.linkedBrowser === browser) {
-        return {
-          tab,
-          kind,
-          request: String(channel.channelId),
-          url: channel.URI.specIgnoringRef,
-        };
+        return tab;
       }
     }
     return null;
   };
 
   const prune = () => {
-    for (const held of [state.media, state.reading]) {
+    for (const held of [state.media, state.reading, state.documents]) {
       for (const tab of held.keys()) {
         if (!state.tabs.entries.has(tab)) {
           held.delete(tab);
@@ -524,6 +529,53 @@ const betakeDataModule = (() => {
     });
   };
 
+  const dispositionName = channel => {
+    try {
+      return channel.contentDispositionFilename;
+    } catch (error) {
+      return "";
+    }
+  };
+
+  const examineDocument = (channel, topic, found, status) => {
+    if (redirected(status) || (status === NOT_MODIFIED && topic !== MERGED_TOPIC)) {
+      return;
+    }
+    const { pageTypes, maxBodyBytes } = state.limits.document;
+    const page = pageTypes.includes(channel.contentType);
+    const tooLarge = !fits(channel, maxBodyBytes);
+    prune();
+    state.documents.set(found.tab, {
+      url: found.url,
+      window: null,
+      page,
+      tooLarge,
+      name: dispositionName(channel),
+      captured:
+        page || tooLarge ? null : capture(channel, maxBodyBytes, topic !== SYNTHESIZED_TOPIC),
+    });
+  };
+
+  const committed = global => {
+    const context = global.browsingContext;
+    if (!context || context.top !== context) {
+      return;
+    }
+    const shown = state.documents.get(tabOf(context.embedderElement));
+    if (shown && shown.window === null && shown.url === keyOf(global.documentURI.spec)) {
+      shown.window = global.innerWindowId;
+    }
+  };
+
+  const discarded = global => {
+    prune();
+    for (const [tab, shown] of state.documents) {
+      if (shown.window === global.innerWindowId) {
+        state.documents.delete(tab);
+      }
+    }
+  };
+
   const examineMedia = (channel, topic, found, status) => {
     const media = mediaOf(found.tab);
     const waiter = media.waiters.get(found.url)?.arrive;
@@ -595,7 +647,11 @@ const betakeDataModule = (() => {
       return;
     }
     if (found.kind === DOCUMENT) {
-      if (topic !== MERGED_TOPIC && !handedOff(channel, status)) {
+      const handed = handedOff(channel, status);
+      if (!handed) {
+        examineDocument(channel, topic, found, status);
+      }
+      if (topic !== MERGED_TOPIC && !handed) {
         state.emit({
           name: "data_response",
           tab: found.tab,
@@ -640,6 +696,10 @@ const betakeDataModule = (() => {
           opened(subject);
         } else if (RESPONSE_TOPICS.includes(topic)) {
           examined(subject, topic);
+        } else if (topic === COMMITTED_TOPIC) {
+          committed(subject);
+        } else if (topic === DISCARDED_TOPIC) {
+          discarded(subject);
         } else {
           ended(subject, topic);
         }
@@ -647,7 +707,13 @@ const betakeDataModule = (() => {
     },
   };
 
-  const topics = () => [...OPENING_TOPICS, ...RESPONSE_TOPICS, ...ENDING_TOPICS];
+  const topics = () => [
+    ...OPENING_TOPICS,
+    ...RESPONSE_TOPICS,
+    ...ENDING_TOPICS,
+    COMMITTED_TOPIC,
+    DISCARDED_TOPIC,
+  ];
 
   const watch = () => {
     if (state.watching) {
@@ -675,8 +741,8 @@ const betakeDataModule = (() => {
     state.tabs = tabs;
     state.emit = emit;
     return {
-      async data_watch({ json, media }) {
-        state.limits = { json, media };
+      async data_watch({ json, media, document }) {
+        state.limits = { json, media, document };
         watch();
         return {};
       },
@@ -721,6 +787,28 @@ const betakeDataModule = (() => {
       async media_cached({ tab, url, timeoutMs }) {
         const { tab: opened } = tabs.get(tab);
         return bodyReply(await within(cached(opened.linkedBrowser, keyOf(url)), timeoutMs));
+      },
+      async document_shown({ tab, waitMs }) {
+        const { tab: opened } = tabs.get(tab);
+        const browser = opened.linkedBrowser;
+        const url = browser.currentURI?.spec ?? "";
+        const reply = { url, type: browser.documentContentType ?? null };
+        const shown = state.documents.get(tab);
+        const showing = () =>
+          state.documents.get(tab) === shown &&
+          shown.window === browser.browsingContext?.currentWindowGlobal?.innerWindowId;
+        if (!shown || !showing()) {
+          return reply;
+        }
+        const { page, tooLarge, name, captured } = shown;
+        const body = captured ? await within(captured, waitMs) : null;
+        if (!showing()) {
+          return reply;
+        }
+        return {
+          ...reply,
+          held: { page, tooLarge, name, loading: body === undefined, ...bodyReply(body) },
+        };
       },
       async media_unexpect({ tab, url }) {
         state.media.get(tab)?.waiters.delete(keyOf(url));

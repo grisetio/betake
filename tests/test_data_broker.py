@@ -11,6 +11,7 @@ from betake.broker import Broker
 from betake.driver import (
     DriverEmbeddedScript,
     DriverJsonResponse,
+    DriverMetaTag,
     DriverPageData,
     EmbeddedDataKind,
 )
@@ -24,6 +25,7 @@ from tests.broker_test_support import (
 )
 
 SENTINEL = "trim-sentinel-7c41d2"
+META_SENTINEL = "https://shop.test/meta-sentinel-58d1.pdf"
 PRICES = {"trims": [{"id": "lr", "name": SENTINEL, "price": 48900}]}
 
 
@@ -46,6 +48,7 @@ class BrokerDataTests(unittest.TestCase):
                     json.dumps({"@type": "Product", "name": "Atlas"}),
                 ),
             ),
+            meta=(DriverMetaTag("citation_pdf_url", META_SENTINEL),),
         )
 
     def tearDown(self) -> None:
@@ -72,9 +75,11 @@ class BrokerDataTests(unittest.TestCase):
 
         prices = self.driver.page_data_by_tab["tab-1"].responses[0].size
         product = len(self.driver.page_data_by_tab["tab-1"].embedded[0].text)
+        meta = len("citation_pdf_url" + META_SENTINEL)
         self.assertEqual(
             f"r3 response https://shop.test/api/prices {prices} B: {{trims[1]}}\n"
-            f"p1 json-ld Product {product} B: {{@type, name}}\n",
+            f"p1 json-ld Product {product} B: {{@type, name}}\n"
+            f"m1 meta names {meta} B: {{citation_pdf_url}}\n",
             output,
         )
         self.assertIn(
@@ -93,8 +98,8 @@ class BrokerDataTests(unittest.TestCase):
 
         self.assertEqual(
             "no data yet: the page has received no JSON responses and embeds no "
-            "JSON data, but 1 request that may return JSON is still loading; "
-            "run data again\n",
+            "JSON data or meta tags, but 1 request that may return JSON is still "
+            "loading; run data again\n",
             output,
         )
 
@@ -145,6 +150,7 @@ class BrokerDataTests(unittest.TestCase):
             self.plain("data")
             self.plain("data", "--find", SENTINEL)
             self.plain("data", "r3")
+            self.plain("data", "m1", "--path", "citation_pdf_url")
         journal = b"".join(
             path.read_bytes()
             for path in (self.root / "journal").rglob("*")
@@ -153,6 +159,7 @@ class BrokerDataTests(unittest.TestCase):
 
         self.assertNotIn(SENTINEL.encode(), journal)
         self.assertNotIn(b"shop.test/api", journal)
+        self.assertNotIn(b"meta-sentinel", journal)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,13 @@ from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
+from tests.paper_site import (
+    ATTACHED_PATH,
+    LANDING_PATH,
+    PAPER,
+    PAPER_NAME,
+    PaperSite,
+)
 
 
 class EndlessDownload:
@@ -227,6 +234,27 @@ class LiveDownloadTests(LiveHarness, unittest.TestCase):
             self.assert_stored(
                 self.only_download(result), STATEMENT_NAME, "text/csv", STATEMENT
             )
+
+    def test_a_pdf_served_as_an_attachment_is_kept_rather_than_opened(
+        self,
+    ) -> None:
+        with PaperSite() as site, self.studio() as (_, session):
+            self.session_result(session, "tab", "new", site.url(LANDING_PATH))
+
+            result = self.session_result(session, "open", site.url(ATTACHED_PATH))
+
+            self.assertEqual(site.url(LANDING_PATH), result["final_url"])
+            download = self.only_download(result)
+            path = Path(cast("str", download["path"]))
+            self.assertEqual(
+                {"name": PAPER_NAME, "type": "application/pdf", "size": len(PAPER)},
+                {key: value for key, value in download.items() if key != "path"},
+            )
+            self.assertEqual(PAPER, path.read_bytes())
+            self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
+            tabs = self.session_result(session, "tab", "list")["tabs"]
+            self.assertEqual(1, len(cast("list[object]", tabs)), tabs)
+            self.assertEqual(1, site.served[ATTACHED_PATH])
 
     def test_a_download_past_the_limit_is_cancelled_and_not_kept(self) -> None:
         endless = EndlessDownload()

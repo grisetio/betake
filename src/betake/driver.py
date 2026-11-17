@@ -493,10 +493,17 @@ class DriverEmbeddedScript:
 
 
 @dataclass(frozen=True)
+class DriverMetaTag:
+    name: str
+    content: str = field(repr=False)
+
+
+@dataclass(frozen=True)
 class DriverPageData:
     responses: tuple[DriverJsonResponse, ...]
     embedded: tuple[DriverEmbeddedScript, ...]
     loading: int = 0
+    meta: tuple[DriverMetaTag, ...] = ()
 
 
 class MediaKind(StrEnum):
@@ -518,6 +525,22 @@ class DriverMedia:
     kind: MediaKind
     url: str | None
     body: DriverMediaBody | None = None
+
+
+class ShownDocumentState(StrEnum):
+    KEPT = "kept"
+    WEB_PAGE = "web_page"
+    LOADING = "loading"
+    TOO_LARGE = "too_large"
+    UNKEPT = "unkept"
+
+
+@dataclass(frozen=True)
+class DriverShownDocument:
+    url: str
+    state: ShownDocumentState
+    body: DriverMediaBody | None = None
+    file_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -810,6 +833,8 @@ class SemanticDriver(Protocol):
     async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None: ...
 
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody: ...
+
+    async def shown_document(self, tab_id: str) -> DriverShownDocument: ...
 
     async def capture_view(
         self,

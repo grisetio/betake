@@ -4,7 +4,12 @@ import json
 import unittest
 
 from betake.data_paths import format_path, parse_path
-from betake.driver import DriverEmbeddedScript, DriverJsonResponse, EmbeddedDataKind
+from betake.driver import (
+    DriverEmbeddedScript,
+    DriverJsonResponse,
+    DriverMetaTag,
+    EmbeddedDataKind,
+)
 from betake.page_data import (
     DATA_MATCH_LIMIT,
     REDACTED,
@@ -12,11 +17,13 @@ from betake.page_data import (
     DataSource,
     embedded_sources,
     is_json_type,
+    meta_sources,
     redacted_json,
     render_data,
     response_sources,
     safe_url,
 )
+from betake.page_scripts import embedded_scripts, meta_tags
 
 PRICES = {
     "car": "Atlas GT",
@@ -170,6 +177,61 @@ class EmbeddedSourceTests(unittest.TestCase):
         self.assertEqual({"state": {"total": 9}}, found[2].value)
 
 
+class MetaSourceTests(unittest.TestCase):
+    def test_meta_tags_are_one_source_keyed_by_name_with_repeats_listed(
+        self,
+    ) -> None:
+        tags = [
+            DriverMetaTag("citation_title", "Tidewater"),
+            DriverMetaTag("citation_author", "Mara Lindqvist"),
+            DriverMetaTag("citation_author", "Jonas Ekholm"),
+            DriverMetaTag("citation_pdf_url", "https://a.test/t.pdf"),
+            DriverMetaTag("csrf-token", "csrf-sentinel"),
+        ]
+
+        (source,) = meta_sources(tags)
+
+        self.assertEqual(
+            {
+                "citation_title": "Tidewater",
+                "citation_author": ["Mara Lindqvist", "Jonas Ekholm"],
+                "citation_pdf_url": "https://a.test/t.pdf",
+                "csrf-token": REDACTED,
+            },
+            source.value,
+        )
+        self.assertEqual(
+            "m1 meta names 138 B: {citation_title, citation_author[2], "
+            "citation_pdf_url, csrf-token}\n",
+            render([source]),
+        )
+        self.assertEqual(
+            'm1 $.citation_pdf_url\n"https://a.test/t.pdf"\n',
+            render([source], "m1", path="citation_pdf_url"),
+        )
+        self.assertEqual(
+            'm1 $.citation_pdf_url = "https://a.test/t.pdf" '
+            '(citation_title: "Tidewater", csrf-token: "[redacted]")\n',
+            render([source], find="pdf"),
+        )
+
+    def test_a_page_without_meta_tags_has_no_meta_source(self) -> None:
+        self.assertEqual([], meta_sources([]))
+
+    def test_the_page_reply_yields_its_scripts_and_named_meta_tags(self) -> None:
+        found = {
+            "scripts": [["json-ld", "", "{}"], ["unknown", "", "{}"]],
+            "meta": [["citation_doi", "10.1/x"], ["broken"], [1, "x"]],
+        }
+
+        self.assertEqual(
+            (DriverEmbeddedScript(EmbeddedDataKind.JSON_LD, "", "{}"),),
+            embedded_scripts(found),
+        )
+        self.assertEqual((DriverMetaTag("citation_doi", "10.1/x"),), meta_tags(found))
+        self.assertEqual(((), ()), (embedded_scripts([]), meta_tags(None)))
+
+
 class ListingTests(unittest.TestCase):
     def test_a_listing_names_each_source_with_its_size_and_shape(self) -> None:
         found = response_sources(
@@ -201,8 +263,8 @@ class ListingTests(unittest.TestCase):
 
         self.assertEqual(
             "no data yet: the page has received no JSON responses and embeds no "
-            "JSON data, but 1 request that may return JSON is still loading; "
-            "run data again\n",
+            "JSON data or meta tags, but 1 request that may return JSON is still "
+            "loading; run data again\n",
             render([], loading=1),
         )
         self.assertEqual(

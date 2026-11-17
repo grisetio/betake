@@ -32,7 +32,7 @@ AGENT_SYNTAXES = {
     "betake match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose]",
     "betake measure X,Y,W,H",
     "betake orient X,Y,W,H",
-    "betake save @REF",
+    "betake save [@REF]",
     "betake data [SOURCE] [--find PATTERN] [--path PATH] [--full]",
     "betake find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
     "betake find label LABEL [--limit N] [--full]",

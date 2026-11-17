@@ -168,6 +168,7 @@ from .page_classifier import (
 from .page_data import (
     DataLookupError,
     embedded_sources,
+    meta_sources,
     render_data,
     response_sources,
     safe_url,
@@ -5719,6 +5720,7 @@ class Broker:
                     [
                         *response_sources(data.responses),
                         *embedded_sources(data.embedded),
+                        *meta_sources(data.meta),
                     ],
                     source_id=cast("str | None", arguments.get("source")),
                     find=cast("str | None", arguments.get("find")),

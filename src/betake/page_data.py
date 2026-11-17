@@ -9,7 +9,12 @@ from typing import Final
 from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
 from .data_paths import format_path, parse_path
-from .driver import DriverEmbeddedScript, DriverJsonResponse, EmbeddedDataKind
+from .driver import (
+    DriverEmbeddedScript,
+    DriverJsonResponse,
+    DriverMetaTag,
+    EmbeddedDataKind,
+)
 from .page_content import text_matcher
 
 DATA_BODY_MAX_BYTES: Final[int] = 2 * 1024 * 1024
@@ -20,6 +25,8 @@ DATA_REQUEST_TYPES: Final[frozenset[str]] = frozenset({"fetch", "xhr"})
 DATA_LOADING_POLL_SECONDS: Final[float] = 0.05
 DATA_FRESH_DOCUMENT_SECONDS: Final[float] = 1.0
 DATA_EMBEDDED_MAX_SCRIPTS: Final[int] = 64
+DATA_META_MAX_TAGS: Final[int] = 256
+DATA_META_SOURCE: Final[str] = "m1"
 DATA_MATCH_LIMIT: Final[int] = 40
 DATA_VALUE_CHARS: Final[int] = 120
 DATA_NEIGHBOUR_CHARS: Final[int] = 40
@@ -64,6 +71,7 @@ class DataKind(StrEnum):
     JSON_LD = "json-ld"
     SCRIPT = "script"
     STATE = "state"
+    META = "meta"
 
 
 @dataclass(frozen=True)
@@ -196,6 +204,22 @@ def embedded_sources(scripts: Sequence[DriverEmbeddedScript]) -> list[DataSource
     return sources
 
 
+def meta_sources(tags: Sequence[DriverMetaTag]) -> list[DataSource]:
+    if not tags:
+        return []
+    named: dict[str, str | list[str]] = {}
+    for tag in tags:
+        held = named.get(tag.name)
+        if held is None:
+            named[tag.name] = tag.content
+        elif isinstance(held, list):
+            held.append(tag.content)
+        else:
+            named[tag.name] = [held, tag.content]
+    size = sum(len(f"{tag.name}{tag.content}".encode()) for tag in tags)
+    return [DataSource(DATA_META_SOURCE, DataKind.META, "names", size, redact(named))]
+
+
 def _json_ld_label(value: object) -> str:
     if isinstance(value, dict):
         kind = value.get("@type")
@@ -236,10 +260,12 @@ def render_listing(sources: Sequence[DataSource], loading: int = 0) -> str:
         if loading:
             return (
                 "no data yet: the page has received no JSON responses and embeds "
-                f"no JSON data, but {_still_loading(loading)}; run data again\n"
+                f"no JSON data or meta tags, but {_still_loading(loading)}; "
+                "run data again\n"
             )
         return (
-            "no data: the page has received no JSON responses and embeds no JSON data\n"
+            "no data: the page has received no JSON responses and embeds no "
+            "JSON data or meta tags\n"
         )
     return "".join(
         f"{source.id} {source.kind.value} {source.label} "

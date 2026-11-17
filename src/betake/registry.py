@@ -1096,6 +1096,11 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.CONTENT,
         plain_result_field="content",
         mutually_exclusive_arguments=(frozenset({"find", "path"}),),
+        details=(
+            "The page's meta tags are one source, m1, keyed by name, such as "
+            "data m1 --path citation_pdf_url; a name the page repeats holds a "
+            "list."
+        ),
     ),
     _session(
         ("find", "role"),

@@ -493,10 +493,17 @@ class DriverEmbeddedScript:
 
 
 @dataclass(frozen=True)
+class DriverMetaTag:
+    name: str
+    content: str = field(repr=False)
+
+
+@dataclass(frozen=True)
 class DriverPageData:
     responses: tuple[DriverJsonResponse, ...]
     embedded: tuple[DriverEmbeddedScript, ...]
     loading: int = 0
+    meta: tuple[DriverMetaTag, ...] = ()
 
 
 class MediaKind(StrEnum):

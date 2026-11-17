@@ -23,6 +23,7 @@ from .page_data import (
     DATA_BODY_MAX_BYTES,
     DATA_EMBEDDED_MAX_SCRIPTS,
     DATA_MAX_READING,
+    DATA_META_MAX_TAGS,
     DATA_REQUEST_TYPES,
     DATA_TAB_MAX_BYTES,
     JSON_MEDIA_TYPES,
@@ -50,6 +51,7 @@ from .page_scripts import (
     VIEWPORT_SCRIPT,
     embedded_scripts,
     intersect,
+    meta_tags,
     viewport_box,
 )
 from .protocol import ProtocolError
@@ -240,13 +242,16 @@ class FirefoxPageData(FirefoxPageReads):
                     "maxChars": DATA_BODY_MAX_BYTES,
                     "maxTotal": DATA_TAB_MAX_BYTES,
                     "maxScripts": DATA_EMBEDDED_MAX_SCRIPTS,
+                    "maxMeta": DATA_META_MAX_TAGS,
                 },
             )
         except Exception as error:  # noqa: BLE001
             await self._element_failure(
                 tab_id, error, None, "the page's embedded data could not be read"
             )
-        return DriverPageData(responses, embedded_scripts(found), loading)
+        return DriverPageData(
+            responses, embedded_scripts(found), loading, meta_tags(found)
+        )
 
     async def find_media(self, tab_id: str, *, target: object) -> DriverMedia:
         element = _scoped(target)

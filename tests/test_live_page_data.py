@@ -22,6 +22,13 @@ from betake.page_data import REDACTED
 from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral
 from tests.live_support import LiveHarness
+from tests.paper_site import (
+    CSRF_TOKEN,
+    LANDING_PATH,
+    PAPER_AUTHORS,
+    PAPER_PATH,
+    PaperSite,
+)
 
 TOKEN_SENTINEL = "tok-sentinel-51b7"
 QUERY_SENTINEL = "query-sentinel-9e02"
@@ -228,6 +235,30 @@ class LivePageDataTests(LiveHarness, unittest.TestCase):
         self.assertNotIn("still loading", listed)
         self.assertRegex(waited, r"(?m)^r\d+ response \S+" + held_rows)
         self.assertNotIn("still loading", waited)
+
+    def test_meta_tags_are_read_by_name_without_a_request(self) -> None:
+        with PaperSite() as site, self.browsing() as (_, session):
+            self.session_result(session, "tab", "new", site.url(LANDING_PATH))
+            served = site.served.copy()
+
+            listing = self.data(session)
+            whole = self.data(session, "m1")
+            pdf_url = self.data(session, "m1", "--path", "citation_pdf_url")
+            authors = self.data(session, "m1", "--path", "citation_author")
+
+            self.assertEqual(served, site.served)
+        self.assertRegex(
+            listing,
+            r"(?m)^m1 meta names \d+ B: \{citation_title, citation_author\[2\], "
+            r"citation_pdf_url, csrf-token\}$",
+        )
+        self.assertEqual(
+            f"m1 $.citation_pdf_url\n{json.dumps(site.url(PAPER_PATH))}\n", pdf_url
+        )
+        self.assertEqual(list(PAPER_AUTHORS), json.loads(authors.split("\n", 1)[1]))
+        self.assertIn(f'"csrf-token": "{REDACTED}"', whole)
+        self.assertNotIn(CSRF_TOKEN, whole)
+        self.assertNotIn("og:type", whole)
 
 
 if __name__ == "__main__":

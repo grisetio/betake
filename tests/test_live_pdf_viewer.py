@@ -8,6 +8,7 @@ from typing import cast
 
 from PIL import Image
 
+from betake.shown_documents import VIEWER_DETAIL
 from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral
 from tests.live_support import LiveHarness
@@ -73,6 +74,24 @@ class LivePdfViewerTests(LiveHarness, unittest.TestCase):
                 self.assertEqual([], looked["refs"])
             self.assertEqual([0, 0, 640, 320], region["region"])
             self.assertEqual(1, site.served[PLATES_PATH])
+
+    def test_commands_that_need_the_page_name_those_that_work_on_a_pdf(
+        self,
+    ) -> None:
+        with self.showing_plates() as (_site, session):
+            for command in (
+                ("snapshot",),
+                ("find", "text", "Atlas"),
+                ("press", "End"),
+                ("scroll", "down", "300"),
+            ):
+                error = self.session_error(session, *command)
+
+                self.assertEqual(
+                    {"code": "observation_failed", "detail": VIEWER_DETAIL},
+                    {key: error[key] for key in ("code", "detail")},
+                    command,
+                )
 
 
 if __name__ == "__main__":

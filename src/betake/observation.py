@@ -28,6 +28,7 @@ from .protocol.errors import (
     OUTPUT_TOO_LARGE,
     STALE_REF,
 )
+from .shown_documents import VIEWER_DETAIL
 
 PAGE_NOT_OBSERVABLE_DETAIL: Final[str] = "the page could not be observed"
 BROWSER_PAGE_DETAIL: Final[str] = (
@@ -291,6 +292,7 @@ class ObservationAdapterFailure(StrEnum):
     MALFORMED_CAPTURE = "malformed_capture"
     TARGET_DETACHED = "target_detached"
     BROWSER_PAGE = "browser_page"
+    FILE_VIEWER = "file_viewer"
 
 
 class ObservationAdapterError(Exception):
@@ -1129,6 +1131,10 @@ class ObservationEngine:
         if error.failure is ObservationAdapterFailure.BROWSER_PAGE:
             raise ObservationEngineError(
                 ObservationErrorCode.BROWSER_PAGE, BROWSER_PAGE_DETAIL
+            ) from None
+        if error.failure is ObservationAdapterFailure.FILE_VIEWER:
+            raise ObservationEngineError(
+                ObservationErrorCode.OBSERVATION_FAILED, VIEWER_DETAIL
             ) from None
         if error.failure is ObservationAdapterFailure.ACCESSIBILITY_CAPTURE:
             raise ObservationEngineError(

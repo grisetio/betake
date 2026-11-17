@@ -804,6 +804,10 @@ class FirefoxPageReads:
             raise ObservationAdapterError(
                 ObservationAdapterFailure.BROWSER_PAGE
             ) from None
+        except ViewerShown:
+            raise ObservationAdapterError(
+                ObservationAdapterFailure.FILE_VIEWER
+            ) from None
         except (ObservationAdapterError, DeadlineExpired, ProtocolError):
             raise
         except Exception as error:  # noqa: BLE001
@@ -854,6 +858,10 @@ class FirefoxPageReads:
         except _BrowserPage:
             raise ObservationAdapterError(
                 ObservationAdapterFailure.BROWSER_PAGE
+            ) from None
+        except ViewerShown:
+            raise ObservationAdapterError(
+                ObservationAdapterFailure.FILE_VIEWER
             ) from None
         except (ObservationAdapterError, DeadlineExpired, ProtocolError):
             raise
@@ -954,6 +962,10 @@ class FirefoxPageReads:
         except _BrowserPage:
             raise ObservationAdapterError(
                 ObservationAdapterFailure.BROWSER_PAGE
+            ) from None
+        except ViewerShown:
+            raise ObservationAdapterError(
+                ObservationAdapterFailure.FILE_VIEWER
             ) from None
         except (ObservationAdapterError, DeadlineExpired, ProtocolError):
             raise

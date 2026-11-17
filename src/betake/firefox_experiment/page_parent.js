@@ -281,6 +281,7 @@ const betakePageModule = (() => {
     commandsFor,
     documentTitle,
     unreadable,
+    viewing: nativeTab => viewerOf(nativeTab) !== null,
     api: class extends ExtensionAPI {
       onStartup() {
         state.extension = this.extension;
@@ -310,6 +311,10 @@ function betakeDocumentTitle(nativeTab, timeoutMs) {
 
 function betakeUnreadablePage(nativeTab, frame) {
   return betakePageModule.unreadable(nativeTab, frame);
+}
+
+function betakeShowsViewer(nativeTab) {
+  return betakePageModule.viewing(nativeTab);
 }
 
 this.betakePage = betakePageModule.api;

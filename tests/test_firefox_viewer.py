@@ -7,8 +7,16 @@ from collections.abc import Mapping
 from typing import cast
 
 from betake.driver import DriverBox, DriverPoint, DriverTextChunk
+from betake.firefox_channel import driver_error
 from betake.firefox_page import VIEWER_LOADING_DETAIL, WAIT_POLL_SECONDS
 from betake.firefox_viewer import VIEWER_LEFT_DETAIL, viewer_frame, viewer_text
+from betake.observation import (
+    ObservationAdapterError,
+    ObservationAdapterFailure,
+    ObservationEngine,
+    ObservationEngineError,
+    ObservationErrorCode,
+)
 from betake.output_bounds import HARD_OUTPUT_BYTES
 from betake.protocol import ProtocolError
 from betake.protocol.errors import (
@@ -16,6 +24,7 @@ from betake.protocol.errors import (
     OBSERVATION_FAILED,
     WAIT_TIMEOUT,
 )
+from betake.shown_documents import VIEWER_DETAIL, ViewerShown
 from tests.test_firefox_page import ScriptedPage
 
 PAPER_TEXT = "Atlas of estuary channels\n\nPlate two shows the northern delta"
@@ -142,6 +151,46 @@ class ViewerLookTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(ProtocolError):
                 viewer_frame(reply)
+
+
+class ViewerRefusalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_snapshot_of_a_pdf_tab_names_the_commands_that_work(
+        self,
+    ) -> None:
+        page = ViewerPage()
+
+        with self.assertRaises(ObservationAdapterError) as adapted:
+            await page.capture("tab")
+        with self.assertRaises(ObservationEngineError) as raised:
+            await ObservationEngine(page).snapshot("workspace", "tab")
+
+        self.assertEqual(
+            ObservationAdapterFailure.FILE_VIEWER, adapted.exception.failure
+        )
+        self.assertEqual(
+            (ObservationErrorCode.OBSERVATION_FAILED, VIEWER_DETAIL),
+            (raised.exception.code, raised.exception.detail),
+        )
+
+    async def test_page_scripts_on_a_pdf_tab_name_the_commands_that_work(
+        self,
+    ) -> None:
+        page = ViewerPage()
+
+        with self.assertRaises(ViewerShown) as raised:
+            await page.run_page_script("tab", "() => 1")
+
+        self.assertEqual(OBSERVATION_FAILED, raised.exception.code)
+
+    def test_input_refused_by_the_viewer_names_the_commands_that_work(self) -> None:
+        self.assertIsInstance(driver_error({"class": "viewer"}), ViewerShown)
+
+    def test_the_refusal_is_one_line_naming_read_look_and_save(self) -> None:
+        self.assertEqual(
+            "the tab shows a PDF in the browser's viewer; use betake read, "
+            "betake look or betake save",
+            VIEWER_DETAIL,
+        )
 
 
 if __name__ == "__main__":

@@ -268,6 +268,7 @@ from .session import SessionIdentity, session_identity
 from .session_activity import SessionActivity
 from .shown_documents import (
     DOCUMENT_KIND,
+    VIEWER_DETAIL,
     document_file,
     shown_file_entry,
     unsaved_document,
@@ -4328,8 +4329,8 @@ class Broker:
         if error.code is ObservationErrorCode.OBSERVATION_FAILED:
             return ProtocolError(
                 error.code.value,
-                PAGE_NOT_OBSERVABLE_DETAIL
-                if error.detail == PAGE_NOT_OBSERVABLE_DETAIL
+                error.detail
+                if error.detail in {PAGE_NOT_OBSERVABLE_DETAIL, VIEWER_DETAIL}
                 else "captured observation data was malformed",
             )
         if error.code is ObservationErrorCode.BROWSER_CRASHED:

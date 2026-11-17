@@ -35,6 +35,7 @@ from .protocol.errors import (
     UNSUPPORTED_OPERATION,
     ProtocolError,
 )
+from .shown_documents import ViewerShown
 
 PROTOCOL_NAME: Final = "betake-firefox"
 SUPPORTED_VERSIONS: Final = (1,)
@@ -496,6 +497,8 @@ def driver_error(payload: object) -> Exception:
         return invalid_target(COVERED_DETAIL.format(by=payload.get("by")))
     if error_class == "content_unavailable":
         return browser_page()
+    if error_class == "viewer":
+        return ViewerShown()
     if error_class == "unsupported_codec":
         return UnsupportedCodecError()
     if error_class == "unsupported":

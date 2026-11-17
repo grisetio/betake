@@ -86,6 +86,7 @@ WHEEL_TRANSACTION_SECONDS: Final = 1.5
 PLAN_ADMIT_FACTOR: Final = 1.1
 PLAN_ADMIT_MARGIN_MS: Final = 250.0
 PASTE_SETTLE_MS: Final = 2000.0
+FRAME_STATES: Final = frozenset({"stable"})
 POINTER_STATES: Final = ("visible", "enabled", "stable")
 HOVER_STATES: Final = ("visible", "stable")
 ENABLED_STATES: Final = ("visible", "enabled")
@@ -732,8 +733,18 @@ class FirefoxInputOperations:
                 found.append((frame, result["value"]))
         return found
 
+    async def _bring_forward(self, tab_id: str) -> None:
+        await self._call(
+            "input_activate",
+            {
+                "tab": self._handle(tab_id),
+                "deadline": time.time() * 1000 + engine_timeout_ms(),
+            },
+        )
+
     async def _input_allowed(self, tab_id: str, frames: Sequence[int]) -> None:
         with contextlib.suppress(Exception):
+            await self._bring_forward(tab_id)
             await asyncio.gather(
                 *(
                     self._read(tab_id, frame, "inputAllowed")
@@ -875,6 +886,8 @@ class FirefoxInputOperations:
     ) -> tuple[Box, View, Point | None]:
         clock = self._input.clock
         grace = grace or ReadyGrace(clock)
+        if FRAME_STATES.intersection(states):
+            await self._bring_forward(tab_id)
         while True:
             state = await self._read(
                 tab_id,

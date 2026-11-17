@@ -6,12 +6,37 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, cast
 
-from betake.driver import DriverPoint, FilledLogin, LoginRole, PointerTap
+from betake.driver import (
+    DriverPoint,
+    FilledLogin,
+    LoginRole,
+    PastedText,
+    PointerTap,
+    TextEntry,
+)
 from tests.firefox_live_support import FirefoxCase, FixtureServer
 from tests.live_engines import Engine, engine_specific
 
+FIXTURE_HOST: Final = "127.0.0.1"
+TOP_HOST: Final = "www.site.localhost"
+SAME_SITE_HOST: Final = "accounts.site.localhost"
+CROSS_SITE_HOST: Final = FIXTURE_HOST
+FRAME_LEFT: Final = 320
+CROSS_TOP: Final = 10
+SAME_TOP: Final = 170
+NESTED_TOP: Final = 330
+
+
+def framed(name: str, host: str, path: str, top: int, left: int = FRAME_LEFT) -> str:
+    return (
+        f'<iframe name="{name}" style="left:{left}px;top:{top}px"></iframe>'
+        f'<script>document.getElementsByName("{name}")[0].src = '
+        f"`http://{host}:${{location.port}}/{path}`;</script>"
+    )
+
+
 REPORTER: Final = """<script>
-const doc = window === top ? "top" : "frame";
+const doc = window === top ? "top" : name;
 let sequence = 0;
 const post = body => fetch("/report",
   {method: "POST", body: JSON.stringify({doc, sequence: sequence++, ...body})});
@@ -45,6 +70,7 @@ addEventListener("load", () => post({kind: "loaded"}));
 STYLE: Final = """<style>
 body{margin:0;height:100vh}
 input{position:absolute;left:20px;width:260px;height:28px;margin:0;padding:0;border:1px solid}
+iframe{position:absolute;width:300px;height:130px;border:0}
 </style>"""
 PAGE: Final = (
     """<!doctype html><meta charset="utf-8"><title>login</title>"""
@@ -68,16 +94,19 @@ PAGE: Final = (
  style="top:570px"></form>
 <input id="otc" name="otp" autocomplete="one-time-code" style="top:610px">
 <form><input id="search" name="q" type="search" style="top:650px"></form>
-<form><input id="shown" name="password" type="password" style="top:130px;left:340px">
+<form><input id="shown" name="password" type="password" style="top:490px;left:340px">
 </form>
-<iframe id="frame" style="position:absolute;left:320px;top:10px;width:300px;height:100px;border:0"></iframe>
-<script>
-document.getElementById("shown").type = "text";
-document.getElementById("frame").src =
-  location.href.replace("127.0.0.1", "localhost").replace(/\\/login$/, "/frame");
-</script>
+<script>document.getElementById("shown").type = "text";</script>
 """
+    + framed("cross", CROSS_SITE_HOST, "frame", CROSS_TOP)
+    + framed("same", SAME_SITE_HOST, "frame", SAME_TOP)
+    + framed("outer", CROSS_SITE_HOST, "outer", NESTED_TOP)
     + REPORTER
+)
+OUTER: Final = (
+    """<!doctype html><meta charset="utf-8"><title>outer</title>"""
+    + STYLE
+    + framed("nested", SAME_SITE_HOST, "frame", 0, 0)
 )
 FRAME: Final = (
     """<!doctype html><meta charset="utf-8"><title>frame</title>"""
@@ -85,10 +114,10 @@ FRAME: Final = (
     + """
 <form><input id="fuser" name="username" style="top:10px">
 <input id="fpass" name="password" type="password" style="top:50px"></form>
+<input id="fotc" name="otp" autocomplete="one-time-code" style="top:90px">
 """
     + REPORTER
 )
-FRAME_LEFT: Final = 320
 BLANK: Final = DriverPoint(700, 500)
 WAIT_SECONDS: Final = 15.0
 POLL_SECONDS: Final = 0.02
@@ -98,10 +127,17 @@ KEY_EVENTS: Final = frozenset({"keydown", "keypress", "keyup", "paste"})
 FILL_EVENTS: Final = frozenset({"beforeinput", "input", "change"})
 USERNAME: Final = "ada@example.com"
 PASSWORD: Final = "c0rrect horse é"
+CODE: Final = "482913"
+TYPED: Final = "typed"
+PASTED: Final = " pasted"
 
 
 def at(top: int, left: int = 0) -> DriverPoint:
     return DriverPoint(left + 150, top + 14)
+
+
+def in_frame(frame_top: int, top: int) -> DriverPoint:
+    return at(frame_top + top, FRAME_LEFT)
 
 
 @dataclass(frozen=True)
@@ -195,9 +231,9 @@ FILLS: Final = (
         {"buser": USERNAME, "bpass": PASSWORD},
     ),
     Fill(
-        "a form in a cross-origin frame",
-        "frame",
-        at(50, FRAME_LEFT),
+        "a form in a same-site cross-origin frame",
+        "same",
+        in_frame(SAME_TOP, 50),
         "fpass",
         FilledLogin(USERNAME, PASSWORD),
         (
@@ -206,6 +242,30 @@ FILLS: Final = (
             ("change", "fuser"),
             ("beforeinput", "fpass"),
             ("input", "fpass"),
+        ),
+        {"fuser": USERNAME, "fpass": PASSWORD},
+    ),
+    Fill(
+        "a one-time code in a same-site cross-origin frame",
+        "same",
+        in_frame(SAME_TOP, 90),
+        "fotc",
+        FilledLogin(code=CODE),
+        (("beforeinput", "fotc"), ("input", "fotc")),
+        {"fotc": CODE},
+    ),
+    Fill(
+        "a form in a same-site frame inside a cross-site frame",
+        "nested",
+        in_frame(NESTED_TOP, 10),
+        "fuser",
+        FilledLogin(USERNAME, PASSWORD),
+        (
+            ("beforeinput", "fuser"),
+            ("input", "fuser"),
+            ("beforeinput", "fpass"),
+            ("input", "fpass"),
+            ("change", "fpass"),
         ),
         {"fuser": USERNAME, "fpass": PASSWORD},
     ),
@@ -219,9 +279,20 @@ ROLES: Final = (
     ("top", at(570), "npass", LoginRole.NEW_PASSWORD, True),
     ("top", at(610), "otc", LoginRole.ONE_TIME_CODE, False),
     ("top", at(650), "search", LoginRole.NONE, False),
-    ("top", at(130, FRAME_LEFT), "shown", LoginRole.CURRENT_PASSWORD, False),
-    ("frame", at(10, FRAME_LEFT), "fuser", LoginRole.USERNAME, True),
-    ("frame", at(50, FRAME_LEFT), "fpass", LoginRole.CURRENT_PASSWORD, True),
+    ("top", at(490, FRAME_LEFT), "shown", LoginRole.CURRENT_PASSWORD, False),
+    ("cross", in_frame(CROSS_TOP, 10), "fuser", LoginRole.NONE, False),
+    ("cross", in_frame(CROSS_TOP, 50), "fpass", LoginRole.NONE, False),
+    ("cross", in_frame(CROSS_TOP, 90), "fotc", LoginRole.NONE, False),
+    ("same", in_frame(SAME_TOP, 10), "fuser", LoginRole.USERNAME, True),
+    ("same", in_frame(SAME_TOP, 50), "fpass", LoginRole.CURRENT_PASSWORD, True),
+    ("same", in_frame(SAME_TOP, 90), "fotc", LoginRole.ONE_TIME_CODE, False),
+    ("nested", in_frame(NESTED_TOP, 10), "fuser", LoginRole.USERNAME, True),
+    ("nested", in_frame(NESTED_TOP, 50), "fpass", LoginRole.CURRENT_PASSWORD, True),
+)
+REFUSED: Final = (
+    ("fpass", in_frame(CROSS_TOP, 50), FilledLogin(USERNAME, PASSWORD)),
+    ("fuser", in_frame(CROSS_TOP, 10), FilledLogin(USERNAME, PASSWORD)),
+    ("fotc", in_frame(CROSS_TOP, 90), FilledLogin(code=CODE)),
 )
 
 
@@ -232,13 +303,15 @@ ROLES: Final = (
 class FirefoxLoginFillTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(
-            FixtureServer(pages={"/login": PAGE, "/frame": FRAME})
+            FixtureServer(pages={"/login": PAGE, "/frame": FRAME, "/outer": OUTER})
         )
         self.driver = await self.started()
-        self.tab = (await self.driver.create_tab(f"{self.server.url}login")).tab_id
+        url = self.server.url.replace(FIXTURE_HOST, TOP_HOST)
+        self.tab = (await self.driver.create_tab(f"{url}login")).tab_id
         await self.until(
             lambda seen: (
-                {"top", "frame"} <= {r["doc"] for r in seen if r["kind"] == "loaded"}
+                {"top", "cross", "same", "nested"}
+                <= {r["doc"] for r in seen if r["kind"] == "loaded"}
             )
         )
 
@@ -337,7 +410,33 @@ class FirefoxLoginFillTests(FirefoxCase):
         self,
     ) -> None:
         for doc, point, target, role, paired in ROLES:
-            with self.subTest(target=target):
+            with self.subTest(doc=doc, target=target):
                 await self.focus(point, doc, target)
                 field = await self.driver.focused_field(self.tab)
                 self.assertEqual((role, paired), (field.login, field.paired))
+
+    async def test_a_cross_site_frame_takes_no_fill_but_still_takes_typing_and_paste(
+        self,
+    ) -> None:
+        for target, point, login in REFUSED:
+            with self.subTest(target=target):
+                start = await self.focus(point, "cross", target)
+                await self.driver.forward_input(self.tab, login)
+                await asyncio.sleep(SETTLE_SECONDS)
+                self.assertEqual([], self.seen(start))
+                await self.driver.forward_input(self.tab, TextEntry(TYPED))
+                await self.driver.forward_input(self.tab, PastedText(PASTED))
+                seen = await self.until(
+                    lambda seen, target=target: (
+                        [r["value"] for r in seen if r["kind"] == "input"][-1:]
+                        == [TYPED + PASTED]
+                    ),
+                    start,
+                )
+                self.assertEqual(
+                    {("cross", target)},
+                    {(r["doc"], r["target"]) for r in seen if r["kind"] == "input"},
+                )
+                self.assertEqual(
+                    [], [r for r in seen if r["kind"] == "autofill" and r["filled"]]
+                )

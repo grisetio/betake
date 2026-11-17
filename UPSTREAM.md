@@ -159,6 +159,32 @@ with its license, source repository, pinned version, and local changes.
   - it treats a field whose autocomplete token is `one-time-code` as a code
     field, which the Login Manager does not fill.
 
+## mozilla-firefox/firefox same-site test against the top-level document
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`
+- Pinned version: the patched rapid-release build, 160.0
+  (`2887d9de1f69c0e9776413da80e7ba0d1225dd9b`),
+  `toolkit/components/antitracking/AntiTrackingUtils.cpp`
+  (`ComputeIsThirdPartyToTopWindow`, `IsThirdPartyToPartitionKeySite`),
+  `netwerk/cookie/CookieCommons.cpp` (`IsSameSiteSchemeEqual`) and
+  `caps/OriginAttributes.cpp` (`SetPartitionKey`)
+- Followed, not copied: `src/betake/firefox_experiment/field_actor.sys.mjs`
+  treats a frame as same-site with the tab only when the parent process left
+  `nsILoadInfo.isThirdPartyContextToTopWindow` false on the frame document's
+  channel, and the document's partition key equals the key
+  `ChromeUtils.getPartitionKeyFromURL` builds for the frame's own principal
+  as a top-level site. Under Fission the content process cannot read the top
+  document's principal; the parent compares base domains when it opens the
+  frame's channel and hands the frame the top-level site, with its scheme, in
+  the partition key, which `IsThirdPartyToPartitionKeySite` also reads as the
+  top-level site. No upstream text is copied. Local differences:
+  - the base-domain comparison ignores scheme, so the scheme comes from the
+    partition key, as `IsSameSiteSchemeEqual` adds scheme to the same-site
+    cookie test, without its exception for schemes other than http and https;
+  - a document with no channel, a non-content principal, or no partition key
+    counts as cross-site.
+
 ## mozilla-firefox/firefox HPACK Huffman code and RFC 7541 static table
 
 - Source repository: https://github.com/mozilla-firefox/firefox and

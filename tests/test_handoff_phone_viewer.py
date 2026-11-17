@@ -1006,6 +1006,11 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
     def test_a_resize_keeps_the_zoom_the_person_chose(self) -> None:
         self.assert_a_resize_keeps_the_zoom_the_person_chose(self)
 
+    def test_typing_after_a_tap_that_changed_nothing_follows_the_caret(
+        self,
+    ) -> None:
+        self.assert_typing_after_a_tap_that_changed_nothing_follows_the_caret(self)
+
 
 if __name__ == "__main__":
     unittest.main()

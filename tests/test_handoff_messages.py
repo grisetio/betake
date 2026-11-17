@@ -673,6 +673,67 @@ class ViewerHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(driver.cancelled.is_set())
 
 
+class ReportedFieldDriver:
+    def __init__(self) -> None:
+        self.field = FocusedField(True, False, DriverBox(10, 20, 300, 40), None)
+        self.queries = 0
+
+    async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
+        return
+
+    async def focused_field(self, tab_id: str) -> FocusedField:
+        self.queries += 1
+        return self.field
+
+
+class FieldReportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_press_is_always_answered_and_other_input_only_on_a_change(
+        self,
+    ) -> None:
+        driver = ReportedFieldDriver()
+        handoff = Handoff("tab-1", "example.com", "Sign in")
+        pending: asyncio.Queue[ViewerEvent] = asyncio.Queue()
+        reports: list[dict[str, object]] = []
+
+        async def report(message: dict[str, object]) -> None:
+            reports.append(message)
+
+        forwarder = asyncio.ensure_future(
+            forward_viewer_input(
+                cast("SemanticDriver", driver), handoff, pending, report
+            )
+        )
+        point = DriverPoint(5, 6)
+        steps: list[tuple[ForwardedInput, FocusedField | None]] = [
+            (PointerTap(point), None),
+            (PointerTap(point), None),
+            (PanGesture(point, PanPhase.END, DriverPoint(0, 0)), None),
+            (KeyStroke("Backspace", 1), None),
+            (PointerPress(point, PointerButton.LEFT, pressed=False), None),
+            (
+                PanGesture(point, PanPhase.END, DriverPoint(0, 0)),
+                FocusedField(True, False, DriverBox(10, 80, 300, 40), None),
+            ),
+        ]
+        for query, (event, moved) in enumerate(steps, start=1):
+            if moved is not None:
+                driver.field = moved
+            pending.put_nowait(event)
+            async with asyncio.timeout(FORWARD_SECONDS):
+                while driver.queries < query:
+                    await asyncio.sleep(0)
+            await asyncio.sleep(0)
+        pending.put_nowait(None)
+        await asyncio.wait_for(forwarder, FORWARD_SECONDS)
+        self.assertEqual(
+            [(True, 20), (True, 20), (True, 20), (False, 80)],
+            [
+                (message["pressed"], cast("dict[str, float]", message["rect"])["y"])
+                for message in reports
+            ],
+        )
+
+
 class PastedTextMessageTests(unittest.TestCase):
     def test_a_paste_keeps_its_line_breaks_and_tabs_up_to_its_bound(self) -> None:
         for text in (

@@ -587,6 +587,7 @@ class HandoffBrokerTests(HandoffBrokerCase):
                 "caret": {"x": 12, "y": 30, "width": 0, "height": 18},
                 "login": "none",
                 "paired": False,
+                "pressed": True,
             },
             viewer.receive_message("field"),
         )

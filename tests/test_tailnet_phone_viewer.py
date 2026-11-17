@@ -19,11 +19,15 @@ from tests.phone_viewer_support import (
     ENDED,
     ENDED_SECONDS,
     ENDING_CONTROLS,
+    FIELD_LINE_PX,
     FIELD_WANTED,
     FITTED,
     HISTORY_ENTRIES,
     INPUT_TIMEOUT,
+    OTHER_CARET,
+    OTHER_FIELD,
     QUIET_SECONDS,
+    SMALL_CARET,
     TAKEN_BACK,
     Box,
     PhoneBrowser,
@@ -33,6 +37,7 @@ VIEW_PACKAGE = Path(__file__).resolve().parent.parent / "tailnet/internal/view"
 FRAME_WIDTH = 1280
 TEXT_FIELD = (400, 300, 300, 40)
 MOVED_FIELD = (200, 150, 240, 50)
+STALE_FIELD = (400, 60, 300, 40)
 VIEW_HOST = "view.example.ts.net"
 BUILD_TIMEOUT = 600
 
@@ -152,6 +157,7 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
             password=False,
             rect=dict(zip(names, box, strict=True)),
             caret=dict(zip(names, caret, strict=True)),
+            pressed=kind == "tap",
         )
 
     def test_the_view_reconnects_by_itself_after_its_socket_drops(self) -> None:
@@ -503,6 +509,36 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
 
     def test_a_resize_keeps_the_zoom_the_person_chose(self) -> None:
         self.assert_a_resize_keeps_the_zoom_the_person_chose(self)
+
+    def test_typing_after_a_tap_that_changed_nothing_follows_the_caret(
+        self,
+    ) -> None:
+        self.assert_typing_after_a_tap_that_changed_nothing_follows_the_caret(self)
+
+    def test_a_report_from_before_a_tap_leaves_the_tap_its_zoom(self) -> None:
+        self.zoom_to_a_tapped_field()
+        self.scroll_the_tab(2)
+        zoomed = self.scale()
+        self.tap_at(self.middle(0.3))
+        self.wait_for("tap", 2)
+        names = ("x", "y", "width", "height")
+        self.report(
+            editable=True,
+            password=False,
+            rect=dict(zip(names, STALE_FIELD, strict=True)),
+            caret=dict(zip(names, SMALL_CARET, strict=True)),
+            pressed=False,
+        )
+        self.reported(3)
+        self.assertAlmostEqual(zoomed, self.scale(), delta=0.01)
+        self.place_field(OTHER_FIELD, OTHER_CARET)
+        self.answer("tap")
+        self.reported(4)
+        self.assertAlmostEqual(FIELD_LINE_PX / OTHER_CARET[3], self.scale(), delta=0.01)
+        shown = self.on_screen(OTHER_FIELD)
+        surface = self.surface()
+        self.assertGreaterEqual(shown["x"], surface["x"])
+        self.assertGreaterEqual(shown["y"], surface["y"])
 
     def test_a_login_report_shows_a_login_form_whose_fill_is_one_message(
         self,

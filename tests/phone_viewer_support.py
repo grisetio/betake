@@ -291,6 +291,7 @@ SCROLLED_FIELD: Box = (400, 100, 300, 40)
 SCROLLED_CARET: Box = (410, 110, 0, 20)
 OTHER_FIELD: Box = (200, 500, 300, 40)
 OTHER_CARET: Box = (210, 510, 0, 20)
+SMALL_CARET: Box = (210, 510, 0, 10)
 TYPED_FIELD: Box = (400, 250, 300, 40)
 TYPED_CARET: Box = (650, 260, 0, 20)
 
@@ -989,6 +990,27 @@ class PhoneBrowser:
             shown["y"] + shown["height"], surface["y"] + surface["height"]
         )
         case.assertGreaterEqual(shown["x"], surface["x"])
+
+    def assert_typing_after_a_tap_that_changed_nothing_follows_the_caret(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.zoom_to_a_tapped_field()
+        zoomed = self.scale()
+        self.tap_at(self.middle(0.8))
+        self.answer("tap")
+        self.reported(2)
+        self.place_field(OTHER_FIELD, SMALL_CARET)
+        self.android_type("x")
+        self.answer("text")
+        self.reported(3)
+        case.assertAlmostEqual(zoomed, self.scale(), delta=0.01)
+        caret = self.on_screen(SMALL_CARET)
+        surface = self.surface()
+        case.assertGreaterEqual(caret["x"], surface["x"])
+        case.assertGreaterEqual(caret["y"], surface["y"])
+        case.assertLessEqual(
+            caret["y"] + caret["height"], surface["y"] + surface["height"]
+        )
 
     def assert_a_resize_keeps_the_zoom_the_person_chose(
         self, case: unittest.TestCase

@@ -309,7 +309,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       return;
     }
     focusKeys();
-    fieldMove = "zoom";
+    fieldMove = "press";
     press("down", event);
   });
   window.addEventListener("mouseup", (event) => {
@@ -445,7 +445,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       return;
     }
     ripple(start);
-    fieldMove = "zoom";
+    fieldMove = "press";
     if (doublesLastTap(start, time)) {
       send({ type: "tap", ...lastTap.point, button: "left", clicks: 2 });
       lastTap = null;
@@ -463,7 +463,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       return false;
     }
     gesture.kind = "drag";
-    fieldMove = "zoom";
+    fieldMove = "press";
     gesture.last = { clientX: gesture.start.x, clientY: gesture.start.y };
     heldButtons.add("left");
     send({ type: "down", ...point, button: "left", clicks: 1 });
@@ -612,8 +612,12 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     return text.replace(/[\u0000-\u001f\u007f]+/g, " ");
   }
 
+  function zoomAsked() {
+    return fieldMove === "zoom" || fieldMove === "press";
+  }
+
   function typed(message) {
-    if (fieldMove !== "zoom") {
+    if (!zoomAsked()) {
       fieldMove = "caret";
     }
     return send(message);
@@ -912,10 +916,13 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
     if (!field.editable && keyboardOpen() && touchFirst.matches) {
       keys.blur();
     }
-    if (field.editable && keyboardOpen() && fieldMove !== "stay") {
+    const answered = fieldMove !== "press" || message.pressed === true;
+    if (field.editable && keyboardOpen() && fieldMove !== "stay" && answered) {
       zoomToField(fieldMove === "caret" || sameSpot(before, field));
     }
-    fieldMove = "stay";
+    if (answered) {
+      fieldMove = "stay";
+    }
     place();
     showKeyboardState();
   }
@@ -958,7 +965,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
 
   function resized() {
     if (keyboardOpen() && field !== null && field.editable) {
-      zoomToField(fieldMove !== "zoom");
+      zoomToField(!zoomAsked());
     } else {
       relayout();
     }

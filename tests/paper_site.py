@@ -15,20 +15,33 @@ LANDING_PATH: Final = "/abs/tidewater"
 PAPER_NAME: Final = "tidewater.pdf"
 CSRF_TOKEN: Final = "csrf-sentinel-6f1c"
 PAPER_AUTHORS: Final = ("Mara Lindqvist", "Jonas Ekholm")
+PLATES_PATH: Final = "/papers/plates.pdf"
+PLATE_TEXTS: Final = (
+    "Atlas of estuary channels",
+    "Plate two shows the northern delta",
+    "Plate three closes the survey",
+)
 
 
-def pdf_document(text: str) -> bytes:
-    stream = f"BT /F1 18 Tf 20 70 Td ({text}) Tj ET".encode()
-    objects = (
+def pdf_document(*texts: str) -> bytes:
+    font = 3 + 2 * len(texts)
+    pages = [3 + 2 * index for index in range(len(texts))]
+    objects: list[bytes] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
+        b"<< /Type /Pages /Kids [%s] /Count %d >>"
+        % (b" ".join(b"%d 0 R" % page for page in pages), len(texts)),
+    ]
+    for page, text in zip(pages, texts, strict=True):
+        stream = f"BT /F1 18 Tf 20 70 Td ({text}) Tj ET".encode()
+        objects.append(
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] "
-            b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
-        ),
-        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    )
+            b"/Contents %d 0 R /Resources << /Font << /F1 %d 0 R >> >> >>"
+            % (page + 1, font)
+        )
+        objects.append(
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream)
+        )
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     document = bytearray(b"%PDF-1.4\n")
     offsets: list[int] = []
     for number, body in enumerate(objects, 1):
@@ -45,6 +58,7 @@ def pdf_document(text: str) -> bytes:
 
 
 PAPER: Final = pdf_document("Tidewater sediment survey")
+PLATES: Final = pdf_document(*PLATE_TEXTS)
 
 
 def revision(number: int) -> bytes:
@@ -92,6 +106,9 @@ class PaperSite:
                         PAPER,
                         f'{disposition}; filename="{PAPER_NAME}"',
                     )
+                    return
+                if path == PLATES_PATH:
+                    self.respond("application/pdf", PLATES)
                     return
                 if path == REVISED_PATH:
                     self.respond("text/plain", revision(site.served[path]), stored=True)

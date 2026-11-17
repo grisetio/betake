@@ -7,11 +7,25 @@ from urllib.parse import unquote, urlsplit
 from .downloads import DOWNLOAD_MAX_BYTES, download_name, download_type
 from .driver import DriverShownFile, ShownDocumentState
 from .protocol import ProtocolError
-from .protocol.errors import NOT_FOUND
+from .protocol.errors import NOT_FOUND, OBSERVATION_FAILED
+from .reference import command_invocation
 
 DOCUMENT_PAGE_TYPES: Final = frozenset({"text/html", "application/xhtml+xml"})
 DOCUMENT_FALLBACK_STEM: Final = "document"
 DOCUMENT_KIND: Final = "document"
+VIEWER_DETAIL: Final = (
+    "the tab shows a PDF in the browser's viewer; use {}, {} or {}".format(
+        *(
+            command_invocation(operation)
+            for operation in ("page.read", "page.look", "page.save")
+        )
+    )
+)
+
+
+class ViewerShown(ProtocolError):
+    def __init__(self) -> None:
+        super().__init__(OBSERVATION_FAILED, VIEWER_DETAIL)
 
 
 def is_page_type(declared: object) -> bool:

@@ -42,6 +42,7 @@ from .driver import (
     parse_observation_lookup_kind,
 )
 from .firefox_channel import browser_page
+from .firefox_viewer import viewer_frame, viewer_text
 from .look_image import look_zoom
 from .observation import (
     INTERACTIVE_ROLES,
@@ -57,7 +58,11 @@ from .observation import (
     is_interactive_role,
     target_required,
 )
-from .output_bounds import normalize_rendered_text, render_page_text
+from .output_bounds import (
+    HARD_OUTPUT_BYTES,
+    normalize_rendered_text,
+    render_page_text,
+)
 from .page_scripts import (
     ATTRIBUTE_SCRIPT,
     BEHIND_DIALOG_SCRIPT,
@@ -103,12 +108,14 @@ from .registry import (
     LOOK_MAX_ZOOM,
     LOOK_ZOOM_EDGE,
 )
+from .shown_documents import ViewerShown
 
 PAGE_EXPERIMENT_FILES: Final = (
     "page_schema.json",
     "page_parent.js",
     "aria.js",
     "page.js",
+    "viewer_actor.sys.mjs",
 )
 TOP_FRAME: Final = 0
 WAIT_POLL_SECONDS: Final = 0.1
@@ -117,6 +124,9 @@ FRAME_READY_SECONDS: Final = 1.0
 CHOICE_ROLES: Final = frozenset({"checkbox", "radio"})
 CSS_PIXEL_SCALE: Final = 1.0
 PAGE_TEXT_FAILURE_DETAIL: Final = "rendered page text could not be read"
+VIEWER_LOADING_DETAIL: Final = (
+    "the PDF is still loading in the tab; run the command again once it has loaded"
+)
 
 OBSERVE_SOURCE: Final = "(spec) => betakePage.observe(spec)"
 LIVE_SOURCE: Final = "(pairs) => betakePage.live(pairs)"
@@ -542,6 +552,8 @@ class FirefoxPageReads:
             raise _Gone
         if result.get("unavailable") is True:
             raise _BrowserPage
+        if result.get("viewer") is True:
+            raise ViewerShown
         if "thrown" in result:
             raise _PageScriptError(str(result["thrown"]))
         raise _Malformed
@@ -1026,6 +1038,8 @@ class FirefoxPageReads:
                 rendered = await self._rendered_body(tab_id, TOP_FRAME)
             except (_Stale, _Gone):
                 return False
+            except ViewerShown:
+                rendered = await self._viewer_text(tab_id, 0)
             except Exception as error:  # noqa: BLE001
                 await self._element_failure(
                     tab_id, error, None, PAGE_TEXT_FAILURE_DETAIL
@@ -1063,6 +1077,11 @@ class FirefoxPageReads:
                 rendered = await self._rendered_body(
                     tab_id, TOP_FRAME, control_targets, media_targets
                 )
+            except ViewerShown:
+                shown = await self._viewer_text(tab_id, engine_timeout_ms() // 2)
+                if shown is None:
+                    raise ProtocolError(WAIT_TIMEOUT, VIEWER_LOADING_DETAIL) from None
+                return shown
             except Exception as error:  # noqa: BLE001
                 await self._element_failure(
                     tab_id, error, None, PAGE_TEXT_FAILURE_DETAIL
@@ -1072,6 +1091,59 @@ class FirefoxPageReads:
             if loop.time() >= deadline:
                 raise _page_failure(PAGE_TEXT_FAILURE_DETAIL)
             await asyncio.sleep(WAIT_POLL_SECONDS)
+
+    async def _viewer_text(
+        self, tab_id: str, wait_ms: int
+    ) -> DriverRenderedText | None:
+        text = viewer_text(
+            await self._call(
+                "viewer_text",
+                {
+                    "tab": self._handle(tab_id),
+                    "waitMs": wait_ms,
+                    "maxChars": HARD_OUTPUT_BYTES,
+                },
+            )
+        )
+        return None if text is None else DriverRenderedText((DriverTextChunk(text),))
+
+    async def _viewer_view(
+        self,
+        tab_id: str,
+        region: DriverBox | None,
+        marks: int,
+        media: int,
+    ) -> DriverView:
+        frame = viewer_frame(
+            await self._call("viewer_view", {"tab": self._handle(tab_id)})
+        )
+        area: DriverBox | None = frame.viewport
+        if region is not None:
+            area = intersect(pixel_aligned(frame.viewport, region), frame.viewport)
+            if area is None:
+                raise ProtocolError(NOT_FOUND, "the region has no visible area")
+        scale = (
+            frame.scale
+            if region is None
+            else max(
+                frame.scale,
+                look_zoom(
+                    area.width,
+                    area.height,
+                    max_edge=LOOK_MAX_EDGE,
+                    max_zoom=LOOK_MAX_ZOOM,
+                    zoom_edge=LOOK_ZOOM_EDGE,
+                ),
+            )
+        )
+        return DriverView(
+            png=await self._image(tab_id, area, scale),
+            width=max(1, round(area.width)),
+            height=max(1, round(area.height)),
+            marks=(None,) * marks,
+            scroll=frame.scroll,
+            media=(None,) * media,
+        )
 
     async def _rendered_body(
         self,
@@ -1236,6 +1308,8 @@ class FirefoxPageReads:
                     SETTLE_SCRIPT,
                     {"quietMs": min(quiet_ms, remaining_ms), "maxMs": remaining_ms},
                 )
+            except ViewerShown:
+                return
             except (ProtocolError, DeadlineExpired):
                 raise
             except _Gone:
@@ -1882,6 +1956,12 @@ class FirefoxPageReads:
                 tab_id,
                 area,
                 None if region is None else await self._region_scale(tab_id, area),
+            )
+        except ViewerShown:
+            if scoped_target is not None:
+                raise
+            return await self._viewer_view(
+                tab_id, region, len(mark_targets), len(media_targets)
             )
         except ProtocolError:
             raise

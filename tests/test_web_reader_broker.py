@@ -33,6 +33,7 @@ from betake.registry import (
     SEARCH_ENGINES,
     SEARCH_LIMITS,
 )
+from betake.shown_documents import ViewerShown
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
@@ -92,6 +93,7 @@ class ReaderDriver(FakeDriver):
         self.active = 0
         self.peak = 0
         self.rendered_text = DriverRenderedText((DriverTextChunk("fallback body\n"),))
+        self.viewer_urls: set[str] = set()
 
     async def scripted_signals(self, tab_id: str) -> PageSignals:
         url = self.tabs[tab_id].url
@@ -141,6 +143,8 @@ class ReaderDriver(FakeDriver):
         self, tab_id: str, script: str, argument: object | None
     ) -> object:
         url = self.tabs[tab_id].url
+        if url in self.viewer_urls:
+            raise ViewerShown
         if isinstance(argument, dict) and "resultSelector" in argument:
             host = url.split("/")[2]
             if self.script_failures.get(host, 0) > 0:
@@ -445,6 +449,20 @@ class FetchTests(ReaderBrokerTestCase):
         for page in pages:
             self.assertEqual("page", page["extraction"])
             self.assertEqual("fallback body", page["content"])
+
+    def test_a_pdf_in_the_browser_viewer_is_fetched_as_its_text(self) -> None:
+        url = "https://journal.test/papers/atlas.pdf"
+        self.driver.viewer_urls.add(url)
+        self.driver.rendered_text = DriverRenderedText(
+            (DriverTextChunk("Atlas of estuary channels\n\nPlate two shows the delta"),)
+        )
+        with RunningBroker(self.broker()):
+            (page,) = self.pages_of(self.fetch(url, find="delta"))
+
+        self.assertEqual("page", page["extraction"])
+        self.assertEqual(1, page["matches"])
+        self.assertIn("Plate two shows the delta", str(page["content"]))
+        self.assertNotIn("error", page)
 
     def test_a_page_without_text_is_fetched_with_a_notice_and_reused(self) -> None:
         self.driver.articles["https://a.test/empty"] = None

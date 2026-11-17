@@ -35,6 +35,7 @@ from .recent_pages import LoadedPage, RecentPages
 from .reference import fetch_continuation
 from .registry import FETCH_LIMITS, SEARCH_LIMITS, SearchEngine
 from .search_results import SearchResult, parse_results, search_url
+from .shown_documents import ViewerShown
 from .site_pacing import SiteCoolingDown, SitePacer
 from .tab_state import TabState
 
@@ -414,9 +415,12 @@ class WebReader:
         )
 
     async def _extracted(self, tab: DriverTab) -> LoadedPage:
-        article = parse_article(
-            await self._driver.run_page_script(tab.tab_id, article_script())
-        )
+        try:
+            article = parse_article(
+                await self._driver.run_page_script(tab.tab_id, article_script())
+            )
+        except ViewerShown:
+            article = None
         title = await self._driver.get_title(tab.tab_id)
         final_url = await self._driver.get_url(tab.tab_id)
         if (

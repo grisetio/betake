@@ -6,12 +6,12 @@ Build the standalone `betake` broker and CLI, including the agent skill generate
 
 ## Agent experience
 
-The user of betake is an agent, and its experience (AX) is the first target of every change. The agent sees only what a command prints, cannot look at the browser, and pays for every turn and every line of output.
+The user of betake is an agent, and its experience (AX) is the first target of every change. The agent knows only what commands return, as text or image, and pays for every turn and every line of output.
 
 - A command works on whatever the tab shows. An error that names another command still costs a failed call and a turn.
 - A result tells the agent what it needs to choose its next command, in the result it already gets.
 - Output carries what the agent will use and nothing else.
-- When a command cannot work, one line says what to run instead.
+- When a command cannot work, one line says what to do next.
 
 Measure a change by the turns and output an agent spends to finish its task.
 

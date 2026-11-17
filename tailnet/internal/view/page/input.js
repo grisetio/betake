@@ -958,7 +958,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
 
   function resized() {
     if (keyboardOpen() && field !== null && field.editable) {
-      zoomToField(false);
+      zoomToField(fieldMove !== "zoom");
     } else {
       relayout();
     }

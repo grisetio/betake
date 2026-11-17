@@ -501,6 +501,9 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
     def test_typing_follows_the_caret_at_the_zoom_the_person_chose(self) -> None:
         self.assert_typing_follows_the_caret_at_the_chosen_zoom(self)
 
+    def test_a_resize_keeps_the_zoom_the_person_chose(self) -> None:
+        self.assert_a_resize_keeps_the_zoom_the_person_chose(self)
+
     def test_a_login_report_shows_a_login_form_whose_fill_is_one_message(
         self,
     ) -> None:

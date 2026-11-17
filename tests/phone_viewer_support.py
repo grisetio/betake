@@ -990,6 +990,24 @@ class PhoneBrowser:
         )
         case.assertGreaterEqual(shown["x"], surface["x"])
 
+    def assert_a_resize_keeps_the_zoom_the_person_chose(
+        self, case: unittest.TestCase
+    ) -> None:
+        self.zoom_to_a_tapped_field()
+        self.pinch_out(self.middle())
+        self.page.wait_for_timeout(200)
+        chosen = self.scale()
+        case.assertGreater(chosen, FIELD_LINE_PX / CARET[3] + 0.1)
+        self.page.evaluate(VISUAL_VIEWPORT_RESIZE_SCRIPT)
+        case.assertTrue(self.keyboard_focused())
+        case.assertAlmostEqual(chosen, self.scale(), delta=0.01)
+        caret = self.on_screen(CARET)
+        surface = self.surface()
+        case.assertGreaterEqual(caret["y"], surface["y"])
+        case.assertLessEqual(
+            caret["y"] + caret["height"], surface["y"] + surface["height"]
+        )
+
     def assert_typing_follows_the_caret_at_the_chosen_zoom(
         self, case: unittest.TestCase
     ) -> None:

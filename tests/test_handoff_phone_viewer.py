@@ -85,6 +85,16 @@ SUBMITS_SCRIPT = """
 SUBMITTED_SCRIPT = """
 () => ({ submits: window.__submits, stayed: window.__submits !== undefined })
 """
+UNFINISHED_COMPOSITION_SCRIPT = """
+() => {
+  const keys = document.getElementById("keys");
+  keys.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
+  keys.dispatchEvent(new InputEvent("beforeinput", {
+    inputType: "insertCompositionText", data: "", bubbles: true, cancelable: true
+  }));
+  keys.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+}
+"""
 LOGIN_SHOWN_SCRIPT = """
 ([autocomplete, partners]) => {
   const keys = document.getElementById("keys");
@@ -910,6 +920,17 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
     ) -> None:
         self.page.click("#keyboard")
         self.assert_fills_send_one_message_each()
+
+    def test_a_fill_after_a_composition_that_ended_without_input_is_sent(
+        self,
+    ) -> None:
+        self.page.click("#keyboard")
+        self.report_login(LoginRole.USERNAME, paired=False)
+        self.page.evaluate(UNFINISHED_COMPOSITION_SCRIPT)
+        before = len(self.entered())
+        self.fill([("keys", USERNAME)])
+        wait_until(lambda: len(self.entered()) > before, INPUT_TIMEOUT)
+        self.assertEqual([FilledLogin(username=USERNAME)], self.entered()[before:])
 
     def test_typing_on_a_login_form_sends_what_it_sends_elsewhere(self) -> None:
         self.page.click("#keyboard")

@@ -783,6 +783,7 @@ function handoffInput({ surface, stage, keys, controls, notice, send, area, show
       typed({ type: "text", text: typedText(data) });
     }
     composed = null;
+    edited = false;
     keys.value = "";
   });
 

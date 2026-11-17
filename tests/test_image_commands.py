@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from betake.broker import Broker
 from betake.driver import (
@@ -22,11 +24,6 @@ from tests.broker_test_support import (
     result_of,
     run_cli,
 )
-
-HAS_NUMPY = importlib.util.find_spec("numpy") is not None
-if TYPE_CHECKING or HAS_NUMPY:
-    import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 URL = "https://example.test/"
 LIGHT = (255, 255, 255, 120)
@@ -87,7 +84,6 @@ def scripted_driver(png: bytes) -> FakeDriver:
     return driver
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class MatchCommandTests(unittest.TestCase):
     def test_match_lists_the_places_like_the_box_in_the_looks_pixels(self) -> None:
         driver = scripted_driver(shapes_png())
@@ -204,7 +200,6 @@ def turned_middle(image: Image.Image, clockwise: float) -> Image.Image:
     return turned
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class OrientCommandTests(unittest.TestCase):
     def test_orient_ranks_the_turn_that_puts_a_round_part_back(self) -> None:
         driver = scripted_driver(png_of(turned_middle(textured(320, 200), 40)))
@@ -241,7 +236,6 @@ class OrientCommandTests(unittest.TestCase):
         self.assertRegex(lines[2], r"^2\. turn \d+° (anti)?clockwise$")
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class MeasureCommandTests(unittest.TestCase):
     def test_measure_reports_shift_and_turn_since_the_previous_look(self) -> None:
         image = textured(320, 200)
@@ -292,7 +286,6 @@ class MeasureCommandTests(unittest.TestCase):
         self.assertIn("earlier look", str(error_of(refused)["detail"]))
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class DragMeasureTests(unittest.TestCase):
     def test_a_drag_reports_how_the_measured_box_changed(self) -> None:
         image = textured(320, 200)

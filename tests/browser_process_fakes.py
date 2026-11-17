@@ -32,16 +32,16 @@ def record(
 
 
 def browser_command(profile: Path = PROFILE) -> str:
-    return f"/camoufox -no-remote -profile {profile} -juggler-pipe about:blank"
+    return f"/firefox -no-remote -profile {profile} about:blank"
 
 
-PINNED_EXECUTABLE = "/pinned/camoufox"
+PINNED_EXECUTABLE = "/pinned/firefox"
 
 
 def leftover_command(
     profile: Path = PROFILE, executable: str = PINNED_EXECUTABLE
 ) -> str:
-    return f"{executable} -no-remote -profile {profile} -juggler-pipe about:blank"
+    return f"{executable} -no-remote -profile {profile} about:blank"
 
 
 def leftover_records(

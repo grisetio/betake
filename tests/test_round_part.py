@@ -1,19 +1,14 @@
 from __future__ import annotations
 
-import importlib.util
 import io
 import unittest
-from typing import TYPE_CHECKING
 
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from betake.image_measure import ROUND_CLEAR_LEAD, round_part
 from betake.look_image import PixelBox
-
-HAS_NUMPY = importlib.util.find_spec("numpy") is not None
-if TYPE_CHECKING or HAS_NUMPY:
-    import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter
-
-    from betake.image_measure import ROUND_CLEAR_LEAD, round_part
-    from tests.test_loose_match import photo
+from tests.test_loose_match import photo
 
 SIDE = 300
 
@@ -94,7 +89,6 @@ def miss(found: float, wanted: float) -> float:
     return abs((found - wanted + 180) % 360 - 180)
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class RoundPartTests(unittest.TestCase):
     @staticmethod
     def tally(

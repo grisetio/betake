@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-UBLOCK_PATH_ENV = "BETAKE_CAMOUFOX_ADDON_PATH"
+UBLOCK_PATH_ENV = "BETAKE_UBLOCK_ORIGIN_PATH"
 CONSENT_O_MATIC_PATH_ENV = "BETAKE_CONSENT_O_MATIC_PATH"
 
 RULES_FIXTURE = (

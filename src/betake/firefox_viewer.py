@@ -6,9 +6,17 @@ from typing import Final, cast
 from .driver import DriverBox, DriverPoint
 from .page_scripts import scroll_point, viewport_box
 from .protocol import ProtocolError
-from .protocol.errors import BROWSER_STATE_CHANGED, OBSERVATION_FAILED
+from .protocol.errors import (
+    BROWSER_STATE_CHANGED,
+    OBSERVATION_FAILED,
+    OUTPUT_TOO_LARGE,
+)
 
 VIEWER_LEFT_DETAIL: Final = "the tab stopped showing the PDF while it was read"
+VIEWER_TEXT_CUT_DETAIL: Final = (
+    "the PDF holds more text than betake reads at once; use betake save to keep "
+    "the file"
+)
 
 
 @dataclass(frozen=True)
@@ -34,6 +42,8 @@ def viewer_text(reply: object) -> str | None:
     text = fields.get("text")
     if not isinstance(text, str):
         raise ProtocolError(OBSERVATION_FAILED, "the PDF viewer returned no text")
+    if fields.get("whole") is not True:
+        raise ProtocolError(OUTPUT_TOO_LARGE, VIEWER_TEXT_CUT_DETAIL)
     return text
 
 

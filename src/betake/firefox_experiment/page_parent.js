@@ -265,7 +265,7 @@ const betakePageModule = (() => {
     viewer_text({ tab, waitMs, maxChars, timeoutMs }) {
       const { tab: nativeTab } = tabs.get(tab);
       return deadline(
-        askViewer(nativeTab, "text", { waitMs, maxChars }),
+        askViewer(nativeTab, "text", { waitMs, maxChars, budgetMs: timeoutMs }),
         timeoutMs,
         DriverError
       );

@@ -9,7 +9,12 @@ from typing import cast
 from betake.driver import DriverBox, DriverPoint, DriverTextChunk
 from betake.firefox_channel import driver_error
 from betake.firefox_page import VIEWER_LOADING_DETAIL, WAIT_POLL_SECONDS
-from betake.firefox_viewer import VIEWER_LEFT_DETAIL, viewer_frame, viewer_text
+from betake.firefox_viewer import (
+    VIEWER_LEFT_DETAIL,
+    VIEWER_TEXT_CUT_DETAIL,
+    viewer_frame,
+    viewer_text,
+)
 from betake.observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
@@ -22,6 +27,7 @@ from betake.protocol import ProtocolError
 from betake.protocol.errors import (
     BROWSER_STATE_CHANGED,
     OBSERVATION_FAILED,
+    OUTPUT_TOO_LARGE,
     WAIT_TIMEOUT,
 )
 from betake.shown_documents import VIEWER_DETAIL, ViewerShown
@@ -34,7 +40,7 @@ PNG = b"viewer-pixels"
 class ViewerPage(ScriptedPage):
     def __init__(self, text_replies: list[object] | None = None) -> None:
         super().__init__(lambda *_: {"viewer": True})
-        self.text_replies = text_replies or [{"text": PAPER_TEXT, "pages": 2}]
+        self.text_replies = text_replies or [{"text": PAPER_TEXT, "whole": True}]
         self.asked: list[tuple[str, Mapping[str, object]]] = []
 
     async def _call(
@@ -77,7 +83,7 @@ class ViewerTextTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_waiting_for_text_keeps_polling_while_the_pdf_loads(self) -> None:
-        page = ViewerPage([{"loading": True}, {"text": PAPER_TEXT, "pages": 2}])
+        page = ViewerPage([{"loading": True}, {"text": PAPER_TEXT, "whole": True}])
 
         await asyncio.wait_for(
             page.wait_for_text("tab", "northern delta", timeout_ms=5_000),
@@ -98,7 +104,7 @@ class ViewerTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, len(page.calls))
 
     def test_viewer_replies_are_text_loading_or_gone(self) -> None:
-        self.assertEqual(PAPER_TEXT, viewer_text({"text": PAPER_TEXT}))
+        self.assertEqual(PAPER_TEXT, viewer_text({"text": PAPER_TEXT, "whole": True}))
         self.assertIsNone(viewer_text({"loading": True}))
         for reply in ({"gone": True}, None):
             with self.assertRaises(ProtocolError) as raised:
@@ -108,8 +114,17 @@ class ViewerTextTests(unittest.IsolatedAsyncioTestCase):
                 (raised.exception.code, raised.exception.detail),
             )
         with self.assertRaises(ProtocolError) as raised:
-            viewer_text({"pages": 2})
+            viewer_text({"whole": True})
         self.assertEqual(OBSERVATION_FAILED, raised.exception.code)
+
+    def test_text_the_viewer_cut_short_is_refused_as_too_large(self) -> None:
+        for reply in ({"text": PAPER_TEXT, "whole": False}, {"text": PAPER_TEXT}):
+            with self.assertRaises(ProtocolError) as raised:
+                viewer_text(reply)
+            self.assertEqual(
+                (OUTPUT_TOO_LARGE, VIEWER_TEXT_CUT_DETAIL),
+                (raised.exception.code, raised.exception.detail),
+            )
 
 
 class ViewerLookTests(unittest.IsolatedAsyncioTestCase):
@@ -134,6 +149,7 @@ class ViewerLookTests(unittest.IsolatedAsyncioTestCase):
         view = await page.capture_view("tab", region=DriverBox(10, 20, 400, 200))
 
         self.assertEqual((400, 200), (view.width, view.height))
+        self.assertEqual(DriverPoint(10, 20), view.origin)
         image = page.asked[-1][1]
         self.assertEqual(
             {"x": 10.0, "y": 20.0, "width": 400.0, "height": 200.0}, image["rect"]

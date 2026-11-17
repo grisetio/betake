@@ -54,16 +54,18 @@ export class BetakeViewerChild extends JSWindowActorChild {
     return whole === LATE ? null : document;
   }
 
-  async text({ waitMs, maxChars }) {
+  async text({ waitMs, maxChars, budgetMs }) {
+    const until = Date.now() + budgetMs;
     const document = await this.loaded(waitMs);
     if (!document) {
       return { loading: true };
     }
     const pages = document.numPages;
     const parts = [];
-    let length = 0;
+    let room = maxChars;
+    let whole = true;
     let read = 0;
-    while (read < pages && length < maxChars) {
+    while (read < pages && room > 0 && Date.now() < until) {
       read += 1;
       const page = await settled(document.getPage(read));
       const content = await settled(Cu.waiveXrays(page).getTextContent());
@@ -75,10 +77,12 @@ export class BetakeViewerChild extends JSWindowActorChild {
           text += item.str + (item.hasEOL ? "\n" : "");
         }
       }
-      parts.push(text.trim());
-      length += text.length + PAGE_BREAK.length;
+      text = text.trim();
+      whole = whole && text.length <= room;
+      parts.push(text.slice(0, room));
+      room -= text.length + PAGE_BREAK.length;
     }
-    return { text: parts.join(PAGE_BREAK), pages, read };
+    return { text: parts.join(PAGE_BREAK), whole: whole && read === pages };
   }
 
   view() {

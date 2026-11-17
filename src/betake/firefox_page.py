@@ -1153,6 +1153,7 @@ class FirefoxPageReads:
             width=max(1, round(area.width)),
             height=max(1, round(area.height)),
             marks=(None,) * marks,
+            origin=DriverPoint(area.x - frame.viewport.x, area.y - frame.viewport.y),
             scroll=frame.scroll,
             media=(None,) * media,
         )

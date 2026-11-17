@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 import threading
+import time
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Final, Self
+from typing import Final, Self, cast
 
 PAPER_PATH: Final = "/papers/tidewater.pdf"
 ATTACHED_PATH: Final = "/papers/tidewater-attached.pdf"
@@ -15,20 +17,42 @@ LANDING_PATH: Final = "/abs/tidewater"
 PAPER_NAME: Final = "tidewater.pdf"
 CSRF_TOKEN: Final = "csrf-sentinel-6f1c"
 PAPER_AUTHORS: Final = ("Mara Lindqvist", "Jonas Ekholm")
+PLATES_PATH: Final = "/papers/plates.pdf"
+ATLAS_PATH: Final = "/papers/atlas.pdf"
+ATLAS_NAME: Final = "atlas.pdf"
+PLATE_TEXTS: Final = (
+    "Atlas of estuary channels",
+    "Plate two shows the northern delta",
+    "Plate three closes the survey",
+)
+ATLAS_PADDING: Final = 3 * 1024 * 1024
+ATLAS_CHUNK: Final = 128 * 1024
+ATLAS_CHUNK_SECONDS: Final = 0.1
 
 
-def pdf_document(text: str) -> bytes:
-    stream = f"BT /F1 18 Tf 20 70 Td ({text}) Tj ET".encode()
-    objects = (
+def pdf_document(*texts: str, padding: int = 0) -> bytes:
+    font = 3 + 2 * len(texts)
+    pages = [3 + 2 * index for index in range(len(texts))]
+    objects: list[bytes] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
+        b"<< /Type /Pages /Kids [%s] /Count %d >>"
+        % (b" ".join(b"%d 0 R" % page for page in pages), len(texts)),
+    ]
+    for page, text in zip(pages, texts, strict=True):
+        stream = f"BT /F1 18 Tf 20 70 Td ({text}) Tj ET".encode()
+        objects.append(
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] "
-            b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
-        ),
-        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    )
+            b"/Contents %d 0 R /Resources << /Font << /F1 %d 0 R >> >> >>"
+            % (page + 1, font)
+        )
+        objects.append(
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream)
+        )
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    if padding:
+        objects.append(
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (padding, b"0" * padding)
+        )
     document = bytearray(b"%PDF-1.4\n")
     offsets: list[int] = []
     for number, body in enumerate(objects, 1):
@@ -45,6 +69,9 @@ def pdf_document(text: str) -> bytes:
 
 
 PAPER: Final = pdf_document("Tidewater sediment survey")
+PLATES: Final = pdf_document(*PLATE_TEXTS)
+ATLAS: Final = pdf_document(*PLATE_TEXTS, padding=ATLAS_PADDING)
+RANGE: Final = re.compile(r"bytes=(\d+)-(\d*)")
 
 
 def revision(number: int) -> bytes:
@@ -71,6 +98,7 @@ def landing_page(base_url: str) -> str:
 class PaperSite:
     def __init__(self) -> None:
         self.served: Counter[str] = Counter()
+        self.ranges: list[str] = []
         site = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -93,6 +121,12 @@ class PaperSite:
                         f'{disposition}; filename="{PAPER_NAME}"',
                     )
                     return
+                if path == PLATES_PATH:
+                    self.respond("application/pdf", PLATES)
+                    return
+                if path == ATLAS_PATH:
+                    self.respond_ranged(ATLAS)
+                    return
                 if path == REVISED_PATH:
                     self.respond("text/plain", revision(site.served[path]), stored=True)
                     return
@@ -108,6 +142,32 @@ class PaperSite:
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
+
+            def respond_ranged(self, body: bytes) -> None:
+                asked = self.headers.get("Range")
+                matched = None if asked is None else RANGE.fullmatch(asked)
+                if matched is None:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/pdf")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    for start in range(0, len(body), ATLAS_CHUNK):
+                        self.wfile.write(body[start : start + ATLAS_CHUNK])
+                        self.wfile.flush()
+                        time.sleep(ATLAS_CHUNK_SECONDS)
+                    return
+                site.ranges.append(cast("str", asked))
+                first = int(matched.group(1))
+                last = min(int(matched.group(2) or len(body) - 1), len(body) - 1)
+                part = body[first : last + 1]
+                self.send_response(206)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(body)}")
+                self.send_header("Content-Length", str(len(part)))
+                self.end_headers()
+                self.wfile.write(part)
 
             def respond(
                 self,

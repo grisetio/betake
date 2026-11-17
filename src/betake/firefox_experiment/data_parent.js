@@ -544,16 +544,24 @@ const betakeDataModule = (() => {
     const { pageTypes, maxBodyBytes } = state.limits.document;
     const page = pageTypes.includes(channel.contentType);
     const tooLarge = !fits(channel, maxBodyBytes);
-    prune();
-    state.documents.set(found.tab, {
+    const length = channel.contentLength;
+    const shown = {
       url: found.url,
       window: null,
       page,
       tooLarge,
       name: dispositionName(channel),
+      size: length >= 0 && encodingsOf(channel).length === 0 ? length : null,
       captured:
         page || tooLarge ? null : capture(channel, maxBodyBytes, topic !== SYNTHESIZED_TOPIC),
+    };
+    shown.captured?.then(body => {
+      if (body) {
+        shown.size = body.bytes.byteLength;
+      }
     });
+    prune();
+    state.documents.set(found.tab, shown);
   };
 
   const committed = global => {
@@ -735,6 +743,9 @@ const betakeDataModule = (() => {
     }
   };
 
+  const showingIn = (browser, shown) =>
+    shown.window === browser.browsingContext?.currentWindowGlobal?.innerWindowId;
+
   const bodyReply = body => (body ? { body: encoded(body.bytes), type: body.type } : {});
 
   const commandsFor = (tabs, DriverError, emit) => {
@@ -788,15 +799,25 @@ const betakeDataModule = (() => {
         const { tab: opened } = tabs.get(tab);
         return bodyReply(await within(cached(opened.linkedBrowser, keyOf(url)), timeoutMs));
       },
+      async document_described({ tab }) {
+        const browser = tabs.get(tab).tab.linkedBrowser;
+        const reply = {
+          url: browser.currentURI?.spec ?? "",
+          type: browser.documentContentType ?? null,
+        };
+        const shown = state.documents.get(tab);
+        if (!shown || !showingIn(browser, shown)) {
+          return reply;
+        }
+        return { ...reply, name: shown.name, size: shown.size };
+      },
       async document_shown({ tab, waitMs }) {
         const { tab: opened } = tabs.get(tab);
         const browser = opened.linkedBrowser;
         const url = browser.currentURI?.spec ?? "";
         const reply = { url, type: browser.documentContentType ?? null };
         const shown = state.documents.get(tab);
-        const showing = () =>
-          state.documents.get(tab) === shown &&
-          shown.window === browser.browsingContext?.currentWindowGlobal?.innerWindowId;
+        const showing = () => state.documents.get(tab) === shown && showingIn(browser, shown);
         if (!shown || !showing()) {
           return reply;
         }

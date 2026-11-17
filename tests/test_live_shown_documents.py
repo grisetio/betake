@@ -11,6 +11,9 @@ from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral
 from tests.live_support import LiveHarness
 from tests.paper_site import (
+    ATLAS,
+    ATLAS_NAME,
+    ATLAS_PATH,
     LANDING_PATH,
     NOTES_PATH,
     PAPER,
@@ -112,6 +115,54 @@ class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
 
             self.assert_paper_kept(saved, site.url(PAPER_PATH))
             self.assertEqual(1, site.served[PAPER_PATH])
+
+    def test_open_tab_new_and_tab_list_name_the_file_a_tab_shows(self) -> None:
+        with self.browsing() as (site, session):
+            created = self.session_result(session, "tab", "new", site.url(PAPER_PATH))
+            listed = self.session_result(session, "tab", "list")
+            page = self.session_result(session, "open", site.url(LANDING_PATH))
+            reopened = self.session_result(session, "back")
+            plain = self.cli(session, "tab", "new", site.url(REVISED_PATH))
+
+            shown = {"name": PAPER_NAME, "type": "application/pdf", "size": len(PAPER)}
+            self.assertEqual(shown, created["file"])
+            tabs = cast("list[dict[str, object]]", listed["tabs"])
+            self.assertEqual([shown], [tab["file"] for tab in tabs])
+            self.assertNotIn("file", page)
+            self.assertEqual(
+                shown["type"], cast("dict[str, object]", reopened["file"])["type"]
+            )
+            self.assertEqual(
+                f'file: "revised.txt" text/plain {len(revision(1))} bytes',
+                plain.stdout.splitlines()[-1],
+            )
+            self.assertEqual(1, site.served[REVISED_PATH])
+
+    def test_a_large_pdf_fetched_in_ranges_by_the_viewer_is_saved_whole(
+        self,
+    ) -> None:
+        with self.browsing() as (site, session):
+            created = self.session_result(session, "tab", "new", site.url(ATLAS_PATH))
+
+            saved = self.session_result(session, "save")
+
+            path = Path(cast("str", saved.pop("path")))
+            self.assertEqual(ATLAS, path.read_bytes())
+            self.assertEqual(
+                {
+                    "name": ATLAS_NAME,
+                    "type": "application/pdf",
+                    "size": len(ATLAS),
+                    "kind": "document",
+                    "final_url": site.url(ATLAS_PATH),
+                },
+                saved,
+            )
+            self.assertEqual(
+                len(ATLAS), cast("dict[str, object]", created["file"])["size"]
+            )
+            self.assertTrue(site.ranges, "the viewer asked for no byte range")
+            self.assertEqual(1 + len(site.ranges), site.served[ATLAS_PATH])
 
 
 if __name__ == "__main__":

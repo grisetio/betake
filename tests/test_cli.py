@@ -546,6 +546,88 @@ class CliContractTests(unittest.TestCase):
             stdout.getvalue(),
         )
 
+    def test_tab_list_names_the_file_a_tab_shows(self) -> None:
+        shown = {"name": "survey.pdf", "type": "application/pdf", "size": 2215244}
+        tabs = [
+            {
+                "tab_id": "tab-1",
+                "url": "https://a.test/survey.pdf",
+                "title": "survey.pdf",
+                "current": True,
+                "file": shown,
+            },
+            {
+                "tab_id": "tab-2",
+                "url": "https://a.test/notes.txt",
+                "title": "",
+                "current": False,
+                "private": True,
+                "file": {"name": "notes.txt", "type": "text/plain"},
+            },
+        ]
+        result = ClientResult("request-1", {"tabs": tabs, "count": 2, "limit": 8}, ())
+        stdout = io.StringIO()
+
+        status = main(
+            ["tab", "list"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "tabs: 2/8\n"
+            "* tab-1\thttps://a.test/survey.pdf\tsurvey.pdf"
+            '\tfile: "survey.pdf" application/pdf 2215244 bytes\n'
+            "  tab-2\thttps://a.test/notes.txt"
+            '\tfile: "notes.txt" text/plain\t(private)\n',
+            stdout.getvalue(),
+        )
+
+    def test_opening_a_file_names_it_after_the_page_fields(self) -> None:
+        shown = {"name": "survey.pdf", "type": "application/pdf", "size": 599}
+        cases = (
+            (
+                ["open", "https://a.test/survey.pdf"],
+                {
+                    "tab_id": "tab-1",
+                    "final_url": "https://a.test/survey.pdf",
+                    "title": "survey.pdf",
+                    "file": shown,
+                },
+                (
+                    "tab_id: tab-1\nfinal_url: https://a.test/survey.pdf\n"
+                    "title: survey.pdf\n"
+                    'file: "survey.pdf" application/pdf 599 bytes\n'
+                ),
+            ),
+            (
+                ["tab", "new", "https://a.test/survey.pdf"],
+                {
+                    "tab_id": "tab-2",
+                    "url": "https://a.test/survey.pdf",
+                    "title": "PDF.js viewer",
+                    "file": shown,
+                },
+                'tab-2\nfile: "survey.pdf" application/pdf 599 bytes\n',
+            ),
+        )
+        for argv, fields, printed in cases:
+            with self.subTest(argv=argv):
+                result = ClientResult("request-1", fields, ())
+                stdout = io.StringIO()
+
+                status = main(
+                    argv,
+                    dispatch=lambda _command, result=result: result,
+                    stdout=stdout,
+                    stderr=io.StringIO(),
+                )
+
+                self.assertEqual(0, status)
+                self.assertEqual(printed, stdout.getvalue())
+
     def test_restart_warning_is_part_of_the_json_document(self) -> None:
         warning = {
             "code": "browser_restarted",

@@ -53,6 +53,7 @@ from betake.driver import (
     DriverRenderedText,
     DriverScroll,
     DriverShownDocument,
+    DriverShownFile,
     DriverSnapshotDocument,
     DriverTab,
     DriverView,
@@ -239,6 +240,7 @@ class FakeDriver:
         self.requested_media_by_url: dict[str, DriverMediaBody] = {}
         self.media_calls: list[tuple[str, str, object]] = []
         self.shown_documents: dict[str, DriverShownDocument] = {}
+        self.shown_files: dict[str, DriverShownFile] = {}
         self.download_waits: list[tuple[str, int]] = []
         self.download_start_waits: list[tuple[str, int, int]] = []
         self.downloads_starting: dict[str, list[DownloadedFile]] = {}
@@ -379,6 +381,9 @@ class FakeDriver:
                 f"https://example.test/{tab_id}", ShownDocumentState.WEB_PAGE
             ),
         )
+
+    async def shown_file(self, tab_id: str) -> DriverShownFile | None:
+        return self.shown_files.get(tab_id)
 
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
         self.media_calls.append(("requested", tab_id, url))

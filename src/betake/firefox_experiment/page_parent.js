@@ -14,6 +14,10 @@ const betakePageModule = (() => {
   ];
   const LEFT = Symbol("left");
   const BLANK_DOCUMENTS = new Set(["about:blank", "about:srcdoc"]);
+  const VIEWER_ORIGIN = "resource://pdf.js";
+  const VIEWER_ACTOR = "BetakeViewer";
+  const RESOURCE_HOST = "betake-viewer";
+  const VIEWER_MODULE = `resource://${RESOURCE_HOST}/viewer_actor.sys.mjs`;
 
   Cu.importGlobalProperties(["fetch"]);
   const { clearTimeout, setTimeout } = ChromeUtils.importESModule(
@@ -82,6 +86,41 @@ const betakePageModule = (() => {
     return state.library;
   };
 
+  const resources = () =>
+    Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler);
+
+  const register = extension => {
+    resources().setSubstitution(RESOURCE_HOST, extension.rootURI);
+    ChromeUtils.registerWindowActor(VIEWER_ACTOR, {
+      parent: { esModuleURI: VIEWER_MODULE },
+      child: { esModuleURI: VIEWER_MODULE },
+      safeForUntrustedWebProcess: true,
+    });
+    return () => {
+      ChromeUtils.unregisterWindowActor(VIEWER_ACTOR);
+      resources().setSubstitution(RESOURCE_HOST, null);
+    };
+  };
+
+  const viewerIn = browser => {
+    const global = browser.browsingContext?.currentWindowGlobal;
+    return global?.documentPrincipal?.originNoSuffix === VIEWER_ORIGIN ? global : null;
+  };
+
+  const viewerOf = nativeTab => viewerIn(nativeTab.linkedBrowser);
+
+  const askViewer = async (nativeTab, name, data) => {
+    const global = viewerOf(nativeTab);
+    if (!global) {
+      return { gone: true };
+    }
+    try {
+      return (await global.getActor(VIEWER_ACTOR).sendQuery(name, data)) ?? { gone: true };
+    } catch (error) {
+      return { gone: true };
+    }
+  };
+
   const unreadable = (nativeTab, frame) => {
     const uri = nativeTab.linkedBrowser.browsingContext?.currentWindowGlobal?.documentURI;
     return (
@@ -120,6 +159,9 @@ const betakePageModule = (() => {
     } catch (error) {
       const message = String((error && error.message) || error);
       if (GONE_MESSAGES.some(pattern => pattern.test(message))) {
+        if (viewerOf(nativeTab)) {
+          return { viewer: true };
+        }
         return unreadable(nativeTab, frame) ? { unavailable: true } : { gone: true };
       }
       return { thrown: message };
@@ -220,6 +262,17 @@ const betakePageModule = (() => {
     async page_frames({ tab }) {
       return frames(tabs.get(tab).tab);
     },
+    viewer_text({ tab, waitMs, maxChars, timeoutMs }) {
+      const { tab: nativeTab } = tabs.get(tab);
+      return deadline(
+        askViewer(nativeTab, "text", { waitMs, maxChars, budgetMs: timeoutMs }),
+        timeoutMs,
+        DriverError
+      );
+    },
+    viewer_view({ tab }) {
+      return askViewer(tabs.get(tab).tab, "view", {});
+    },
     page_image(params) {
       const { win, tab } = tabs.get(params.tab);
       return deadline(image(win, tab, params), params.timeoutMs, DriverError);
@@ -230,9 +283,17 @@ const betakePageModule = (() => {
     commandsFor,
     documentTitle,
     unreadable,
+    viewing: browser => viewerIn(browser) !== null,
     api: class extends ExtensionAPI {
       onStartup() {
         state.extension = this.extension;
+        this.unregister = register(this.extension);
+      }
+
+      onShutdown(isAppShutdown) {
+        if (this.unregister && !isAppShutdown) {
+          this.unregister();
+        }
       }
 
       getAPI() {
@@ -252,6 +313,10 @@ function betakeDocumentTitle(nativeTab, timeoutMs) {
 
 function betakeUnreadablePage(nativeTab, frame) {
   return betakePageModule.unreadable(nativeTab, frame);
+}
+
+function betakeShowsViewer(browser) {
+  return betakePageModule.viewing(browser);
 }
 
 this.betakePage = betakePageModule.api;

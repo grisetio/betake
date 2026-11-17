@@ -9,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from betake.broker import Broker
+from betake.observation import BROWSER_PAGE_DETAIL
+from betake.protocol.errors import BROWSER_PAGE, INVALID_TARGET, ProtocolError
 from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import (
     FakeDriver,
@@ -520,6 +522,24 @@ class NavigationAndTabContractTests(unittest.TestCase):
             * 4,
             driver.settle_calls,
         )
+
+    def test_a_navigation_onto_a_browser_page_returns_without_settling_it(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            with RunningBroker(self.broker(root, driver)):
+                opened = self.run_cli(root, "open", "https://example.test/start")
+                self.assertEqual(0, opened.returncode, opened.stderr)
+                driver.settle_error = ProtocolError(BROWSER_PAGE, BROWSER_PAGE_DETAIL)
+                back = self.run_cli(root, "back")
+                driver.settle_error = ProtocolError(INVALID_TARGET, "the page failed")
+                forward = self.run_cli(root, "forward")
+
+        self.assertEqual(0, back.returncode, back.stderr)
+        self.assertEqual(1, forward.returncode)
+        self.assertIn(INVALID_TARGET, forward.stdout + forward.stderr)
 
 
 if __name__ == "__main__":

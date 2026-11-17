@@ -11,6 +11,9 @@ from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral
 from tests.live_support import LiveHarness
 from tests.paper_site import (
+    ATLAS,
+    ATLAS_NAME,
+    ATLAS_PATH,
     LANDING_PATH,
     NOTES_PATH,
     PAPER,
@@ -134,6 +137,32 @@ class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
                 plain.stdout.splitlines()[-1],
             )
             self.assertEqual(1, site.served[REVISED_PATH])
+
+    def test_a_large_pdf_fetched_in_ranges_by_the_viewer_is_saved_whole(
+        self,
+    ) -> None:
+        with self.browsing() as (site, session):
+            created = self.session_result(session, "tab", "new", site.url(ATLAS_PATH))
+
+            saved = self.session_result(session, "save")
+
+            path = Path(cast("str", saved.pop("path")))
+            self.assertEqual(ATLAS, path.read_bytes())
+            self.assertEqual(
+                {
+                    "name": ATLAS_NAME,
+                    "type": "application/pdf",
+                    "size": len(ATLAS),
+                    "kind": "document",
+                    "final_url": site.url(ATLAS_PATH),
+                },
+                saved,
+            )
+            self.assertEqual(
+                len(ATLAS), cast("dict[str, object]", created["file"])["size"]
+            )
+            self.assertTrue(site.ranges, "the viewer asked for no byte range")
+            self.assertEqual(1 + len(site.ranges), site.served[ATLAS_PATH])
 
 
 if __name__ == "__main__":

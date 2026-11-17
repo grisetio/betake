@@ -1,21 +1,15 @@
 from __future__ import annotations
 
-import importlib.util
 import io
 import math
 import unittest
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from betake.look_image import PixelBox
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-HAS_NUMPY = importlib.util.find_spec("numpy") is not None
-if TYPE_CHECKING or HAS_NUMPY:
-    import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
-
-    from betake.image_measure import distinct_picks, ink_weight, loose_matches
-    from betake.look_image import LooseMatch
+from betake.image_measure import distinct_picks, ink_weight, loose_matches
+from betake.look_image import LooseMatch, PixelBox
 
 LETTERS = "FGJKPQR47"
 PICTURE = PixelBox(20, 20, 320, 220)
@@ -209,7 +203,6 @@ def solved(
     return hits, together
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class LooseMatchTests(unittest.TestCase):
     def test_a_turned_larger_recoloured_copy_reports_its_turn_and_size(self) -> None:
         page = Image.new("RGB", (400, 200), (230, 230, 230))

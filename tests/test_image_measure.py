@@ -1,23 +1,18 @@
 from __future__ import annotations
 
-import importlib.util
 import io
 import unittest
-from typing import TYPE_CHECKING
 
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from betake.image_measure import (
+    change_across,
+    change_between,
+    change_of_pixels,
+    matches_in,
+)
 from betake.look_image import PixelBox
-
-HAS_NUMPY = importlib.util.find_spec("numpy") is not None
-if TYPE_CHECKING or HAS_NUMPY:
-    import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter
-
-    from betake.image_measure import (
-        change_across,
-        change_between,
-        change_of_pixels,
-        matches_in,
-    )
 
 
 def scene() -> Image.Image:
@@ -56,7 +51,6 @@ def tab_shape(
     draw.ellipse(tab, fill=fill, outline=outline, width=2)
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class MatchTests(unittest.TestCase):
     def test_a_light_shape_ranks_its_dark_twin_above_a_differently_shaped_one(
         self,
@@ -101,7 +95,6 @@ class MatchTests(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class ChangeTests(unittest.TestCase):
     def test_sliding_content_reports_its_shift(self) -> None:
         image = scene()

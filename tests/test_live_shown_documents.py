@@ -12,11 +12,14 @@ from tests.live_engines import engine_neutral
 from tests.live_support import LiveHarness
 from tests.paper_site import (
     LANDING_PATH,
+    NOTES_PATH,
     PAPER,
     PAPER_NAME,
     PAPER_PATH,
     REDIRECT_PATH,
+    REVISED_PATH,
     PaperSite,
+    revision,
 )
 
 
@@ -61,6 +64,28 @@ class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
             self.assert_paper_kept(again, final_url)
             self.assertEqual(1, site.served[PAPER_PATH])
             self.assertEqual(1, site.served[REDIRECT_PATH])
+
+    def test_a_file_restored_from_history_is_not_saved_from_a_later_load_of_its_address(
+        self,
+    ) -> None:
+        with self.browsing() as (site, session):
+            address = site.url(REVISED_PATH)
+            self.session_result(session, "tab", "new", address)
+            self.session_result(session, "open", site.url(NOTES_PATH))
+            self.session_result(session, "open", address)
+            later = self.session_result(session, "save")
+            self.session_result(session, "back")
+            self.session_result(session, "back")
+
+            shown = self.session_result(session, "read")
+            error = self.session_error(session, "save")
+
+            self.assertEqual(revision(2), Path(cast("str", later["path"])).read_bytes())
+            self.assertIn(revision(1).decode().strip(), str(shown["content"]))
+            self.assertEqual(2, site.served[REVISED_PATH])
+            self.assertEqual(1, site.served[NOTES_PATH])
+            self.assertEqual("not_found", error["code"])
+            self.assertIn("did not keep the bytes", str(error["detail"]))
 
     def test_without_a_ref_a_web_page_is_refused_with_what_save_keeps(
         self,

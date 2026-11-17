@@ -7,6 +7,9 @@ from typing import Final, Self
 
 PAPER_PATH: Final = "/papers/tidewater.pdf"
 ATTACHED_PATH: Final = "/papers/tidewater-attached.pdf"
+REVISED_PATH: Final = "/notes/revised.txt"
+NOTES_PATH: Final = "/notes/"
+NOTES: Final = b"<!doctype html><title>Field notes</title>"
 REDIRECT_PATH: Final = "/doi/tidewater"
 LANDING_PATH: Final = "/abs/tidewater"
 PAPER_NAME: Final = "tidewater.pdf"
@@ -42,6 +45,10 @@ def pdf_document(text: str) -> bytes:
 
 
 PAPER: Final = pdf_document("Tidewater sediment survey")
+
+
+def revision(number: int) -> bytes:
+    return f"Tidewater field notes, revision {number}\n".encode()
 
 
 def landing_page(base_url: str) -> str:
@@ -86,6 +93,12 @@ class PaperSite:
                         f'{disposition}; filename="{PAPER_NAME}"',
                     )
                     return
+                if path == REVISED_PATH:
+                    self.respond("text/plain", revision(site.served[path]), stored=True)
+                    return
+                if path == NOTES_PATH:
+                    self.respond("text/html; charset=utf-8", NOTES, stored=True)
+                    return
                 if path == LANDING_PATH:
                     self.respond(
                         "text/html; charset=utf-8",
@@ -97,11 +110,17 @@ class PaperSite:
                 self.end_headers()
 
             def respond(
-                self, kind: str, body: bytes, disposition: str | None = None
+                self,
+                kind: str,
+                body: bytes,
+                disposition: str | None = None,
+                *,
+                stored: bool = False,
             ) -> None:
                 self.send_response(200)
                 self.send_header("Content-Type", kind)
-                self.send_header("Cache-Control", "no-store")
+                if not stored:
+                    self.send_header("Cache-Control", "no-store")
                 if disposition is not None:
                     self.send_header("Content-Disposition", disposition)
                 self.send_header("Content-Length", str(len(body)))

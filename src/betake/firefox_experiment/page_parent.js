@@ -102,10 +102,12 @@ const betakePageModule = (() => {
     };
   };
 
-  const viewerOf = nativeTab => {
-    const global = nativeTab.linkedBrowser.browsingContext?.currentWindowGlobal;
+  const viewerIn = browser => {
+    const global = browser.browsingContext?.currentWindowGlobal;
     return global?.documentPrincipal?.originNoSuffix === VIEWER_ORIGIN ? global : null;
   };
+
+  const viewerOf = nativeTab => viewerIn(nativeTab.linkedBrowser);
 
   const askViewer = async (nativeTab, name, data) => {
     const global = viewerOf(nativeTab);
@@ -281,7 +283,7 @@ const betakePageModule = (() => {
     commandsFor,
     documentTitle,
     unreadable,
-    viewing: nativeTab => viewerOf(nativeTab) !== null,
+    viewing: browser => viewerIn(browser) !== null,
     api: class extends ExtensionAPI {
       onStartup() {
         state.extension = this.extension;
@@ -313,8 +315,8 @@ function betakeUnreadablePage(nativeTab, frame) {
   return betakePageModule.unreadable(nativeTab, frame);
 }
 
-function betakeShowsViewer(nativeTab) {
-  return betakePageModule.viewing(nativeTab);
+function betakeShowsViewer(browser) {
+  return betakePageModule.viewing(browser);
 }
 
 this.betakePage = betakePageModule.api;

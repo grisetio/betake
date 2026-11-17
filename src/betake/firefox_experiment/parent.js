@@ -276,6 +276,7 @@ class Tabs {
     this.ownWindows = new WeakSet();
     this.unvisited = new WeakSet();
     this.preparing = new WeakSet();
+    this.addresses = new WeakMap();
   }
 
   async openWindow({ userContextId = DEFAULT_USER_CONTEXT } = {}) {
@@ -389,17 +390,29 @@ class Tabs {
     }
     Services.obs.addObserver(win => this.windowReady(win), WINDOW_READY_TOPIC);
     for (const name of NAVIGATION_EVENTS) {
-      lazy.WebNavigation[name].addListener(details => this.navigated(details));
+      lazy.WebNavigation[name].addListener(details =>
+        this.navigated(details, SAME_DOCUMENT_EVENTS.includes(name))
+      );
     }
   }
 
-  navigated({ browser, frameId, url }) {
+  navigated({ browser, frameId, url }, sameDocument) {
     if (
       frameId !== 0 ||
       !browser ||
       isErrorPage(url) ||
       this.preparing.has(browser) ||
       !this.onNavigated
+    ) {
+      return;
+    }
+    const kept = this.addresses.get(browser) === url;
+    this.addresses.set(browser, url);
+    if (
+      sameDocument &&
+      kept &&
+      typeof betakeShowsViewer === "function" &&
+      betakeShowsViewer(browser)
     ) {
       return;
     }

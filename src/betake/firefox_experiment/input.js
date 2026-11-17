@@ -365,7 +365,7 @@ var betakeInput = (() => {
       try {
         results = await wrapper.queryContent("Execute", options);
       } catch (error) {
-        if (typeof betakeShowsViewer === "function" && betakeShowsViewer(entry.tab)) {
+        if (typeof betakeShowsViewer === "function" && betakeShowsViewer(entry.tab.linkedBrowser)) {
           throw new DriverError("viewer");
         }
         const unreadable =

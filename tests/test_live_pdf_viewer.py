@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from tests.live_support import LiveHarness
 from tests.paper_site import PLATE_TEXTS, PLATES_PATH, PaperSite
 
 DARK: int = 96
+VIEWER_HISTORY_SECONDS: float = 1.5
 
 
 def dark_pixels(path: Path) -> int:
@@ -66,6 +68,7 @@ class LivePdfViewerTests(LiveHarness, unittest.TestCase):
     def test_look_images_the_viewer_and_a_region_of_it(self) -> None:
         with self.showing_plates() as (site, session):
             plain = self.session_result(session, "look")
+            time.sleep(VIEWER_HISTORY_SECONDS)
             region = self.session_result(session, "look", "--region", "0,0,640,320")
 
             for looked in (plain, region):

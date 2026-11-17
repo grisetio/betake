@@ -68,8 +68,11 @@ PAGE: Final = (
  style="top:570px"></form>
 <input id="otc" name="otp" autocomplete="one-time-code" style="top:610px">
 <form><input id="search" name="q" type="search" style="top:650px"></form>
+<form><input id="shown" name="password" type="password" style="top:130px;left:340px">
+</form>
 <iframe id="frame" style="position:absolute;left:320px;top:10px;width:300px;height:100px;border:0"></iframe>
 <script>
+document.getElementById("shown").type = "text";
 document.getElementById("frame").src =
   location.href.replace("127.0.0.1", "localhost").replace(/\\/login$/, "/frame");
 </script>
@@ -216,6 +219,7 @@ ROLES: Final = (
     ("top", at(570), "npass", LoginRole.NEW_PASSWORD, True),
     ("top", at(610), "otc", LoginRole.ONE_TIME_CODE, False),
     ("top", at(650), "search", LoginRole.NONE, False),
+    ("top", at(130, FRAME_LEFT), "shown", LoginRole.CURRENT_PASSWORD, False),
     ("frame", at(10, FRAME_LEFT), "fuser", LoginRole.USERNAME, True),
     ("frame", at(50, FRAME_LEFT), "fpass", LoginRole.CURRENT_PASSWORD, True),
 )

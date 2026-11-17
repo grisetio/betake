@@ -971,6 +971,17 @@ var betakeInput = (() => {
           return { released: persisted.keys.size + persisted.buttons.size };
         });
       },
+      async input_activate({ tab, deadline }) {
+        requireHeadless();
+        if (!Number.isFinite(deadline)) {
+          throw new DriverError("invalid_plan");
+        }
+        tabs.get(tab);
+        return exclusive(async () => {
+          await activate(tabs.get(tab), deadline);
+          return {};
+        });
+      },
       async input_stop({ token }) {
         if (stops.has(token)) {
           stops.set(token, true);

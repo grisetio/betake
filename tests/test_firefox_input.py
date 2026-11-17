@@ -46,6 +46,7 @@ from betake.firefox_input import (
     NAMED_KEYS,
     NOTHING_HELD_DETAIL,
     POINTER_SPACING_MS,
+    POINTER_STATES,
     PRINTABLE_KEYS,
     SAME_POINT_PX,
     SCROLL_STEP_VIEW_SHARE,
@@ -1261,6 +1262,39 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
         self.assertEqual([], sender.allowed)
         self.assertEqual([], sender.sent())
+
+
+class BringForwardTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    async def test_a_tab_comes_forward_before_its_target_must_hold_still(
+        self,
+    ) -> None:
+        sender = Sender(1, reads={"actionable": [PRESS_READY]})
+
+        await sender._ready("tab", self.target, POINTER_STATES)
+
+        self.assertEqual(
+            ["input_activate", "input_read"], [method for method, _ in sender.calls]
+        )
+
+    async def test_a_tab_stays_where_it_is_while_its_target_need_only_show(
+        self,
+    ) -> None:
+        sender = Sender(1, reads={"actionable": [PRESS_READY]})
+
+        await sender._ready("tab", self.target, ("visible",))
+
+        self.assertEqual(["input_read"], [method for method, _ in sender.calls])
+
+    async def test_a_tab_comes_forward_before_its_input_guard_runs(self) -> None:
+        sender = Sender(1, reads={"inputAllowed": [True]})
+
+        await sender._input_allowed("tab", ())
+
+        self.assertEqual(
+            ["input_activate", "input_read"], [method for method, _ in sender.calls]
+        )
 
 
 class ReadinessSender(GuardedSender):

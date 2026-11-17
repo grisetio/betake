@@ -242,6 +242,7 @@ class FakeDriver:
         self.loading_after_action: dict[str, str] = {}
         self.download_started_handler: Callable[[str], None] | None = None
         self.settle_calls: list[tuple[str, int, int]] = []
+        self.settle_error: Exception | None = None
         self.script_calls: list[tuple[str, str, object | None]] = []
         self.main_text: object = None
         self.arriving_text: tuple[DriverRenderedText, object] | None = None
@@ -375,6 +376,8 @@ class FakeDriver:
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))
+        if self.settle_error is not None:
+            raise self.settle_error
 
     def requests_in_flight(self, tab_id: str, *, started_within_ms: int) -> int:
         return self.requests_pending

@@ -193,6 +193,7 @@ from .protocol.errors import (
     AUTHENTICATION_FAILED,
     BROWSER_CANNOT_START,
     BROWSER_CRASHED,
+    BROWSER_PAGE,
     BROWSER_STATE_CHANGED,
     BROWSER_UNAVAILABLE,
     COVERED_BY_MODAL,
@@ -4249,11 +4250,15 @@ class Broker:
     ) -> Mapping[str, object]:
         cleared, unresolved = await self._clear_challenge(tab)
         if unresolved is None:
-            await self._driver.settle(
-                cleared.tab_id,
-                quiet_ms=CHANGE_REPORT_LIMITS.quiet_ms,
-                timeout_ms=engine_timeout_ms(CHANGE_REPORT_LIMITS.settle_ms),
-            )
+            try:
+                await self._driver.settle(
+                    cleared.tab_id,
+                    quiet_ms=CHANGE_REPORT_LIMITS.quiet_ms,
+                    timeout_ms=engine_timeout_ms(CHANGE_REPORT_LIMITS.settle_ms),
+                )
+            except ProtocolError as error:
+                if error.code != BROWSER_PAGE:
+                    raise
         recorded = await self._record_navigation(workspace_id, cleared)
         if unresolved is not None:
             raise unresolved

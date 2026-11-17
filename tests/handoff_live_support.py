@@ -16,7 +16,9 @@ from unittest import mock
 
 from betake.broker import Broker
 from betake.driver import DriverFrame, FrameHandler, SemanticDriver
+from betake.protocol.errors import TAB_HANDED_OVER
 from tests.broker_test_support import (
+    error_of,
     open_command_request,
     receive_message,
     result_of,
@@ -29,6 +31,7 @@ from tests.handoff_viewer_support import (
 )
 
 EVENT_TIMEOUT: Final = 10.0
+INPUT_LANDING_POLL_SECONDS: Final = 0.05
 ENDING_CONTROLS: Final = (
     "() => ['done', 'cancel'].some((id) => document.getElementById(id) !== null)"
 )
@@ -278,10 +281,19 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         )
 
     def take_back(self, session: str, tab_id: str | None = None) -> dict[str, object]:
-        wait_until(lambda: not self.forwarding(), EVENT_TIMEOUT)
-        return self.command(
-            session, "tab.take_back", {} if tab_id is None else {"tab_id": tab_id}
-        )
+        arguments: dict[str, object] = {} if tab_id is None else {"tab_id": tab_id}
+        deadline = time.monotonic() + EVENT_TIMEOUT
+        while True:
+            wait_until(lambda: not self.forwarding(), EVENT_TIMEOUT)
+            message = self.terminal(session, "tab.take_back", arguments)
+            still_landing = (
+                message.get("status") == "failed"
+                and error_of(message)["code"] == TAB_HANDED_OVER
+            )
+            if not still_landing or time.monotonic() > deadline:
+                self.assertIn("result", message, message.get("error"))
+                return result_of(message)
+            time.sleep(INPUT_LANDING_POLL_SECONDS)
 
     def take_back_watching(
         self, session: str, viewer: ScriptedViewer, tab_id: str | None = None
@@ -295,7 +307,7 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         taken_back, _ = self.take_back_watching(session, viewer)
         self.assertEqual("taken_back", taken_back["outcome"])
 
-    def command(
+    def terminal(
         self, session: str, operation: str, arguments: dict[str, object]
     ) -> dict[str, object]:
         connection = open_command_request(
@@ -308,9 +320,14 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         )
         with connection:
             self.assertEqual("accepted", receive_message(connection)["type"])
-            message = receive_message(connection)
-            self.assertIn("result", message, message.get("error"))
-            return result_of(message)
+            return receive_message(connection)
+
+    def command(
+        self, session: str, operation: str, arguments: dict[str, object]
+    ) -> dict[str, object]:
+        message = self.terminal(session, operation, arguments)
+        self.assertIn("result", message, message.get("error"))
+        return result_of(message)
 
     def viewer(self, url: str) -> ScriptedViewer:
         viewer = ScriptedViewer.connect(url)

@@ -30,6 +30,7 @@ from .driver import (
     DriverRenderedText,
     DriverScroll,
     DriverShownDocument,
+    DriverShownFile,
     DriverTab,
     DriverView,
     ElementInspectionKind,
@@ -656,6 +657,9 @@ class PrivateBrowsing:
 
     async def shown_document(self, tab_id: str) -> DriverShownDocument:
         return await self._run(tab_id, lambda driver: driver.shown_document(tab_id))
+
+    async def shown_file(self, tab_id: str) -> DriverShownFile | None:
+        return await self._run(tab_id, lambda driver: driver.shown_file(tab_id))
 
     async def capture_view(
         self,

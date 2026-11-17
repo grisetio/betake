@@ -266,7 +266,12 @@ from .registry import (
 from .security_hold import SecurityHold
 from .session import SessionIdentity, session_identity
 from .session_activity import SessionActivity
-from .shown_documents import DOCUMENT_KIND, document_file, unsaved_document
+from .shown_documents import (
+    DOCUMENT_KIND,
+    document_file,
+    shown_file_entry,
+    unsaved_document,
+)
 from .site_pacing import (
     SiteBlocked,
     SiteBreaker,
@@ -4247,7 +4252,24 @@ class Broker:
         self, workspace_id: str, tab: DriverTab
     ) -> Mapping[str, object]:
         await self._tabs.record_navigation(workspace_id, tab)
-        return {"tab_id": tab.tab_id, "final_url": tab.url, "title": tab.title}
+        return {
+            "tab_id": tab.tab_id,
+            "final_url": tab.url,
+            "title": tab.title,
+            **await self._shown_file(tab.tab_id),
+        }
+
+    async def _shown_file(self, tab_id: str) -> Mapping[str, object]:
+        shown = await self._driver.shown_file(tab_id)
+        return {} if shown is None else {"file": shown_file_entry(shown)}
+
+    async def _listed_file(self, tab_id: str, loaded: bool) -> Mapping[str, object]:
+        if not loaded:
+            return {}
+        try:
+            return await self._shown_file(tab_id)
+        except ProtocolError:
+            return {}
 
     async def _record_settled_navigation(
         self, workspace_id: str, tab: DriverTab
@@ -6286,6 +6308,7 @@ class Broker:
                         "current": entry.current,
                         **({} if entry.loaded else {"loaded": False}),
                         **({"private": True} if entry.private else {}),
+                        **(await self._listed_file(entry.tab.tab_id, entry.loaded)),
                     }
                     for entry in tabs
                 ],
@@ -6345,7 +6368,13 @@ class Broker:
             if unresolved is not None:
                 raise unresolved
             return await self._with_downloads(
-                tab.tab_id, {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
+                tab.tab_id,
+                {
+                    "tab_id": tab.tab_id,
+                    "url": tab.url,
+                    "title": tab.title,
+                    **await self._shown_file(tab.tab_id),
+                },
             )
         if operation == HANDOFF_OPERATION:
             assert workspace_action_target is not None

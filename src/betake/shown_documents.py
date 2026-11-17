@@ -5,7 +5,7 @@ from typing import Final
 from urllib.parse import unquote, urlsplit
 
 from .downloads import DOWNLOAD_MAX_BYTES, download_name, download_type
-from .driver import ShownDocumentState
+from .driver import DriverShownFile, ShownDocumentState
 from .protocol import ProtocolError
 from .protocol.errors import NOT_FOUND
 
@@ -28,6 +28,14 @@ def document_file(url: str, file_name: str, declared: str | None) -> tuple[str, 
     if "." in name or extension is None:
         return name, media_type
     return download_name(name + extension), media_type
+
+
+def shown_file_entry(shown: DriverShownFile) -> dict[str, object]:
+    name, media_type = document_file(shown.url, shown.file_name, shown.media_type)
+    entry: dict[str, object] = {"name": name, "type": media_type}
+    if shown.size is not None:
+        entry["size"] = shown.size
+    return entry
 
 
 def unsaved_document(state: ShownDocumentState) -> ProtocolError:

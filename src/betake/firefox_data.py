@@ -16,6 +16,7 @@ from .driver import (
     DriverMediaBody,
     DriverPageData,
     DriverShownDocument,
+    DriverShownFile,
     MediaKind,
     ShownDocumentState,
 )
@@ -152,6 +153,22 @@ def shown_document_reply(reply: object) -> DriverShownDocument:
         ShownDocumentState.KEPT,
         body,
         name if isinstance(name, str) else "",
+    )
+
+
+def shown_file_reply(reply: object) -> DriverShownFile | None:
+    fields = cast("dict[str, object]", reply) if isinstance(reply, dict) else {}
+    url, shown = fields.get("url"), fields.get("type")
+    if not isinstance(url, str) or not isinstance(shown, str) or not shown:
+        return None
+    if is_page_type(shown):
+        return None
+    name, size = fields.get("name"), fields.get("size")
+    return DriverShownFile(
+        url,
+        shown,
+        name if isinstance(name, str) else "",
+        size if type(size) is int and size >= 0 else None,
     )
 
 
@@ -359,6 +376,11 @@ class FirefoxPageData(FirefoxPageReads):
             {"tab": self._handle(tab_id), "waitMs": engine_timeout_ms() // 2},
         )
         return shown_document_reply(reply)
+
+    async def shown_file(self, tab_id: str) -> DriverShownFile | None:
+        return shown_file_reply(
+            await self._call("document_described", {"tab": self._handle(tab_id)})
+        )
 
     async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
         reply = await self._call(

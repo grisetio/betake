@@ -1282,6 +1282,29 @@ def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
     )
 
 
+def _shown_file(result: Mapping[str, object]) -> str | None:
+    shown = result.get("file")
+    if shown is None:
+        return None
+    if not isinstance(shown, Mapping):
+        raise RuntimeError("broker returned an invalid shown file")  # noqa: TRY004
+    name, kind, size = shown.get("name"), shown.get("type"), shown.get("size")
+    if (
+        not isinstance(name, str)
+        or not isinstance(kind, str)
+        or (size is not None and type(size) is not int)
+    ):
+        raise RuntimeError("broker returned an invalid shown file")
+    described = f"{json.dumps(name, ensure_ascii=False)} {kind}"
+    return described if size is None else f"{described} {size} bytes"
+
+
+def _render_shown_file(result: Mapping[str, object], out: TextIO) -> None:
+    shown = _shown_file(result)
+    if shown is not None:
+        out.write(f"file: {shown}\n")
+
+
 def _render_late_downloads(result: Mapping[str, object], stream: TextIO) -> None:
     for download in _mappings(result, LATE_DOWNLOADS_KEY):
         tab_id, after = download.get("tab_id"), download.get("after", "command")
@@ -1610,6 +1633,7 @@ def _render_success(
             raise RuntimeError("broker returned an invalid navigation result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
+        _render_shown_file(response.result, out)
         _render_downloads(response.result, out)
         return
     if late_downloads_shown:
@@ -1767,7 +1791,9 @@ def _render_success(
             suffix = f"\t{title}" if title else ""
             unloaded = "" if loaded else "\t(not loaded)"
             privacy = "\t(private)" if private else ""
-            out.write(f"{marker}{tab_id}\t{url}{suffix}{privacy}{unloaded}\n")
+            shown = _shown_file(tab)
+            listed = "" if shown is None else f"\tfile: {shown}"
+            out.write(f"{marker}{tab_id}\t{url}{suffix}{listed}{privacy}{unloaded}\n")
         return
     if parsed.command.plain_result is PlainResult.USAGE_REPORT:
         _render_usage_report(response.result, out)
@@ -1791,6 +1817,7 @@ def _render_success(
         if not isinstance(value, str):
             raise RuntimeError(f"broker returned an invalid {field.upper()} result")
         out.write(value + "\n")
+    _render_shown_file(response.result, out)
     _render_downloads(response.result, out)
 
 

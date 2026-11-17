@@ -544,6 +544,14 @@ class DriverShownDocument:
 
 
 @dataclass(frozen=True)
+class DriverShownFile:
+    url: str
+    media_type: str
+    file_name: str = ""
+    size: int | None = None
+
+
+@dataclass(frozen=True)
 class DriverModalCover:
     inert_controls: int
     escapable: bool
@@ -835,6 +843,8 @@ class SemanticDriver(Protocol):
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody: ...
 
     async def shown_document(self, tab_id: str) -> DriverShownDocument: ...
+
+    async def shown_file(self, tab_id: str) -> DriverShownFile | None: ...
 
     async def capture_view(
         self,

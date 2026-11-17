@@ -113,6 +113,28 @@ class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
             self.assert_paper_kept(saved, site.url(PAPER_PATH))
             self.assertEqual(1, site.served[PAPER_PATH])
 
+    def test_open_tab_new_and_tab_list_name_the_file_a_tab_shows(self) -> None:
+        with self.browsing() as (site, session):
+            created = self.session_result(session, "tab", "new", site.url(PAPER_PATH))
+            listed = self.session_result(session, "tab", "list")
+            page = self.session_result(session, "open", site.url(LANDING_PATH))
+            reopened = self.session_result(session, "back")
+            plain = self.cli(session, "tab", "new", site.url(REVISED_PATH))
+
+            shown = {"name": PAPER_NAME, "type": "application/pdf", "size": len(PAPER)}
+            self.assertEqual(shown, created["file"])
+            tabs = cast("list[dict[str, object]]", listed["tabs"])
+            self.assertEqual([shown], [tab["file"] for tab in tabs])
+            self.assertNotIn("file", page)
+            self.assertEqual(
+                shown["type"], cast("dict[str, object]", reopened["file"])["type"]
+            )
+            self.assertEqual(
+                f'file: "revised.txt" text/plain {len(revision(1))} bytes',
+                plain.stdout.splitlines()[-1],
+            )
+            self.assertEqual(1, site.served[REVISED_PATH])
+
 
 if __name__ == "__main__":
     unittest.main()

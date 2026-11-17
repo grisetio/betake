@@ -67,8 +67,17 @@ export class BetakeViewerChild extends JSWindowActorChild {
     let read = 0;
     while (read < pages && room > 0 && Date.now() < until) {
       read += 1;
-      const page = await settled(document.getPage(read));
-      const content = await settled(Cu.waiveXrays(page).getTextContent());
+      const page = await within(settled(document.getPage(read)), until - Date.now());
+      if (page === LATE) {
+        return { text: parts.join(PAGE_BREAK), whole: false };
+      }
+      const content = await within(
+        settled(Cu.waiveXrays(page).getTextContent()),
+        until - Date.now()
+      );
+      if (content === LATE) {
+        return { text: parts.join(PAGE_BREAK), whole: false };
+      }
       const items = Cu.waiveXrays(content).items;
       let text = "";
       for (let index = 0; index < items.length; index += 1) {

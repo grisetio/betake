@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import stat
+import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import cast
+
+from tests.broker_test_support import RunningBroker
+from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
+from tests.paper_site import (
+    LANDING_PATH,
+    PAPER,
+    PAPER_NAME,
+    PAPER_PATH,
+    REDIRECT_PATH,
+    PaperSite,
+)
+
+
+@engine_neutral
+class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
+    @contextmanager
+    def browsing(self) -> Iterator[tuple[PaperSite, str]]:
+        with PaperSite() as site, RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            yield site, self.session_name()
+            self.stop_browser()
+
+    def assert_paper_kept(self, saved: dict[str, object], final_url: str) -> None:
+        path = Path(cast("str", saved.pop("path")))
+        self.assertEqual(
+            {
+                "name": PAPER_NAME,
+                "type": "application/pdf",
+                "size": len(PAPER),
+                "kind": "document",
+                "final_url": final_url,
+            },
+            saved,
+        )
+        self.assertEqual(self.root / "downloads", path.parent)
+        self.assertEqual(PAPER, path.read_bytes())
+        self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
+
+    def test_a_pdf_the_tab_shows_inline_is_saved_from_the_bytes_it_received(
+        self,
+    ) -> None:
+        with self.browsing() as (site, session):
+            opened = self.session_result(session, "tab", "new", site.url(REDIRECT_PATH))
+            final_url = site.url(f"{PAPER_PATH}?from=doi")
+
+            saved = self.session_result(session, "save")
+            again = self.session_result(session, "save")
+
+            self.assertEqual(final_url, opened["url"])
+            self.assertNotIn("downloads", opened)
+            self.assert_paper_kept(saved, final_url)
+            self.assert_paper_kept(again, final_url)
+            self.assertEqual(1, site.served[PAPER_PATH])
+            self.assertEqual(1, site.served[REDIRECT_PATH])
+
+    def test_without_a_ref_a_web_page_is_refused_with_what_save_keeps(
+        self,
+    ) -> None:
+        with self.browsing() as (site, session):
+            self.session_result(session, "tab", "new", site.url(PAPER_PATH))
+            self.session_result(session, "open", site.url(LANDING_PATH))
+
+            error = self.session_error(session, "save")
+
+            self.assertEqual("not_found", error["code"])
+            self.assertIn("the tab shows a web page", str(error["detail"]))
+            self.assertIn("such as a PDF", str(error["detail"]))
+            self.assertIn("save @REF keeps an image", str(error["detail"]))
+            self.assertEqual([], list((self.root / "downloads").iterdir()))
+
+    def test_a_private_tab_saves_the_pdf_it_shows_the_same_way(self) -> None:
+        with self.browsing() as (site, session):
+            self.session_result(
+                session, "tab", "new", "--private", site.url(PAPER_PATH)
+            )
+
+            saved = self.session_result(session, "save")
+
+            self.assert_paper_kept(saved, site.url(PAPER_PATH))
+            self.assertEqual(1, site.served[PAPER_PATH])
+
+
+if __name__ == "__main__":
+    unittest.main()

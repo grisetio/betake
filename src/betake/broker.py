@@ -72,6 +72,7 @@ from .driver import (
     DriverPageOpened,
     DriverPoint,
     DriverScroll,
+    DriverShownDocument,
     DriverTab,
     ElementInspectionKind,
     ElementWaitState,
@@ -79,6 +80,7 @@ from .driver import (
     LoadState,
     ScrollDirection,
     SemanticDriver,
+    ShownDocumentState,
     VisibleInputMarker,
 )
 from .handoff import Handoff, HandoffOutcome, HandoffServer, HandoffView
@@ -264,6 +266,7 @@ from .registry import (
 from .security_hold import SecurityHold
 from .session import SessionIdentity, session_identity
 from .session_activity import SessionActivity
+from .shown_documents import DOCUMENT_KIND, document_file, unsaved_document
 from .site_pacing import (
     SiteBlocked,
     SiteBreaker,
@@ -5029,19 +5032,8 @@ class Broker:
                 f"the {media.kind.value} is not an image file of at most "
                 f"{DOWNLOAD_MAX_BYTES // (1024 * 1024)} MiB",
             )
-        store = self._download_store
-        if store is None:
-            raise ProtocolError(UNSUPPORTED_OPERATION, "media storage is unavailable")
-        try:
-            artifact_id = store.write(body.content, name=name)
-        except CaptureStoreError:
-            self._download_store = None
-            raise ProtocolError(
-                UNSUPPORTED_OPERATION, "media storage is unavailable"
-            ) from None
-        self._capture_retention_changed.set()
         result: dict[str, object] = {
-            "path": str(store.path_of(artifact_id, name)),
+            "path": self._keep_saved(body.content, name, "media"),
             "name": name,
             "type": kind,
             "size": len(body.content),
@@ -5051,6 +5043,34 @@ class Broker:
         if fetched:
             result["source"] = safe_url(cast("str", media.url))
         return result
+
+    def _store_document(self, shown: DriverShownDocument) -> dict[str, object]:
+        body = shown.body
+        if shown.state is not ShownDocumentState.KEPT or body is None:
+            raise unsaved_document(shown.state)
+        name, kind = document_file(shown.url, shown.file_name, body.declared_type)
+        return {
+            "path": self._keep_saved(body.content, name, DOCUMENT_KIND),
+            "name": name,
+            "type": kind,
+            "size": len(body.content),
+            "kind": DOCUMENT_KIND,
+            "final_url": shown.url,
+        }
+
+    def _keep_saved(self, content: bytes, name: str, kind: str) -> str:
+        store = self._download_store
+        if store is None:
+            raise ProtocolError(UNSUPPORTED_OPERATION, f"{kind} storage is unavailable")
+        try:
+            artifact_id = store.write(content, name=name)
+        except CaptureStoreError:
+            self._download_store = None
+            raise ProtocolError(
+                UNSUPPORTED_OPERATION, f"{kind} storage is unavailable"
+            ) from None
+        self._capture_retention_changed.set()
+        return str(store.path_of(artifact_id, name))
 
     def _store_download(self, download: DownloadedFile) -> dict[str, object]:
         entry: dict[str, object] = {"name": download.name, "type": download.mime_type}
@@ -5699,6 +5719,10 @@ class Broker:
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
             )
+            if arguments.get("ref") is None:
+                return self._store_document(
+                    await self._driver.shown_document(tab.tab_id)
+                )
             media = await self._run_scoped_ref(
                 workspace_id,
                 tab.tab_id,

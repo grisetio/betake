@@ -1063,18 +1063,19 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("save",),
         "page.save",
-        "Save the media a ref shows in its original form, such as an image at "
-        "its largest source or a canvas as drawn, and print its path, type, and "
-        "size.",
+        "Save the media a ref shows, or with no ref the file the tab shows, such "
+        "as a PDF, in its original form; print its path, type, and size.",
         OBS,
         after_handoff=AfterHandoff.UNGUARDED,
-        arguments=(REF(),),
+        arguments=(REF(False),),
         plain_result=PlainResult.SAVED,
         timeout_default_ms=30_000,
         details=(
             "It saves an image at its largest source, an SVG, a CSS background "
             "image, a video poster, or a canvas as drawn. It reuses what the page "
-            "already received, and loads anything else as the page would."
+            "already received, and loads anything else as the page would. With "
+            "no ref it keeps the file the tab received, such as a PDF in the "
+            "viewer, and requests nothing."
         ),
     ),
     _session(

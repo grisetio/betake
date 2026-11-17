@@ -36,6 +36,7 @@ from .registry import (
     PlainResult,
     command_for_operation,
 )
+from .shown_documents import DOCUMENT_KIND
 from .uploads import read_upload
 from .view_setup import (
     LOCAL_ONLY,
@@ -878,7 +879,18 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
 def _render_saved(result: Mapping[str, object], out: TextIO) -> None:
     path, name, kind = result.get("path"), result.get("name"), result.get("type")
     size, media, source = result.get("size"), result.get("kind"), result.get("source")
-    loaded = result.get("loaded")
+    loaded, final_url = result.get("loaded"), result.get("final_url")
+    if (
+        isinstance(path, str)
+        and isinstance(name, str)
+        and isinstance(kind, str)
+        and type(size) is int
+        and media == DOCUMENT_KIND
+        and isinstance(final_url, str)
+    ):
+        out.write(f"saved: {path}{_quoted(name)} {kind} {size} bytes\n")
+        out.write(f"{media} from {final_url}\n")
+        return
     if (
         not isinstance(path, str)
         or not isinstance(name, str)

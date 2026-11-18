@@ -375,6 +375,19 @@ class QuarantineTests(unittest.TestCase):
             output.getvalue().splitlines(),
         )
 
+    def test_a_run_of_only_quarantined_failures_passes_but_not_one_that_ran_nothing(
+        self,
+    ) -> None:
+        for outcomes, passed in (
+            ([GateOutcome("a", "failed", quarantine=521)], True),
+            ([GateOutcome("a", "skipped", declared_skip=True)], False),
+            ([GateOutcome("a", "skipped", declared_skip=True, quarantine=521)], False),
+            ([], False),
+        ):
+            with self.subTest(outcomes=outcomes):
+                result = EngineResult(Engine.FIREFOX_PATCHED, outcomes)
+                self.assertEqual(passed, result.passed_gate)
+
     def test_a_quarantine_holds_for_every_case_only_on_its_platforms(self) -> None:
         with mock.patch.dict(LIVE_QUARANTINES):
 

@@ -93,9 +93,8 @@ class EngineResult:
     def passed_gate(self) -> bool:
         return (
             self.exit_code in {0, 1}
-            and bool(self.outcomes)
             and not self.problems
-            and any(entry.outcome == "passed" for entry in self.outcomes)
+            and any(entry.outcome != "skipped" for entry in self.outcomes)
         )
 
     def summary(self) -> str:

@@ -1,8 +1,8 @@
 # Browser
 
-## Patched Firefox, not Chromium or Chrome (2026-10-31)
+## Patched Firefox for the user's accounts, not Chromium or Chrome (2026-10-31)
 
-The engine is Firefox with a small set of betake patches. It replaced Camoufox in November 2026 once it passed the same tests. The October engine experiments, research pull requests #262 to #275, weighed the alternatives:
+The browser that carries the user's accounts is Firefox with a small set of betake patches. It replaced Camoufox in November 2026 once it passed the same tests. Since 2026-11-15, the direction is for lab tabs, which never carry accounts, to run other engines ([lab engines](direction.md#lab-engines-2026-11-15-user)). The October engine experiments, research pull requests #262 to #275, weighed the alternatives:
 
 - Patched Chromium used less memory, 1640 against 2090 MiB for 20 tabs at a pixel ratio of 2, and streamed the handoff faster. Without Google's Widevine licence it can honestly present only as Chromium, which loses Chrome's larger crowd of real visitors, and its driver protocol is the surface detection research studies most.
 - Unpatched Google Chrome holds gigabytes of graphics memory for windows opened during a session and needs a patch to keep its headless label out of workers.
@@ -29,6 +29,8 @@ uBlock Origin holds every page load until its lists are loaded, so a slow list s
 ## Headless (2026-10-26)
 
 A headed browser opens windows that take focus and compete with the user's screen, and hidden headed windows stall pointer input. A person who must finish a step does so through a handoff instead.
+
+Exception for design sessions (2026-11-15, user): on the user's request, a lab tab shows in a real window on the same machine, because a window gives full frame rate and the browser's own DevTools where a stream cannot. Signed-in tabs stay headless ([design sessions](direction.md#design-sessions-2026-11-15-user)).
 
 ## Clipboard reads are never granted (2026-10-29)
 

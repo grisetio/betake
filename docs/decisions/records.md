@@ -8,6 +8,8 @@ Records exist to make betake better, so every recorded field has a named consume
 
 A page's content is more sensitive than any single secret and other people's messages are theirs, so the journal, usage records and their exports leave out what a page or the user says. A diagnostics capture is the exception: it is started explicitly for one failure, and its artifact holds that page's data, stays on this machine readable only by the user, and expires.
 
+Exception for design sessions (2026-11-15, user): the timeline of a design session holds the user's actions on lab tabs, including what they type, because the agent works from the user's steps. It covers lab tabs only, is held in session memory only, and never records password fields ([design sessions](direction.md#design-sessions-2026-11-15-user)).
+
 ## Directions not yet built (2026-10-31)
 
 - A challenge, cropped to its widget, is kept with its family, the answer given, the outcome and the solver's version as a long-lived local library, because puzzles rarely carry personal data and the library grows in value.

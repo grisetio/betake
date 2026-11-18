@@ -21,6 +21,8 @@ from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    bytes_under,
+    exported_logs,
     run_cli,
 )
 
@@ -160,6 +162,23 @@ class BrokerDataTests(unittest.TestCase):
         self.assertNotIn(SENTINEL.encode(), journal)
         self.assertNotIn(b"shop.test/api", journal)
         self.assertNotIn(b"meta-sentinel", journal)
+
+    def test_page_data_reaches_no_record_in_the_broker_root_or_its_exports(
+        self,
+    ) -> None:
+        with self.running():
+            self.plain("data")
+            self.plain("data", "--find", SENTINEL)
+            self.plain("data", "r3")
+            self.plain("data", "m1", "--path", "citation_pdf_url")
+            exported = exported_logs(self.root)
+            usage = self.plain("report", "usage").encode()
+
+        records = exported + usage + bytes_under(self.root)
+        self.assertIn(b"page.data", exported)
+        for sentinel in (SENTINEL, "shop.test", "meta-sentinel", "Atlas"):
+            with self.subTest(sentinel=sentinel):
+                self.assertNotIn(sentinel.encode(), records)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,12 @@ viewer = [
     "playwright==1.62.0",
 ]
 
+[dependency-groups]
+dev = [
+    "basedpyright==1.39.8",
+    "ruff==0.16.3",
+]
+
 [project.scripts]
 betake = "betake.cli:main"
 betake-broker = "betake.installation:serve_installation_from_environment"

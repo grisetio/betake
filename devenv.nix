@@ -28,15 +28,14 @@ in
 {
   packages = [
     pkgs._7zz
-    pkgs.basedpyright
     pkgs.openssl
-    pkgs.ruff
   ];
 
   languages.python = {
     enable = true;
     package = pkgs.python312;
     lsp.enable = false;
+    venv.enable = true;
     uv = {
       enable = true;
       sync = {

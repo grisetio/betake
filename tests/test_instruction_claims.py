@@ -28,6 +28,7 @@ SAMPLE = Repository(
             "pkg/sub/__main__.py",
             "scripts/check",
             "tests/test_alpha.py",
+            "tests/test_gamma.py",
             "tests/support.py",
         }
     ),
@@ -37,7 +38,17 @@ SAMPLE = Repository(
     devenv_test=True,
     console_scripts=frozenset({"tool"}),
     extras=frozenset({"browser"}),
-    code='SAMPLE_VARIABLE = "x"\nclass AlphaTests: ...\nadd_argument("--report")\nfast',
+    code=(
+        'SAMPLE_VARIABLE = "x"\nclass AlphaTests: ...\nadd_argument("--report")\nfast\n'
+        "class GammaTests:\n    def test_two(self): ...\n"
+    ),
+    sources={
+        "tests/test_alpha.py": (
+            "class AlphaBase:\n    def test_inherited(self): ...\n"
+            "class AlphaTests(AlphaBase):\n    def test_one(self): ...\n"
+        ),
+        "tests/test_gamma.py": "class GammaTests:\n    def test_two(self): ...\n",
+    },
 )
 
 ACCEPTED_SPANS = (
@@ -69,6 +80,9 @@ ACCEPTED_SPANS = (
     "SAMPLE_VARIABLE=1 scripts/check",
     "tests.test_alpha",
     "tests.test_alpha.AlphaTests",
+    "tests.test_alpha.AlphaTests.test_one",
+    "tests.test_alpha.AlphaTests.test_inherited",
+    "devenv shell -- uv run python -m unittest tests.test_gamma.GammaTests.test_two",
 )
 
 REFUSED_SPANS = (
@@ -98,6 +112,11 @@ REFUSED_SPANS = (
     "make check",
     "tests.test_beta",
     "tests.test_alpha.BetaTests",
+    "tests.test_alpha.GammaTests",
+    "tests.test_alpha.AlphaTests.test_two",
+    "tests.test_gamma.GammaTests.test_one",
+    "tests.test_gamma.AlphaTests.test_one",
+    "devenv shell -- uv run python -m unittest tests.test_alpha.GammaTests.test_two",
 )
 
 

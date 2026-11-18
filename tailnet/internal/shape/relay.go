@@ -9,7 +9,7 @@ import (
 
 type Relay struct {
 	listener net.Listener
-	target   string
+	dial     func() (net.Conn, error)
 	up       time.Duration
 	down     time.Duration
 	mu       sync.Mutex
@@ -24,12 +24,12 @@ type relayed struct {
 	opened         time.Time
 }
 
-func NewRelay(listener net.Listener, target string) *Relay {
-	return NewDelayedRelay(listener, target, 0, 0)
+func NewDelayedRelay(listener net.Listener, target string, up, down time.Duration) *Relay {
+	return NewDelayedRelayVia(listener, func() (net.Conn, error) { return net.Dial("tcp", target) }, up, down)
 }
 
-func NewDelayedRelay(listener net.Listener, target string, up, down time.Duration) *Relay {
-	r := &Relay{listener: listener, target: target, up: up, down: down, conns: map[*relayed]struct{}{}}
+func NewDelayedRelayVia(listener net.Listener, dial func() (net.Conn, error), up, down time.Duration) *Relay {
+	r := &Relay{listener: listener, dial: dial, up: up, down: down, conns: map[*relayed]struct{}{}}
 	go r.accept()
 	return r
 }
@@ -140,7 +140,7 @@ func (r *Relay) forget(c *relayed) {
 func (r *Relay) serve(c *relayed) {
 	defer r.forget(c)
 	r.wait()
-	server, err := net.Dial("tcp", r.target)
+	server, err := r.dial()
 	if err != nil {
 		c.abort()
 		return

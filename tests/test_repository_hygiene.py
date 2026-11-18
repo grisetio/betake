@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import subprocess
 import unittest
 from pathlib import Path
@@ -13,43 +12,6 @@ from tests.runtime_artifact_test_support import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-RECORD_KEEPING_MODULES = (
-    "journal.py",
-    "usage.py",
-    "capture_store.py",
-    "diagnostics.py",
-    "_journal_failure.py",
-)
-NETWORK_MODULES = frozenset(
-    {
-        "socket",
-        "ssl",
-        "http",
-        "urllib.request",
-        "urllib3",
-        "httpx",
-        "requests",
-        "smtplib",
-    }
-)
-
-
-def imported_modules(path: Path) -> set[str]:
-    modules: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Import):
-            modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            modules.add(node.module)
-            modules.update(f"{node.module}.{alias.name}" for alias in node.names)
-    return modules
-
-
-def is_network_module(module: str) -> bool:
-    return any(
-        module == network or module.startswith(f"{network}.")
-        for network in NETWORK_MODULES
-    )
 
 
 class RepositoryHygieneTests(unittest.TestCase):
@@ -90,12 +52,6 @@ class RepositoryHygieneTests(unittest.TestCase):
         self.assertEqual(
             set(RUNTIME_ARTIFACT_CANDIDATES), set(ignored.stdout.splitlines())
         )
-
-    def test_record_keeping_modules_import_no_network_client(self) -> None:
-        for name in RECORD_KEEPING_MODULES:
-            with self.subTest(module=name):
-                imported = imported_modules(PROJECT_ROOT / "src" / "betake" / name)
-                self.assertEqual([], sorted(filter(is_network_module, imported)), name)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,9 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
+from unittest import mock
 
+from betake.browser_processes import BrowserProcesses
 from betake.driver import DriverPageOpened
 from betake.firefox_channel import FirefoxChannel
 from betake.firefox_driver import (
@@ -120,6 +122,14 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.driver.scratch)
         self.assertFalse(scratch.exists())
         self.assertEqual([], list((self.root / "data").glob("*")))
+
+    async def test_the_private_browser_never_reaps_a_leftover_process(self) -> None:
+        with mock.patch.object(
+            BrowserProcesses, "reap_leftovers", autospec=True
+        ) as reap:
+            await self.driver._claim_profile()
+
+        reap.assert_not_called()
 
     async def test_the_private_profile_reuses_the_main_profiles_openh264(
         self,

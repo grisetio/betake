@@ -6,7 +6,7 @@ Records exist to make betake better, so every recorded field has a named consume
 
 ## What pages and the user say is not recorded (2026-10-31)
 
-Records leave out what a page or the user says, because a page's content is more sensitive than any single secret and other people's messages are theirs.
+A page's content is more sensitive than any single secret and other people's messages are theirs, so the journal, usage records and their exports leave out what a page or the user says. A diagnostics capture is the exception: it is started explicitly for one failure, and its artifact holds that page's data, stays on this machine readable only by the user, and expires.
 
 ## Directions not yet built (2026-10-31)
 

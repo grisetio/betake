@@ -277,7 +277,7 @@ def launch_environment(scratch: Path, variables: Mapping[str, str]) -> dict[str,
 
 def process_group_members(group: int) -> list[int]:
     listed = subprocess.run(
-        ["/usr/bin/pgrep", "-g", str(group)],
+        ["pgrep", "-g", str(group)],
         capture_output=True,
         text=True,
         check=False,

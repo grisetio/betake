@@ -612,6 +612,7 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(checked_out(directory), Path(directory).resolve())
 
 
+@unittest.skipUnless(sys.platform == "darwin", "the watchdog runs macOS tool paths")
 class WatchdogTests(unittest.TestCase):
     def group(self) -> int:
         leader = subprocess.Popen(

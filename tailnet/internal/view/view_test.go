@@ -145,6 +145,22 @@ func (f *fixture) request(method, path string, header http.Header) *httptest.Res
 	return recorder
 }
 
+func checkNeverCachedReferredOrFramed(t *testing.T, what string, header http.Header) {
+	t.Helper()
+	for name, want := range map[string]string{
+		"Cache-Control":   "no-store",
+		"Referrer-Policy": "no-referrer",
+		"X-Frame-Options": "DENY",
+	} {
+		if got := header.Get(name); got != want {
+			t.Errorf("%s: %s = %q, want %q", what, name, got, want)
+		}
+	}
+	if policy := header.Get("Content-Security-Policy"); !strings.Contains(policy, "frame-ancestors 'none'") {
+		t.Errorf("%s: policy %q lets the page be framed", what, policy)
+	}
+}
+
 func TestTheLinkOpensTheViewForACheckedPeerWithNoSecondFactor(t *testing.T) {
 	f := start(t)
 	f.open(handoffID)
@@ -154,6 +170,7 @@ func TestTheLinkOpensTheViewForACheckedPeerWithNoSecondFactor(t *testing.T) {
 	if recorder.Code != http.StatusMisdirectedRequest {
 		t.Fatalf("wrong host: %d", recorder.Code)
 	}
+	checkNeverCachedReferredOrFramed(t, "wrong host", recorder.Header())
 	recorder = httptest.NewRecorder()
 	f.server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://"+host+"/h/"+handoffID+"/", nil))
 	if recorder.Code != http.StatusForbidden {
@@ -200,6 +217,7 @@ func TestTheLinkOpensTheViewForACheckedPeerWithNoSecondFactor(t *testing.T) {
 		if recorder.Header().Get("Set-Cookie") != "" {
 			t.Errorf("%s: set a cookie", check.path)
 		}
+		checkNeverCachedReferredOrFramed(t, check.path, recorder.Header())
 	}
 	page := f.request(http.MethodGet, "/h/"+handoffID+"/", nil).Body.String()
 	if !strings.Contains(page, `src="view.js"`) || !strings.Contains(page, `src="input.js"`) || strings.Contains(page, "devices") || strings.Contains(page, "release") {

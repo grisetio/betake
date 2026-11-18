@@ -7,12 +7,15 @@ import stat
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from enum import Enum
 from pathlib import Path
-from typing import cast, get_args
+from types import UnionType
+from typing import Any, cast, get_args, get_origin, get_type_hints
 from unittest import mock
 from uuid import UUID
 
 from betake._journal_failure import FailurePlan, _FailureInjectionJournal
+from betake.driver import BrowserMode, LaunchConfiguration
 from betake.journal import (
     _EVENT_CODECS,
     _JOURNAL_COLUMNS,
@@ -38,12 +41,15 @@ from betake.journal import (
     JournalEvent,
     JournalQuery,
     JournalValidationError,
+    LaunchEvent,
     MachineIdentityEvent,
     OwnershipEvent,
     OwnershipKind,
+    PageLoadEvent,
     QueryScope,
     RequestEvent,
     RequestPhase,
+    RequestUsage,
     RetentionEvent,
     RetentionPolicy,
     SanitizedCause,
@@ -59,6 +65,7 @@ from betake.journal import (
     project_record,
 )
 from betake.machine_identity import IdentityField
+from betake.page_classifier import PageClass
 from betake.session import session_identity
 from tests.journal_schema_support import drop_usage_schema
 
@@ -67,6 +74,40 @@ TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
 ARTIFACT_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 WORKSPACE_ID = "workspace-33333333-3333-4333-8333-333333333333"
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+LAUNCH = LaunchConfiguration(BrowserMode.HEADED, "build-1", ("a@1",), "0" * 16)
+CONTAINER_ORIGINS = frozenset({UnionType, tuple, frozenset})
+CLOSED_FIELD_TYPES = (Enum, bool, int, UUID, type(None))
+CHECKED_TEXT_FIELDS = frozenset(
+    {
+        "RequestEvent.operation",
+        "RequestEvent.error_code",
+        "RequestUsage.tab",
+        "RequestUsage.site",
+        "RequestUsage.ref_origin",
+        "RequestUsage.late_download_after",
+        "RequestUsage.hint",
+        "RequestUsage.skill_hash",
+        "DriverFailureEvent.operation",
+        "BrowserEvent.error_code",
+        "CredentialEvent.error_code",
+        "CaptureEvent.operation",
+        "PageLoadEvent.rule",
+        "PageLoadEvent.flags",
+        "PageLoadEvent.launch_config",
+        "LaunchConfiguration.identity_digest",
+    }
+)
+UNCHECKED_TEXT_FIELDS = frozenset(
+    {
+        "EventScope.workspace_id",
+        "PageLoadEvent.site",
+        "PageLoadEvent.vendor",
+        "LaunchConfiguration.browser_build",
+        "LaunchConfiguration.addons",
+        "MachineIdentityEvent.old",
+        "MachineIdentityEvent.new",
+    }
+)
 
 
 def stored_events(directory: Path) -> tuple[CommittedEvent, ...]:
@@ -463,37 +504,104 @@ class JournalContractTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertNotIn(value.encode(), stored)
 
-    def test_no_event_field_or_column_could_hold_typed_or_secret_content(self) -> None:
-        prohibited_words = {
-            "keystroke",
-            "keystrokes",
-            "keys",
-            "text",
-            "clipboard",
-            "paste",
-            "token",
-            "tokens",
-            "storage",
-            "password",
-            "passwords",
-            "passcode",
-            "otp",
-            "code",
-            "codes",
+    def test_only_approved_event_fields_can_hold_text(self) -> None:
+        text_fields: set[str] = set()
+        open_fields: set[str] = set()
+        pending: list[type] = list(_EVENT_CODECS)
+        seen: set[type] = set()
+        while pending:
+            owner = pending.pop()
+            if owner in seen:
+                continue
+            seen.add(owner)
+            hints = get_type_hints(owner)
+            for field in dataclasses.fields(owner):
+                name = f"{owner.__name__}.{field.name}"
+                annotations: list[object] = [hints[field.name]]
+                while annotations:
+                    annotation = annotations.pop()
+                    arguments = get_args(annotation)
+                    if arguments:
+                        if get_origin(annotation) not in CONTAINER_ORIGINS:
+                            open_fields.add(name)
+                        annotations.extend(
+                            argument for argument in arguments if argument is not ...
+                        )
+                    elif annotation is str:
+                        text_fields.add(name)
+                    elif isinstance(annotation, type) and dataclasses.is_dataclass(
+                        annotation
+                    ):
+                        pending.append(annotation)
+                    elif not (
+                        isinstance(annotation, type)
+                        and issubclass(annotation, CLOSED_FIELD_TYPES)
+                    ):
+                        open_fields.add(name)
+        self.assertEqual(set(), open_fields)
+        self.assertEqual(
+            CHECKED_TEXT_FIELDS | UNCHECKED_TEXT_FIELDS, frozenset(text_fields)
+        )
+
+    def test_checked_text_fields_refuse_a_secret(self) -> None:
+        secret = "token-SECRET-value"
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+        )
+        terminal = RequestEvent(
+            context=context,
+            phase=RequestPhase.TERMINAL,
+            operation="page.snapshot",
+            outcome=EventOutcome.FAILED,
+            error_code="queue_timeout",
+        )
+        usage = RequestUsage(
+            tab="t1", site="example.com", ref_origin="page.snapshot", ref_age=0
+        )
+        page_load = PageLoadEvent(
+            context,
+            "example.com",
+            PageClass.CHALLENGE,
+            "cloudflare",
+            "cloudflare_challenge_title",
+            launch_config=LAUNCH.config_id,
+        )
+        bases: dict[str, object] = {
+            "RequestEvent": terminal,
+            "RequestUsage": usage,
+            "DriverFailureEvent": DriverFailureEvent(
+                context,
+                "page.snapshot",
+                DiagnosticStage.SNAPSHOT_CAPTURE,
+                SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+            ),
+            "BrowserEvent": BrowserEvent(
+                context,
+                BrowserPhase.FAILED,
+                EventOutcome.FAILED,
+                "queue_timeout",
+            ),
+            "CredentialEvent": CredentialEvent(
+                context, CredentialAction.CREATED, EventOutcome.SUCCEEDED
+            ),
+            "CaptureEvent": CaptureEvent(context, CapturePhase.ARMED, "page.snapshot"),
+            "PageLoadEvent": page_load,
+            "LaunchConfiguration": LAUNCH,
         }
-        allowed_names = {"error_code"}
-        names = {
-            f"{event_class.__name__}.{field.name}": field.name
-            for event_class in _EVENT_CODECS
-            for field in dataclasses.fields(cast("type", event_class))
-        }
-        names.update({f"column {name}": name for name in _JOURNAL_COLUMNS})
-        for label, name in names.items():
-            with self.subTest(field=label):
-                self.assertFalse(
-                    name not in allowed_names
-                    and prohibited_words & set(name.split("_"))
-                )
+        for name in sorted(CHECKED_TEXT_FIELDS):
+            owner, field = name.split(".")
+            base = bases[owner]
+            value = getattr(base, field)
+            replacement = (secret,) if isinstance(value, tuple) else secret
+            with (
+                self.subTest(field=name),
+                self.assertRaises(JournalValidationError),
+            ):
+                changed = dataclasses.replace(cast("Any", base), **{field: replacement})
+                if owner == "LaunchConfiguration":
+                    LaunchEvent(context, changed)
 
     def test_closed_event_kinds_round_trip_and_queries_enforce_scope(self) -> None:
         system = EventContext(broker_instance_id=BROKER_ID, scope=EventScope.system())

@@ -2,7 +2,7 @@
 
 ## Patched Firefox for the user's accounts, not Chromium or Chrome (2026-10-31)
 
-The browser that carries the user's accounts is Firefox with a small set of betake patches. Lab tabs, which never carry accounts, run other engines ([lab engines](direction.md#lab-engines-2026-11-15-user)). It replaced Camoufox in November 2026 once it passed the same tests. The October engine experiments, research pull requests #262 to #275, weighed the alternatives:
+The browser that carries the user's accounts is Firefox with a small set of betake patches. It replaced Camoufox in November 2026 once it passed the same tests. Since 2026-11-15, the direction is for lab tabs, which never carry accounts, to run other engines ([lab engines](direction.md#lab-engines-2026-11-15-user)). The October engine experiments, research pull requests #262 to #275, weighed the alternatives:
 
 - Patched Chromium used less memory, 1640 against 2090 MiB for 20 tabs at a pixel ratio of 2, and streamed the handoff faster. Without Google's Widevine licence it can honestly present only as Chromium, which loses Chrome's larger crowd of real visitors, and its driver protocol is the surface detection research studies most.
 - Unpatched Google Chrome holds gigabytes of graphics memory for windows opened during a session and needs a patch to keep its headless label out of workers.

@@ -27,7 +27,7 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `tailnet/` | Go helper that serves the handoff view on the tailnet | [AGENTS.md](tailnet/AGENTS.md) |
 | `fixtures/` | Recorded inputs for tests | |
 | `licenses/` | License texts for the code `UPSTREAM.md` records | |
-| `docs/research/` | Dated evidence reports | |
+| `docs/research/` | Dated evidence reports; [the index](docs/research/README.md) gives each one's finding and status | |
 
 ## Authority
 

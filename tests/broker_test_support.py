@@ -12,6 +12,7 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Iterable,
     Iterator,
     Mapping,
     Sequence,
@@ -1258,6 +1259,22 @@ def run_cli(
         start_new_session=start_new_session,
         timeout=timeout,
     )
+
+
+def bytes_under(root: Path, *, excluding: Iterable[Path] = ()) -> bytes:
+    skipped = tuple(excluding)
+    return b"".join(
+        path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and not any(path.is_relative_to(each) for each in skipped)
+    )
+
+
+def exported_logs(root: Path) -> bytes:
+    exported = run_cli(root, ("logs", "export"))
+    if exported.returncode != 0:
+        raise RuntimeError(f"logs export failed: {exported.stderr}")
+    return exported.stdout.encode()
 
 
 def project_cli() -> Path:

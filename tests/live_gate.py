@@ -17,6 +17,7 @@ from typing import Literal, cast
 from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_ENV,
+    LIVE_ALTERNATIVES,
     LIVE_PATTERN,
     LIVE_QUARANTINES,
     TESTS_DIR,
@@ -41,6 +42,7 @@ class GateOutcome:
     declared_skip: bool = False
     detail: str = ""
     quarantine: int | None = None
+    alternative: str = ""
 
 
 @dataclass
@@ -56,12 +58,18 @@ class EngineResult:
             if entry.outcome == outcome and entry.quarantine is None
         )
 
+    def skip_declared(self, skip: GateOutcome) -> bool:
+        return skip.declared_skip or any(
+            entry.test == skip.alternative and entry.outcome != "skipped"
+            for entry in self.outcomes
+        )
+
     @property
     def undeclared_skips(self) -> list[GateOutcome]:
         return [
             entry
             for entry in self.outcomes
-            if entry.outcome == "skipped" and not entry.declared_skip
+            if entry.outcome == "skipped" and not self.skip_declared(entry)
         ]
 
     @property
@@ -78,7 +86,7 @@ class EngineResult:
             entry
             for entry in self.outcomes
             if (entry.outcome in {"failed", "error"} and entry.quarantine is None)
-            or (entry.outcome == "skipped" and not entry.declared_skip)
+            or (entry.outcome == "skipped" and not self.skip_declared(entry))
         ]
 
     @property
@@ -125,6 +133,14 @@ def quarantine_issue(test: unittest.TestCase, platform: str) -> int | None:
     if quarantine is None or platform not in quarantine.platforms:
         return None
     return quarantine.issue
+
+
+def alternative_of(test: unittest.TestCase) -> str:
+    alternative = LIVE_ALTERNATIVES.get(method_of(test))
+    if alternative is None:
+        return ""
+    case = getattr(test, "test_case", test)
+    return f"{case.id().rsplit('.', 1)[0]}.{alternative}"
 
 
 def declared_skip(test: unittest.TestCase, engine: str) -> bool:
@@ -203,6 +219,7 @@ class GateResult(unittest.TestResult):
             "skipped",
             declared_skip=declared_skip(test, self.engine),
             detail=reason,
+            alternative=alternative_of(test),
         )
         self.outcomes.append(entry)
         self._print(entry)

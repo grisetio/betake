@@ -6,6 +6,7 @@ from typing import Final
 from tests.live_engines import (
     Engine,
     Platform,
+    alternative_to,
     engine_specific,
     quarantined,
 )
@@ -35,6 +36,7 @@ MACHINE_IDENTITY: Final = "#260"
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=MACHINE_IDENTITY)
 class FirefoxMachineIdentityTests(PresentedDeviceCase):
+    @alternative_to("test_frames_keep_the_claimed_rate_with_the_display_awake")
     async def test_frames_keep_the_claimed_rate_with_the_display_asleep(
         self,
     ) -> None:
@@ -46,6 +48,7 @@ class FirefoxMachineIdentityTests(PresentedDeviceCase):
 
         self.assertEqual([], await self.frames(SYNTHETIC_IDENTITY.refresh_rate))
 
+    @alternative_to("test_frames_keep_the_claimed_rate_with_the_display_asleep")
     @quarantined(557, Platform.DARWIN)
     async def test_frames_keep_the_claimed_rate_with_the_display_awake(
         self,

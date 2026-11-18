@@ -17,6 +17,7 @@ from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_DRIVERS,
     ENGINE_ENV,
+    LIVE_ALTERNATIVES,
     LIVE_PATTERN,
     LIVE_QUARANTINES,
     LIVE_SUITE_ENV,
@@ -28,6 +29,7 @@ from tests.live_engines import (
     LiveEngineSetupError,
     Platform,
     PublicTarget,
+    alternative_to,
     browser_output_dir,
     declaration_of,
     live_engine,
@@ -422,6 +424,51 @@ class QuarantineTests(unittest.TestCase):
     def test_an_issue_reads_as_unknown_without_gh(self) -> None:
         with mock.patch.dict(os.environ, {"PATH": ""}):
             self.assertIsNone(read_issue_state(528))
+
+
+class AlternativeSkipTests(unittest.TestCase):
+    def test_every_alternative_names_a_test_of_its_class_that_names_it_back(
+        self,
+    ) -> None:
+        methods = live_test_methods()
+        alternatives = [
+            (case, name, LIVE_ALTERNATIVES[method])
+            for method, (case, name) in methods.items()
+            if method in LIVE_ALTERNATIVES
+        ]
+        self.assertTrue(alternatives)
+        for case, name, alternative in alternatives:
+            with self.subTest(test=f"{case.__qualname__}.{name}"):
+                named = getattr(case, alternative, None)
+                self.assertIn(named, methods)
+                self.assertEqual(name, LIVE_ALTERNATIVES.get(named))
+
+    def test_a_skip_is_declared_while_its_alternative_runs_but_not_when_both_skip(
+        self,
+    ) -> None:
+        with mock.patch.dict(LIVE_ALTERNATIVES):
+
+            class Display(unittest.TestCase):
+                state = "asleep"
+
+                @alternative_to("test_awake")
+                def test_asleep(self) -> None:
+                    if self.state != "asleep":
+                        self.skipTest(self.state)
+
+                @alternative_to("test_asleep")
+                def test_awake(self) -> None:
+                    if self.state != "awake":
+                        self.skipTest(self.state)
+
+            for state, passed in (("asleep", True), ("awake", True), ("woke", False)):
+                with self.subTest(state=state):
+                    Display.state = state
+                    gate = gate_of(Display("test_asleep"), Display("test_awake"))
+                    self.assertEqual(passed, gate.passed_gate)
+                    self.assertEqual(
+                        0 if passed else 2, len(gate.undeclared_skips), gate.outcomes
+                    )
 
 
 if __name__ == "__main__":

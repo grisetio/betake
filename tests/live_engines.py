@@ -356,11 +356,20 @@ class Quarantine:
 
 
 LIVE_QUARANTINES: dict[object, Quarantine] = {}
+LIVE_ALTERNATIVES: dict[object, str] = {}
 
 
 def quarantined(issue: int, *platforms: Platform) -> MethodDecorator:
     def declare[Method: Callable[..., object]](method: Method) -> Method:
         LIVE_QUARANTINES[method] = Quarantine(issue, frozenset(platforms))
+        return method
+
+    return declare
+
+
+def alternative_to(test: str) -> MethodDecorator:
+    def declare[Method: Callable[..., object]](method: Method) -> Method:
+        LIVE_ALTERNATIVES[method] = test
         return method
 
     return declare

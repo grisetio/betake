@@ -74,6 +74,7 @@ from betake.registry import (
     HANDOFF_PERSON_ACTIVE_SECONDS,
 )
 from betake.site_pacing import SiteBreaker
+from betake.tailnet_node import NODE_NOT_SET_UP
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -157,11 +158,13 @@ class HandoffBrokerCase(unittest.TestCase):
             wall_clock=lambda: STARTED_AT,
             clock=self.broker_clock(),
             person_active_seconds=self.person_active_seconds,
+            serve_view_on_loopback=self.serve_view_on_loopback,
         )
         self.running = self._stack.enter_context(RunningBroker(self.broker))
         self.tab_id = open_initial_tab(self.broker.socket_path, session="agent")
 
     person_active_seconds = 0.0
+    serve_view_on_loopback = True
 
     def broker_clock(self) -> DeadlineClock | None:
         return None
@@ -341,6 +344,38 @@ class TakeBackGuardTests(HandoffBrokerCase):
         viewer.send({"type": "text", "text": "ab"})
         self.assertEqual("timed_out", viewer.receive_message("ended")["outcome"])
         self.assertEqual("timed_out", self.take_back()["outcome"])
+
+
+class TailnetNotSetUpTests(HandoffBrokerCase):
+    serve_view_on_loopback = False
+
+    def test_handoff_refuses_in_one_line_and_keeps_the_tab(self) -> None:
+        snapshot = result_of(self.command("page.snapshot", {"interactive": True}))
+        self.assertIn("[ref=e1]", str(snapshot["content"]))
+
+        refused = run_cli(
+            self.root, ("handoff", "Sign in with your password"), session="agent"
+        )
+
+        self.assertEqual(1, refused.returncode)
+        self.assertEqual("", refused.stdout)
+        self.assertEqual(f"unsupported_operation: {NODE_NOT_SET_UP}\n", refused.stderr)
+        self.assertEqual({}, self.broker._handoffs)
+        self.assertEqual([], self.journal_rows())
+        left = self.command("tab.take_back")
+        self.assertEqual("not_found", error_of(left)["code"], left)
+        self.assertEqual(
+            "succeeded", self.command("page.click", {"ref": "@e1"})["status"]
+        )
+
+    def test_view_status_says_the_person_must_run_setup(self) -> None:
+        status = run_cli(self.root, ("view", "status"), session="agent")
+
+        self.assertEqual(0, status.returncode, status.stderr)
+        self.assertEqual(
+            f"mode: tailnet\nnode: not_set_up\nunavailable: {NODE_NOT_SET_UP}\n",
+            status.stdout,
+        )
 
 
 class HandoffBrokerTests(HandoffBrokerCase):

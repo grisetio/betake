@@ -25,6 +25,7 @@ from betake.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
     PHISHING_LIST_ENV,
+    SERVE_VIEW_ON_LOOPBACK_ENV,
     BrokerEngine,
     InstallationPaths,
 )
@@ -133,6 +134,14 @@ class VariableTests(unittest.TestCase):
         self.assertIs(BrokerEngine.FIREFOX_PATCHED, paths.engine)
         self.assertEqual(Path("/b"), paths.browser_dir)
         self.assertEqual((Path("/a"),), paths.addon_paths)
+
+    def test_the_benchmark_person_opens_the_view_on_loopback(self) -> None:
+        variables = isolated_variables(Path("/tmp/x"), Path("/b"), None)
+
+        paths = InstallationPaths.from_environment(variables)
+
+        self.assertTrue(paths.serve_view_on_loopback)
+        self.assertNotIn(SERVE_VIEW_ON_LOOPBACK_ENV, guarded_paths(variables))
 
 
 class ProcessEnvironmentTests(unittest.TestCase):

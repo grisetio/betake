@@ -213,6 +213,7 @@ class _SupervisionTestCase(unittest.TestCase):
         journal_directory: Path | None = None,
         wall_clock: Callable[[], datetime] | None = None,
         security_hold: SecurityHold | None = None,
+        serve_view_on_loopback: bool = False,
     ) -> Broker:
         self.built = Broker(
             root / "broker.sock",
@@ -221,6 +222,7 @@ class _SupervisionTestCase(unittest.TestCase):
             clock=clock,
             wall_clock=wall_clock,
             security_hold=security_hold,
+            serve_view_on_loopback=serve_view_on_loopback,
             journal_factory=(
                 None
                 if journal_directory is None

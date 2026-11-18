@@ -11,6 +11,7 @@ from betake.installation import (
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
     PHISHING_LIST_ENV,
+    SERVE_VIEW_ON_LOOPBACK_ENV,
     BrokerEngine,
 )
 
@@ -68,6 +69,7 @@ def isolated_variables(
         "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
         BROWSER_DIR_ENV: str(browser_dir),
         BROKER_ENGINE_ENV: BrokerEngine.FIREFOX_PATCHED.value,
+        SERVE_VIEW_ON_LOOPBACK_ENV: "1",
     }
     if addon_path:
         variables[ADDON_PATHS_ENV] = addon_path
@@ -79,7 +81,7 @@ def isolated_variables(
 def guarded_paths(variables: Mapping[str, str]) -> dict[str, Path]:
     paths: dict[str, Path] = {}
     for name, value in variables.items():
-        if name == BROKER_ENGINE_ENV:
+        if name in (BROKER_ENGINE_ENV, SERVE_VIEW_ON_LOOPBACK_ENV):
             continue
         if name == ADDON_PATHS_ENV:
             for index, entry in enumerate(value.split(os.pathsep)):

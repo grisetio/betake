@@ -135,6 +135,7 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(root / "journal"),
             person_active_seconds=0.0,
+            serve_view_on_loopback=True,
         )
         self.running = self._stack.enter_context(RunningBroker(broker))
         self.tab = open_initial_tab(broker.socket_path, session="agent")

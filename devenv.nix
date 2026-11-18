@@ -72,7 +72,7 @@ in
     lint
     typecheck
     uv run python -c "import betake"
-    uv run python -m unittest discover -s tests -v
+    uv run python -m unittest discover -s tests -q -b
     test -z "$(gofmt -l tailnet)"
     go -C tailnet vet ./...
     go -C tailnet test -race ./...

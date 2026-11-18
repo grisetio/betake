@@ -166,6 +166,7 @@ class LaunchPlanTests(unittest.TestCase):
             ("-ASWebAuthSessionBrokerRefreshed", "true"), launch.arguments[5:]
         )
 
+    @unittest.skipUnless(sys.platform == "darwin", "clonefile is APFS-only")
     def test_the_policies_reach_firefox_through_the_copied_apps_distribution(
         self,
     ) -> None:
@@ -444,6 +445,7 @@ class LaunchPlanTests(unittest.TestCase):
             )
             self.assertNotIn("browser.dom.window.dump.enabled", prefs)
 
+    @unittest.skipUnless(sys.platform == "darwin", "clonefile is APFS-only")
     def test_the_profile_sideloads_the_experiment_and_writes_its_prefs(self) -> None:
         config = self.config()
         launch = plan_launch(config, self.root / "channel", {})

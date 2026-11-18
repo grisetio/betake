@@ -5,6 +5,7 @@ import json
 import math
 import random
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.request
@@ -1140,6 +1141,7 @@ class BaselineTests(unittest.TestCase):
 
 
 class CleanTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "chmod +a sets a macOS ACL")
     def test_clean_removes_read_only_profiles_and_keeps_results_unless_asked(
         self,
     ) -> None:

@@ -146,6 +146,7 @@ class LaunchInstallTests(unittest.TestCase):
         )
 
 
+@unittest.skipUnless(sys.platform == "darwin", "clonefile is APFS-only")
 class CopiedLaunchInstallTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()

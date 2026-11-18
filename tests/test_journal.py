@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import os
 import sqlite3
 import stat
@@ -461,6 +462,38 @@ class JournalContractTests(unittest.TestCase):
         for value in prohibited.values():
             with self.subTest(value=value):
                 self.assertNotIn(value.encode(), stored)
+
+    def test_no_event_field_or_column_could_hold_typed_or_secret_content(self) -> None:
+        prohibited_words = {
+            "keystroke",
+            "keystrokes",
+            "keys",
+            "text",
+            "clipboard",
+            "paste",
+            "token",
+            "tokens",
+            "storage",
+            "password",
+            "passwords",
+            "passcode",
+            "otp",
+            "code",
+            "codes",
+        }
+        allowed_names = {"error_code"}
+        names = {
+            f"{event_class.__name__}.{field.name}": field.name
+            for event_class in _EVENT_CODECS
+            for field in dataclasses.fields(cast("type", event_class))
+        }
+        names.update({f"column {name}": name for name in _JOURNAL_COLUMNS})
+        for label, name in names.items():
+            with self.subTest(field=label):
+                self.assertFalse(
+                    name not in allowed_names
+                    and prohibited_words & set(name.split("_"))
+                )
 
     def test_closed_event_kinds_round_trip_and_queries_enforce_scope(self) -> None:
         system = EventContext(broker_instance_id=BROKER_ID, scope=EventScope.system())

@@ -357,6 +357,23 @@ class PrivateBrokerTests(unittest.TestCase):
             {tab["tab_id"]: tab.get("private", False) for tab in listed},
         )
 
+    def test_a_private_tab_is_unknown_to_another_session(self) -> None:
+        with self.running():
+            created = self.result("tab", "new", "--private", "https://a.test/")
+            navigations = list(self.private.navigation_calls)
+            jars = list(self.private.create_tab_jars)
+            completed = run_cli(
+                self.root,
+                ("get", "url", "--tab", str(created["tab_id"]), "--json"),
+                session="other",
+            )
+
+        self.assertNotEqual(0, completed.returncode)
+        self.assertEqual("not_found", json.loads(completed.stdout)["error"]["code"])
+        self.assertEqual(navigations, self.private.navigation_calls)
+        self.assertEqual(jars, self.private.create_tab_jars)
+        self.assertEqual([], self.main.navigation_calls)
+
     def test_fetch_and_search_private_read_through_private_tabs(self) -> None:
         with self.running():
             self.result("fetch", "https://a.test/")

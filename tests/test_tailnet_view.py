@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import subprocess
 import sys
 import tempfile
 import time
@@ -12,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
+from unittest import mock
 
 from betake.broker import Broker
 from betake.driver import (
@@ -39,6 +41,7 @@ from betake.tailnet_node import NodeState
 from betake.tailnet_view import (
     BitrateCaps,
     HelperRefusedError,
+    HelperSpawner,
     TailnetView,
     helper_spawner,
 )
@@ -56,6 +59,7 @@ from tests.tailnet_helper_support import (
     HOST,
     FakeHelper,
     InProcessHelpers,
+    RecordedSpawns,
     serving,
     wait_until,
 )
@@ -84,27 +88,34 @@ class GoldenFrameTests(unittest.TestCase):
                 self.assertEqual([expected], FrameDecoder().feed(encoded))
 
 
-class TailnetHandoffTests(unittest.TestCase):
+class TailnetBrokerCase(unittest.TestCase):
     request_ids = itertools.count()
+    helpers_class: type[InProcessHelpers] = InProcessHelpers
 
     def setUp(self) -> None:
         self._stack = ExitStack()
         self.root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
+        self._stack.enter_context(
+            mock.patch.object(tempfile, "tempdir", str(self.root))
+        )
         self.driver = FakeDriver(url=SIGN_IN_URL)
         self.driver.title = "Sign in"
-        self.helpers = InProcessHelpers()
+        self.helpers = self.helpers_class()
         self.broker = Broker(
             self.root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             person_active_seconds=0.0,
-            handoff_view=(view := TailnetView(self.driver, self.helpers.spawn, CAPS)),
+            handoff_view=(view := TailnetView(self.driver, self.spawner(), CAPS)),
         )
         self.running = self._stack.enter_context(RunningBroker(self.broker))
         self.helper = self.helpers.next()
         self.addCleanup(self.helper.close)
         wait_until(lambda: view.serving)
         self.tab_id = open_initial_tab(self.broker.socket_path, session="agent")
+
+    def spawner(self) -> HelperSpawner:
+        return self.helpers.spawn
 
     def tearDown(self) -> None:
         self._stack.close()
@@ -145,6 +156,18 @@ class TailnetHandoffTests(unittest.TestCase):
         terminal = self.command("tab.take_back")
         self.assertEqual("succeeded", terminal.get("status"), terminal)
         return result_of(terminal)
+
+    def stored_files(self) -> list[bytes]:
+        return [path.read_bytes() for path in self.root.rglob("*") if path.is_file()]
+
+
+class TailnetHandoffTests(TailnetBrokerCase):
+    def assert_in_no_stored_file(self, *payloads: bytes) -> None:
+        stored = self.stored_files()
+        self.assertTrue(stored)
+        for payload in payloads:
+            for content in stored:
+                self.assertNotIn(payload, content)
 
     def test_open_carries_the_handoff_and_the_bitrate_caps(self) -> None:
         helper, opening = self.begin_handoff()
@@ -214,6 +237,7 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertEqual(True, repeated["viewing"])
         self.assertEqual("no_candidates", repeated["view_fallback"])
         result = self.take_back()
+        self.assert_in_no_stored_file(frame.jpeg)
         self.assertEqual("taken_back", result["outcome"])
         self.assertEqual("no_candidates", result["view_fallback"])
         self.assertIn("browser blocks WebRTC", str(result["view_fallback_detail"]))
@@ -354,6 +378,7 @@ class TailnetHandoffTests(unittest.TestCase):
             [("encoded-start", self.tab_id), ("encoded-stop", self.tab_id)],
             self.driver.stream_events,
         )
+        self.assert_in_no_stored_file(unit.payload)
 
     def test_a_viewer_that_comes_back_gets_a_fresh_stream_and_the_handoff_runs_on(
         self,
@@ -540,6 +565,48 @@ class TailnetHandoffTests(unittest.TestCase):
         self.assertEqual("taken_back", result["outcome"])
         self.assertNotIn("view_fallback", result)
         self.assertEqual([], self.driver.forwarded_inputs)
+
+
+class TailnetHandoffCredentialTests(TailnetBrokerCase):
+    helpers_class = RecordedSpawns
+
+    def spawner(self) -> HelperSpawner:
+        self._stack.enter_context(
+            mock.patch.object(
+                asyncio,
+                "create_subprocess_exec",
+                cast("RecordedSpawns", self.helpers).create_subprocess_exec,
+            )
+        )
+        return helper_spawner(["betake-tailnet", "serve"])
+
+    def test_the_link_token_is_in_no_journal_log_or_helper_argument(self) -> None:
+        helper, opening = self.begin_handoff()
+        token = str(opening["handoff"])
+        helper.send({"type": "viewer", "handoff": token, "transport": "websocket"})
+        helper.expect_media()
+        self.take_back()
+        logs = [
+            self.command("logs.list", {"since_ms": 3_600_000, "full": True}),
+            self.command("logs.export", {"since_ms": 3_600_000, "full": True}),
+        ]
+        for record in logs:
+            self.assertEqual("succeeded", record["status"], record)
+            self.assertNotIn(token, str(record))
+        stored = self.stored_files()
+        self.assertTrue(stored)
+        for content in stored:
+            self.assertNotIn(token.encode(), content)
+        commands = cast("RecordedSpawns", self.helpers).commands
+        self.assertEqual(1, len(commands))
+        for command, options in commands:
+            self.assertEqual("betake-tailnet", command[0])
+            self.assertEqual(
+                [subprocess.DEVNULL] * 3,
+                [options[stream] for stream in ("stdin", "stdout", "stderr")],
+            )
+            for argument in command:
+                self.assertNotIn(token, argument)
 
 
 def input_message(

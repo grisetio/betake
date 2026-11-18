@@ -2,8 +2,8 @@ package shape_test
 
 import (
 	"math"
-	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"betake/tailnet/internal/shape"
@@ -119,155 +119,133 @@ func TestTheSameSeedGivesTheSameSchedule(t *testing.T) {
 	}
 }
 
-func TestAWrappedSocketDelaysBothDirections(t *testing.T) {
-	raw, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	link := shape.Link{RateKbps: 10_000, QueueMS: 100, DelayMS: 30}
-	shaped, err := shape.Wrap(raw, shape.Profile{Down: link, Up: link})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer shaped.Close()
-	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peer.Close()
-	go func() {
-		buffer := make([]byte, 1500)
-		for {
-			n, addr, err := shaped.ReadFrom(buffer)
-			if err != nil {
-				return
-			}
-			shaped.WriteTo(buffer[:n], addr)
-		}
-	}()
+func echo(shaped *shape.Conn) {
 	buffer := make([]byte, 1500)
-	peer.SetReadDeadline(time.Now().Add(5 * time.Second))
-	for range 5 {
-		sent := time.Now()
-		if _, err := peer.WriteTo([]byte("ping"), shaped.LocalAddr()); err != nil {
+	for {
+		n, addr, err := shaped.ReadFrom(buffer)
+		if err != nil {
+			return
+		}
+		shaped.WriteTo(buffer[:n], addr)
+	}
+}
+
+func TestAWrappedSocketDelaysBothDirections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := newDatagramNet()
+		link := shape.Link{RateKbps: 10_000, QueueMS: 100, DelayMS: 30}
+		shaped, err := shape.Wrap(network.listen(), shape.Profile{Down: link, Up: link})
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := peer.ReadFrom(buffer); err != nil {
-			t.Fatal(err)
+		defer shaped.Close()
+		peer := network.listen()
+		defer peer.Close()
+		go echo(shaped)
+		buffer := make([]byte, 1500)
+		peer.SetReadDeadline(time.Now().Add(5 * time.Second))
+		for range 5 {
+			sent := time.Now()
+			if _, err := peer.WriteTo([]byte("ping"), shaped.LocalAddr()); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := peer.ReadFrom(buffer); err != nil {
+				t.Fatal(err)
+			}
+			if rtt := time.Since(sent); rtt != 60*time.Millisecond {
+				t.Fatalf("round trip %v, want 60 ms", rtt)
+			}
 		}
-		if rtt := time.Since(sent); ms(rtt) < 60 || ms(rtt) > 120 {
-			t.Fatalf("round trip %v, want about 60 ms", rtt)
+		down, up := shaped.Counts()
+		if down.Delivered != 5 || up.Delivered != 5 {
+			t.Fatalf("counted down %+v up %+v", down, up)
 		}
-	}
-	down, up := shaped.Counts()
-	if down.Delivered != 5 || up.Delivered != 5 {
-		t.Fatalf("counted down %+v up %+v", down, up)
-	}
+	})
 }
 
 func TestABlackoutDropsBothWaysAndThenRestores(t *testing.T) {
-	raw, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	link := shape.Link{RateKbps: 10_000, QueueMS: 100}
-	shaped, err := shape.Wrap(raw, shape.Profile{Down: link, Up: link})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer shaped.Close()
-	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peer.Close()
-	go func() {
-		buffer := make([]byte, 1500)
-		for {
-			n, addr, err := shaped.ReadFrom(buffer)
-			if err != nil {
-				return
-			}
-			shaped.WriteTo(buffer[:n], addr)
+	synctest.Test(t, func(t *testing.T) {
+		network := newDatagramNet()
+		link := shape.Link{RateKbps: 10_000, QueueMS: 100}
+		shaped, err := shape.Wrap(network.listen(), shape.Profile{Down: link, Up: link})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
-	roundTrip := func() bool {
-		peer.WriteTo([]byte("ping"), shaped.LocalAddr())
-		peer.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
-		_, _, err := peer.ReadFrom(make([]byte, 64))
-		return err == nil
-	}
-	if !roundTrip() {
-		t.Fatal("no echo before the blackout")
-	}
-	shaped.Blackout(400 * time.Millisecond)
-	if roundTrip() {
-		t.Fatal("an echo crossed the blackout")
-	}
-	time.Sleep(400 * time.Millisecond)
-	if !roundTrip() {
-		t.Fatal("no echo after the blackout")
-	}
-	if banned, ok := shaped.BanLatest(); !ok || banned.Port() != uint16(peer.LocalAddr().(*net.UDPAddr).Port) {
-		t.Fatalf("banned %v, want the peer's port", banned)
-	}
-	if roundTrip() {
-		t.Fatal("an echo reached a banned 5-tuple")
-	}
-	other, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	other.WriteTo([]byte("ping"), shaped.LocalAddr())
-	other.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
-	if _, _, err := other.ReadFrom(make([]byte, 64)); err != nil {
-		t.Fatal("a fresh 5-tuple did not get through after the ban")
-	}
-	down, up := shaped.Counts()
-	if down.Blackholed+up.Blackholed == 0 {
-		t.Fatal("blackholed packets were not counted")
-	}
+		defer shaped.Close()
+		peer := network.listen()
+		defer peer.Close()
+		go echo(shaped)
+		roundTrip := func() bool {
+			peer.WriteTo([]byte("ping"), shaped.LocalAddr())
+			peer.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+			_, _, err := peer.ReadFrom(make([]byte, 64))
+			return err == nil
+		}
+		if !roundTrip() {
+			t.Fatal("no echo before the blackout")
+		}
+		shaped.Blackout(400 * time.Millisecond)
+		if roundTrip() {
+			t.Fatal("an echo crossed the blackout")
+		}
+		time.Sleep(400 * time.Millisecond)
+		if !roundTrip() {
+			t.Fatal("no echo after the blackout")
+		}
+		if banned, ok := shaped.BanLatest(); !ok || banned != peer.addr.AddrPort() {
+			t.Fatalf("banned %v, want the peer", banned)
+		}
+		if roundTrip() {
+			t.Fatal("an echo reached a banned 5-tuple")
+		}
+		other := network.listen()
+		defer other.Close()
+		other.WriteTo([]byte("ping"), shaped.LocalAddr())
+		other.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+		if _, _, err := other.ReadFrom(make([]byte, 64)); err != nil {
+			t.Fatal("a fresh 5-tuple did not get through after the ban")
+		}
+		down, up := shaped.Counts()
+		if down.Blackholed+up.Blackholed == 0 {
+			t.Fatal("blackholed packets were not counted")
+		}
+	})
 }
 
 func TestTheTraceSeesEachDatagramWithItsArrivalAndVerdict(t *testing.T) {
-	raw, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	link := shape.Link{RateKbps: 10_000, QueueMS: 100, DelayMS: 20}
-	shaped, err := shape.Wrap(raw, shape.Profile{Down: link, Up: link})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer shaped.Close()
-	seen := make(chan shape.Datagram, 4)
-	shaped.Trace(func(d shape.Datagram) {
-		d.Data = append([]byte(nil), d.Data...)
-		seen <- d
+	synctest.Test(t, func(t *testing.T) {
+		network := newDatagramNet()
+		link := shape.Link{RateKbps: 10_000, QueueMS: 100, DelayMS: 20}
+		shaped, err := shape.Wrap(network.listen(), shape.Profile{Down: link, Up: link})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer shaped.Close()
+		seen := make(chan shape.Datagram, 4)
+		shaped.Trace(func(d shape.Datagram) {
+			d.Data = append([]byte(nil), d.Data...)
+			seen <- d
+		})
+		peer := network.listen()
+		defer peer.Close()
+		peer.WriteTo([]byte("up"), shaped.LocalAddr())
+		buffer := make([]byte, 64)
+		n, addr, err := shaped.ReadFrom(buffer)
+		if err != nil || string(buffer[:n]) != "up" {
+			t.Fatalf("read %q %v", buffer[:n], err)
+		}
+		shaped.WriteTo([]byte("down"), addr)
+		for _, want := range []struct {
+			data    string
+			inbound bool
+		}{{"up", true}, {"down", false}} {
+			d := <-seen
+			if string(d.Data) != want.data || d.Inbound != want.inbound || d.Verdict != shape.Delivered {
+				t.Fatalf("traced %q inbound %v verdict %v, want %q inbound %v delivered", d.Data, d.Inbound, d.Verdict, want.data, want.inbound)
+			}
+			if delay := d.Arrive.Sub(d.At); delay != 20*time.Millisecond {
+				t.Fatalf("%q arrives %v after it was admitted, want 20 ms", d.Data, delay)
+			}
+		}
 	})
-	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peer.Close()
-	peer.WriteTo([]byte("up"), shaped.LocalAddr())
-	buffer := make([]byte, 64)
-	n, addr, err := shaped.ReadFrom(buffer)
-	if err != nil || string(buffer[:n]) != "up" {
-		t.Fatalf("read %q %v", buffer[:n], err)
-	}
-	shaped.WriteTo([]byte("down"), addr)
-	for _, want := range []struct {
-		data    string
-		inbound bool
-	}{{"up", true}, {"down", false}} {
-		d := <-seen
-		if string(d.Data) != want.data || d.Inbound != want.inbound || d.Verdict != shape.Delivered {
-			t.Fatalf("traced %q inbound %v verdict %v, want %q inbound %v delivered", d.Data, d.Inbound, d.Verdict, want.data, want.inbound)
-		}
-		if delay := d.Arrive.Sub(d.At); ms(delay) < 19 || ms(delay) > 40 {
-			t.Fatalf("%q arrives %v after it was admitted, want about 20 ms", d.Data, delay)
-		}
-	}
 }

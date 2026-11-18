@@ -39,7 +39,7 @@ from .registry import (
 from .shown_documents import DOCUMENT_KIND
 from .uploads import read_upload
 from .view_setup import (
-    LOCAL_ONLY,
+    NO_HELPER,
     interactive_refusal,
     run_tailnet_setup,
     tailnet_helper,
@@ -1842,12 +1842,12 @@ def _render_failure(
         _render_debug(error.debug, err)
 
 
-def _view_setup(environ: Mapping[str, str], out: TextIO) -> int:
+def _view_setup(environ: Mapping[str, str], err: TextIO) -> int:
     settings = tailnet_helper(environ)
     if settings is not None:
         return run_tailnet_setup(settings)
-    out.write(LOCAL_ONLY + "\n")
-    return 0
+    err.write(f"betake: error: {NO_HELPER}\n")
+    return 1
 
 
 def main(
@@ -1886,7 +1886,7 @@ def main(
         if refusal is not None:
             err.write(f"betake: error: {refusal}\n")
             return 2
-        return _view_setup(env, out)
+        return _view_setup(env, err)
 
     try:
         response = send(parsed)

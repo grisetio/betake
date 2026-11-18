@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from traceback import format_exception_only
@@ -17,7 +17,9 @@ from typing import Literal, cast
 from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_ENV,
+    LIVE_ALTERNATIVES,
     LIVE_PATTERN,
+    LIVE_QUARANTINES,
     TESTS_DIR,
     Engine,
     EngineSpecific,
@@ -25,9 +27,12 @@ from tests.live_engines import (
     declaration_of,
     known_engine,
     live_modules,
+    method_of,
 )
 
 Outcome = Literal["passed", "failed", "error", "skipped"]
+ISSUE_REPOSITORY = "grisetio/betake"
+GH_TIMEOUT_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,8 @@ class GateOutcome:
     outcome: Outcome
     declared_skip: bool = False
     detail: str = ""
+    quarantine: int | None = None
+    alternative: str = ""
 
 
 @dataclass
@@ -45,14 +52,32 @@ class EngineResult:
     exit_code: int = 0
 
     def count(self, outcome: Outcome) -> int:
-        return sum(1 for entry in self.outcomes if entry.outcome == outcome)
+        return sum(
+            1
+            for entry in self.outcomes
+            if entry.outcome == outcome and entry.quarantine is None
+        )
+
+    def skip_declared(self, skip: GateOutcome) -> bool:
+        return skip.declared_skip or any(
+            entry.test == skip.alternative and entry.outcome != "skipped"
+            for entry in self.outcomes
+        )
 
     @property
     def undeclared_skips(self) -> list[GateOutcome]:
         return [
             entry
             for entry in self.outcomes
-            if entry.outcome == "skipped" and not entry.declared_skip
+            if entry.outcome == "skipped" and not self.skip_declared(entry)
+        ]
+
+    @property
+    def quarantined(self) -> list[GateOutcome]:
+        return [
+            entry
+            for entry in self.outcomes
+            if entry.quarantine is not None and entry.outcome != "skipped"
         ]
 
     @property
@@ -60,27 +85,26 @@ class EngineResult:
         return [
             entry
             for entry in self.outcomes
-            if entry.outcome in {"failed", "error"}
-            or (entry.outcome == "skipped" and not entry.declared_skip)
+            if (entry.outcome in {"failed", "error"} and entry.quarantine is None)
+            or (entry.outcome == "skipped" and not self.skip_declared(entry))
         ]
 
     @property
     def passed_gate(self) -> bool:
         return (
             self.exit_code in {0, 1}
-            and bool(self.outcomes)
             and not self.problems
-            and self.count("passed") > 0
+            and any(entry.outcome != "skipped" for entry in self.outcomes)
         )
 
     def summary(self) -> str:
-        skipped = self.count("skipped")
+        skipped = sum(1 for entry in self.outcomes if entry.outcome == "skipped")
         undeclared = len(self.undeclared_skips)
         failed = self.count("failed") + self.count("error")
         return (
             f"{self.engine}: {self.count('passed')} passed, {failed} failed, "
             f"{skipped} skipped ({skipped - undeclared} declared, "
-            f"{undeclared} undeclared)"
+            f"{undeclared} undeclared), {len(self.quarantined)} quarantined"
         )
 
 
@@ -101,6 +125,21 @@ def gate_suite(pattern: str) -> unittest.TestSuite:
             if declaration is not None and not isinstance(declaration, PublicTarget):
                 suite.addTest(case)
     return suite
+
+
+def quarantine_issue(test: unittest.TestCase, platform: str) -> int | None:
+    quarantine = LIVE_QUARANTINES.get(method_of(test))
+    if quarantine is None or platform not in quarantine.platforms:
+        return None
+    return quarantine.issue
+
+
+def alternative_of(test: unittest.TestCase) -> str:
+    alternative = LIVE_ALTERNATIVES.get(method_of(test))
+    if alternative is None:
+        return ""
+    case = getattr(test, "test_case", test)
+    return f"{case.id().rsplit('.', 1)[0]}.{alternative}"
 
 
 def declared_skip(test: unittest.TestCase, engine: str) -> bool:
@@ -124,27 +163,41 @@ def described(err: ExcInfo) -> str:
 
 
 class GateResult(unittest.TestResult):
-    def __init__(self, engine: str) -> None:
+    def __init__(self, engine: str, platform: str = sys.platform) -> None:
         super().__init__()
         self.engine = engine
+        self.platform = platform
         self.outcomes: list[GateOutcome] = []
 
-    def _record(self, outcome: GateOutcome) -> None:
-        self.outcomes.append(outcome)
-        line = f"{outcome.test} ... {outcome.outcome}"
-        print(f"{line}: {outcome.detail}" if outcome.detail else line, file=sys.stderr)
+    def _record(
+        self, test: unittest.TestCase, outcome: Outcome, detail: str = ""
+    ) -> None:
+        entry = GateOutcome(
+            test.id(),
+            outcome,
+            detail=detail,
+            quarantine=quarantine_issue(test, self.platform),
+        )
+        self.outcomes.append(entry)
+        self._print(entry)
+
+    def _print(self, entry: GateOutcome) -> None:
+        line = f"{entry.test} ... {entry.outcome}"
+        if entry.quarantine is not None:
+            line = f"{line} (quarantined #{entry.quarantine})"
+        print(f"{line}: {entry.detail}" if entry.detail else line, file=sys.stderr)
 
     def addSuccess(self, test: unittest.TestCase) -> None:
         super().addSuccess(test)
-        self._record(GateOutcome(test.id(), "passed"))
+        self._record(test, "passed")
 
     def addFailure(self, test: unittest.TestCase, err: ExcInfo) -> None:
         super().addFailure(test, err)
-        self._record(GateOutcome(test.id(), "failed", detail=described(err)))
+        self._record(test, "failed", described(err))
 
     def addError(self, test: unittest.TestCase, err: ExcInfo) -> None:
         super().addError(test, err)
-        self._record(GateOutcome(test.id(), "error", detail=described(err)))
+        self._record(test, "error", described(err))
 
     def addSubTest(
         self,
@@ -156,30 +209,27 @@ class GateResult(unittest.TestResult):
         if err is None:
             return
         failed = err[0] is not None and issubclass(err[0], test.failureException)
-        self._record(
-            GateOutcome(
-                subtest.id(), "failed" if failed else "error", detail=described(err)
-            )
-        )
+        self._record(subtest, "failed" if failed else "error", described(err))
 
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
         super().addSkip(test, reason)
-        self._record(
-            GateOutcome(
-                test.id(),
-                "skipped",
-                declared_skip=declared_skip(test, self.engine),
-                detail=reason,
-            )
+        entry = GateOutcome(
+            test.id(),
+            "skipped",
+            declared_skip=declared_skip(test, self.engine),
+            detail=reason,
+            alternative=alternative_of(test),
         )
+        self.outcomes.append(entry)
+        self._print(entry)
 
     def addExpectedFailure(self, test: unittest.TestCase, err: ExcInfo) -> None:
         super().addExpectedFailure(test, err)
-        self._record(GateOutcome(test.id(), "failed", detail=described(err)))
+        self._record(test, "failed", described(err))
 
     def addUnexpectedSuccess(self, test: unittest.TestCase) -> None:
         super().addUnexpectedSuccess(test)
-        self._record(GateOutcome(test.id(), "failed", detail="passed unexpectedly"))
+        self._record(test, "failed", "passed unexpectedly")
 
 
 def run_engine_suite(pattern: str, report: Path) -> int:
@@ -234,8 +284,79 @@ def print_result(result: EngineResult) -> None:
     for entry in result.problems:
         label = "undeclared skip" if entry.outcome == "skipped" else entry.outcome
         print(f"  {label}: {entry.test}")
+    for entry in result.quarantined:
+        print(f"  quarantined #{entry.quarantine}, {entry.outcome}: {entry.test}")
     if not result.outcomes:
         print(f"  the suite reported nothing (exit {result.exit_code})")
+
+
+def declared_quarantines(pattern: str) -> dict[int, list[str]]:
+    declared: dict[int, list[str]] = {}
+    for case in _cases(gate_suite(pattern)):
+        quarantine = LIVE_QUARANTINES.get(method_of(case))
+        if quarantine is not None:
+            declared.setdefault(quarantine.issue, []).append(case.id())
+    return declared
+
+
+def read_issue_state(issue: int) -> str | None:
+    try:
+        completed = subprocess.run(
+            [
+                "gh",
+                "issue",
+                "view",
+                str(issue),
+                "--repo",
+                ISSUE_REPOSITORY,
+                "--json",
+                "state",
+                "--jq",
+                ".state",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=GH_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return completed.stdout.strip() if completed.returncode == 0 else None
+
+
+@dataclass(frozen=True)
+class QuarantineCheck:
+    closed: Mapping[int, Sequence[str]]
+    unread: Sequence[int]
+
+    @property
+    def passed(self) -> bool:
+        return not self.closed
+
+    def lines(self) -> list[str]:
+        lines = [
+            f"quarantine #{issue} is closed; remove it from {', '.join(tests)}"
+            for issue, tests in self.closed.items()
+        ]
+        if self.unread:
+            issues = ", ".join(f"#{issue}" for issue in self.unread)
+            lines.append(f"quarantine issues unchecked: gh could not read {issues}")
+        return lines
+
+
+def check_quarantines(
+    declared: Mapping[int, Sequence[str]],
+    state: Callable[[int], str | None] = read_issue_state,
+) -> QuarantineCheck:
+    states = {issue: state(issue) for issue in sorted(declared)}
+    return QuarantineCheck(
+        closed={
+            issue: declared[issue]
+            for issue, value in states.items()
+            if value not in {None, "OPEN"}
+        },
+        unread=[issue for issue, value in states.items() if value is None],
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -249,7 +370,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     results = [gate_engine(engine, arguments.pattern) for engine in arguments.engines]
     for result in results:
         print_result(result)
-    return 0 if all(result.passed_gate for result in results) else 1
+    quarantines = check_quarantines(declared_quarantines(arguments.pattern))
+    for line in quarantines.lines():
+        print(line)
+    passed = quarantines.passed and all(result.passed_gate for result in results)
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

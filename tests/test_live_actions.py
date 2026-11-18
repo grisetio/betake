@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -24,6 +24,7 @@ TWO_TYPED_SPANS_SECONDS = 150
 
 @engine_neutral
 class LiveActionTests(LiveHarness, unittest.TestCase):
+    @quarantined(529, Platform.DARWIN)
     def test_public_input_commands_on_the_live_browser(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser()

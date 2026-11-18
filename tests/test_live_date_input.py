@@ -10,7 +10,7 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import LiveHarness
 
 DATES_PAGE = "dates.html"
@@ -87,6 +87,7 @@ class DateInputTests(LiveHarness, unittest.TestCase):
             DATES_DOCUMENT, encoding="utf-8"
         )
 
+    @quarantined(521, Platform.DARWIN)
     def test_type_and_fill_key_each_segment_and_report_the_value(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser()

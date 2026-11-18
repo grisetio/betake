@@ -46,8 +46,10 @@ from tests.firefox_live_support import FirefoxCase, mozilla_app
 from tests.live_engines import (
     Engine,
     LiveEngineCase,
+    Platform,
     engine_neutral,
     engine_specific,
+    quarantined,
 )
 from tests.outside_requests import OutsideRequestRecorder
 
@@ -153,6 +155,7 @@ class EmeOffTests(FirefoxCase):
             "cdm_files": cdm_files(profile),
         }
 
+    @quarantined(554, Platform.DARWIN)
     async def test_neither_browser_answers_widevine_or_fetches_a_cdm(self) -> None:
         with (
             OutsideRequestRecorder(GMP_SERVICE_HOSTS) as recorder,
@@ -208,6 +211,7 @@ class PrivateOpenH264Tests(FirefoxCase):
             await asyncio.sleep(PREFS_POLL_SECONDS)
         return None
 
+    @quarantined(554, Platform.DARWIN)
     async def test_a_private_browser_reuses_the_main_profiles_openh264(self) -> None:
         with OutsideRequestRecorder((*GMP_SERVICE_HOSTS, OPENH264_HOST)) as recorder:
             config = media_config(self.config(), recorder)

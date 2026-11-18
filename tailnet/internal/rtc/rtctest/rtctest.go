@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -121,9 +122,16 @@ func New(t testing.TB, options Options) *Viewer {
 			viewer.collectStills(channel)
 		}
 	}
+	var gathering sync.Mutex
 	var gathered []string
 	peer.OnICECandidate(func(candidate *webrtc.ICECandidate) {
+		gathering.Lock()
+		defer gathering.Unlock()
 		if candidate == nil {
+			select {
+			case <-viewer.Candidates:
+			default:
+			}
 			viewer.Candidates <- gathered
 			return
 		}

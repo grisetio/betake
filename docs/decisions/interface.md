@@ -1,0 +1,25 @@
+# Interface
+
+## Looks show the page unaltered (2026-10-28)
+
+Labels drawn on the image hid the small targets agents most needed to see and gave no benefit in the October 2026 benchmark ([look marks benchmark](../research/look-marks-benchmark-2026-10.md)), so refs are listed beside the image instead.
+
+## Dialogs wait for the agent (2026-10-28)
+
+Confirming a deletion or answering a prompt is the agent's decision. When a dialog nobody answered is dismissed, both the report that left it open and the command that dismissed it say so, because an agent that misses either answers a dialog that is already gone (#151).
+
+## Uploads go through the agent's own reads (2026-10-28)
+
+The agent's CLI reads the file, so an agent can upload only what it could already read and a sandbox around it still holds (`tests.test_uploads.BrokerUploadTests.test_the_broker_uses_only_the_content_the_cli_sends`). Files in betake's own state are refused so that neither a page nor a slip can send them out (#107).
+
+## Page data and media come from what the tab holds (2026-10-28)
+
+Reading data from the responses a tab already received adds no load and nothing the page can observe (#106). A media source the page never loaded is loaded in the page at the page's own address, because a separate client would look unlike the browser and a page's service worker sees the address of every image its page loads (#169).
+
+## Sessions separate agents, not users (2026-10-26, 2026-10-30)
+
+Sessions keep agents from colliding, not from a hostile local process: every caller already runs as the same user and can read the profile on disk, so no command needs a credential. There is no operator role. The defence against an agent a page manipulates is the design: nothing dangerous to call, no page JavaScript, and refusal of betake's own state files. The browser runs only while sessions use it, so it costs nothing while unused.
+
+## Private is not anonymous (2026-10-29)
+
+The private browser presents the same device, add-ons, prefs and pacing as the signed-in one, because a second device seen from the same address is itself a detection signal. Sites still see the user's address and device and can link the visit to the user. Its fresh profile at every start is an accepted cost: cookie-banner rules and the content blocker load cold (#176).

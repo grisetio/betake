@@ -1,0 +1,43 @@
+# Browser
+
+## Patched Firefox, not Chromium or Chrome (2026-10-31)
+
+The engine is Firefox with a small set of betake patches. It replaced Camoufox in November 2026 once it passed the same tests. The October engine experiments, research pull requests #262 to #275, weighed the alternatives:
+
+- Patched Chromium used less memory, 1640 against 2090 MiB for 20 tabs at a pixel ratio of 2, and streamed the handoff faster. Without Google's Widevine licence it can honestly present only as Chromium, which loses Chrome's larger crowd of real visitors, and its driver protocol is the surface detection research studies most.
+- Unpatched Google Chrome holds gigabytes of graphics memory for windows opened during a session and needs a patch to keep its headless label out of workers.
+- Firefox reached a steady 120 Hz with one small patch, builds in about an hour, and matches the Firefox family the user already browses with.
+
+Memory, speed and fidelity are improved by patching Firefox, not by changing engine. Each patch stays independent so that it can be rebased every release or dropped. Proprietary builds whose licences forbid modification, such as CloakBrowser, are excluded (2026-10-03).
+
+## No stand-in build, and a seven-day tolerance (2026-10-31)
+
+No other build stands in for the patched one, because a different build presents a different device to the user's accounts and address. A Firefox security release the patched build has not caught up with is tolerated for seven days, because many people run a browser a few days old.
+
+## Rapid release, not ESR (2026-11-08)
+
+The rapid line shows the version most Firefox users run, receives each security fix first, and needs one patch series. ESR runs a few percent lighter, which does not outweigh presenting a version few people use ([release-line study](../research/esr-or-rapid-2026-11.md)).
+
+## No DRM (2026-11-08)
+
+No published term lets a modified build run Google's Widevine module, and the module would run unverified, which licence servers can tell apart from Mozilla's build ([Widevine study](../research/widevine-licence-2026-11.md)). EME stays off through a setting any Firefox user can choose.
+
+## The phishing list ships inside uBlock Origin (2026-11-09)
+
+uBlock Origin holds every page load until its lists are loaded, so a slow list server would stall the agent's first tabs if a fresh profile had to fetch the Phishing URL Blocklist (#381).
+
+## Headless (2026-10-26)
+
+A headed browser opens windows that take focus and compete with the user's screen, and hidden headed windows stall pointer input. A person who must finish a step does so through a handoff instead.
+
+## Clipboard reads are never granted (2026-10-29)
+
+The browser's clipboard can hold what another site copied, so betake grants no page's clipboard read, and it fakes no refusal Firefox would not produce itself. Accepted risk: a page could notice input arriving while its read waits, where a person's click would have dismissed Firefox's paste button (#207).
+
+## The user's own machine is the device (2026-10-26, 2026-10-30, 2026-11-10)
+
+Sites bind logged-in accounts to the device they observe, and betake acts as the user from the user's own machine, so it presents that machine. The browser may be any real release of what it claims to be, because one person often runs several. The identity is never changed to get past a block. Moving to it was accepted as a single device change for the user's accounts.
+
+## Recovery needs proof (2026-10-25, 2026-10-28)
+
+A restart discards every session's tabs and refs, so it needs proof that the browser is gone, and a frozen browser can still own its profile. A browser that fails to launch several times in a row usually has a fault in its host, such as a read-only or full disk, that no retry fixes, so agents are told to stop. A leftover browser is terminated only when it is provably this installation's, because a wrong signal costs more than a delayed start.

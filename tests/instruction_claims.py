@@ -12,6 +12,8 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 INSTRUCTIONS_NAME = "AGENTS.md"
+DECISIONS_INDEX = "docs/decisions.md"
+DECISIONS_DIRECTORY = "docs/decisions"
 CODE_SUFFIXES = frozenset(
     {".go", ".js", ".json", ".mjs", ".nix", ".py", ".sh", ".toml", ".ts"}
 )
@@ -31,6 +33,9 @@ ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=.*")
 DEVENV_SCRIPT = re.compile(r"scripts\.([A-Za-z0-9_-]+)\.exec")
 DEVENV_TEST = "enterTest"
 WORD_CHARACTERS = "A-Za-z0-9_-"
+TEST_NAME = re.compile(r"tests(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+SECOND_HEADING = re.compile(r"^## .*$", re.MULTILINE)
+DATED_HEADING = re.compile(r"## .+ \(\d{4}-\d{2}-\d{2}[^()]*\)")
 
 
 @dataclass(frozen=True)
@@ -149,6 +154,8 @@ def word_problem(word: str, repository: Repository) -> str | None:
         if not word.startswith("--"):
             return None
         return None if repository.names(word) else f"no code defines {word}"
+    if TEST_NAME.fullmatch(word):
+        return unittest_name_problem(word, repository)
     if looks_like_path(word, repository):
         return path_problem(word, repository)
     return None if repository.names(word) else f"no code names {word}"
@@ -346,3 +353,19 @@ def linked_paths(document: str, text: str) -> frozenset[str]:
         for target in claims(text).links
         if not SCHEME.match(target) and not target.startswith("#")
     )
+
+
+def decision_areas(tracked: frozenset[str]) -> frozenset[str]:
+    return frozenset(
+        name
+        for name in tracked
+        if posixpath.dirname(name) == DECISIONS_DIRECTORY and name.endswith(".md")
+    )
+
+
+def undated_decisions(text: str) -> list[str]:
+    return [
+        heading
+        for heading in SECOND_HEADING.findall(text)
+        if not DATED_HEADING.fullmatch(heading)
+    ]

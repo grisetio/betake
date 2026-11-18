@@ -42,7 +42,7 @@ from betake.machine_identity import IdentityField, load_machine_identity
 from betake.machine_setup import MachineSetup
 from betake.private_browsing import PrivateBrowsing
 from betake.protocol import ProtocolError
-from betake.protocol.errors import IDENTITY_INCOMPATIBLE
+from betake.protocol.errors import IDENTITY_INCOMPATIBLE, SENSITIVE_INPUT
 from betake.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
 from betake.security_hold import watch_state_path
 from betake.tailnet_node import (
@@ -266,6 +266,35 @@ class InstallationTests(unittest.TestCase):
             )
             self.assertEqual(
                 DEFAULT_SITE_PACING, broker._pacing.pacing_for("example.org")
+            )
+
+    def test_production_broker_refuses_uploads_under_its_own_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = InstallationPaths(
+                data_dir=root / "data",
+                runtime_dir=root / "runtime",
+                browser_dir=make_patched_build(root),
+            )
+            broker = self.broker(root, paths)
+            upload = {"name": "x", "path": "", "content": "eA=="}
+            outside = root / "elsewhere" / "x"
+
+            for protected in (
+                paths.firefox_profile_dir / "cookies.sqlite",
+                paths.journal_dir / "x",
+                paths.capture_dir / "x",
+                paths.look_dir / "x",
+                paths.download_dir / "x",
+                paths.runtime_dir / "x",
+            ):
+                with self.subTest(path=protected.relative_to(root)):
+                    with self.assertRaises(ProtocolError) as raised:
+                        broker._upload_file({**upload, "path": str(protected)})
+                    self.assertEqual(SENSITIVE_INPUT, raised.exception.code)
+
+            self.assertEqual(
+                b"x", broker._upload_file({**upload, "path": str(outside)}).content
             )
 
     def test_from_environment_reads_an_optional_tailnet_helper(self) -> None:

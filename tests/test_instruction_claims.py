@@ -5,15 +5,18 @@ import unittest
 from functools import cache
 
 from tests.instruction_claims import (
+    DECISIONS_INDEX,
     INSTRUCTIONS_NAME,
     REPOSITORY_ROOT,
     Repository,
     claims,
+    decision_areas,
     link_problems,
     linked_paths,
     load_repository,
     span_problem,
     span_problems,
+    undated_decisions,
 )
 
 SAMPLE = Repository(
@@ -25,6 +28,7 @@ SAMPLE = Repository(
             "pkg/sub/__main__.py",
             "scripts/check",
             "tests/test_alpha.py",
+            "tests/test_gamma.py",
             "tests/support.py",
         }
     ),
@@ -34,7 +38,17 @@ SAMPLE = Repository(
     devenv_test=True,
     console_scripts=frozenset({"tool"}),
     extras=frozenset({"browser"}),
-    code='SAMPLE_VARIABLE = "x"\nclass AlphaTests: ...\nadd_argument("--report")\nfast',
+    code=(
+        'SAMPLE_VARIABLE = "x"\nclass AlphaTests: ...\nadd_argument("--report")\nfast\n'
+        "class GammaTests:\n    def test_two(self): ...\n"
+    ),
+    sources={
+        "tests/test_alpha.py": (
+            "class AlphaBase:\n    def test_inherited(self): ...\n"
+            "class AlphaTests(AlphaBase):\n    def test_one(self): ...\n"
+        ),
+        "tests/test_gamma.py": "class GammaTests:\n    def test_two(self): ...\n",
+    },
 )
 
 ACCEPTED_SPANS = (
@@ -64,6 +78,11 @@ ACCEPTED_SPANS = (
     "devenv shell -- gofmt -l helper",
     "devenv shell -- ruff format --check pkg tests",
     "SAMPLE_VARIABLE=1 scripts/check",
+    "tests.test_alpha",
+    "tests.test_alpha.AlphaTests",
+    "tests.test_alpha.AlphaTests.test_one",
+    "tests.test_alpha.AlphaTests.test_inherited",
+    "devenv shell -- uv run python -m unittest tests.test_gamma.GammaTests.test_two",
 )
 
 REFUSED_SPANS = (
@@ -91,6 +110,13 @@ REFUSED_SPANS = (
     "devenv shell -- ruff check missing",
     "MISSING_VARIABLE=1 scripts/check",
     "make check",
+    "tests.test_beta",
+    "tests.test_alpha.BetaTests",
+    "tests.test_alpha.GammaTests",
+    "tests.test_alpha.AlphaTests.test_two",
+    "tests.test_gamma.GammaTests.test_one",
+    "tests.test_gamma.AlphaTests.test_one",
+    "devenv shell -- uv run python -m unittest tests.test_alpha.GammaTests.test_two",
 )
 
 
@@ -124,6 +150,24 @@ class ClaimCheckTests(unittest.TestCase):
             ],
             link_problems("pkg/AGENTS.md", text, SAMPLE),
         )
+
+    def test_decisions_without_a_date_are_found(self) -> None:
+        text = (
+            "# Area\n\n## Kept (2026-11-18, user)\n\nWhy.\n\n"
+            "## Spread (2026-10-26, 2026-10-30)\n\n## Undated\n\n## Late (user)\n"
+        )
+        self.assertEqual(["## Undated", "## Late (user)"], undated_decisions(text))
+
+    def test_decision_areas_are_the_markdown_files_beside_the_index(self) -> None:
+        tracked = frozenset(
+            {
+                "docs/decisions.md",
+                "docs/decisions/goal.md",
+                "docs/decisions/old/goal.md",
+                "docs/decisions/notes.txt",
+            }
+        )
+        self.assertEqual(frozenset({"docs/decisions/goal.md"}), decision_areas(tracked))
 
     def test_claims_separate_spans_from_links(self) -> None:
         found = claims("Use `lint`, then read [the map](AGENTS.md).")
@@ -170,6 +214,27 @@ class TrackedInstructionTests(unittest.TestCase):
         root = claims(read(INSTRUCTIONS_NAME))
         mapped = {span.split("/", 1)[0] for span in root.spans if span.endswith("/")}
         self.assertEqual(set(), repository().top_level_directories() - mapped)
+
+
+class TrackedDecisionTests(unittest.TestCase):
+    def documents(self) -> list[str]:
+        return [DECISIONS_INDEX, *sorted(decision_areas(repository().tracked))]
+
+    def test_every_code_span_in_a_decision_names_something_real(self) -> None:
+        for name in self.documents():
+            with self.subTest(document=name):
+                self.assertEqual([], span_problems(read(name), repository()))
+
+    def test_the_index_links_every_decision_area(self) -> None:
+        areas = decision_areas(repository().tracked)
+        self.assertTrue(areas)
+        linked = linked_paths(DECISIONS_INDEX, read(DECISIONS_INDEX))
+        self.assertEqual(set(), areas - linked)
+
+    def test_every_decision_carries_its_date(self) -> None:
+        for name in sorted(decision_areas(repository().tracked)):
+            with self.subTest(document=name):
+                self.assertEqual([], undated_decisions(read(name)))
 
 
 if __name__ == "__main__":

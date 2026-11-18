@@ -37,6 +37,8 @@ from betake.registry import DOWNLOAD_START_WAIT_MS
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    bytes_under,
+    exported_logs,
     run_cli,
 )
 from tests.test_modals import waitlist
@@ -190,6 +192,30 @@ class BrokerDownloadTests(unittest.TestCase):
         )
         self.assertNotIn(SENTINEL, journal)
         self.assertNotIn(NAME.encode(), journal)
+
+    def test_downloaded_contents_and_names_appear_nowhere_but_the_downloads_dir(
+        self,
+    ) -> None:
+        with self.running():
+            self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
+            self.result("click", "@e1")
+            self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
+            self.result("open", FILE_URL)
+            self.driver.downloads_on_load[FILE_URL] = [
+                DownloadedFile(NAME, "text/csv", SENTINEL)
+            ]
+            self.result("fetch", FILE_URL)
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            self.result("read")
+            exported = exported_logs(self.root)
+
+        records = exported + bytes_under(
+            self.root, excluding=(self.root / "downloads",)
+        )
+        self.assertIn(b"web.fetch", exported)
+        self.assertEqual(4, len(list((self.root / "downloads").iterdir())))
+        self.assertNotIn(SENTINEL, records)
+        self.assertNotIn(NAME.encode(), records)
 
     def test_open_reports_the_download_beside_the_tab(self) -> None:
         with self.running():

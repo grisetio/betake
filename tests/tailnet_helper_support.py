@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import queue
 import socket
 import time
@@ -98,6 +99,18 @@ class InProcessHelpers:
         helper.send(RUNNING)
         helper.send(READY)
         return helper
+
+
+class RecordedSpawns(InProcessHelpers):
+    def __init__(self) -> None:
+        super().__init__()
+        self.commands: list[tuple[tuple[str, ...], Mapping[str, object]]] = []
+
+    async def create_subprocess_exec(self, *command: str, **options: object) -> _Exited:
+        self.commands.append((command, options))
+        descriptor = int(command[command.index("-pipe-fd") + 1])
+        self.started.put(socket.socket(fileno=os.dup(descriptor)))
+        return _Exited()
 
 
 def wait_until(condition: Callable[[], bool]) -> None:

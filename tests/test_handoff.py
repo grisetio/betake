@@ -100,6 +100,7 @@ COOLDOWN_SECONDS = 5.0
 ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 FOLDED = {"type": "area", "width": 475, "height": 605}
 FOLDED_WINDOW = WindowSize(600, 840)
+TYPED_KEY = "CapsLock"
 VIEWER_A = "0123456789abcdef0123456789abcdef"
 VIEWER_B = "fedcba9876543210fedcba9876543210"
 STARTED_AT = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
@@ -1119,6 +1120,27 @@ class HandoffBrokerTests(HandoffBrokerCase):
                     {"type": "paste", "text": f"{marker} failed", "chord": chord}
                 )
                 viewer.receive_message("paste_missed")
+            for failure in (None, RuntimeError("engine failed")):
+                self.driver.forward_error = failure
+                typed: list[dict[str, object]] = [
+                    {"type": "text", "text": f"{marker} typed"},
+                    {"type": "keydown", "key": marker},
+                    {"type": "key", "key": marker, "count": 2},
+                ]
+                for key in (*marker, TYPED_KEY):
+                    typed.extend(
+                        {"type": kind, "key": key} for kind in ("keydown", "keyup")
+                    )
+                    typed.append({"type": "key", "key": key, "count": 2})
+                sent = len(self.driver.forwarded_inputs)
+                for message in typed:
+                    viewer.send(message)
+                wait_until(
+                    lambda sent=sent: (
+                        len(self.driver.forwarded_inputs)
+                        == sent + 1 + 3 * (len(marker) + 1)
+                    )
+                )
             self.driver.forward_error = None
             result = self.command("tab.take_back")
             usage = self.command("usage.report", {"since_ms": 86_400_000})
@@ -1133,22 +1155,33 @@ class HandoffBrokerTests(HandoffBrokerCase):
             [
                 cast("PastedText", event).chord
                 for _, event in self.driver.forwarded_inputs
+                if isinstance(event, PastedText)
+            ],
+        )
+        self.assertEqual(
+            [TextEntry(f"{marker} typed")] * 2,
+            [
+                event
+                for _, event in self.driver.forwarded_inputs
+                if isinstance(event, TextEntry)
             ],
         )
         stored = b"".join(
             path.read_bytes() for path in self.root.rglob("*") if path.is_file()
         )
         self.assertTrue(stored)
-        for form in ("utf-8", "utf-16-le", "utf-16-be"):
-            self.assertNotIn(marker.encode(form), stored)
         formatter = logging.Formatter()
-        for written in (
+        written = (
             json.dumps(result),
             json.dumps(usage),
             errors.getvalue(),
             *(formatter.format(record) for record in records),
-        ):
-            self.assertNotIn(marker, written)
+        )
+        for secret in (marker, TYPED_KEY):
+            for form in ("utf-8", "utf-16-le", "utf-16-be"):
+                self.assertNotIn(secret.encode(form), stored)
+            for text in written:
+                self.assertNotIn(secret, text)
 
     def test_taking_back_an_open_view_returns_the_tab_with_stale_refs_and_kills_the_token(
         self,

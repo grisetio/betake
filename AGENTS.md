@@ -27,12 +27,13 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `tailnet/` | Go helper that serves the handoff view on the tailnet | [AGENTS.md](tailnet/AGENTS.md) |
 | `fixtures/` | Recorded inputs for tests | |
 | `licenses/` | License texts for the code `UPSTREAM.md` records | |
+| `docs/decisions/` | Dated product and safety decisions, one file per area; [the index](docs/decisions.md) gives each area in one line | |
 | `docs/research/` | Dated evidence reports; [the index](docs/research/README.md) gives each one's finding and status | |
 
 ## Authority
 
 - Runtime code and executable contract tests define shipped behavior.
-- `docs/decisions.md` defines accepted product and safety direction. Update it when an accepted decision changes, not when implementation details change.
+- `docs/decisions/` holds accepted product and safety direction, but only what code and tests cannot: the reason for a choice, a rejected alternative, an accepted risk, an outside constraint, or a direction not yet built. Give each entry its date, and who decided when known. Pin shipped behavior with a test instead, and delete an entry, or the part of it, once code or a test carries it. `tests/test_instruction_claims.py` checks their code spans, links and dates.
 - Reports under `docs/research/` contain dated evidence and recommendations, not requirements.
 - Keep prose for intent, constraints, rationale, and evidence unavailable from code. Do not duplicate command syntax, constants, or shipped behavior in documentation.
 - Every code span and link in an `AGENTS.md` is a claim that `tests/test_instruction_claims.py` checks. Name a path, command, variable, or identifier only in that form.

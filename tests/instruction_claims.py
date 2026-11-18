@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import ast
 import fnmatch
 import posixpath
 import re
 import shlex
 import subprocess
 import tomllib
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 INSTRUCTIONS_NAME = "AGENTS.md"
+DECISIONS_INDEX = "docs/decisions.md"
+DECISIONS_DIRECTORY = "docs/decisions"
 CODE_SUFFIXES = frozenset(
     {".go", ".js", ".json", ".mjs", ".nix", ".py", ".sh", ".toml", ".ts"}
 )
@@ -27,10 +30,14 @@ SPAN = re.compile(r"`([^`\n]+)`")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:")
 PLACEHOLDER = re.compile(r"<[a-z-]+>")
+DEFINITIONS = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=.*")
 DEVENV_SCRIPT = re.compile(r"scripts\.([A-Za-z0-9_-]+)\.exec")
 DEVENV_TEST = "enterTest"
 WORD_CHARACTERS = "A-Za-z0-9_-"
+TEST_NAME = re.compile(r"tests(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+SECOND_HEADING = re.compile(r"^## .*$", re.MULTILINE)
+DATED_HEADING = re.compile(r"## .+ \(\d{4}-\d{2}-\d{2}[^()]*\)")
 
 
 @dataclass(frozen=True)
@@ -43,6 +50,7 @@ class Repository:
     console_scripts: frozenset[str] = frozenset()
     extras: frozenset[str] = frozenset()
     code: str = ""
+    sources: Mapping[str, str] = field(default_factory=dict)
 
     def holds(self, path: str) -> bool:
         plain = path.rstrip("/")
@@ -104,6 +112,11 @@ def load_repository(root: Path = REPOSITORY_ROOT) -> Repository:
             if name not in OWN_FILES
             and (Path(name).suffix in CODE_SUFFIXES or name in executables)
         ),
+        sources={
+            name: (root / name).read_text(encoding="utf-8", errors="replace")
+            for name in modes
+            if name.endswith(".py")
+        },
     )
 
 
@@ -149,6 +162,8 @@ def word_problem(word: str, repository: Repository) -> str | None:
         if not word.startswith("--"):
             return None
         return None if repository.names(word) else f"no code defines {word}"
+    if TEST_NAME.fullmatch(word):
+        return unittest_name_problem(word, repository)
     if looks_like_path(word, repository):
         return path_problem(word, repository)
     return None if repository.names(word) else f"no code names {word}"
@@ -185,9 +200,49 @@ def discover_problem(words: Sequence[str], repository: Repository) -> str | None
 def unittest_name_problem(name: str, repository: Repository) -> str | None:
     parts = name.split(".")
     for length in range(len(parts), 0, -1):
-        if f"{'/'.join(parts[:length])}.py" in repository.tracked:
-            return argument_problem(parts[length:], repository)
+        module = f"{'/'.join(parts[:length])}.py"
+        if module in repository.tracked:
+            return member_problem(module, parts[length:], repository)
     return f"{name} names no tracked test module"
+
+
+def member_problem(
+    module: str, members: Sequence[str], repository: Repository
+) -> str | None:
+    body = ast.parse(repository.sources.get(module, "")).body
+    classes = {node.name: node for node in body if isinstance(node, ast.ClassDef)}
+    scope: Sequence[ast.stmt] = body
+    for index, member in enumerate(members):
+        if PLACEHOLDER.fullmatch(member):
+            return None
+        definition = next(
+            (
+                node
+                for node in scope
+                if isinstance(node, DEFINITIONS) and node.name == member
+            ),
+            None,
+        )
+        if definition is None:
+            return f"{module} defines no {'.'.join(members[: index + 1])}"
+        scope = (
+            class_scope(definition, classes)
+            if isinstance(definition, ast.ClassDef)
+            else ()
+        )
+    return None
+
+
+def class_scope(
+    owner: ast.ClassDef, classes: Mapping[str, ast.ClassDef]
+) -> tuple[ast.stmt, ...]:
+    inherited = (
+        statement
+        for base in owner.bases
+        if isinstance(base, ast.Name) and base.id in classes
+        for statement in class_scope(classes[base.id], classes)
+    )
+    return (*owner.body, *inherited)
 
 
 def unittest_problem(words: Sequence[str], repository: Repository) -> str | None:
@@ -346,3 +401,19 @@ def linked_paths(document: str, text: str) -> frozenset[str]:
         for target in claims(text).links
         if not SCHEME.match(target) and not target.startswith("#")
     )
+
+
+def decision_areas(tracked: frozenset[str]) -> frozenset[str]:
+    return frozenset(
+        name
+        for name in tracked
+        if posixpath.dirname(name) == DECISIONS_DIRECTORY and name.endswith(".md")
+    )
+
+
+def undated_decisions(text: str) -> list[str]:
+    return [
+        heading
+        for heading in SECOND_HEADING.findall(text)
+        if not DATED_HEADING.fullmatch(heading)
+    ]

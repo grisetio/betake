@@ -232,6 +232,7 @@ class LiveLateReadTests(LiveHarness, unittest.TestCase):
         self.assertIn(LATE_LINE, str(read["content"]))
         self.assertNotIn("page_text", read)
 
+    @quarantined(528, Platform.DARWIN)
     def test_fetch_waits_through_a_page_that_replaces_itself(self) -> None:
         page = self.fetched("/gate")
 

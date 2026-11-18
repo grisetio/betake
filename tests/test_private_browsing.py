@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import tempfile
 import unittest
 from collections.abc import Iterator
@@ -11,17 +12,28 @@ from typing import cast
 
 from betake.broker import Broker
 from betake.driver import (
+    DriverPageLoad,
     DriverPageOpened,
     DriverRenderedText,
+    DriverTab,
     DriverTextChunk,
     LoadState,
 )
+from betake.journal import (
+    JournalQuery,
+    PageLoadEvent,
+    QueryScope,
+    SQLiteJournal,
+    project_record,
+)
+from betake.page_classifier import AbckState, PageSignals
 from betake.private_browsing import PrivateBrowsing
 from betake.protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_UNAVAILABLE,
     ProtocolError,
 )
+from betake.session import session_identity
 from betake.supervision import SupervisionPolicy
 from betake.tab_state import TabLoad, TabState
 from tests.broker_test_support import (
@@ -32,9 +44,30 @@ from tests.broker_test_support import (
 
 IDLE: float = 0.05
 FIRST_PRIVATE_TAB: int = 101
+SECRET_URL = "https://www.secret-host.example/private/path?token=abc"
+SECRET_TITLE = "Just a moment..."
+SECRET_BODY = "private body words"
+VOLATILE_RECORD_KEYS = frozenset(
+    {"sequence", "timestamp", "broker_instance_id", "trace_id"}
+)
 
 
-class FakePrivateDriver(FakeDriver):
+async def secret_signals(load: DriverPageLoad) -> PageSignals:
+    return PageSignals(
+        load.url, SECRET_TITLE, load.status, (), (), AbckState.ABSENT, SECRET_BODY, 18
+    )
+
+
+class LoadingDriver(FakeDriver):
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: LoadState
+    ) -> DriverTab:
+        tab = await super().navigate(tab_id, url, wait_until=wait_until)
+        self.queue_page_load(tab_id, url, 403)
+        return tab
+
+
+class FakePrivateDriver(LoadingDriver):
     def __init__(self) -> None:
         super().__init__()
         self.next_tab = FIRST_PRIVATE_TAB
@@ -316,10 +349,11 @@ class PrivateBrokerTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
-        self.main = FakeDriver()
+        self.main = LoadingDriver()
         self.private = FakePrivateDriver()
         for driver in (self.main, self.private):
             driver.script_results = no_article
+            driver.page_signals = secret_signals
             driver.rendered_text = DriverRenderedText((DriverTextChunk("Page\n"),))
 
     def tearDown(self) -> None:
@@ -356,6 +390,44 @@ class PrivateBrokerTests(unittest.TestCase):
             {"tab-1": False, created["tab_id"]: True},
             {tab["tab_id"]: tab.get("private", False) for tab in listed},
         )
+
+    def test_a_private_page_load_journals_no_more_than_a_signed_in_one(self) -> None:
+        def journaled(
+            arguments: tuple[str, ...],
+        ) -> tuple[list[dict[str, object]], bytes]:
+            directory = self.root / "journal"
+            broker = Broker(
+                self.root / "broker.sock",
+                driver=PrivateBrowsing(self.main, self.private, idle_stop_seconds=IDLE),
+                journal_factory=lambda: SQLiteJournal.open(directory),
+            )
+            with RunningBroker(broker):
+                self.result(*arguments)
+            journal = SQLiteJournal.open(directory)
+            scope = QueryScope.workspace(session_identity("agent").workspace_id)
+            records = journal.query(scope, JournalQuery(limit=500)).records
+            journal.close()
+            stored = b"".join(path.read_bytes() for path in directory.iterdir())
+            shutil.rmtree(directory)
+            loads = [
+                {
+                    key: value
+                    for key, value in project_record(record).items()
+                    if key not in VOLATILE_RECORD_KEYS
+                }
+                for record in records
+                if isinstance(record.event, PageLoadEvent)
+            ]
+            return loads, stored
+
+        signed_in_loads, _ = journaled(("tab", "new", SECRET_URL))
+        private_loads, stored = journaled(("tab", "new", "--private", SECRET_URL))
+
+        self.assertEqual(1, len(signed_in_loads))
+        self.assertEqual(signed_in_loads, private_loads)
+        for needle in ("/private/path", "token=abc", SECRET_TITLE, SECRET_BODY):
+            with self.subTest(stored=needle):
+                self.assertNotIn(needle.encode(), stored)
 
     def test_a_private_tab_is_unknown_to_another_session(self) -> None:
         with self.running():

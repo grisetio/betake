@@ -7,8 +7,10 @@ step=${1:?usage: ci/tier1 lint|typecheck|unit|go [arguments]}
 shift
 case "$step" in
 lint)
-  ruff format --check src tests engine
-  ruff check src tests engine
+  status=0
+  ruff format --check --output-format concise src tests engine || status=$?
+  ruff check --output-format concise src tests engine || status=$?
+  exit "$status"
   ;;
 typecheck)
   basedpyright --pythonpath "$(command -v python)" "$@"

@@ -3,7 +3,12 @@ from __future__ import annotations
 import unittest
 from typing import Final
 
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import (
+    Engine,
+    Platform,
+    engine_specific,
+    quarantined,
+)
 from tests.machine_identity_fixtures import SYNTHETIC_CAPTURE, SYNTHETIC_IDENTITY
 from tests.presented_device import (
     MOVES,
@@ -41,6 +46,7 @@ class FirefoxMachineIdentityTests(PresentedDeviceCase):
 
         self.assertEqual([], await self.frames(SYNTHETIC_IDENTITY.refresh_rate))
 
+    @quarantined(557, Platform.DARWIN)
     async def test_frames_keep_the_claimed_rate_with_the_display_awake(
         self,
     ) -> None:

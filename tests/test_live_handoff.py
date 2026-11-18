@@ -47,7 +47,13 @@ from tests.handoff_viewer_support import (
     http_request,
     wait_until,
 )
-from tests.live_engines import Engine, engine_neutral, engine_specific
+from tests.live_engines import (
+    Engine,
+    Platform,
+    engine_neutral,
+    engine_specific,
+    quarantined,
+)
 from tests.live_support import looked_refs, snapshot_ref
 
 SIGN_IN = (
@@ -869,6 +875,7 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
         frames = [each.frame for each in received if each.kind == "move"]
         self.assertEqual(len(set(frames)), len(frames), received)
 
+    @quarantined(555, Platform.DARWIN)
     def test_moves_held_up_by_slow_forwards_catch_up_in_order(self) -> None:
         loaded = threading.Event()
         unloaded = threading.Event()

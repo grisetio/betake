@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.live_engines import (
     BROWSER_DIR_ENVS,
@@ -17,6 +18,7 @@ from tests.live_engines import (
     ENGINE_DRIVERS,
     ENGINE_ENV,
     LIVE_PATTERN,
+    LIVE_QUARANTINES,
     LIVE_SUITE_ENV,
     TESTS_DIR,
     Engine,
@@ -24,14 +26,25 @@ from tests.live_engines import (
     EngineSpecific,
     LiveEngineCase,
     LiveEngineSetupError,
+    Platform,
     PublicTarget,
     browser_output_dir,
     declaration_of,
     live_engine,
     live_modules,
+    quarantined,
     skip_reason,
 )
-from tests.live_gate import EngineResult, GateOutcome, GateResult, gate_engine
+from tests.live_gate import (
+    EngineResult,
+    GateOutcome,
+    GateResult,
+    check_quarantines,
+    declared_quarantines,
+    gate_engine,
+    print_result,
+    read_issue_state,
+)
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (
@@ -294,6 +307,121 @@ class LiveGateTests(unittest.TestCase):
                         if entry.outcome == "error"
                     )
                 )
+
+
+def live_test_methods() -> dict[object, tuple[type[unittest.TestCase], str]]:
+    loader = unittest.TestLoader()
+    return {
+        getattr(case, name): (case, name)
+        for case in live_test_classes()
+        for name in loader.getTestCaseNames(case)
+    }
+
+
+def gate_of(*cases: unittest.TestCase, platform: str = "darwin") -> EngineResult:
+    result = GateResult(Engine.FIREFOX_PATCHED, platform)
+    with contextlib.redirect_stderr(io.StringIO()):
+        unittest.TestSuite(cases).run(result)
+    return EngineResult(Engine.FIREFOX_PATCHED, result.outcomes)
+
+
+class QuarantineTests(unittest.TestCase):
+    def test_every_quarantine_names_an_issue_and_its_platforms(self) -> None:
+        quarantines = {
+            f"{case.__qualname__}.{name}": LIVE_QUARANTINES[method]
+            for method, (case, name) in live_test_methods().items()
+            if method in LIVE_QUARANTINES
+        }
+        self.assertTrue(quarantines)
+        for test, quarantine in quarantines.items():
+            with self.subTest(test=test):
+                self.assertGreater(quarantine.issue, 0)
+                self.assertTrue(quarantine.platforms)
+                self.assertLessEqual(quarantine.platforms, frozenset(Platform))
+        self.assertEqual(
+            {quarantine.issue for quarantine in quarantines.values()},
+            set(declared_quarantines(LIVE_PATTERN)),
+        )
+
+    def test_a_quarantined_result_is_reported_without_failing_the_gate(
+        self,
+    ) -> None:
+        result = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [
+                GateOutcome("a", "passed"),
+                GateOutcome("b", "failed", quarantine=528),
+                GateOutcome("c", "error", quarantine=528),
+                GateOutcome("d", "passed", quarantine=529),
+            ],
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            print_result(result)
+        self.assertTrue(result.passed_gate)
+        self.assertEqual([], result.problems)
+        self.assertEqual(
+            [
+                (
+                    "firefox-patched: 1 passed, 0 failed, 0 skipped (0 declared, "
+                    "0 undeclared), 3 quarantined"
+                ),
+                "  quarantined #528, failed: b",
+                "  quarantined #528, error: c",
+                "  quarantined #529, passed: d",
+            ],
+            output.getvalue().splitlines(),
+        )
+
+    def test_a_quarantine_holds_for_every_case_only_on_its_platforms(self) -> None:
+        with mock.patch.dict(LIVE_QUARANTINES):
+
+            class Flaky(unittest.TestCase):
+                @quarantined(528, Platform.DARWIN)
+                def test_cases(self) -> None:
+                    for case in ("ok", "late", "broken"):
+                        with self.subTest(case=case):
+                            if case == "late":
+                                self.fail("late")
+                            if case == "broken":
+                                raise RuntimeError("broken")
+
+                def test_steady(self) -> None:
+                    pass
+
+            for platform, issue in (("darwin", 528), ("linux", None)):
+                with self.subTest(platform=platform):
+                    gate = gate_of(
+                        Flaky("test_cases"), Flaky("test_steady"), platform=platform
+                    )
+                    failed = [
+                        entry for entry in gate.outcomes if entry.outcome != "passed"
+                    ]
+                    self.assertEqual(
+                        [("failed", issue), ("error", issue)],
+                        [(entry.outcome, entry.quarantine) for entry in failed],
+                    )
+                    self.assertEqual(issue is not None, gate.passed_gate)
+
+    def test_a_closed_quarantine_issue_fails_the_gate_and_an_unread_one_shows(
+        self,
+    ) -> None:
+        states = {521: "OPEN", 528: "CLOSED", 529: None}
+        check = check_quarantines({521: ["a"], 528: ["b", "c"], 529: ["d"]}, states.get)
+        self.assertFalse(check.passed)
+        self.assertEqual(
+            [
+                "quarantine #528 is closed; remove it from b, c",
+                "quarantine issues unchecked: gh could not read #529",
+            ],
+            check.lines(),
+        )
+        open_or_unread = check_quarantines({521: ["a"], 529: ["d"]}, states.get)
+        self.assertTrue(open_or_unread.passed)
+
+    def test_an_issue_reads_as_unknown_without_gh(self) -> None:
+        with mock.patch.dict(os.environ, {"PATH": ""}):
+            self.assertIsNone(read_issue_state(528))
 
 
 if __name__ == "__main__":

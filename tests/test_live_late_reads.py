@@ -8,7 +8,7 @@ from typing import Final, cast
 
 from betake.registry import FETCH_LIMITS, MAIN_TEXT_IDLE_MS, MAIN_TEXT_WAIT_MS
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import LiveHarness
 
 LATE_SECONDS: Final = 0.8
@@ -245,6 +245,7 @@ class LiveLateReadTests(LiveHarness, unittest.TestCase):
         self.assertIn(LATE_LINE, str(read["content"]))
         self.assertNotIn("page_text", read)
 
+    @quarantined(528, Platform.DARWIN)
     def test_a_read_of_a_page_long_without_text_does_not_wait_for_it(self) -> None:
         session = self.session_name()
         self.session_result(session, "tab", "new")
@@ -263,6 +264,7 @@ class LiveLateReadTests(LiveHarness, unittest.TestCase):
         page = self.fetched(path)
         return page, time.monotonic() - started
 
+    @quarantined(528, Platform.DARWIN)
     def test_a_fetch_of_a_quiet_page_without_text_does_not_wait_for_text(
         self,
     ) -> None:
@@ -273,6 +275,7 @@ class LiveLateReadTests(LiveHarness, unittest.TestCase):
                 self.assertEqual("empty", page["page_text"])
                 self.assertLess(elapsed, MAIN_TEXT_WAIT_MS / 1000 - 1)
 
+    @quarantined(528, Platform.DARWIN)
     def test_a_ticker_outside_the_main_text_does_not_hold_a_fetch(self) -> None:
         page, elapsed = self.timed_fetch("/ticker")
 

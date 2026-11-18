@@ -254,6 +254,10 @@ class CaseDecorator(Protocol):
     def __call__[Case: type](self, case: Case, /) -> Case: ...
 
 
+class MethodDecorator(Protocol):
+    def __call__[Method: Callable[..., object]](self, method: Method, /) -> Method: ...
+
+
 def release_tree_acls(root: Path) -> None:
     if sys.platform == "darwin":
         subprocess.run(
@@ -338,6 +342,33 @@ def engine_specific(*engines: Engine, covered_by: str) -> CaseDecorator:
 
 def public_target(opt_in_env: str) -> CaseDecorator:
     return _declared(PublicTarget(opt_in_env))
+
+
+class Platform(StrEnum):
+    DARWIN = "darwin"
+    LINUX = "linux"
+
+
+@dataclass(frozen=True)
+class Quarantine:
+    issue: int
+    platforms: frozenset[Platform]
+
+
+LIVE_QUARANTINES: dict[object, Quarantine] = {}
+
+
+def quarantined(issue: int, *platforms: Platform) -> MethodDecorator:
+    def declare[Method: Callable[..., object]](method: Method) -> Method:
+        LIVE_QUARANTINES[method] = Quarantine(issue, frozenset(platforms))
+        return method
+
+    return declare
+
+
+def method_of(test: unittest.TestCase) -> object:
+    case = getattr(test, "test_case", test)
+    return getattr(type(case), getattr(case, "_testMethodName", ""), None)
 
 
 if TYPE_CHECKING:

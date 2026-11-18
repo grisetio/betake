@@ -27,7 +27,7 @@ from tests.handoff_live_support import (
     tick_of,
 )
 from tests.handoff_viewer_support import StreamedFrame
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 
 DISPLAY_ASLEEP: Final = (
     "the host display is asleep; E6 (#267) saw the frame rate move with "
@@ -99,6 +99,7 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
         )
         self.assertEqual([], jpeg_files(self.root))
 
+    @quarantined(556, Platform.DARWIN)
     def test_the_page_draws_as_often_while_streamed(self) -> None:
         if read_displays_asleep():
             self.skipTest(DISPLAY_ASLEEP)

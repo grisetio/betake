@@ -582,6 +582,9 @@ ORPHAN_LAUNCHER = (
     "print(child.pid, flush=True)\n"
 )
 SLEEPER = "import time; print('ready', flush=True); time.sleep(60)"
+INTERPRETER = (
+    Path(sys.base_prefix) / "bin" / f"python{sys.version_info[0]}.{sys.version_info[1]}"
+)
 
 
 class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
@@ -597,7 +600,7 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
 
     def link(self, name: str) -> Path:
         path = self.root / name
-        path.symlink_to(sys.executable)
+        path.symlink_to(INTERPRETER)
         return path
 
     def kill_all(self) -> None:

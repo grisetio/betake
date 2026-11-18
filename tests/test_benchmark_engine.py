@@ -5,6 +5,7 @@ import dataclasses
 import io
 import json
 import math
+import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -730,6 +731,7 @@ def fake_app(root: Path, name: str, executable: str, patched: bool) -> Path:
     return app
 
 
+@unittest.skipUnless(sys.platform == "darwin", "the fake builds are macOS apps")
 class BuildTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()

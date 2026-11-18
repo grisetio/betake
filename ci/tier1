@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
+
+step=${1:?usage: ci/tier1 lint|typecheck|unit|go [arguments]}
+shift
+case "$step" in
+lint)
+  status=0
+  ruff format --check --output-format concise src tests engine || status=$?
+  ruff check --output-format concise src tests engine || status=$?
+  exit "$status"
+  ;;
+typecheck)
+  basedpyright --pythonpath "$(command -v python)" "$@"
+  ;;
+unit)
+  python -c "import betake"
+  python -m unittest discover -s tests -q -b "$@"
+  ;;
+go)
+  unformatted=$(gofmt -l tailnet)
+  if [ -n "$unformatted" ]; then
+    printf 'gofmt would change:\n%s\n' "$unformatted" >&2
+    exit 1
+  fi
+  go -C tailnet vet ./...
+  go -C tailnet test -race ./...
+  ;;
+*)
+  echo "ci/tier1: unknown step $step" >&2
+  exit 2
+  ;;
+esac

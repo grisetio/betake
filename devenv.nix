@@ -28,15 +28,14 @@ in
 {
   packages = [
     pkgs._7zz
-    pkgs.basedpyright
     pkgs.openssl
-    pkgs.ruff
   ];
 
   languages.python = {
     enable = true;
     package = pkgs.python312;
     lsp.enable = false;
+    venv.enable = true;
     uv = {
       enable = true;
       sync = {
@@ -59,7 +58,7 @@ in
   scripts.typecheck.exec = ''
     export UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv
     uv sync --frozen --exact --extra viewer --quiet
-    basedpyright --pythonpath "$UV_PROJECT_ENVIRONMENT/bin/python" "$@"
+    PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH" ci/tier1 typecheck "$@"
   '';
 
   enterShell = lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
@@ -68,14 +67,10 @@ in
 
   enterTest = ''
     uv lock --check
-    ruff format --check src tests engine
-    lint
+    ci/tier1 lint
     typecheck
-    uv run python -c "import betake"
-    uv run python -m unittest discover -s tests -q -b
-    test -z "$(gofmt -l tailnet)"
-    go -C tailnet vet ./...
-    go -C tailnet test -race ./...
+    ci/tier1 unit
+    ci/tier1 go
     python --version
     uv --version
   '';

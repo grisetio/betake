@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -250,6 +251,7 @@ class LaunchTests(unittest.TestCase):
             launch_arguments(app, profile, Mode.WINDOWED),
         )
 
+    @unittest.skipUnless(sys.platform == "darwin", "the fake build is a macOS app")
     def test_policies_reach_the_browser_through_its_install_not_its_arguments(
         self,
     ) -> None:
@@ -610,6 +612,7 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(checked_out(directory), Path(directory).resolve())
 
 
+@unittest.skipUnless(sys.platform == "darwin", "the watchdog runs macOS tool paths")
 class WatchdogTests(unittest.TestCase):
     def group(self) -> int:
         leader = subprocess.Popen(
@@ -657,7 +660,7 @@ class WatchdogTests(unittest.TestCase):
     def alive(self, group: int) -> bool:
         return (
             subprocess.run(
-                ["/usr/bin/pgrep", "-g", str(group)], capture_output=True, check=False
+                ["pgrep", "-g", str(group)], capture_output=True, check=False
             ).returncode
             == 0
         )

@@ -631,22 +631,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="start-before-recovery-race",
                     sessions=(self.default_session, self.second_session),
                 )
-                with (
-                    open_as(
-                        root / "broker.sock",
-                        self.default_session,
-                        request_id="snapshot-racing-recovery",
-                        operation="page.snapshot",
-                        arguments={},
-                    ) as snapshot_request,
-                    open_as(
-                        root / "broker.sock",
-                        self.second_session,
-                        request_id="crash-during-snapshot",
-                        operation="page.get_title",
-                        arguments={},
-                    ) as crash_request,
-                ):
+                with open_as(
+                    root / "broker.sock",
+                    self.default_session,
+                    request_id="snapshot-racing-recovery",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as snapshot_request:
                     self.assertEqual(
                         {
                             "type": "accepted",
@@ -656,19 +647,26 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     )
                     self.assertTrue(snapshot_gate.entered.wait(2))
                     driver.crash_failures = 1
-                    self.assertEqual(
-                        {
-                            "type": "accepted",
-                            "request_id": "crash-during-snapshot",
-                        },
-                        receive_message(crash_request),
-                    )
-                    self.assertTrue(driver.crashed.wait(2))
-                    status = self.wait_for_state("failed", "recovering")
-                    self.assertEqual([], driver.recover_calls)
-                    snapshot_gate.release()
-                    snapshot_result = receive_message(snapshot_request)
-                    crash_result = receive_message(crash_request)
+                    with open_as(
+                        root / "broker.sock",
+                        self.second_session,
+                        request_id="crash-during-snapshot",
+                        operation="page.get_title",
+                        arguments={},
+                    ) as crash_request:
+                        self.assertEqual(
+                            {
+                                "type": "accepted",
+                                "request_id": "crash-during-snapshot",
+                            },
+                            receive_message(crash_request),
+                        )
+                        self.assertTrue(driver.crashed.wait(2))
+                        status = self.wait_for_state("failed", "recovering")
+                        self.assertEqual([], driver.recover_calls)
+                        snapshot_gate.release()
+                        snapshot_result = receive_message(snapshot_request)
+                        crash_result = receive_message(crash_request)
 
                 recovered_tabs = self.request(
                     root,

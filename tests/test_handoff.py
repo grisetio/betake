@@ -1526,6 +1526,7 @@ class HandoffBrokerTests(HandoffBrokerCase):
     ) -> None:
         url = self.begin_handoff({"timeout_ms": 500})
         wait_until(lambda: not self.broker_serves(url))
+        wait_until(lambda: bool(self.broker._ended_handoffs))
         self.assertTrue(self.refused_after_handoff("page.press", {"key": "a"}))
         self.assertEqual(
             {

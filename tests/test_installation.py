@@ -20,6 +20,7 @@ from betake.firefox_driver import (
     FirefoxDriverConfig,
 )
 from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
+from betake.handoff import HandoffServer
 from betake.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
@@ -27,6 +28,7 @@ from betake.installation import (
     DISABLE_ADDONS_ENV,
     LEFTOVER_CREDENTIAL_FILES,
     PHISHING_LIST_ENV,
+    SERVE_VIEW_ON_LOOPBACK_ENV,
     BrokerEngine,
     InstallationPaths,
     _serve_broker,
@@ -48,7 +50,7 @@ from betake.tailnet_node import (
     TAILNET_STATE_FILE,
     TailnetSettings,
 )
-from betake.tailnet_view import TailnetView
+from betake.tailnet_view import TailnetNotSetUp, TailnetView
 from tests import live_engines
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
@@ -291,24 +293,51 @@ class InstallationTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            paths = InstallationPaths(
-                data_dir=root / "data",
-                runtime_dir=root / "runtime",
-                browser_dir=make_patched_build(root),
-                tailnet_helper=root / "betake-tailnet",
-            )
+            browser_dir = make_patched_build(root)
             state = root / "data" / "tailnet"
-            for configured in (False, True):
-                with self.subTest(configured=configured):
-                    if configured:
+            for helper, configured, loopback, view in (
+                (None, False, False, TailnetNotSetUp),
+                (root / "betake-tailnet", False, False, TailnetNotSetUp),
+                (None, False, True, HandoffServer),
+                (root / "betake-tailnet", False, True, HandoffServer),
+                (root / "betake-tailnet", True, False, TailnetView),
+                (root / "betake-tailnet", True, True, TailnetView),
+            ):
+                with self.subTest(
+                    helper=helper, configured=configured, loopback=loopback
+                ):
+                    if configured and not state.exists():
                         state.mkdir(parents=True, mode=0o700)
                         (state / TAILNET_STATE_FILE).write_bytes(b"{}")
-                    broker = self.broker(root, paths)
-                    self.assertEqual(
-                        configured,
-                        isinstance(broker._handoff_server, TailnetView),
+                    paths = InstallationPaths(
+                        data_dir=root / "data",
+                        runtime_dir=root / "runtime",
+                        browser_dir=browser_dir,
+                        tailnet_helper=helper,
+                        serve_view_on_loopback=loopback,
                     )
+                    broker = self.broker(root, paths)
+                    self.assertIs(view, type(broker._handoff_server))
             self.assertFalse((root / "betake-tailnet").exists())
+
+    def test_from_environment_serves_the_view_on_loopback_only_when_set(
+        self,
+    ) -> None:
+        for value, expected in ((None, False), ("0", False), ("1", True)):
+            with self.subTest(value=value):
+                environment = self.environment(Path("/tmp/betake-installation"))
+                if value is not None:
+                    environment[SERVE_VIEW_ON_LOOPBACK_ENV] = value
+                self.assertEqual(
+                    expected,
+                    InstallationPaths.from_environment(
+                        environment
+                    ).serve_view_on_loopback,
+                )
+        environment = self.environment(Path("/tmp/betake-installation"))
+        environment[SERVE_VIEW_ON_LOOPBACK_ENV] = "yes"
+        with self.assertRaisesRegex(RuntimeError, SERVE_VIEW_ON_LOOPBACK_ENV):
+            InstallationPaths.from_environment(environment)
 
 
 class BrokerEngineEnvironmentTests(unittest.TestCase):

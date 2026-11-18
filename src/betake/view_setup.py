@@ -5,16 +5,17 @@ from collections.abc import Callable, Mapping
 from typing import Final
 
 from .session import SESSION_ENVIRONMENT_VARIABLE
-from .tailnet_node import TailnetSettings, tailnet_settings
+from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings, tailnet_settings
 
 NOT_INTERACTIVE: Final = (
     "setup runs only when a person types at a terminal: "
     "stdin and stdout must both be terminals"
 )
 HARNESS_SESSION: Final = f"setup refuses to run inside an agent session: {SESSION_ENVIRONMENT_VARIABLE} is set"
-LOCAL_ONLY: Final = (
-    "No tailnet helper is configured, so the live view opens only on this "
-    "computer, from the link each handoff gives. There is nothing to set up."
+NO_HELPER: Final = (
+    "No tailnet helper is configured, so the live view cannot open and handoff "
+    f"gives no link. Set {TAILNET_HELPER_ENV} to betake's tailnet helper in "
+    "this installation, then run betake setup again."
 )
 
 

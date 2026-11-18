@@ -179,6 +179,8 @@ class HandoffView(Protocol):
 
     def start(self) -> None: ...
 
+    def refusal(self) -> str | None: ...
+
     async def admit(self, handoff: Handoff) -> str | None: ...
 
     def entry(self, handoff: Handoff) -> ViewEntry: ...
@@ -818,6 +820,9 @@ class HandoffServer:
 
     def start(self) -> None:
         pass
+
+    def refusal(self) -> str | None:
+        return None
 
     def status(self) -> dict[str, object]:
         return {"mode": "local"}

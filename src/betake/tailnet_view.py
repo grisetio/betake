@@ -42,8 +42,9 @@ from .handoff import (
     parse_viewer_message,
 )
 from .handoff_window import VIEWER_GRACE_SECONDS, WindowFit, parse_viewer_report
-from .protocol.errors import ProtocolError
+from .protocol.errors import UNSUPPORTED_OPERATION, ProtocolError
 from .tailnet_node import (
+    NODE_NOT_SET_UP,
     NODE_OFFLINE,
     NodeReport,
     NodeState,
@@ -155,6 +156,34 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+class TailnetNotSetUp:
+    NODE: Final = "not_set_up"
+
+    def viewing(self, handoff: Handoff) -> bool:
+        return False
+
+    def start(self) -> None:
+        pass
+
+    def refusal(self) -> str | None:
+        return NODE_NOT_SET_UP
+
+    async def admit(self, handoff: Handoff) -> str | None:
+        raise ProtocolError(UNSUPPORTED_OPERATION, NODE_NOT_SET_UP)
+
+    def entry(self, handoff: Handoff) -> ViewEntry:
+        return ViewEntry(None, NODE_NOT_SET_UP)
+
+    def status(self) -> dict[str, object]:
+        return {"mode": "tailnet", "node": self.NODE, "unavailable": NODE_NOT_SET_UP}
+
+    async def revoke(self, handoff: Handoff) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
+
+
 @dataclass(eq=False)
 class _Viewing:
     handoff: Handoff
@@ -214,6 +243,9 @@ class TailnetView:
     def viewing(self, handoff: Handoff) -> bool:
         viewing = self._viewings.get(handoff.name)
         return viewing is not None and viewing.watched
+
+    def refusal(self) -> str | None:
+        return None
 
     def start(self) -> None:
         if self._closing or (

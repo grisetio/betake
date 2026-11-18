@@ -1208,6 +1208,7 @@ class LiveHarness(LiveEngineCase):
                 SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
             security_hold=self.security_hold(),
+            serve_view_on_loopback=True,
         )
         return self.current_broker
 

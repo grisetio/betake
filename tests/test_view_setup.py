@@ -9,7 +9,7 @@ from betake import cli
 from betake.cli import main
 from betake.client import ClientResult
 from betake.tailnet_node import TailnetSettings
-from betake.view_setup import HARNESS_SESSION, LOCAL_ONLY, NOT_INTERACTIVE
+from betake.view_setup import HARNESS_SESSION, NO_HELPER, NOT_INTERACTIVE
 
 
 class TTY(io.StringIO):
@@ -58,12 +58,13 @@ class SetupTests(unittest.TestCase):
                 self.assertIn(HARNESS_SESSION, err)
                 self.assertEqual([], dispatched)
 
-    def test_local_setup_has_nothing_to_set_up(self) -> None:
+    def test_setup_without_a_helper_says_how_to_configure_one(self) -> None:
         stdout = TTY()
         with mock.patch.object(cli, "run_tailnet_setup") as helper:
             status, err, dispatched = self.run_setup(TTY(), stdout, {})
-        self.assertEqual(0, status, err)
-        self.assertEqual(LOCAL_ONLY + "\n", stdout.getvalue())
+        self.assertEqual(1, status)
+        self.assertEqual(f"betake: error: {NO_HELPER}\n", err)
+        self.assertEqual("", stdout.getvalue())
         self.assertEqual([], dispatched)
         helper.assert_not_called()
 

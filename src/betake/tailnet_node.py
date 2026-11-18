@@ -36,6 +36,11 @@ NODE_NEEDS_SETUP: Final = (
     "certificates turned on; the person must turn them on and run betake "
     "setup at a terminal"
 )
+NODE_NOT_SET_UP: Final = (
+    "the live view opens only on betake's tailnet node, which is not set up; "
+    "the person must run betake setup once at a terminal to put the live view "
+    "on their tailnet"
+)
 STATE_UNSAFE: Final = (
     "the live view is unavailable because the tailnet node's state directory "
     "or one of its parents is not owned by this user or is open to others"

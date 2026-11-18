@@ -63,6 +63,7 @@ RELEASE_TAG: Final = re.compile(
 )
 ADDON_PATHS_ENV: Final = "BETAKE_ADDON_PATHS"
 DISABLE_ADDONS_ENV: Final = "BETAKE_DISABLE_ADDONS"
+SERVE_VIEW_ON_LOOPBACK_ENV: Final = "BETAKE_SERVE_VIEW_ON_LOOPBACK"
 PHISHING_LIST_ENV: Final = "BETAKE_UBLOCK_PHISHING_LIST"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 TAILNET_CAPS: Final = BitrateCaps(150_000, 2_500_000, 8_000_000)
@@ -80,7 +81,7 @@ def _parse_addon_paths(name: str, value: str) -> tuple[Path, ...]:
     return paths
 
 
-def _parse_disable_addons(name: str, value: str) -> bool:
+def _parse_flag(name: str, value: str) -> bool:
     if value not in ("0", "1"):
         raise RuntimeError(f"{name} must be unset, '0', or '1'")
     return value == "1"
@@ -130,6 +131,7 @@ class InstallationPaths:
     engine: BrokerEngine = DEFAULT_BROKER_ENGINE
     release_line: ReleaseLine = DEFAULT_RELEASE_LINE
     tailnet_helper: Path | None = None
+    serve_view_on_loopback: bool = False
 
     @classmethod
     def from_environment(
@@ -156,7 +158,7 @@ class InstallationPaths:
                 ADDON_PATHS_ENV, environ.get(ADDON_PATHS_ENV, "")
             ),
             disable_addons=(
-                _parse_disable_addons(DISABLE_ADDONS_ENV, environ[DISABLE_ADDONS_ENV])
+                _parse_flag(DISABLE_ADDONS_ENV, environ[DISABLE_ADDONS_ENV])
                 if DISABLE_ADDONS_ENV in environ
                 else False
             ),
@@ -172,6 +174,13 @@ class InstallationPaths:
                 Path(environ[TAILNET_HELPER_ENV])
                 if environ.get(TAILNET_HELPER_ENV)
                 else None
+            ),
+            serve_view_on_loopback=(
+                _parse_flag(
+                    SERVE_VIEW_ON_LOOPBACK_ENV, environ[SERVE_VIEW_ON_LOOPBACK_ENV]
+                )
+                if SERVE_VIEW_ON_LOOPBACK_ENV in environ
+                else False
             ),
         )
 
@@ -374,4 +383,5 @@ def create_production_broker(
         security_hold=patched_build_hold(config, paths.data_dir, paths.release_line),
         machine_setup=machine,
         handoff_view=tailnet_view,
+        serve_view_on_loopback=paths.serve_view_on_loopback,
     )

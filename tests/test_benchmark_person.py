@@ -87,6 +87,7 @@ class AttendantTests(unittest.TestCase):
             self.root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
+            serve_view_on_loopback=True,
         )
         self._stack.enter_context(
             FileNotice(self.root / "handoff.json", self.viewer_file).observing()

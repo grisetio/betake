@@ -142,7 +142,13 @@ class IdleStopTests(_SupervisionTestCase):
         self, root: Path, driver: FakeDriver, clock: _ManualClock
     ) -> RunningBroker:
         return RunningBroker(
-            self.broker(root, driver, supervision=WATCHED, clock=clock),
+            self.broker(
+                root,
+                driver,
+                supervision=WATCHED,
+                clock=clock,
+                serve_view_on_loopback=True,
+            ),
             start_browser=False,
         )
 

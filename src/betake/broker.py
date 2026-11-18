@@ -282,7 +282,7 @@ from .site_pacing import (
 )
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
-from .tailnet_view import ViewFallback
+from .tailnet_view import TailnetNotSetUp, ViewFallback
 from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
 from .usage import NO_CLIENT_USAGE, ClientUsage, CommandStep, UsageTracker
@@ -732,6 +732,7 @@ class Broker:
         download_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
         handoff_view: HandoffView | None = None,
+        serve_view_on_loopback: bool = False,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
         person_active_seconds: float = HANDOFF_PERSON_ACTIVE_SECONDS,
@@ -850,7 +851,11 @@ class Broker:
         self._ended_handoffs: dict[WorkspaceTabKey, _EndedHandoff] = {}
         self._person_active_seconds = person_active_seconds
         self._handoff_server: HandoffView = (
-            HandoffServer(driver) if handoff_view is None else handoff_view
+            handoff_view
+            if handoff_view is not None
+            else HandoffServer(driver)
+            if serve_view_on_loopback
+            else TailnetNotSetUp()
         )
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
@@ -4024,6 +4029,9 @@ class Broker:
         already = self._handoffs.get(key)
         if already is not None:
             return self._handoff_report(key, already, repeated=True)
+        refusal = self._handoff_server.refusal()
+        if refusal is not None:
+            raise ProtocolError(UNSUPPORTED_OPERATION, refusal)
         if self._driver.held_pointer(key.tab_id) is not None:
             raise ProtocolError(INVALID_TARGET, _HELD_BUTTON_DETAIL)
         url = await self._driver.get_url(key.tab_id)

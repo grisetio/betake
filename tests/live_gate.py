@@ -18,6 +18,7 @@ from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_ENV,
     LIVE_ALTERNATIVES,
+    LIVE_DISPLAY_AWAKE,
     LIVE_PATTERN,
     LIVE_QUARANTINES,
     TESTS_DIR,
@@ -46,6 +47,7 @@ class GateOutcome:
     quarantine: int | None = None
     alternative: str = ""
     platforms: str = ""
+    display_asleep: bool = False
 
 
 @dataclass
@@ -96,6 +98,10 @@ class EngineResult:
             and not entry.declared_skip
             and self.skip_declared(entry)
         ]
+
+    @property
+    def display_skips(self) -> list[GateOutcome]:
+        return [entry for entry in self.outcomes if entry.display_asleep]
 
     @property
     def problems(self) -> list[GateOutcome]:
@@ -169,6 +175,10 @@ def declared_skip(test: unittest.TestCase, engine: str) -> bool:
     )
 
 
+def display_skip(test: unittest.TestCase, reason: str) -> bool:
+    return LIVE_DISPLAY_AWAKE.get(method_of(test)) == reason
+
+
 def platform_skip(test: unittest.TestCase, platform: str) -> PlatformSpecific | None:
     declaration = platforms_of(test)
     if declaration is None or platform in declaration.platforms:
@@ -238,13 +248,17 @@ class GateResult(unittest.TestResult):
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
         super().addSkip(test, reason)
         outside = platform_skip(test, self.platform)
+        asleep = display_skip(test, reason)
         entry = GateOutcome(
             test.id(),
             "skipped",
-            declared_skip=declared_skip(test, self.engine) or outside is not None,
+            declared_skip=(
+                declared_skip(test, self.engine) or outside is not None or asleep
+            ),
             detail=reason,
             alternative=alternative_of(test),
             platforms="" if outside is None else ", ".join(sorted(outside.platforms)),
+            display_asleep=asleep,
         )
         self.outcomes.append(entry)
         self._print(entry)
@@ -316,6 +330,8 @@ def print_result(result: EngineResult) -> None:
         print(f"  declared for {entry.platforms}: {entry.test}")
     for entry in result.alternative_skips:
         print(f"  skipped while {entry.alternative} ran: {entry.test}")
+    for entry in result.display_skips:
+        print(f"  skipped while the display sleeps: {entry.test}")
     if not result.outcomes:
         print(f"  the suite reported nothing (exit {result.exit_code})")
 

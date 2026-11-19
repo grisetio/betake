@@ -29,6 +29,7 @@ from tests.handoff_live_support import (
 from tests.handoff_viewer_support import StreamedFrame
 from tests.live_engines import (
     Platform,
+    display_awake_only,
     engine_neutral,
     platform_specific,
     quarantined,
@@ -105,6 +106,7 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
         self.assertEqual([], jpeg_files(self.root))
 
     @platform_specific(Platform.DARWIN, needs=IOREG)
+    @display_awake_only(DISPLAY_ASLEEP)
     @quarantined(556, Platform.DARWIN)
     def test_the_page_draws_as_often_while_streamed(self) -> None:
         if read_displays_asleep():

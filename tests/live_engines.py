@@ -367,6 +367,7 @@ class PlatformSpecific:
 
 LIVE_QUARANTINES: dict[object, tuple[Quarantine, ...]] = {}
 LIVE_ALTERNATIVES: dict[object, str] = {}
+LIVE_DISPLAY_AWAKE: dict[object, str] = {}
 LIVE_PLATFORMS: dict[object, PlatformSpecific] = {}
 
 
@@ -415,6 +416,14 @@ def quarantined(issue: int, *platforms: Platform) -> MethodDecorator:
 def alternative_to(test: str) -> MethodDecorator:
     def declare[Method: Callable[..., object]](method: Method) -> Method:
         LIVE_ALTERNATIVES[method] = test
+        return method
+
+    return declare
+
+
+def display_awake_only(asleep_reason: str) -> MethodDecorator:
+    def declare[Method: Callable[..., object]](method: Method) -> Method:
+        LIVE_DISPLAY_AWAKE[method] = asleep_reason
         return method
 
     return declare

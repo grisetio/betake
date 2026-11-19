@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from betake.browser_processes import BrowserProcesses
+from betake.browser_processes import BrowserProcesses, CloseOutcome
 from betake.driver import DriverPageOpened
 from betake.firefox_channel import FirefoxChannel
 from betake.firefox_driver import (
@@ -41,6 +41,24 @@ class OpenChannel:
 
 class RunningProcess:
     pid = 4242
+
+
+class ExitingProcess:
+    pid = 4343
+
+    def __init__(self) -> None:
+        self.exited = asyncio.Event()
+
+    async def wait(self) -> int:
+        await self.exited.wait()
+        return 0
+
+
+class ClosingChannel:
+    is_open = True
+
+    async def close(self) -> None:
+        self.is_open = False
 
 
 def firefox_config(root: Path) -> FirefoxDriverConfig:
@@ -181,6 +199,56 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
         self.driver._release_profile_lock()
 
         self.assertFalse(retired.exists())
+        self.assertEqual([], list(self.root.glob("scratch*")))
+
+    async def started(self, process: ExitingProcess) -> Path:
+        driver = self.driver
+
+        async def launched(_driver: FirefoxDriver) -> None:
+            await driver._claim_profile()
+            driver._running = _Running(
+                cast("asyncio.subprocess.Process", process),
+                cast("FirefoxChannel", ClosingChannel()),
+                None,
+            )
+
+        with mock.patch.object(FirefoxDriver, "start", launched):
+            await driver.start()
+        profile = driver._config.profile_dir
+        self.assertTrue(profile.is_dir())
+        return profile
+
+    async def test_a_browser_that_exits_on_its_own_leaves_no_profile(self) -> None:
+        process = ExitingProcess()
+        profile = await self.started(process)
+
+        process.exited.set()
+        for _ in range(10):
+            await asyncio.sleep(0)
+
+        self.assertFalse(profile.exists())
+        self.assertIsNone(self.driver.scratch)
+        self.assertEqual([], list(self.root.glob("scratch*")))
+        await self.driver.stop()
+
+    async def test_a_stop_whose_browser_does_not_exit_still_removes_the_profile(
+        self,
+    ) -> None:
+        profile = await self.started(ExitingProcess())
+
+        with (
+            mock.patch.object(
+                BrowserProcesses,
+                "close",
+                autospec=True,
+                return_value=CloseOutcome(exited=False),
+            ),
+            self.assertRaises(ProtocolError),
+        ):
+            await self.driver.stop()
+
+        self.assertFalse(profile.exists())
+        self.assertIsNone(self.driver.scratch)
         self.assertEqual([], list(self.root.glob("scratch*")))
 
     async def test_a_scratch_inside_the_persistent_profile_is_refused(self) -> None:

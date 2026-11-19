@@ -145,6 +145,13 @@ def browser_roots(launched: Callable[[str], bool]) -> dict[int, str]:
     return roots
 
 
+def process_start(pid: int) -> str | None:
+    return next(
+        (record.started for record in PsProcessTable().snapshot() if record.pid == pid),
+        None,
+    )
+
+
 def browser_tree(root: int) -> set[int]:
     records = PsProcessTable().snapshot()
     tree = {root}
@@ -297,6 +304,8 @@ class LivePrivateTabTests(LiveHarness, unittest.TestCase):
         self.assertEqual(main_before, main_during)
         self.assertEqual(1, len(private_during))
         ((private_pid, private_profile),) = private_during.items()
+        private_started = process_start(private_pid)
+        self.assertIsNotNone(private_started)
         profile = self.profile_dir.resolve()
         self.assertFalse(Path(private_profile).resolve().is_relative_to(profile))
         self.assertFalse(Path(private_profile).resolve().is_relative_to(self.root))
@@ -310,6 +319,10 @@ class LivePrivateTabTests(LiveHarness, unittest.TestCase):
         self.wait_until(
             lambda: not self.main_and_private_roots()[1],
             "the private browser did not stop after its idle period",
+        )
+        self.wait_until(
+            lambda: process_start(private_pid) != private_started,
+            "the broker did not collect the exited private browser",
         )
         self.assertFalse(Path(private_profile).exists())
         main_after, _ = self.main_and_private_roots()

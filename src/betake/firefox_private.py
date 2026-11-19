@@ -60,6 +60,7 @@ class PrivateFirefoxDriver(FirefoxDriver):
         self._tab_jars: dict[str, str] = {}
         self._jar_lock = asyncio.Lock()
         self._closing_jars: set[asyncio.Task[None]] = set()
+        self._exit_watch: asyncio.Future[None] | None = None
 
     @property
     def running(self) -> bool:
@@ -99,11 +100,17 @@ class PrivateFirefoxDriver(FirefoxDriver):
         ensure_private_directory(profile)
         carry_media_plugins(persistent, profile)
 
+    async def start(self) -> None:
+        await super().start()
+        running = self._running
+        if running is not None:
+            self._exit_watch = asyncio.ensure_future(
+                self._remove_after_exit(running.process)
+            )
+
     def _release_profile_lock(self) -> None:
         super()._release_profile_lock()
-        scratch, self._scratch = self._scratch, None
-        if scratch is not None:
-            remove_scratch(scratch)
+        self._remove_scratch()
 
     def _retire_scratch(self) -> None:
         scratch = self._scratch
@@ -113,9 +120,27 @@ class PrivateFirefoxDriver(FirefoxDriver):
         with contextlib.suppress(OSError):
             self._scratch = scratch.rename(retired)
 
-    async def _retire_after_exit(self, process: asyncio.subprocess.Process) -> None:
-        await process.wait()
+    def _remove_scratch(self) -> None:
         self._retire_scratch()
+        scratch, self._scratch = self._scratch, None
+        if scratch is not None:
+            remove_scratch(scratch)
+
+    async def _remove_after_exit(self, process: asyncio.subprocess.Process) -> None:
+        await process.wait()
+        self._remove_scratch()
+
+    async def _stop_exit_watch(self) -> None:
+        watch, self._exit_watch = self._exit_watch, None
+        if watch is not None:
+            watch.cancel()
+            await asyncio.gather(watch, return_exceptions=True)
+
+    async def _release_after_failed_launch(self) -> bool:
+        try:
+            return await super()._release_after_failed_launch()
+        finally:
+            self._remove_scratch()
 
     async def _teardown(
         self, *, shutdown_failure_detail: str | None, require_exit: bool
@@ -127,21 +152,14 @@ class PrivateFirefoxDriver(FirefoxDriver):
         for task in closing:
             task.cancel()
         await asyncio.gather(*closing, return_exceptions=True)
-        running = self._running
-        retiring = (
-            None
-            if running is None
-            else asyncio.ensure_future(self._retire_after_exit(running.process))
-        )
         try:
             await super()._teardown(
                 shutdown_failure_detail=shutdown_failure_detail,
                 require_exit=require_exit,
             )
         finally:
-            if retiring is not None:
-                retiring.cancel()
-                await asyncio.gather(retiring, return_exceptions=True)
+            await self._stop_exit_watch()
+            self._remove_scratch()
 
     async def create_tab(
         self,

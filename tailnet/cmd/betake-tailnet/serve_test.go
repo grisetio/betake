@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,7 +52,7 @@ type serving struct {
 
 func startServing(t *testing.T, control *testcontrol.Server, port uint16, signedIn bool) *serving {
 	t.Helper()
-	dir, err := statedir.Prepare(t.TempDir())
+	dir, err := statedir.Prepare(filepath.Join(t.TempDir(), "tailnet"))
 	if err != nil {
 		t.Fatal(err)
 	}

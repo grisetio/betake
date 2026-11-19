@@ -3,6 +3,7 @@
 - `tests/test_*.py` are suites. Every other module here supports them, except `tests/done.py` and `tests/live.py`, which `ci/done` and `ci/live` run.
 - `tests/test_live_*.py` are the live browser suite for every engine. A plain run skips them, and `tests/live_gate.py` runs them.
 - Declare each live case with `engine_neutral`, `engine_specific`, or `public_target` from `tests/live_engines.py`. The gate fails on a skip that no declaration covers.
+- A live case that needs one platform's own tools carries `platform_specific` from `tests/live_engines.py` with the platforms it runs on and what it needs. On other platforms the gate counts it as a declared skip and lists it.
 - A live test that fails under load carries `quarantined` from `tests/live_engines.py` with its open issue and platforms, and is not retried ([why](../docs/decisions/testing.md)). A test that skips whenever another runs carries `alternative_to`.
 - `devenv shell -- ci/live firefox-patched` runs the gate on the patched build. `--pattern` narrows it to the files a glob matches.
 - The gate reads each engine's browser from `BETAKE_FIREFOX_PATCHED_BROWSER_DIR` or `BETAKE_FIREFOX_SIGNED_BROWSER_DIR`.

@@ -6,6 +6,7 @@ import io
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ from tests.live_engines import (
     ENGINE_ENV,
     LIVE_ALTERNATIVES,
     LIVE_PATTERN,
+    LIVE_PLATFORMS,
     LIVE_QUARANTINES,
     LIVE_SUITE_ENV,
     TESTS_DIR,
@@ -28,12 +30,16 @@ from tests.live_engines import (
     LiveEngineCase,
     LiveEngineSetupError,
     Platform,
+    PlatformSpecific,
     PublicTarget,
     alternative_to,
     browser_output_dir,
     declaration_of,
     live_engine,
     live_modules,
+    platform_skip_reason,
+    platform_specific,
+    platforms_of,
     quarantined,
     skip_reason,
 )
@@ -65,6 +71,14 @@ def live_test_classes() -> list[type[unittest.TestCase]]:
         if member.__module__ == module.__name__
         and issubclass(member, unittest.TestCase)
     ]
+
+
+def runs_on_this_platform(case: type) -> bool:
+    return all(
+        sys.platform in LIVE_PLATFORMS[ancestor].platforms
+        for ancestor in case.__mro__
+        if ancestor in LIVE_PLATFORMS
+    )
 
 
 def without_live_environment() -> dict[str, str]:
@@ -285,8 +299,11 @@ class LiveGateTests(unittest.TestCase):
             applicable = {
                 f"setUpClass ({case.__module__}.{case.__qualname__})"
                 for case in classes
-                if not isinstance(declaration := declaration_of(case), EngineSpecific)
-                or engine in declaration.engines
+                if (
+                    not isinstance(declaration := declaration_of(case), EngineSpecific)
+                    or engine in declaration.engines
+                )
+                and runs_on_this_platform(case)
             }
             with self.subTest(engine=engine):
                 result = gate_engine(
@@ -437,6 +454,129 @@ class QuarantineTests(unittest.TestCase):
     def test_an_issue_reads_as_unknown_without_gh(self) -> None:
         with mock.patch.dict(os.environ, {"PATH": ""}):
             self.assertIsNone(read_issue_state(528))
+
+
+class PlatformDeclarationTests(unittest.TestCase):
+    darwin_only = PlatformSpecific(frozenset({Platform.DARWIN}), "/usr/sbin/ioreg")
+
+    def test_every_platform_declaration_names_some_platforms_on_a_live_case(
+        self,
+    ) -> None:
+        declared = {
+            f"{case.__qualname__}.{name}": declaration
+            for case, name in live_test_methods().values()
+            if (declaration := platforms_of(case(name))) is not None
+        }
+        self.assertTrue(declared)
+        for item in LIVE_PLATFORMS:
+            with self.subTest(item=item.__qualname__):
+                self.assertTrue(
+                    not isinstance(item, type) or issubclass(item, LiveEngineCase)
+                )
+        for test, declaration in declared.items():
+            with self.subTest(test=test):
+                self.assertTrue(declaration.platforms)
+                self.assertLess(declaration.platforms, frozenset(Platform))
+                self.assertTrue(declaration.needs)
+
+    def test_a_platform_specific_test_skips_other_platforms_and_names_its_need(
+        self,
+    ) -> None:
+        self.assertIsNone(platform_skip_reason(self.darwin_only, "darwin"))
+        reason = platform_skip_reason(self.darwin_only, "linux")
+        self.assertIsNotNone(reason)
+        self.assertIn("/usr/sbin/ioreg", str(reason))
+
+    def test_a_declared_platform_skip_is_reported_but_never_passes_the_gate_alone(
+        self,
+    ) -> None:
+        for platform in ("darwin", "linux"):
+            with (
+                self.subTest(platform=platform),
+                mock.patch.dict(LIVE_PLATFORMS),
+                mock.patch.dict(LIVE_QUARANTINES),
+                mock.patch.object(sys, "platform", platform),
+            ):
+                set_up: list[str] = []
+
+                @platform_specific(Platform.DARWIN, needs="/usr/sbin/ioreg")
+                class DisplayState(unittest.TestCase):
+                    ran = set_up
+
+                    @classmethod
+                    def setUpClass(cls) -> None:
+                        cls.ran.append(cls.__name__)
+
+                    def test_reads(self) -> None:
+                        pass
+
+                class Clipboard(unittest.TestCase):
+                    @platform_specific(Platform.DARWIN, needs="osascript")
+                    @quarantined(528, Platform.DARWIN)
+                    def test_probe(self) -> None:
+                        self.fail("late")
+
+                    def test_typed(self) -> None:
+                        pass
+
+                class Derived(DisplayState):
+                    pass
+
+                tests = (
+                    DisplayState("test_reads"),
+                    Derived("test_reads"),
+                    Clipboard("test_probe"),
+                    Clipboard("test_typed"),
+                )
+                gate = gate_of(*tests, platform=platform)
+                darwin = platform == "darwin"
+                self.assertEqual(["DisplayState", "Derived"] if darwin else [], set_up)
+                self.assertEqual(
+                    (
+                        ["passed", "passed", "failed", "passed"]
+                        if darwin
+                        else ["skipped", "skipped", "skipped", "passed"]
+                    ),
+                    [entry.outcome for entry in gate.outcomes],
+                )
+                self.assertEqual(
+                    [] if darwin else [test.id() for test in tests[:3]],
+                    [entry.test for entry in gate.platform_skips],
+                )
+                self.assertEqual([], gate.undeclared_skips)
+                self.assertTrue(gate.passed_gate)
+                self.assertEqual(
+                    [528] if darwin else [],
+                    [entry.quarantine for entry in gate.quarantined],
+                )
+                for entry in gate.platform_skips:
+                    self.assertTrue(entry.declared_skip)
+                    self.assertEqual("darwin", entry.platforms)
+                    self.assertIn(f"{platform} is outside", entry.detail)
+                only_skips = gate_of(*tests[:3], platform=platform)
+                self.assertEqual(darwin, only_skips.passed_gate)
+
+    def test_the_gate_lists_each_declared_platform_skip(self) -> None:
+        result = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [
+                GateOutcome("a", "passed"),
+                GateOutcome("b", "skipped", declared_skip=True, platforms="darwin"),
+            ],
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            print_result(result)
+        self.assertEqual(
+            [
+                (
+                    "firefox-patched: 1 passed, 0 failed, 1 skipped (1 declared, "
+                    "0 undeclared), 0 quarantined"
+                ),
+                "  declared for darwin: b",
+            ],
+            output.getvalue().splitlines(),
+        )
 
 
 class AlternativeSkipTests(unittest.TestCase):

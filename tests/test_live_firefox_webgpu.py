@@ -9,17 +9,18 @@ from betake.browser_processes import PsProcessTable
 from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 from tests.firefox_live_support import FirefoxCase
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, WEBGPU_PAGE, WEBGPU_REPORT
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, platform_specific
 
 GPU_PROCESS_TYPE: Final = "gpu"
 GPU_PROCESS_WAIT_SECONDS: Final = 10.0
 GPU_PROCESS_POLL_SECONDS: Final = 0.2
 SANDBOXED: Final = 1
 UNSANDBOXED: Final = 0
+LIBSYSTEM: Final = "/usr/lib/libSystem.B.dylib"
 
 
 def sandbox_state(pid: int) -> int:
-    system = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    system = ctypes.CDLL(LIBSYSTEM, use_errno=True)
     system.sandbox_check.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int)
     system.sandbox_check.restype = ctypes.c_int
     return int(system.sandbox_check(pid, None, 0))
@@ -48,6 +49,7 @@ class HeadlessWebGpuTests(FirefoxCase):
 
         self.assertEqual(STOCK_WINDOWED_ADAPTER, report)
 
+    @platform_specific(Platform.DARWIN, needs=LIBSYSTEM)
     async def test_the_gpu_process_runs_sandboxed(self) -> None:
         driver = await self.started()
         browser_pid = driver.browser_pid

@@ -16,6 +16,7 @@ from betake.firefox_driver import (
 from betake.firefox_media_plugins import OPENH264
 from betake.firefox_private import PROFILE_NAME, PrivateFirefoxDriver
 from tests.firefox_build_support import (
+    IOREG,
     LAUNCH_TIMEOUT_SECONDS,
     FixtureServer,
     read_input_idle_seconds,
@@ -42,13 +43,14 @@ from tests.firefox_eme import (
     openh264_download_ended,
     saved_prefs,
 )
-from tests.firefox_live_support import FirefoxCase, mozilla_app
+from tests.firefox_live_support import FirefoxCase, mozilla_app, needs_mozilla_build
 from tests.live_engines import (
     Engine,
     LiveEngineCase,
     Platform,
     engine_neutral,
     engine_specific,
+    platform_specific,
     quarantined,
 )
 from tests.outside_requests import OutsideRequestRecorder
@@ -94,6 +96,7 @@ def openh264_files(profile: Path) -> list[str]:
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
+@needs_mozilla_build
 class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
     patched: Path
     mozilla: Path
@@ -130,6 +133,7 @@ class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
 
 
 @engine_neutral
+@platform_specific(Platform.DARWIN, needs=IOREG)
 class EmeOffTests(FirefoxCase):
     async def eme_answers(
         self,
@@ -201,6 +205,7 @@ class EmeOffTests(FirefoxCase):
 
 
 @engine_neutral
+@platform_specific(Platform.DARWIN, needs=IOREG)
 class PrivateOpenH264Tests(FirefoxCase):
     async def installed_openh264(self, profile: Path) -> str | None:
         deadline = time.monotonic() + GMP_CHECK_SECONDS

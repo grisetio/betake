@@ -11,7 +11,7 @@ from tests.firefox_build_support import (
     FixtureServer,
     run_browser,
 )
-from tests.firefox_live_support import FirefoxCase
+from tests.firefox_live_support import FirefoxCase, needs_mozilla_build
 from tests.live_engines import Engine, engine_specific
 from tests.test_live_firefox_eme import mozilla_app
 
@@ -29,6 +29,7 @@ MACOS_FONTS_OFF_THE_BASE_LIST: Final = (
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
+@needs_mozilla_build
 class FontParityTests(FirefoxCase):
     def stock_report(self) -> dict[str, bool]:
         result = run_browser(

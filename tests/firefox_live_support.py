@@ -10,7 +10,7 @@ import unittest
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Self
+from typing import Final, Self
 
 from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig, read_release
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
@@ -28,7 +28,9 @@ from tests.live_engines import (
     Engine,
     LiveEngineCase,
     LiveEngineSetupError,
+    Platform,
     firefox_config,
+    platform_specific,
     release_tree_acls,
 )
 
@@ -104,12 +106,14 @@ class FixtureServer:
         self._thread.join(5)
 
 
+MOZILLA_BUILD: Final = "Mozilla's signed build of the patched release"
+needs_mozilla_build: Final = platform_specific(Platform.DARWIN, needs=MOZILLA_BUILD)
+
+
 def mozilla_app(patched: Path) -> Path:
     mozilla = app_from_environment(MOZILLA_APP_ENV)
     if mozilla is None:
-        raise LiveEngineSetupError(
-            f"set {MOZILLA_APP_ENV} to Mozilla's signed build of the patched release"
-        )
+        raise LiveEngineSetupError(f"set {MOZILLA_APP_ENV} to {MOZILLA_BUILD}")
     if read_release(mozilla).version != read_release(patched).version:
         raise LiveEngineSetupError(
             f"{MOZILLA_APP_ENV} is not Mozilla's build of the patched release"

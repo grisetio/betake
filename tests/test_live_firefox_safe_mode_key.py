@@ -13,12 +13,19 @@ from betake import firefox_driver
 from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig
 from betake.launch_failures import LaunchFailureCause
 from tests.firefox_live_support import FirefoxCase
-from tests.live_engines import Engine, LiveEngineSetupError, engine_specific
+from tests.live_engines import (
+    Engine,
+    LiveEngineSetupError,
+    Platform,
+    engine_specific,
+    platform_specific,
+)
 
 SAFE_MODE_KEY_GUARD: Final = "MOZ_DISABLE_SAFE_MODE_KEY"
 OPTION_HELD_SOURCE: Final = Path(__file__).parent / "firefox_fixtures" / "option-held.c"
 UNGUARDED_LAUNCH_TIMEOUT_SECONDS: Final = 10.0
 LAUNCH_PLAN_TESTS: Final = "tests.test_firefox_launch.LaunchPlanTests"
+INSERT_LIBRARIES: Final = "DYLD_INSERT_LIBRARIES"
 
 
 def option_held_library(directory: Path) -> Path:
@@ -56,6 +63,7 @@ def without_safe_mode_key_guard(
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=LAUNCH_PLAN_TESTS)
+@platform_specific(Platform.DARWIN, needs=INSERT_LIBRARIES)
 class HeldOptionKeyLaunchTests(FirefoxCase):
     async def test_a_launch_while_option_is_held_still_connects_its_driver(
         self,
@@ -65,7 +73,7 @@ class HeldOptionKeyLaunchTests(FirefoxCase):
             self.config(launch_timeout=UNGUARDED_LAUNCH_TIMEOUT_SECONDS)
         )
 
-        with mock.patch.dict(os.environ, {"DYLD_INSERT_LIBRARIES": str(library)}):
+        with mock.patch.dict(os.environ, {INSERT_LIBRARIES: str(library)}):
             with mock.patch.object(
                 firefox_driver, "launch_environment", without_safe_mode_key_guard
             ):

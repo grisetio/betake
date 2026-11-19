@@ -11,8 +11,13 @@ from betake.driver import DriverPoint, KeyPress, KeyStroke, PastedText, PointerT
 from betake.firefox_input import Plan, key_named
 from betake.protocol.errors import INVALID_TARGET, ProtocolError
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_specific
-from tests.test_live_firefox_input import at, pasteboard_change_count, unmarked
+from tests.live_engines import Engine, Platform, engine_specific, platform_specific
+from tests.test_live_firefox_input import (
+    PASTEBOARD_PROBE,
+    at,
+    pasteboard_change_count,
+    unmarked,
+)
 
 BUSY_MS: Final = 4000
 SLOW_MS: Final = 1000
@@ -145,6 +150,7 @@ def command_v(text: str) -> list[tuple[object, ...]]:
     Engine.FIREFOX_PATCHED,
     covered_by="tests.test_firefox_handoff.ForwardedInputTests",
 )
+@platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
 class FirefoxPasteTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(

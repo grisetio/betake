@@ -17,7 +17,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_neutral, engine_specific
+from tests.live_engines import Engine, engine_specific
 
 ANIMATION_MS: Final = 1500
 ANIMATED_PAGE: Final = f"""<!doctype html><title>encoded</title>
@@ -46,6 +46,7 @@ REFUSAL_TESTS: Final = (
     "tests.test_encoded_stream.EncodedStreamTests."
     "test_a_build_without_the_compositor_cannot_encode"
 )
+STREAM_TESTS: Final = "tests.test_encoded_stream.EncodedStreamTests"
 
 
 def units(messages: list[EncodedMessage]) -> list[EncodedMessage]:
@@ -98,16 +99,11 @@ class MozillaBuildEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
                 pass
 
 
-@engine_neutral
+@engine_specific(Engine.FIREFOX_PATCHED, covered_by=STREAM_TESTS)
 class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
-    def require_patched(self) -> None:
-        if self.engine.name != Engine.FIREFOX_PATCHED:
-            self.skipTest("only the patched build encodes")
-
     async def test_units_open_with_a_key_and_a_still_follows_the_last_composite(
         self,
     ) -> None:
-        self.require_patched()
         driver, tab = await self.opened()
         messages: list[EncodedMessage] = []
 
@@ -139,7 +135,6 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
         )
 
     async def test_controls_reach_the_next_unit(self) -> None:
-        self.require_patched()
         driver, tab = await self.opened()
         messages: list[EncodedMessage] = []
 
@@ -179,7 +174,6 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
         self.assertIsNone(cleared["crop"])
 
     async def test_a_tab_runs_one_encoded_stream(self) -> None:
-        self.require_patched()
         driver, tab = await self.opened()
 
         async with driver.stream_encoded(
@@ -194,7 +188,6 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
         self.assertEqual(INVALID_TARGET, raised.exception.code)
 
     async def test_the_lossless_preset_sends_stills_only(self) -> None:
-        self.require_patched()
         driver, tab = await self.opened()
         messages: list[EncodedMessage] = []
 

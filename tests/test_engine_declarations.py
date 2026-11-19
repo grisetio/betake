@@ -347,18 +347,18 @@ def gate_of(*cases: unittest.TestCase, platform: str = "darwin") -> EngineResult
 class QuarantineTests(unittest.TestCase):
     def test_every_quarantine_names_an_issue_and_its_platforms(self) -> None:
         quarantines = {
-            f"{case.__qualname__}.{name}": LIVE_QUARANTINES[method]
+            (f"{case.__qualname__}.{name}", quarantine)
             for method, (case, name) in live_test_methods().items()
-            if method in LIVE_QUARANTINES
+            for quarantine in LIVE_QUARANTINES.get(method, ())
         }
         self.assertTrue(quarantines)
-        for test, quarantine in quarantines.items():
-            with self.subTest(test=test):
+        for test, quarantine in quarantines:
+            with self.subTest(test=test, issue=quarantine.issue):
                 self.assertGreater(quarantine.issue, 0)
                 self.assertTrue(quarantine.platforms)
                 self.assertLessEqual(quarantine.platforms, frozenset(Platform))
         self.assertEqual(
-            {quarantine.issue for quarantine in quarantines.values()},
+            {quarantine.issue for _, quarantine in quarantines},
             set(declared_quarantines(LIVE_PATTERN)),
         )
 
@@ -434,6 +434,25 @@ class QuarantineTests(unittest.TestCase):
                         [(entry.outcome, entry.quarantine) for entry in failed],
                     )
                     self.assertEqual(issue is not None, gate.passed_gate)
+
+    def test_each_platform_reports_its_own_quarantine_of_one_test(self) -> None:
+        with mock.patch.dict(LIVE_QUARANTINES):
+
+            class Flaky(unittest.TestCase):
+                @quarantined(528, Platform.DARWIN)
+                @quarantined(570, Platform.LINUX)
+                def test_late(self) -> None:
+                    self.fail("late")
+
+            for platform, issue in (("darwin", 528), ("linux", 570)):
+                with self.subTest(platform=platform):
+                    gate = gate_of(Flaky("test_late"), platform=platform)
+                    self.assertEqual(
+                        [issue], [entry.quarantine for entry in gate.quarantined]
+                    )
+                    self.assertTrue(gate.passed_gate)
+            with self.assertRaises(ValueError):
+                quarantined(529, Platform.LINUX)(Flaky.test_late)
 
     def test_a_closed_quarantine_issue_fails_the_gate_and_an_unread_one_shows(
         self,

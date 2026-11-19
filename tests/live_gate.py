@@ -135,10 +135,10 @@ def gate_suite(pattern: str) -> unittest.TestSuite:
 
 
 def quarantine_issue(test: unittest.TestCase, platform: str) -> int | None:
-    quarantine = LIVE_QUARANTINES.get(method_of(test))
-    if quarantine is None or platform not in quarantine.platforms:
-        return None
-    return quarantine.issue
+    for quarantine in LIVE_QUARANTINES.get(method_of(test), ()):
+        if platform in quarantine.platforms:
+            return quarantine.issue
+    return None
 
 
 def alternative_of(test: unittest.TestCase) -> str:
@@ -311,8 +311,7 @@ def print_result(result: EngineResult) -> None:
 def declared_quarantines(pattern: str) -> dict[int, list[str]]:
     declared: dict[int, list[str]] = {}
     for case in _cases(gate_suite(pattern)):
-        quarantine = LIVE_QUARANTINES.get(method_of(case))
-        if quarantine is not None:
+        for quarantine in LIVE_QUARANTINES.get(method_of(case), ()):
             declared.setdefault(quarantine.issue, []).append(case.id())
     return declared
 

@@ -365,7 +365,7 @@ class PlatformSpecific:
     needs: str
 
 
-LIVE_QUARANTINES: dict[object, Quarantine] = {}
+LIVE_QUARANTINES: dict[object, tuple[Quarantine, ...]] = {}
 LIVE_ALTERNATIVES: dict[object, str] = {}
 LIVE_PLATFORMS: dict[object, PlatformSpecific] = {}
 
@@ -402,7 +402,11 @@ def platform_specific(*platforms: Platform, needs: str) -> CaseOrMethodDecorator
 
 def quarantined(issue: int, *platforms: Platform) -> MethodDecorator:
     def declare[Method: Callable[..., object]](method: Method) -> Method:
-        LIVE_QUARANTINES[method] = Quarantine(issue, frozenset(platforms))
+        quarantine = Quarantine(issue, frozenset(platforms))
+        held = LIVE_QUARANTINES.get(method, ())
+        if any(quarantine.platforms & each.platforms for each in held):
+            raise ValueError(f"{method!r} is quarantined twice on one platform")
+        LIVE_QUARANTINES[method] = (*held, quarantine)
         return method
 
     return declare

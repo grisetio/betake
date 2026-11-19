@@ -33,6 +33,7 @@ LIVE_GATE_PATHS = (
     "src/betake/look.py",
     "src/betake/look_image.py",
     "src/betake/readability.js",
+    "src/betake/told_apart.py",
     "engine/firefox/patches/*",
     "engine/firefox/series",
     "engine/playwright/*",

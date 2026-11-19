@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -91,7 +92,6 @@ func New(t testing.TB, options Options) *Viewer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { peer.Close() })
 	viewer := &Viewer{
 		Peer:       peer,
 		Samples:    make(chan Sample, 256),
@@ -99,6 +99,7 @@ func New(t testing.TB, options Options) *Viewer {
 		ControlIn:  make(chan string, 64),
 		Candidates: make(chan []string, 1),
 	}
+	t.Cleanup(func() { viewer.Close(t) })
 	if options.Video {
 		if _, err := peer.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo,
 			webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
@@ -140,20 +141,58 @@ func New(t testing.TB, options Options) *Viewer {
 	return viewer
 }
 
+const StepBound = 30 * time.Second
+
+func Within(t testing.TB, step string, call func() error) {
+	t.Helper()
+	returned := make(chan error, 1)
+	go func() { returned <- call() }()
+	bound := time.NewTimer(StepBound)
+	defer bound.Stop()
+	select {
+	case err := <-returned:
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+	case <-bound.C:
+		var stacks strings.Builder
+		pprof.Lookup("goroutine").WriteTo(&stacks, 1)
+		t.Fatalf("%s did not return within %v\n%s", step, StepBound, stacks.String())
+	}
+}
+
 func (v *Viewer) Offer(t testing.TB, restart bool) webrtc.SessionDescription {
 	t.Helper()
 	var options *webrtc.OfferOptions
+	step := "the viewer's offer"
 	if restart {
 		options = &webrtc.OfferOptions{ICERestart: true}
+		step = "the viewer's ICE restart offer"
 	}
-	offer, err := v.Peer.CreateOffer(options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := v.Peer.SetLocalDescription(offer); err != nil {
-		t.Fatal(err)
-	}
+	var offer webrtc.SessionDescription
+	Within(t, step, func() error {
+		var err error
+		if offer, err = v.Peer.CreateOffer(options); err != nil {
+			return err
+		}
+		return v.Peer.SetLocalDescription(offer)
+	})
 	return offer
+}
+
+func (v *Viewer) Answered(t testing.TB, sdp string) {
+	t.Helper()
+	Within(t, "the viewer taking the answer", func() error {
+		return v.Peer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp})
+	})
+}
+
+func (v *Viewer) Close(t testing.TB) {
+	t.Helper()
+	Within(t, "closing the viewer's peer", func() error {
+		v.Peer.Close()
+		return nil
+	})
 }
 
 func (v *Viewer) receive(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {

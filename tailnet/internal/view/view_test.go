@@ -67,15 +67,26 @@ func startWith(t *testing.T, options rtc.Options) *fixture {
 	}
 	cut := rtctest.Cuttable(conn)
 	engine := rtc.NewEngine(cut, &rtc.Sources{}, options)
-	t.Cleanup(func() { engine.Close() })
+	t.Cleanup(func() {
+		rtctest.Within(t, "closing the engine", func() error {
+			engine.Close()
+			return nil
+		})
+	})
 	f := &fixture{t: t, broker: viewtest.NewBroker(), node: viewerNode, udp: cut}
 	f.server = view.New(view.Config{Host: host, Engine: engine, Broker: f.broker})
 	f.http = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.server.ServeHTTP(w, r.WithContext(view.WithPeer(r.Context(), peer(f.node))))
 	}))
 	t.Cleanup(func() {
-		f.server.Close()
-		f.http.Close()
+		rtctest.Within(t, "closing the view server", func() error {
+			f.server.Close()
+			return nil
+		})
+		rtctest.Within(t, "closing the HTTP server", func() error {
+			f.http.Close()
+			return nil
+		})
 	})
 	return f
 }
@@ -716,11 +727,11 @@ func TestAFreshPeerReplacesTheHeldOne(t *testing.T) {
 	client := watchedWebRTC(t, f)
 	sendInputs(t, client, 2)
 	awaitInputs(t, f.broker, 2)
-	old := client.RTC.Peer
+	old := client.RTC
 	if transport := client.Start(false); transport != view.TransportWebRTC {
 		t.Fatalf("transport = %s", transport)
 	}
-	old.Close()
+	old.Close(t)
 	f.broker.Await(t, "viewer_gone")
 	f.broker.Await(t, "viewer")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -200,9 +200,7 @@ func (c *Client) Start(restartable bool) string {
 	for {
 		select {
 		case sdp := <-c.answered:
-			if err := c.RTC.Peer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
-				c.t.Fatal(err)
-			}
+			c.RTC.Answered(c.t, sdp)
 		case candidates := <-gathered:
 			gathered = nil
 			if placeholdersOnly(candidates) {
@@ -222,9 +220,7 @@ func (c *Client) Restart() {
 	c.Signal(map[string]string{"type": "offer", "sdp": offer.SDP})
 	select {
 	case sdp := <-c.answered:
-		if err := c.RTC.Peer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
-			c.t.Fatal(err)
-		}
+		c.RTC.Answered(c.t, sdp)
 	case <-time.After(10 * time.Second):
 		c.t.Fatal("no answer to the ICE restart")
 	}
@@ -236,11 +232,9 @@ func (c *Client) Recover() {
 	c.Signal(map[string]string{"type": "offer", "sdp": offer.SDP})
 	select {
 	case sdp := <-c.answered:
-		if err := c.RTC.Peer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
-			c.t.Fatal(err)
-		}
+		c.RTC.Answered(c.t, sdp)
 	case <-c.peerGone:
-		c.RTC.Peer.Close()
+		c.RTC.Close(c.t)
 		if transport := c.Start(false); transport != "webrtc" {
 			c.t.Fatalf("a fresh peer fell back to %s", transport)
 		}
@@ -252,7 +246,7 @@ func (c *Client) Recover() {
 func (c *Client) FallBack(reason string) string {
 	c.Fallback = reason
 	if c.RTC != nil {
-		c.RTC.Peer.Close()
+		c.RTC.Close(c.t)
 	}
 	c.Signal(map[string]string{"type": "fallback", "reason": reason})
 	return "websocket"

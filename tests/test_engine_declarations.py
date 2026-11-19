@@ -642,6 +642,28 @@ class AlternativeSkipTests(unittest.TestCase):
                         0 if passed else 2, len(gate.undeclared_skips), gate.outcomes
                     )
 
+    def test_the_gate_lists_each_skip_whose_alternative_ran(self) -> None:
+        result = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [
+                GateOutcome("awake", "passed"),
+                GateOutcome("asleep", "skipped", alternative="awake"),
+            ],
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            print_result(result)
+        self.assertEqual(
+            [
+                (
+                    "firefox-patched: 1 passed, 0 failed, 1 skipped (1 declared, "
+                    "0 undeclared), 0 quarantined"
+                ),
+                "  skipped while awake ran: asleep",
+            ],
+            output.getvalue().splitlines(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -88,6 +88,16 @@ class EngineResult:
         return [entry for entry in self.outcomes if entry.platforms]
 
     @property
+    def alternative_skips(self) -> list[GateOutcome]:
+        return [
+            entry
+            for entry in self.outcomes
+            if entry.outcome == "skipped"
+            and not entry.declared_skip
+            and self.skip_declared(entry)
+        ]
+
+    @property
     def problems(self) -> list[GateOutcome]:
         return [
             entry
@@ -304,6 +314,8 @@ def print_result(result: EngineResult) -> None:
         print(f"  quarantined #{entry.quarantine}, {entry.outcome}: {entry.test}")
     for entry in result.platform_skips:
         print(f"  declared for {entry.platforms}: {entry.test}")
+    for entry in result.alternative_skips:
+        print(f"  skipped while {entry.alternative} ran: {entry.test}")
     if not result.outcomes:
         print(f"  the suite reported nothing (exit {result.exit_code})")
 

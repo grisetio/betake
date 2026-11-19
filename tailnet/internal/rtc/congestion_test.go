@@ -2,8 +2,10 @@ package rtc_test
 
 import (
 	"bytes"
+	"net"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"betake/tailnet/internal/media/mediatest"
@@ -67,6 +69,17 @@ func encode(t *testing.T, m *mediaSession, initial int) *encoder {
 	return e
 }
 
+func connectInMemory(t *testing.T, wrap func(net.PacketConn) net.PacketConn, caps rtc.Caps) *mediaSession {
+	t.Helper()
+	network := rtctest.NewNet()
+	server, viewer := network.Listen(), network.Listen()
+	t.Cleanup(func() {
+		server.Close()
+		viewer.Close()
+	})
+	return connect(t, wrap(server), rtctest.Options{Conn: viewer}, caps)
+}
+
 func (e *encoder) settle(t *testing.T, within time.Duration, done func(int) bool) int {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -84,27 +97,30 @@ func TestEncoderBitrateFollowsTheCongestionEstimate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs an emulated link for tens of seconds")
 	}
-	caps := rtc.Caps{Min: 150_000, Initial: 2_500_000, Max: 6_000_000}
-	link := rtctest.NewLink(700_000, 40*time.Millisecond, 150*time.Millisecond)
-	var lossy atomic.Bool
-	lossy.Store(true)
-	conn := rtctest.Lossy(rtctest.Shaped(listen(t), link), func(sequence uint16) bool {
-		return lossy.Load() && sequence%50 == 0
+	synctest.Test(t, func(t *testing.T) {
+		caps := rtc.Caps{Min: 150_000, Initial: 2_500_000, Max: 6_000_000}
+		link := rtctest.NewLink(700_000, 40*time.Millisecond, 150*time.Millisecond)
+		var lossy atomic.Bool
+		lossy.Store(true)
+		m := connectInMemory(t, func(conn net.PacketConn) net.PacketConn {
+			return rtctest.Lossy(rtctest.Shaped(conn, link), func(sequence uint16) bool {
+				return lossy.Load() && sequence%50 == 0
+			})
+		}, caps)
+		e := encode(t, m, caps.Initial)
+
+		low := e.settle(t, 30*time.Second, func(target int) bool { return target <= 1_000_000 })
+		t.Logf("on a 700 kbit/s link with 2%% loss the encoder fell to %d bit/s; %d datagrams dropped at the queue", low, link.Dropped())
+
+		lossy.Store(false)
+		link.SetRate(20_000_000)
+		high := e.settle(t, 60*time.Second, func(target int) bool { return 2*target >= 3*low })
+		t.Logf("after the link widened to 20 Mbit/s without loss the encoder rose to %d bit/s", high)
+
+		if got := caps.Clamp(high); got != high {
+			t.Fatalf("bitrate %d is outside the caps %+v", high, caps)
+		}
 	})
-	m := connect(t, conn, rtctest.Options{}, caps)
-	e := encode(t, m, caps.Initial)
-
-	low := e.settle(t, 30*time.Second, func(target int) bool { return target <= 1_000_000 })
-	t.Logf("on a 700 kbit/s link with 2%% loss the encoder fell to %d bit/s; %d datagrams dropped at the queue", low, link.Dropped())
-
-	lossy.Store(false)
-	link.SetRate(20_000_000)
-	high := e.settle(t, 60*time.Second, func(target int) bool { return 2*target >= 3*low })
-	t.Logf("after the link widened to 20 Mbit/s without loss the encoder rose to %d bit/s", high)
-
-	if got := caps.Clamp(high); got != high {
-		t.Fatalf("bitrate %d is outside the caps %+v", high, caps)
-	}
 }
 
 func TestCapsClamp(t *testing.T) {
@@ -184,23 +200,25 @@ func TestTargetHoldsWhenAnIdleStreamStartsMovingOnAFastLink(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs an emulated link for several seconds")
 	}
-	caps := rtc.Caps{Min: 150_000, Initial: 8_000_000, Max: 8_000_000}
-	link := rtctest.NewLink(50_000_000, 2*time.Millisecond, 100*time.Millisecond)
-	m := connect(t, rtctest.Shaped(listen(t), link), rtctest.Options{}, caps)
-	idle := phase{until: 3 * time.Second, every: 1, size: func(int) int { return 450 }}
-	moving := phase{until: 13 * time.Second, every: 2, size: func(frame int) int {
-		if frame%60 == 0 {
-			return 120_000
+	synctest.Test(t, func(t *testing.T) {
+		caps := rtc.Caps{Min: 150_000, Initial: 8_000_000, Max: 8_000_000}
+		link := rtctest.NewLink(50_000_000, 2*time.Millisecond, 100*time.Millisecond)
+		m := connectInMemory(t, func(conn net.PacketConn) net.PacketConn { return rtctest.Shaped(conn, link) }, caps)
+		idle := phase{until: 3 * time.Second, every: 1, size: func(int) int { return 450 }}
+		moving := phase{until: 13 * time.Second, every: 2, size: func(frame int) int {
+			if frame%60 == 0 {
+				return 120_000
+			}
+			return 12_000 + frame*7919%28_000
+		}}
+		lowest := lowestAfter(m, idle.until, caps.Max)
+		play(t, m, []phase{idle, moving})
+		low := lowest()
+		t.Logf("while moving on a 50 Mbit/s link the target fell to %d bit/s; %d datagrams dropped at the queue", low, link.Dropped())
+		if 2*low < caps.Max {
+			t.Fatalf("the target fell to %d bit/s on a link with room for %d", low, 50_000_000)
 		}
-		return 12_000 + frame*7919%28_000
-	}}
-	lowest := lowestAfter(m, idle.until, caps.Max)
-	play(t, m, []phase{idle, moving})
-	low := lowest()
-	t.Logf("while moving on a 50 Mbit/s link the target fell to %d bit/s; %d datagrams dropped at the queue", low, link.Dropped())
-	if 2*low < caps.Max {
-		t.Fatalf("the target fell to %d bit/s on a link with room for %d", low, 50_000_000)
-	}
+	})
 }
 
 func highestUntil(m *mediaSession, until time.Duration, initial int) func() int {
@@ -233,15 +251,17 @@ func TestIdleStreamKeepsItsTargetWithinReachOfWhatItSends(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs an emulated link for several seconds")
 	}
-	caps := rtc.Caps{Min: 150_000, Initial: 2_500_000, Max: 8_000_000}
-	link := rtctest.NewLink(6_000_000, 35*time.Millisecond, 200*time.Millisecond)
-	m := connect(t, rtctest.Shaped(listen(t), link), rtctest.Options{}, caps)
-	idle := phase{until: 10 * time.Second, every: 1, size: func(int) int { return 450 }}
-	highest := highestUntil(m, idle.until, caps.Initial)
-	play(t, m, []phase{idle})
-	high := highest()
-	t.Logf("while idle on a 6 Mbit/s link the target rose to %d bit/s", high)
-	if high > caps.Initial {
-		t.Fatalf("an idle stream sending about %d bit/s had its target raised to %d", 450*60*8, high)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		caps := rtc.Caps{Min: 150_000, Initial: 2_500_000, Max: 8_000_000}
+		link := rtctest.NewLink(6_000_000, 35*time.Millisecond, 200*time.Millisecond)
+		m := connectInMemory(t, func(conn net.PacketConn) net.PacketConn { return rtctest.Shaped(conn, link) }, caps)
+		idle := phase{until: 10 * time.Second, every: 1, size: func(int) int { return 450 }}
+		highest := highestUntil(m, idle.until, caps.Initial)
+		play(t, m, []phase{idle})
+		high := highest()
+		t.Logf("while idle on a 6 Mbit/s link the target rose to %d bit/s", high)
+		if high > caps.Initial {
+			t.Fatalf("an idle stream sending about %d bit/s had its target raised to %d", 450*60*8, high)
+		}
+	})
 }

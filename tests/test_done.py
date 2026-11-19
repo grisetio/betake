@@ -264,6 +264,7 @@ def based_repository(root: Path) -> None:
 
 
 UNTRACK_STORE = "store.bin: runtime data; untrack it with git rm --cached -- store.bin"
+UNSTAGE_BASE = "base.py: runtime data; unstage it with git restore --staged -- base.py"
 
 
 def commit_signature(root: Path, path: str) -> str:
@@ -310,12 +311,18 @@ class StoredContentTests(unittest.TestCase):
             run_git(root, "add", "base.py")
             (root / "base.py").write_text("x = 1\n")
             self.assertEqual(
-                [
-                    "base.py: runtime data; untrack it with git rm --cached -- base.py",
-                    UNTRACK_STORE,
-                ],
+                [UNSTAGE_BASE, UNTRACK_STORE],
                 runtime_problems(read_worktree(root)),
             )
+
+    def test_a_staged_blob_over_clean_content_in_head_is_unstaged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            (root / "base.py").write_bytes(SQLITE_MAGIC)
+            run_git(root, "add", "base.py")
+            (root / "base.py").write_text("x = 2\n")
+            self.assertEqual([UNSTAGE_BASE], runtime_problems(read_worktree(root)))
 
     def test_a_blob_added_then_deleted_on_the_branch_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

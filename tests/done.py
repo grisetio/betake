@@ -102,6 +102,7 @@ class Worktree:
     changed: frozenset[str] | None = frozenset()
     signed: frozenset[str] = frozenset()
     signed_on_branch: Mapping[str, str] = field(default_factory=dict)
+    clean_in_head: frozenset[str] = frozenset()
 
     def holds_runtime_data(self, path: str) -> bool:
         return (
@@ -116,6 +117,9 @@ class Worktree:
         if is_runtime_artifact(path):
             return self.added_on_branch.get(path)
         return None
+
+    def unstages(self, path: str) -> bool:
+        return path in self.clean_in_head and not is_runtime_artifact(path)
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -207,7 +211,12 @@ def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
         stored = [*indexed.items(), *committed.items()]
         found = signed_blobs(root, (blob for _, blob in stored))
         signed = frozenset(path for path, blob in stored if blob in found)
-        return Worktree(tracked, changed=None, signed=signed)
+        return Worktree(
+            tracked,
+            changed=None,
+            signed=signed,
+            clean_in_head=clean_in_head(signed, committed, found),
+        )
     log = git(
         root,
         "log",
@@ -228,7 +237,14 @@ def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
     untracked = entries(git(root, "ls-files", "--others", "--exclude-standard", "-z"))
     writes = branch_writes(log)
     staged = {path: blob for path, blob in indexed.items() if path in changed}
-    found = signed_blobs(root, [*staged.values(), *(write.blob for write in writes)])
+    found = signed_blobs(
+        root,
+        [
+            *staged.values(),
+            *(committed[path] for path in staged if path in committed),
+            *(write.blob for write in writes),
+        ],
+    )
     added: dict[str, str] = {}
     signed_on_branch: dict[str, str] = {}
     for write in writes:
@@ -237,15 +253,32 @@ def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
         if write.blob in found:
             signed_on_branch.setdefault(write.path, write.commit)
     signed = frozenset(path for path, blob in staged.items() if blob in found)
-    return Worktree(tracked, added, changed | untracked, signed, signed_on_branch)
+    return Worktree(
+        tracked,
+        added,
+        changed | untracked,
+        signed,
+        signed_on_branch,
+        clean_in_head(signed, committed, found),
+    )
 
 
-def removal(path: str, kind: str, commit: str | None) -> str:
+def clean_in_head(
+    signed: frozenset[str], committed: Mapping[str, str], found: frozenset[str]
+) -> frozenset[str]:
+    return frozenset(
+        path for path in signed if path in committed and committed[path] not in found
+    )
+
+
+def removal(path: str, kind: str, commit: str | None, unstages: bool = False) -> str:
     if commit is not None:
         return (
             f"{path}: {kind} added in commit {commit}; "
             f"remove it from that commit with git rebase -i {BASE_REF}"
         )
+    if unstages:
+        return f"{path}: {kind}; unstage it with git restore --staged -- {shlex.quote(path)}"
     return f"{path}: {kind}; untrack it with git rm --cached -- {shlex.quote(path)}"
 
 
@@ -259,7 +292,12 @@ def every_path(worktree: Worktree) -> list[str]:
 
 def runtime_problems(worktree: Worktree) -> list[str]:
     return [
-        removal(path, "runtime data", worktree.runtime_commit(path))
+        removal(
+            path,
+            "runtime data",
+            worktree.runtime_commit(path),
+            worktree.unstages(path),
+        )
         for path in every_path(worktree)
         if worktree.holds_runtime_data(path)
     ]

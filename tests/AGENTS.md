@@ -1,6 +1,6 @@
 # tests
 
-- `tests/test_*.py` are suites. Every other module here supports them.
+- `tests/test_*.py` are suites. Every other module here supports them, except `tests/done.py`, which `ci/done` runs.
 - `tests/test_live_*.py` are the live browser suite for every engine. A plain run skips them, and `tests/live_gate.py` runs them.
 - Declare each live case with `engine_neutral`, `engine_specific`, or `public_target` from `tests/live_engines.py`. The gate fails on a skip that no declaration covers.
 - A live test that fails under load carries `quarantined` from `tests/live_engines.py` with its open issue and platforms, and is not retried ([why](../docs/decisions/testing.md)). A test that skips whenever another runs carries `alternative_to`.

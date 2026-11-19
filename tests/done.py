@@ -214,6 +214,7 @@ def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
         "--reverse",
         "--no-renames",
         "--raw",
+        "--diff-merges=first-parent",
         "--no-abbrev",
         "--format=%x00%h",
         f"{base}..HEAD",

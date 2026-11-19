@@ -365,6 +365,23 @@ class StoredContentTests(unittest.TestCase):
                 [rewrite("store.bin", commit)], runtime_problems(read_worktree(root))
             )
 
+    def test_a_signature_written_by_a_merge_then_deleted_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            run_git(root, "checkout", "-q", "-b", "side")
+            (root / "store.bin").write_text("clean\n")
+            run_git(root, "add", "store.bin")
+            run_git(root, "commit", "-q", "-m", "side")
+            run_git(root, "checkout", "-q", "main")
+            run_git(root, "merge", "-q", "--no-ff", "--no-commit", "side")
+            commit = commit_signature(root, "store.bin")
+            run_git(root, "rm", "-q", "store.bin")
+            run_git(root, "commit", "-q", "-m", "delete")
+            self.assertEqual(
+                [rewrite("store.bin", commit)], runtime_problems(read_worktree(root))
+            )
+
     def test_a_committed_signature_untracked_from_the_index_needs_a_rewrite(
         self,
     ) -> None:

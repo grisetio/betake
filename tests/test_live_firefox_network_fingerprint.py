@@ -7,7 +7,11 @@ from typing import Final, cast
 
 from betake.firefox_driver import find_app
 from betake.protected_fs import ensure_private_directory
-from tests.firefox_live_support import FirefoxAddonCase, mozilla_app
+from tests.firefox_live_support import (
+    FirefoxAddonCase,
+    mozilla_app,
+    needs_mozilla_build,
+)
 from tests.live_engines import Engine, engine_specific
 from tests.network_fingerprint import Record, differences
 from tests.network_fingerprint_fixture import (
@@ -22,6 +26,7 @@ PATCHED_FIREFOX_ISSUE: Final = "#289"
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
+@needs_mozilla_build
 class NetworkFingerprintTests(FirefoxAddonCase):
     maxDiff = None
     patched: Path

@@ -17,7 +17,7 @@ from tests.firefox_build_support import (
     FixtureServer,
     run_browser,
 )
-from tests.firefox_live_support import FirefoxCase, mozilla_app
+from tests.firefox_live_support import FirefoxCase, mozilla_app, needs_mozilla_build
 from tests.live_engines import Engine, engine_specific
 
 PATCHED_FIREFOX_ISSUE: Final = "#289"
@@ -43,6 +43,7 @@ ABSENT: Final = {
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
+@needs_mozilla_build
 class WebSerialParityTests(FirefoxCase):
     def blocks_port_requests(self) -> bool:
         return carries_gate(

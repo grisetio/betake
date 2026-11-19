@@ -9,9 +9,15 @@ from pathlib import Path
 from typing import Any, ClassVar, Final, cast
 
 from betake.driver import DriverPoint, PointerButton, PointerMove, PointerPress
-from tests.firefox_build_support import read_displays_asleep
+from tests.firefox_build_support import IOREG, read_displays_asleep
 from tests.firefox_live_support import FixtureServer
-from tests.live_engines import BrowsingSettings, LiveEngineCase, release_tree_acls
+from tests.live_engines import (
+    BrowsingSettings,
+    LiveEngineCase,
+    Platform,
+    platform_specific,
+    release_tree_acls,
+)
 from tests.presented_device import (
     DUMP_SCRIPT,
     IDLE_SECONDS,
@@ -33,6 +39,7 @@ class DeviceSample:
     displays_asleep: bool | None
 
 
+@platform_specific(Platform.DARWIN, needs=IOREG)
 class PresentedDeviceCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     samples: ClassVar[dict[type, DeviceSample]] = {}
 

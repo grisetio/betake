@@ -6,15 +6,13 @@ import itertools
 import json
 import sqlite3
 import subprocess
-import sys
 import threading
 import time
-import unittest
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Self, cast
+from typing import TYPE_CHECKING, Final, Self, cast
 
 from betake.challenge_input import Point
 from betake.deadlines import (
@@ -30,7 +28,13 @@ from betake.firefox_page import FirefoxTarget
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
 from tests.firefox_live_support import FirefoxCase
-from tests.live_engines import Engine, engine_neutral, engine_specific
+from tests.live_engines import (
+    Engine,
+    Platform,
+    engine_neutral,
+    engine_specific,
+    platform_specific,
+)
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_live_native_windows import (
     OPEN_AND_SAVE_PANEL_OWNER,
@@ -427,17 +431,18 @@ def missing_marks(event: Event, page: str) -> list[str]:
     return [mark for mark, present in checks if not present]
 
 
+PASTEBOARD_PROBE: Final = (
+    "osascript",
+    "-l",
+    "JavaScript",
+    "-e",
+    "ObjC.import('AppKit'); $.NSPasteboard.generalPasteboard.changeCount",
+)
+
+
 def pasteboard_change_count() -> int:
-    if sys.platform != "darwin":
-        raise unittest.SkipTest("the system clipboard probe needs macOS")
     probe = subprocess.run(
-        (
-            "osascript",
-            "-l",
-            "JavaScript",
-            "-e",
-            "ObjC.import('AppKit'); $.NSPasteboard.generalPasteboard.changeCount",
-        ),
+        PASTEBOARD_PROBE,
         check=True,
         capture_output=True,
         text=True,
@@ -659,6 +664,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         await self.raw_chord(driver, tab, "Meta", "v")
         return await self.server.take(), field
 
+    @platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
     async def test_fill_presses_command_v_on_the_browser_clipboard_as_stock_does(
         self,
     ) -> None:

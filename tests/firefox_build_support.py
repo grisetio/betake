@@ -39,8 +39,9 @@ TIMING_KEYS = frozenset({"rafMedianMs"})
 DRIVER_GPU_PROCESS: Mapping[str, object] = {
     GPU_PROCESS_PREF: DRIVER_PREFS[GPU_PROCESS_PREF]
 }
+IOREG = "/usr/sbin/ioreg"
 DISPLAY_COPROCESSORS_COMMAND = (
-    "/usr/sbin/ioreg",
+    IOREG,
     "-a",
     "-r",
     "-c",
@@ -48,7 +49,7 @@ DISPLAY_COPROCESSORS_COMMAND = (
     "-d",
     "1",
 )
-HID_SYSTEM_COMMAND = ("/usr/sbin/ioreg", "-a", "-r", "-c", "IOHIDSystem", "-d", "1")
+HID_SYSTEM_COMMAND = (IOREG, "-a", "-r", "-c", "IOHIDSystem", "-d", "1")
 NANOSECONDS_PER_SECOND = 1_000_000_000
 DISPLAY_COPROCESSOR_OFF = 0
 

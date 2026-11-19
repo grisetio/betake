@@ -39,6 +39,7 @@ from tests.live_engines import (
     live_modules,
     platform_skip_reason,
     platform_specific,
+    platforms_of,
     quarantined,
     skip_reason,
 )
@@ -461,13 +462,19 @@ class PlatformDeclarationTests(unittest.TestCase):
     def test_every_platform_declaration_names_some_platforms_on_a_live_case(
         self,
     ) -> None:
-        methods = live_test_methods()
-        for item, declaration in LIVE_PLATFORMS.items():
-            with self.subTest(item=getattr(item, "__qualname__", item)):
+        declared = {
+            f"{case.__qualname__}.{name}": declaration
+            for case, name in live_test_methods().values()
+            if (declaration := platforms_of(case(name))) is not None
+        }
+        self.assertTrue(declared)
+        for item in LIVE_PLATFORMS:
+            with self.subTest(item=item.__qualname__):
                 self.assertTrue(
-                    item in methods
-                    or (isinstance(item, type) and issubclass(item, LiveEngineCase))
+                    not isinstance(item, type) or issubclass(item, LiveEngineCase)
                 )
+        for test, declaration in declared.items():
+            with self.subTest(test=test):
                 self.assertTrue(declaration.platforms)
                 self.assertLess(declaration.platforms, frozenset(Platform))
                 self.assertTrue(declaration.needs)

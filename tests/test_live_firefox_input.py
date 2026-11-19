@@ -23,7 +23,13 @@ from betake.deadlines import (
 )
 from betake.driver import DriverPoint, LoadState, ScrollDirection
 from betake.firefox_driver import FirefoxDriver
-from betake.firefox_input import DOUBLE_CLICK_SECONDS, Plan, key_named
+from betake.firefox_input import (
+    DOUBLE_CLICK_SECONDS,
+    EDITING,
+    MACOS_EDITING,
+    Plan,
+    key_named,
+)
 from betake.firefox_page import FirefoxTarget
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
@@ -231,14 +237,11 @@ OTHER_SITE_HOST = "localhost"
 OPEN_SELECT = "() => document.querySelector('#choose').matches(':open')"
 OPEN_DATE = "() => document.querySelector('#date').matches(':open')"
 DATE_ICON_INSET_PX = 10
+HISTORY_BACK_CHORD = "Meta+ArrowLeft" if EDITING is MACOS_EDITING else "Alt+ArrowLeft"
 REFUSED_CHORDS = (
-    "Meta+t",
-    "Meta+w",
-    "Meta+l",
-    "Meta+q",
-    "Meta+v",
-    "Meta+ArrowLeft",
-    "Meta+Shift+Delete",
+    *(f"{EDITING.command}+{key}" for key in "twlqv"),
+    HISTORY_BACK_CHORD,
+    f"{EDITING.command}+Shift+Delete",
     "Shift+Escape",
     "F6",
 )
@@ -579,7 +582,7 @@ class FirefoxInputFixture(_FixtureBase):
     async def pasted_into(self, driver: FirefoxDriver, tab: str) -> list[Event]:
         await self.press(driver, tab, "#fill")
         await self.server.take()
-        await self.raw_chord(driver, tab, "Meta", "v")
+        await self.raw_chord(driver, tab, *EDITING.paste)
         return of(await self.server.take(), "paste")
 
     async def press(self, driver: FirefoxDriver, tab: str, selector: str) -> None:
@@ -656,13 +659,13 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self, driver: FirefoxDriver, tab: str
     ) -> tuple[list[Event], FirefoxTarget]:
         source = await at(driver, tab, "#fill")
-        for chord in ("Meta+a", "Meta+c"):
+        for chord in (f"{EDITING.command}+a", f"{EDITING.command}+c"):
             await driver.press(tab, chord, target=source, mark_visible_input=unmarked)
         await self.server.take()
         field = await at(driver, tab, "#type")
         await driver.click(tab, target=field, mark_visible_input=unmarked)
         await self.server.take()
-        await self.raw_chord(driver, tab, "Meta", "v")
+        await self.raw_chord(driver, tab, *EDITING.paste)
         return await self.server.take(), field
 
     @platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
@@ -694,7 +697,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             mark_visible_input=unmarked,
         )
         await self.server.take()
-        await self.raw_chord(driver, second, "Meta", "v")
+        await self.raw_chord(driver, second, *EDITING.paste)
         later = await self.server.take()
         self.assertEqual(pasteboard, pasteboard_change_count())
         (paste,) = of(later, "paste")
@@ -707,7 +710,6 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             ),
         )
 
-    @quarantined(571, Platform.LINUX)
     async def test_fill_inserts_nothing_when_the_page_cancels_the_paste(
         self,
     ) -> None:
@@ -736,7 +738,6 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                 self.assertEqual("", paste["clip"])
                 await driver.stop()
 
-    @quarantined(571, Platform.LINUX)
     async def test_fill_and_type_reach_fields_inside_open_shadow_roots(
         self,
     ) -> None:
@@ -946,7 +947,6 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             },
         )
 
-    @quarantined(571, Platform.LINUX)
     async def test_an_error_during_a_drag_presses_escape_then_lets_go(self) -> None:
         driver, tab = await self.opened()
         x, y = await self.screen_point(driver, tab, 100, 90)
@@ -1022,7 +1022,6 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual([], keyed(events, "q"))
         self.assertEqual(1, len(keyed(events, "Shift")))
 
-    @quarantined(571, Platform.LINUX)
     async def test_a_page_that_stops_answering_frees_input_and_the_clipboard(
         self,
     ) -> None:

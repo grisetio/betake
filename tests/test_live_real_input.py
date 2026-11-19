@@ -11,7 +11,7 @@ from typing import cast
 from urllib.parse import parse_qs, urlparse
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import engine_neutral
 from tests.live_support import (
     LiveHarness,
     QuietHandler,
@@ -486,7 +486,6 @@ class LiveRealInputTests(LiveHarness, unittest.TestCase):
             deliveries.append(Delivery(command, expected, presses, received))
         return deliveries
 
-    @quarantined(571, Platform.LINUX)
     def test_pages_receive_each_command_as_real_user_input(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             self.started()

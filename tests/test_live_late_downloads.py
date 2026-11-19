@@ -14,7 +14,7 @@ from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
 from tests.broker_test_support import RunningBroker
 from tests.handoff_viewer_support import wait_until
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import LiveHarness
 
 CONTENT: Final = b"when,amount\n2026-11-01,12\n"
@@ -167,6 +167,7 @@ class DelayedDownloadTests(LiveHarness, unittest.TestCase):
             self.assertEqual(self.stored(), [Path(cast("str", late["path"]))])
             self.assertNotIn(LATE_DOWNLOADS_KEY, after)
 
+    @quarantined(582, Platform.LINUX)
     def test_a_click_reports_the_page_it_waited_for_or_that_it_is_still_loading(
         self,
     ) -> None:

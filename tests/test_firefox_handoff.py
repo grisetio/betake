@@ -52,6 +52,7 @@ from betake.firefox_handoff import (
 )
 from betake.firefox_input import InputState, Plan, View, admitted_ms
 from betake.protocol.errors import INVALID_TARGET, ProtocolError
+from tests.test_firefox_input import on_macos
 
 VIEW = {
     "clientWidth": 800,
@@ -277,6 +278,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({}, handoff._streams.handlers)
 
 
+@on_macos
 class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
     async def test_pointer_input_lands_on_the_screen_point_the_viewer_shows(
         self,

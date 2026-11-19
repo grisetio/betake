@@ -492,7 +492,7 @@ if (typeof betakeInputContent === "undefined") {
         listeners.push([type, listener]);
       };
       on("keydown", event => {
-        if (event.key === "v" && event.metaKey) {
+        if (event.key === "v" && event.getModifierState("Accel")) {
           settleIfCancelled(event);
         }
       });

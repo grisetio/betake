@@ -39,6 +39,7 @@ from .driver import (
     unready_target,
 )
 from .firefox_channel import DROPDOWN_CLOSED_DETAIL
+from .firefox_install import MACOS, FirefoxPlatform, firefox_platform
 from .firefox_page import FirefoxTarget
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, STALE_REF
@@ -124,7 +125,8 @@ BROWSER_CHORD_DETAIL: Final = (
     "{key} is not an editing or caret key; the browser would handle it, not the page"
 )
 SHIFTED_CHORD_DETAIL: Final = (
-    "{key} needs Shift on a US keyboard; add Shift to the chord, as in Meta+Shift+z"
+    "{key} needs Shift on a US keyboard; "
+    "add Shift to the chord, as in {command}+Shift+z"
 )
 POINT_OUTSIDE_DETAIL: Final = "the point is outside the ref"
 OUTSIDE_VIEW_DETAIL: Final = (
@@ -160,19 +162,15 @@ KEY_HOLD: Final = Pace(median=0.085, spread=0.25, low=0.045, high=0.16)
 KEY_GAP: Final = Pace(median=0.07, spread=0.5, low=0.02, high=0.4)
 CHORD_STAGGER: Final = Pace(median=0.05, spread=0.3, low=0.025, high=0.1)
 PAUSE_BEFORE_KEYS: Final = Pace(median=0.25, spread=0.3, low=0.12, high=0.5)
-COMMAND_KEY: Final = "Meta"
-SELECT_ALL: Final = (COMMAND_KEY, "a")
-PASTE: Final = (COMMAND_KEY, "v")
-TO_END: Final = (COMMAND_KEY, "ArrowDown")
 CLEAR_KEY: Final = "Backspace"
-CLEAR_SEGMENTS: Final = (COMMAND_KEY, "Backspace")
 MODIFIER_KEYS: Final = frozenset({"Shift", "Control", "Alt", "Meta"})
 ARROW_KEYS: Final = frozenset({"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"})
 PAGE_KEYS: Final = frozenset({"Home", "End", "PageUp", "PageDown"})
+LINE_END_KEYS: Final = frozenset({"Home", "End"})
 DELETE_KEYS: Final = frozenset({"Backspace", "Delete"})
 VERTICAL_KEYS: Final = frozenset({"ArrowUp", "ArrowDown"})
 EDIT_COMMANDS: Final = frozenset({"a", "z", "c", "x"})
-PAGE_SAFE_KEYS: Final[Mapping[frozenset[str], frozenset[str]]] = {
+UNMODIFIED_SAFE_KEYS: Final[Mapping[frozenset[str], frozenset[str]]] = {
     frozenset(): frozenset({"Tab", "Enter", "Escape", " "})
     | ARROW_KEYS
     | PAGE_KEYS
@@ -181,11 +179,62 @@ PAGE_SAFE_KEYS: Final[Mapping[frozenset[str], frozenset[str]]] = {
     | ARROW_KEYS
     | PAGE_KEYS
     | DELETE_KEYS,
-    frozenset({"Meta"}): EDIT_COMMANDS | VERTICAL_KEYS | DELETE_KEYS,
-    frozenset({"Meta", "Shift"}): frozenset({"z"}) | VERTICAL_KEYS,
-    frozenset({"Alt"}): ARROW_KEYS | DELETE_KEYS,
-    frozenset({"Alt", "Shift"}): ARROW_KEYS,
 }
+
+
+@dataclass(frozen=True)
+class EditingKeys:
+    command: str
+    to_end: tuple[str, str]
+    page_safe: Mapping[frozenset[str], frozenset[str]]
+
+    @property
+    def select_all(self) -> tuple[str, str]:
+        return (self.command, "a")
+
+    @property
+    def paste(self) -> tuple[str, str]:
+        return (self.command, "v")
+
+    @property
+    def clear_segments(self) -> tuple[str, str]:
+        return (self.command, CLEAR_KEY)
+
+    @property
+    def shift_named_with(self) -> frozenset[str]:
+        return frozenset({self.command, "Alt"})
+
+
+MACOS_EDITING: Final = EditingKeys(
+    command="Meta",
+    to_end=("Meta", "ArrowDown"),
+    page_safe={
+        **UNMODIFIED_SAFE_KEYS,
+        frozenset({"Meta"}): EDIT_COMMANDS | VERTICAL_KEYS | DELETE_KEYS,
+        frozenset({"Meta", "Shift"}): frozenset({"z"}) | VERTICAL_KEYS,
+        frozenset({"Alt"}): ARROW_KEYS | DELETE_KEYS,
+        frozenset({"Alt", "Shift"}): ARROW_KEYS,
+    },
+)
+LINUX_EDITING: Final = EditingKeys(
+    command="Control",
+    to_end=("Control", "End"),
+    page_safe={
+        **UNMODIFIED_SAFE_KEYS,
+        frozenset({"Control"}): EDIT_COMMANDS
+        | ARROW_KEYS
+        | LINE_END_KEYS
+        | DELETE_KEYS,
+        frozenset({"Control", "Shift"}): frozenset({"z"}) | ARROW_KEYS | LINE_END_KEYS,
+    },
+)
+
+
+def editing_keys(platform: FirefoxPlatform) -> EditingKeys:
+    return MACOS_EDITING if platform is MACOS else LINUX_EDITING
+
+
+EDITING: Final = editing_keys(firefox_platform())
 TYPABLE_MODIFIERS: Final = (frozenset(), frozenset({"Shift"}))
 
 
@@ -229,9 +278,6 @@ KEY_ALIASES: Final[Mapping[str, str]] = {
     "Down": "ArrowDown",
     "Left": "ArrowLeft",
     "Right": "ArrowRight",
-    "Cmd": "Meta",
-    "Command": "Meta",
-    "ControlOrMeta": "Meta",
     "Ctrl": "Control",
     "Option": "Alt",
 }
@@ -254,7 +300,7 @@ SHIFTED: Final[Mapping[str, str]] = {
     **{str(digit): SHIFTED_DIGITS[digit] for digit in range(10)},
     **{plain: shifted for plain, (shifted, _, _) in PUNCTUATION.items()},
 }
-SHIFT_REQUIRED_WITH: Final = frozenset({"Meta", "Alt"})
+COMMAND_ALIASES: Final = frozenset({"Cmd", "Command", "ControlOrMeta"})
 
 
 def _printable_keys() -> dict[str, Key]:
@@ -281,7 +327,7 @@ PRINTABLE_KEYS: Final[Mapping[str, Key]] = _printable_keys()
 
 
 def key_named(name: str) -> Key:
-    named = KEY_ALIASES.get(name, name)
+    named = EDITING.command if name in COMMAND_ALIASES else KEY_ALIASES.get(name, name)
     if named in NAMED_KEYS:
         return NAMED_KEYS[named]
     if named in PRINTABLE_KEYS:
@@ -305,7 +351,7 @@ def page_safe(keys: Sequence[Key]) -> bool:
     ):
         return True
     name = last.key.lower() if len(last.key) == 1 and last.key != " " else last.key
-    return name in PAGE_SAFE_KEYS.get(modifiers, frozenset())
+    return name in EDITING.page_safe.get(modifiers, frozenset())
 
 
 def chord_named(combination: str) -> tuple[Key, ...]:
@@ -321,8 +367,10 @@ def chord_named(combination: str) -> tuple[Key, ...]:
     *held, last = (key_named(part) for part in parts)
     modifiers = frozenset(key.key for key in held)
     if last.shift and "Shift" not in modifiers:
-        if modifiers & SHIFT_REQUIRED_WITH:
-            raise invalid_target(SHIFTED_CHORD_DETAIL.format(key=combination))
+        if modifiers & EDITING.shift_named_with:
+            raise invalid_target(
+                SHIFTED_CHORD_DETAIL.format(key=combination, command=EDITING.command)
+            )
         held.append(NAMED_KEYS["Shift"])
     elif "Shift" in modifiers and last.key in SHIFTED:
         last = PRINTABLE_KEYS[SHIFTED[last.key]]
@@ -601,8 +649,8 @@ class Plan:
     def copy(self, text: str, frame: int | None) -> None:
         self.add("copy", text=text, frame=frame)
 
-    def paste(self, frame: int | None, keys: Sequence[str] = PASTE) -> None:
-        self.chord(tuple(key_named(name) for name in keys))
+    def paste(self, frame: int | None, keys: Sequence[str] | None = None) -> None:
+        self.chord(tuple(key_named(name) for name in keys or EDITING.paste))
         self.add("clear", frame=frame)
 
     def last(self, kind: str) -> dict[str, object] | None:
@@ -1587,7 +1635,7 @@ class FirefoxInputOperations:
             if text:
                 plan.copy(text, scoped.frame)
             plan.wait(pause)
-            plan.chord(tuple(key_named(name) for name in SELECT_ALL))
+            plan.chord(tuple(key_named(name) for name in EDITING.select_all))
             plan.wait(KEY_GAP.sample(plan.rng))
             if text:
                 plan.paste(scoped.frame)
@@ -1615,7 +1663,7 @@ class FirefoxInputOperations:
 
         def append(plan: Plan, pause: float) -> None:
             plan.wait(pause)
-            plan.chord(tuple(key_named(name) for name in TO_END))
+            plan.chord(tuple(key_named(name) for name in EDITING.to_end))
             plan.wait(KEY_GAP.sample(plan.rng))
             plan.type(text)
 
@@ -1658,7 +1706,7 @@ class FirefoxInputOperations:
         def segments(plan: Plan, pause: float) -> None:
             plan.wait(pause)
             if keys is None:
-                plan.chord(tuple(key_named(name) for name in CLEAR_SEGMENTS))
+                plan.chord(tuple(key_named(name) for name in EDITING.clear_segments))
             else:
                 plan.type(keys)
 

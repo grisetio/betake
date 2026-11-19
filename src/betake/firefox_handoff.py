@@ -57,10 +57,9 @@ from .driver import (
 from .encoded_stream import encoded_message, is_jpeg_frame
 from .firefox_channel import BinaryFrame
 from .firefox_input import (
-    COMMAND_KEY,
+    EDITING,
     KEY_GAP,
     MODIFIER_KEYS,
-    PASTE,
     FirefoxInputOperations,
     Key,
     Plan,
@@ -672,14 +671,16 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         self, tab_id: str, text: str, plan: Plan, held: Mapping[str, Key]
     ) -> None:
         modifiers = held_modifiers(held)
-        released = [modifier for modifier in modifiers if modifier.key != COMMAND_KEY]
+        released = [
+            modifier for modifier in modifiers if modifier.key != EDITING.command
+        ]
         for modifier in reversed(released):
             plan.key("keyup", modifier)
         if released:
             plan.wait(KEY_GAP.sample(plan.rng))
         command_held = len(released) < len(modifiers)
         plan.copy(text, None)
-        plan.paste(None, PASTE[1:] if command_held else PASTE)
+        plan.paste(None, EDITING.paste[1:] if command_held else EDITING.paste)
         ran = await self._forward(tab_id, plan)
         await self._restore(tab_id, released)
         if not isinstance(ran, Mapping) or ran.get("pasted") is not True:

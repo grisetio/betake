@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -133,13 +134,16 @@ class LiveGateTests(unittest.TestCase):
 
 class CheckTests(unittest.TestCase):
     def test_outside_the_dev_shell_one_line_names_the_command(self) -> None:
-        completed = subprocess.run(
-            [str(REPOSITORY_ROOT / "ci" / "done")],
-            env={"PATH": "/usr/bin:/bin"},
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        bash = shutil.which("bash")
+        assert bash is not None
+        with tempfile.TemporaryDirectory() as empty:
+            completed = subprocess.run(
+                [bash, str(REPOSITORY_ROOT / "ci" / "done")],
+                env={"PATH": empty},
+                check=False,
+                capture_output=True,
+                text=True,
+            )
         self.assertEqual(
             (2, "", f"ci/done needs the dev shell; run {DONE_COMMAND}\n"),
             (completed.returncode, completed.stdout, completed.stderr),

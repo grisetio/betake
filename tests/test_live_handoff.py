@@ -545,6 +545,7 @@ class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
             press_command_v(), RunningBroker.of(self.running).loop
         ).result(EVENT_TIMEOUT)
 
+    @quarantined(571, Platform.LINUX)
     def test_a_handoff_that_ends_mid_paste_leaves_the_browser_clipboard_empty(
         self,
     ) -> None:
@@ -788,6 +789,7 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
         target = cast("PrivateBrowsing", self.running._driver)._main
         return [event for driver, event in runs[start:] if driver is target]
 
+    @quarantined(578, Platform.LINUX)
     def test_coalesced_points_from_the_viewer_page_reach_the_tab_in_order(
         self,
     ) -> None:

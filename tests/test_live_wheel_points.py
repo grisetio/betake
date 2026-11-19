@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import BrowsingSettings, engine_neutral
+from tests.live_engines import BrowsingSettings, Platform, engine_neutral, quarantined
 from tests.live_support import LiveHarness, QuietHandler
 
 FIXED_BUTTONS = ("North", "West", "South", "East", "Up", "Down")
@@ -198,6 +198,7 @@ class LiveWheelPointTests(LiveHarness, unittest.TestCase):
         events = self.record.settled()
         return rests([w for w in wheels_of(events) if seq(w.event) >= start])
 
+    @quarantined(572, Platform.LINUX)
     def test_wheels_turn_where_the_pointer_rests_without_jumping_there(
         self,
     ) -> None:

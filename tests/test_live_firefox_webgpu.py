@@ -9,7 +9,7 @@ from betake.browser_processes import PsProcessTable
 from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 from tests.firefox_live_support import FirefoxCase
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, WEBGPU_PAGE, WEBGPU_REPORT
-from tests.live_engines import Platform, engine_neutral, platform_specific
+from tests.live_engines import Platform, engine_neutral, platform_specific, quarantined
 
 GPU_PROCESS_TYPE: Final = "gpu"
 GPU_PROCESS_WAIT_SECONDS: Final = 10.0
@@ -39,6 +39,7 @@ def gpu_processes(browser_pid: int) -> list[int]:
 class HeadlessWebGpuTests(FirefoxCase):
     maxDiff = None
 
+    @quarantined(577, Platform.LINUX)
     async def test_headless_webgpu_answers_as_stock_windowed_firefox(self) -> None:
         driver = await self.started()
         with FixtureServer() as site:

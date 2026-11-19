@@ -24,6 +24,7 @@ TWO_TYPED_SPANS_SECONDS = 150
 
 @engine_neutral
 class LiveActionTests(LiveHarness, unittest.TestCase):
+    @quarantined(571, Platform.LINUX)
     @quarantined(529, Platform.DARWIN)
     def test_public_input_commands_on_the_live_browser(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

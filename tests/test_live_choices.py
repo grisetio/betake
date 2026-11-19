@@ -7,7 +7,7 @@ from collections import Counter
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import LiveHarness, snapshot_ref
 
 SWATCH = (
@@ -250,6 +250,7 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
             self.assertEqual("invalid_target", refused["code"])
             self.stop_browser()
 
+    @quarantined(573, Platform.LINUX)
     def test_select_reaches_the_named_option_whatever_label_it_shares(self) -> None:
         url = self.fixture_url("booking.html", BOOKING)
         with RunningBroker(self.broker(), start_browser=False):

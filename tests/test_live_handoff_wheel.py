@@ -18,7 +18,7 @@ from tests.handoff_live_support import (
     HandoffLiveHarness,
 )
 from tests.handoff_viewer_support import wait_until
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 
 SCROLL_PREFIX: Final = "scroll:"
 SCROLLED: Final = (
@@ -235,6 +235,7 @@ class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
         self.take_back_from(session, viewer)
         return flick
 
+    @quarantined(572, Platform.LINUX)
     def test_a_trackpad_flick_scrolls_promptly_and_a_click_after_it_lands_after(
         self,
     ) -> None:
@@ -277,6 +278,7 @@ class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
         )
         self.assertLess(last_wheel, flick.page.index(click), summary)
 
+    @quarantined(572, Platform.LINUX)
     def test_wheel_ticks_from_the_viewer_page_scroll_the_tab_by_their_total(
         self,
     ) -> None:

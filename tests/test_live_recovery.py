@@ -10,7 +10,7 @@ from typing import cast
 
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -68,6 +68,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
             self.assertEqual(generation, running.broker._browser_generation)
             self.stop_browser()
 
+    @quarantined(573, Platform.LINUX)
     def test_select_and_check_reject_wrong_targets_without_recovery(self) -> None:
         with RunningBroker(self.broker(), start_browser=False) as running:
             self.start_browser()

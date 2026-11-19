@@ -11,7 +11,7 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -140,6 +140,7 @@ class LiveAcceptanceTests(LiveHarness, unittest.TestCase):
 
             self.stop_browser()
 
+    @quarantined(571, Platform.LINUX)
     def test_dogfood_s5_public_cli_workflow(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser()

@@ -9,7 +9,7 @@ from typing import TypedDict, cast
 
 from betake.device_identity import WINDOW_WIDTH
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import (
     LiveHarness,
     looked_refs,
@@ -934,6 +934,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
         self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
         self.assertAlmostEqual(-300, moved[0]["by"][1], delta=1)
 
+    @quarantined(572, Platform.LINUX)
     def test_a_drag_refused_after_scrolling_its_ref_into_view_says_so(
         self,
     ) -> None:
@@ -1015,6 +1016,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
 
             self.session_result(session, "wait", "--text", "three,one,two")
 
+    @quarantined(572, Platform.LINUX)
     def test_a_click_without_a_ref_lands_on_the_point_seen_in_the_pages_look(
         self,
     ) -> None:

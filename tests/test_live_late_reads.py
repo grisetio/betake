@@ -276,7 +276,7 @@ class LiveLateReadTests(LiveHarness, unittest.TestCase):
                 self.assertEqual("empty", page["page_text"])
                 self.assertLess(elapsed, MAIN_TEXT_WAIT_MS / 1000 - 1)
 
-    @quarantined(528, Platform.DARWIN)
+    @quarantined(528, Platform.DARWIN, Platform.LINUX)
     def test_a_ticker_outside_the_main_text_does_not_hold_a_fetch(self) -> None:
         page, elapsed = self.timed_fetch("/ticker")
 

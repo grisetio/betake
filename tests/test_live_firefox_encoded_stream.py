@@ -5,7 +5,7 @@ import struct
 import time
 import unittest
 from collections.abc import Callable
-from typing import Final, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from betake.driver import (
     Crop,
@@ -17,7 +17,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_neutral
+from tests.live_engines import Engine, engine_neutral, engine_specific
 
 ANIMATION_MS: Final = 1500
 ANIMATED_PAGE: Final = f"""<!doctype html><title>encoded</title>
@@ -42,6 +42,10 @@ POLL_SECONDS: Final = 0.01
 CROP: Final = Crop(20, 30, 400, 240)
 SCALED: Final = (320, 192)
 CROPPED_SOURCE: Final = {"x": 20, "y": 30, "width": 400, "height": 240}
+REFUSAL_TESTS: Final = (
+    "tests.test_encoded_stream.EncodedStreamTests."
+    "test_a_build_without_the_compositor_cannot_encode"
+)
 
 
 def units(messages: list[EncodedMessage]) -> list[EncodedMessage]:
@@ -65,8 +69,13 @@ async def until(test: Callable[[], bool]) -> bool:
     return True
 
 
-@engine_neutral
-class FirefoxEncodedStreamTests(FirefoxCase):
+if TYPE_CHECKING:
+    _FixtureBase = FirefoxCase
+else:
+    _FixtureBase = object
+
+
+class AnimatedPageFixture(_FixtureBase):
     async def asyncSetUp(self) -> None:
         self.server = FixtureServer(pages={"/animated": ANIMATED_PAGE})
         self.addCleanup(self.server.__exit__)
@@ -76,13 +85,10 @@ class FirefoxEncodedStreamTests(FirefoxCase):
         tab = await driver.create_tab(f"{self.server.url}animated")
         return driver, tab.tab_id
 
-    def require_patched(self) -> None:
-        if self.engine.name != Engine.FIREFOX_PATCHED:
-            self.skipTest("only the patched build encodes")
 
+@engine_specific(Engine.FIREFOX_SIGNED, covered_by=REFUSAL_TESTS)
+class MozillaBuildEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
     async def test_mozillas_build_refuses_to_encode(self) -> None:
-        if self.engine.name != Engine.FIREFOX_SIGNED:
-            self.skipTest("the patched build encodes")
         driver, tab = await self.opened()
 
         with self.assertRaises(UnsupportedCodecError):
@@ -90,6 +96,13 @@ class FirefoxEncodedStreamTests(FirefoxCase):
                 tab, lambda message: None, codec=EncodedCodec.H264
             ):
                 pass
+
+
+@engine_neutral
+class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
+    def require_patched(self) -> None:
+        if self.engine.name != Engine.FIREFOX_PATCHED:
+            self.skipTest("only the patched build encodes")
 
     async def test_units_open_with_a_key_and_a_still_follows_the_last_composite(
         self,

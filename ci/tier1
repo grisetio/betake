@@ -26,7 +26,7 @@ go)
     exit 1
   fi
   go -C tailnet vet ./...
-  go -C tailnet test -race ./...
+  (umask 022 && go -C tailnet test -race ./...)
   ;;
 *)
   echo "ci/tier1: unknown step $step" >&2

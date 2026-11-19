@@ -13,7 +13,7 @@ import unittest
 import zipfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Final, cast
 from unittest import mock
 
 from betake import firefox_driver
@@ -36,7 +36,7 @@ from betake.private_browsing import firefox_browsing
 from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, platform_specific
 from tests.live_support import LiveHarness
 
 PRIVATE_JAR = "fresh-tab"
@@ -55,6 +55,12 @@ CONTENT_CRASH_WATCH_SECONDS = 5.0
 RESTART_TIMEOUT_SECONDS = 90.0
 SIDELOAD_CHECK_WATCH_SECONDS = 5.0
 EARLIER_EXPERIMENT_MARK = "earlierExperiment"
+PORT_RANGE_SYSCTL: Final = (
+    "sysctl",
+    "-n",
+    "net.inet.ip.portrange.first",
+    "net.inet.ip.portrange.last",
+)
 
 
 def earlier_experiment(archive: bytes) -> bytes:
@@ -148,7 +154,7 @@ def open_files(pids: list[int], selector: str) -> list[OpenFile]:
 
 def ephemeral_ports() -> range:
     completed = subprocess.run(
-        ["sysctl", "-n", "net.inet.ip.portrange.first", "net.inet.ip.portrange.last"],
+        PORT_RANGE_SYSCTL,
         capture_output=True,
         text=True,
         timeout=10,
@@ -220,6 +226,7 @@ class FailedCheck:
 
 @engine_neutral
 class FirefoxChannelLiveTests(FirefoxCase):
+    @platform_specific(Platform.DARWIN, needs=" ".join(PORT_RANGE_SYSCTL))
     async def test_nothing_listens_and_the_only_outside_socket_is_the_channel(
         self,
     ) -> None:

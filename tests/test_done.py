@@ -235,8 +235,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual(checks, {step.command for step in STEPS})
 
 
-def run_git(root: Path, *arguments: str) -> None:
-    subprocess.run(
+def run_git(root: Path, *arguments: str) -> str:
+    return subprocess.run(
         [
             "git",
             "-c",
@@ -250,7 +250,8 @@ def run_git(root: Path, *arguments: str) -> None:
         cwd=root,
         check=True,
         capture_output=True,
-    )
+        text=True,
+    ).stdout
 
 
 def based_repository(root: Path) -> None:
@@ -263,6 +264,20 @@ def based_repository(root: Path) -> None:
 
 
 UNTRACK_STORE = "store.bin: runtime data; untrack it with git rm --cached -- store.bin"
+
+
+def commit_signature(root: Path, path: str) -> str:
+    (root / path).write_bytes(SQLITE_MAGIC + b"rows")
+    run_git(root, "add", path)
+    run_git(root, "commit", "-q", "-m", "sign")
+    return run_git(root, "rev-parse", "HEAD").strip()
+
+
+def rewrite(path: str, commit: str) -> str:
+    return (
+        f"{path}: runtime data added in commit {commit}; "
+        f"remove it from that commit with git rebase -i {BASE_REF}"
+    )
 
 
 class StoredContentTests(unittest.TestCase):
@@ -321,6 +336,45 @@ class StoredContentTests(unittest.TestCase):
                     )
                 ],
                 runtime_problems(worktree),
+            )
+
+    def test_a_signature_in_head_hidden_by_a_clean_index_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            commit = commit_signature(root, "store.bin")
+            (root / "store.bin").write_text("clean\n")
+            run_git(root, "add", "store.bin")
+            self.assertEqual(
+                [rewrite("store.bin", commit)], runtime_problems(read_worktree(root))
+            )
+
+    def test_a_signature_written_by_a_later_commit_then_deleted_is_refused(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            (root / "store.bin").write_text("clean\n")
+            run_git(root, "add", "store.bin")
+            run_git(root, "commit", "-q", "-m", "add")
+            commit = commit_signature(root, "store.bin")
+            run_git(root, "rm", "-q", "store.bin")
+            run_git(root, "commit", "-q", "-m", "delete")
+            self.assertEqual(
+                [rewrite("store.bin", commit)], runtime_problems(read_worktree(root))
+            )
+
+    def test_a_committed_signature_untracked_from_the_index_needs_a_rewrite(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            commit = commit_signature(root, "base.py")
+            run_git(root, "rm", "-q", "--cached", "base.py")
+            self.assertEqual(
+                [rewrite("base.py", commit)], runtime_problems(read_worktree(root))
             )
 
 

@@ -101,9 +101,21 @@ class Worktree:
     added_on_branch: Mapping[str, str] = field(default_factory=dict)
     changed: frozenset[str] | None = frozenset()
     signed: frozenset[str] = frozenset()
+    signed_on_branch: Mapping[str, str] = field(default_factory=dict)
 
     def holds_runtime_data(self, path: str) -> bool:
-        return is_runtime_artifact(path) or path in self.signed
+        return (
+            is_runtime_artifact(path)
+            or path in self.signed
+            or path in self.signed_on_branch
+        )
+
+    def runtime_commit(self, path: str) -> str | None:
+        if path in self.signed_on_branch:
+            return self.signed_on_branch[path]
+        if is_runtime_artifact(path):
+            return self.added_on_branch.get(path)
+        return None
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -120,6 +132,12 @@ def entries(output: str) -> frozenset[str]:
     return frozenset(entry for entry in output.split("\x00") if entry)
 
 
+def blobs(output: str) -> dict[str, str]:
+    return {
+        path: blob for blob, path in (entry.split("\t", 1) for entry in entries(output))
+    }
+
+
 def merge_base(root: Path) -> str | None:
     found = subprocess.run(
         ["git", "merge-base", "HEAD", BASE_REF],
@@ -131,40 +149,40 @@ def merge_base(root: Path) -> str | None:
     return found.stdout.strip() if found.returncode == 0 else None
 
 
-def additions(log: str) -> dict[str, str]:
-    added: dict[str, str] = {}
+@dataclass(frozen=True)
+class Write:
+    commit: str
+    status: str
+    blob: str
+    path: str
+
+
+def branch_writes(log: str) -> list[Write]:
+    writes: list[Write] = []
     commit = ""
     for line in log.splitlines():
         if line.startswith("\x00"):
             commit = line.removeprefix("\x00")
-        elif line:
-            added.setdefault(line, commit)
-    return added
+        elif line.startswith(":"):
+            change, path = line.split("\t", 1)
+            *_, blob, status = change.split(" ")
+            if status != "D":
+                writes.append(Write(commit, status, blob, path))
+    return writes
 
 
-def stored_objects(
-    paths: Iterable[str], indexed: frozenset[str], added: Mapping[str, str]
-) -> list[tuple[str, str]]:
-    return [
-        *(
-            (path, f":{path}" if path in indexed else f"HEAD:{path}")
-            for path in sorted(paths)
-        ),
-        *((path, f"{commit}:{path}") for path, commit in added.items()),
-    ]
-
-
-def signed_paths(root: Path, objects: Sequence[tuple[str, str]]) -> frozenset[str]:
+def signed_blobs(root: Path, stored: Iterable[str]) -> frozenset[str]:
+    names = sorted(set(stored))
     output = subprocess.run(
         ["git", "cat-file", "--batch", "-Z"],
         cwd=root,
         check=True,
         capture_output=True,
-        input=b"".join(f"{name}\x00".encode() for _, name in objects),
+        input=b"".join(f"{name}\x00".encode() for name in names),
     ).stdout
     signed: set[str] = set()
     offset = 0
-    for path, _ in objects:
+    for name in names:
         end = output.index(b"\x00", offset)
         header = output[offset:end].split(b" ")
         offset = end + 1
@@ -174,25 +192,29 @@ def signed_paths(root: Path, objects: Sequence[tuple[str, str]]) -> frozenset[st
         if header[1] == b"blob" and contains_runtime_artifact_signature(
             output[offset : offset + size]
         ):
-            signed.add(path)
+            signed.add(name)
         offset += size + 1
     return frozenset(signed)
 
 
 def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
-    indexed = entries(git(root, "ls-files", "-z"))
-    tracked = indexed | entries(git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD"))
+    listing = "--format=%(objectname)%x09%(path)"
+    indexed = blobs(git(root, "ls-files", "-z", listing))
+    committed = blobs(git(root, "ls-tree", "-r", "-z", listing, "HEAD"))
+    tracked = frozenset(indexed | committed)
     base = merge_base(root)
     if base is None:
-        signed = signed_paths(root, stored_objects(tracked, indexed, {}))
+        stored = [*indexed.items(), *committed.items()]
+        found = signed_blobs(root, (blob for _, blob in stored))
+        signed = frozenset(path for path, blob in stored if blob in found)
         return Worktree(tracked, changed=None, signed=signed)
     log = git(
         root,
         "log",
         "--reverse",
         "--no-renames",
-        "--diff-filter=A",
-        "--name-only",
+        "--raw",
+        "--no-abbrev",
         "--format=%x00%h",
         f"{base}..HEAD",
     )
@@ -203,13 +225,21 @@ def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
         )
     )
     untracked = entries(git(root, "ls-files", "--others", "--exclude-standard", "-z"))
-    added = additions(log)
-    signed = signed_paths(root, stored_objects(tracked & changed, indexed, added))
-    return Worktree(tracked, added, changed | untracked, signed)
+    writes = branch_writes(log)
+    staged = {path: blob for path, blob in indexed.items() if path in changed}
+    found = signed_blobs(root, [*staged.values(), *(write.blob for write in writes)])
+    added: dict[str, str] = {}
+    signed_on_branch: dict[str, str] = {}
+    for write in writes:
+        if write.status == "A":
+            added.setdefault(write.path, write.commit)
+        if write.blob in found:
+            signed_on_branch.setdefault(write.path, write.commit)
+    signed = frozenset(path for path, blob in staged.items() if blob in found)
+    return Worktree(tracked, added, changed | untracked, signed, signed_on_branch)
 
 
-def removal(worktree: Worktree, path: str, kind: str) -> str:
-    commit = worktree.added_on_branch.get(path)
+def removal(path: str, kind: str, commit: str | None) -> str:
     if commit is not None:
         return (
             f"{path}: {kind} added in commit {commit}; "
@@ -219,12 +249,16 @@ def removal(worktree: Worktree, path: str, kind: str) -> str:
 
 
 def every_path(worktree: Worktree) -> list[str]:
-    return sorted(worktree.tracked | set(worktree.added_on_branch))
+    return sorted(
+        worktree.tracked
+        | set(worktree.added_on_branch)
+        | set(worktree.signed_on_branch)
+    )
 
 
 def runtime_problems(worktree: Worktree) -> list[str]:
     return [
-        removal(worktree, path, "runtime data")
+        removal(path, "runtime data", worktree.runtime_commit(path))
         for path in every_path(worktree)
         if worktree.holds_runtime_data(path)
     ]
@@ -232,7 +266,7 @@ def runtime_problems(worktree: Worktree) -> list[str]:
 
 def scratch_problems(worktree: Worktree) -> list[str]:
     return [
-        removal(worktree, path, "scratch")
+        removal(path, "scratch", worktree.added_on_branch.get(path))
         for path in every_path(worktree)
         if path.startswith(SCRATCH_DIRECTORY)
     ]

@@ -41,17 +41,15 @@ class FakeRunner:
         return 0, "noise that a passing step prints\n"
 
 
-def clean(root: Path = Path("."), changed: frozenset[str] = frozenset()) -> Worktree:
-    return Worktree(root, frozenset({"src/betake/cli.py"}), changed=changed)
+def clean(changed: frozenset[str] = frozenset()) -> Worktree:
+    return Worktree(frozenset({"src/betake/cli.py"}), changed=changed)
 
 
 class RuntimeDataTests(unittest.TestCase):
     def test_runtime_names_are_refused_with_the_command_that_untracks_them(
         self,
     ) -> None:
-        worktree = Worktree(
-            Path("."), frozenset({"profile/cookies.sqlite", "src/a.py"})
-        )
+        worktree = Worktree(frozenset({"profile/cookies.sqlite", "src/a.py"}))
         self.assertEqual(
             [
                 (
@@ -64,9 +62,7 @@ class RuntimeDataTests(unittest.TestCase):
 
     def test_runtime_data_committed_on_the_branch_must_leave_its_commit(self) -> None:
         worktree = Worktree(
-            Path("."),
-            frozenset(),
-            added_on_branch={"capture/page.html": "abc1234"},
+            frozenset(), added_on_branch={"capture/page.html": "abc1234"}
         )
         self.assertEqual(
             [
@@ -78,34 +74,19 @@ class RuntimeDataTests(unittest.TestCase):
             runtime_problems(worktree),
         )
 
-    def test_changed_files_are_read_for_sqlite_content(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "store.bin").write_bytes(SQLITE_MAGIC + b"rows")
-            (root / "old.bin").write_bytes(SQLITE_MAGIC + b"rows")
-            worktree = Worktree(
-                root,
-                frozenset({"store.bin", "old.bin"}),
-                changed=frozenset({"store.bin"}),
-            )
-            self.assertEqual(
-                [
-                    "store.bin: runtime data; untrack it with git rm --cached -- store.bin"
-                ],
-                runtime_problems(worktree),
-            )
-
-    def test_without_a_base_every_tracked_file_is_read(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "old.bin").write_bytes(SQLITE_MAGIC)
-            worktree = Worktree(root, frozenset({"old.bin"}), changed=None)
-            self.assertEqual(1, len(runtime_problems(worktree)))
+    def test_signed_paths_are_refused(self) -> None:
+        worktree = Worktree(
+            frozenset({"store.bin", "a.py"}), signed=frozenset({"store.bin"})
+        )
+        self.assertEqual(
+            ["store.bin: runtime data; untrack it with git rm --cached -- store.bin"],
+            runtime_problems(worktree),
+        )
 
 
 class ScratchTests(unittest.TestCase):
     def test_tracked_scratch_is_refused(self) -> None:
-        worktree = Worktree(Path("."), frozenset({".work/task/notes.md", "work/x.py"}))
+        worktree = Worktree(frozenset({".work/task/notes.md", "work/x.py"}))
         self.assertEqual(
             [
                 (
@@ -166,7 +147,7 @@ class CheckTests(unittest.TestCase):
 
     def test_git_problems_stop_before_any_step_runs(self) -> None:
         runner = FakeRunner()
-        worktree = Worktree(Path("."), frozenset({"a.db", ".work/t/x"}))
+        worktree = Worktree(frozenset({"a.db", ".work/t/x"}))
         status, lines = check(lambda: worktree, runner)
         self.assertEqual(1, status)
         self.assertEqual(
@@ -214,7 +195,7 @@ class CheckTests(unittest.TestCase):
 
     def test_passing_without_a_base_says_the_live_gate_is_unknown(self) -> None:
         worktree = clean()
-        unknown = Worktree(worktree.root, worktree.tracked, changed=None)
+        unknown = Worktree(worktree.tracked, changed=None)
         _, lines = check(lambda: unknown, FakeRunner())
         self.assertIn(f"{BASE_REF} is missing", lines[1])
 
@@ -270,6 +251,77 @@ def run_git(root: Path, *arguments: str) -> None:
         check=True,
         capture_output=True,
     )
+
+
+def based_repository(root: Path) -> None:
+    run_git(root, "init", "-q", "-b", "main")
+    (root / "base.py").write_text("x = 1\n")
+    (root / "old.bin").write_bytes(SQLITE_MAGIC + b"rows")
+    run_git(root, "add", "base.py", "old.bin")
+    run_git(root, "commit", "-q", "-m", "base")
+    run_git(root, "update-ref", f"refs/remotes/{BASE_REF}", "HEAD")
+
+
+UNTRACK_STORE = "store.bin: runtime data; untrack it with git rm --cached -- store.bin"
+
+
+class StoredContentTests(unittest.TestCase):
+    def test_only_changed_paths_are_read_for_sqlite_content(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            (root / "store.bin").write_bytes(SQLITE_MAGIC + b"rows")
+            run_git(root, "add", "store.bin")
+            self.assertEqual([UNTRACK_STORE], runtime_problems(read_worktree(root)))
+
+    def test_without_a_base_every_tracked_file_is_read(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            run_git(root, "update-ref", "-d", f"refs/remotes/{BASE_REF}")
+            self.assertEqual(
+                ["old.bin: runtime data; untrack it with git rm --cached -- old.bin"],
+                runtime_problems(read_worktree(root)),
+            )
+
+    def test_a_staged_blob_hidden_by_a_clean_file_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            (root / "store.bin").write_bytes(SQLITE_MAGIC + b"rows")
+            run_git(root, "add", "store.bin")
+            (root / "store.bin").write_text("clean\n")
+            (root / "base.py").write_bytes(SQLITE_MAGIC)
+            run_git(root, "add", "base.py")
+            (root / "base.py").write_text("x = 1\n")
+            self.assertEqual(
+                [
+                    "base.py: runtime data; untrack it with git rm --cached -- base.py",
+                    UNTRACK_STORE,
+                ],
+                runtime_problems(read_worktree(root)),
+            )
+
+    def test_a_blob_added_then_deleted_on_the_branch_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            based_repository(root)
+            (root / "store.bin").write_bytes(SQLITE_MAGIC + b"rows")
+            run_git(root, "add", "store.bin")
+            run_git(root, "commit", "-q", "-m", "add")
+            run_git(root, "rm", "-q", "store.bin")
+            run_git(root, "commit", "-q", "-m", "delete")
+            worktree = read_worktree(root)
+            commit = worktree.added_on_branch["store.bin"]
+            self.assertEqual(
+                [
+                    (
+                        f"store.bin: runtime data added in commit {commit}; "
+                        f"remove it from that commit with git rebase -i {BASE_REF}"
+                    )
+                ],
+                runtime_problems(worktree),
+            )
 
 
 class ReadWorktreeTests(unittest.TestCase):

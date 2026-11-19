@@ -96,18 +96,13 @@ STEPS = (
 
 @dataclass(frozen=True)
 class Worktree:
-    root: Path
     tracked: frozenset[str]
     added_on_branch: Mapping[str, str] = field(default_factory=dict)
     changed: frozenset[str] | None = frozenset()
+    signed: frozenset[str] = frozenset()
 
     def holds_runtime_data(self, path: str) -> bool:
-        if is_runtime_artifact(path):
-            return True
-        if self.changed is not None and path not in self.changed:
-            return False
-        file = self.root / path
-        return file.is_file() and contains_runtime_artifact_signature(file.read_bytes())
+        return is_runtime_artifact(path) or path in self.signed
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -146,13 +141,50 @@ def additions(log: str) -> dict[str, str]:
     return added
 
 
+def stored_objects(
+    paths: Iterable[str], indexed: frozenset[str], added: Mapping[str, str]
+) -> list[tuple[str, str]]:
+    return [
+        *(
+            (path, f":{path}" if path in indexed else f"HEAD:{path}")
+            for path in sorted(paths)
+        ),
+        *((path, f"{commit}:{path}") for path, commit in added.items()),
+    ]
+
+
+def signed_paths(root: Path, objects: Sequence[tuple[str, str]]) -> frozenset[str]:
+    output = subprocess.run(
+        ["git", "cat-file", "--batch", "-Z"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        input=b"".join(f"{name}\x00".encode() for _, name in objects),
+    ).stdout
+    signed: set[str] = set()
+    offset = 0
+    for path, _ in objects:
+        end = output.index(b"\x00", offset)
+        header = output[offset:end].split(b" ")
+        offset = end + 1
+        if header[-1] in (b"missing", b"ambiguous"):
+            continue
+        size = int(header[2])
+        if header[1] == b"blob" and contains_runtime_artifact_signature(
+            output[offset : offset + size]
+        ):
+            signed.add(path)
+        offset += size + 1
+    return frozenset(signed)
+
+
 def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
-    tracked = entries(git(root, "ls-files", "-z")) | entries(
-        git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD")
-    )
+    indexed = entries(git(root, "ls-files", "-z"))
+    tracked = indexed | entries(git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD"))
     base = merge_base(root)
     if base is None:
-        return Worktree(root, tracked, changed=None)
+        signed = signed_paths(root, stored_objects(tracked, indexed, {}))
+        return Worktree(tracked, changed=None, signed=signed)
     log = git(
         root,
         "log",
@@ -163,9 +195,16 @@ def read_worktree(root: Path = REPOSITORY_ROOT) -> Worktree:
         "--format=%x00%h",
         f"{base}..HEAD",
     )
-    changed = entries(git(root, "diff", "--no-renames", "--name-only", "-z", base))
+    changed = frozenset[str]().union(
+        *(
+            entries(git(root, "diff", "--no-renames", "--name-only", "-z", *compared))
+            for compared in ((base,), ("--cached", base), (base, "HEAD"))
+        )
+    )
     untracked = entries(git(root, "ls-files", "--others", "--exclude-standard", "-z"))
-    return Worktree(root, tracked, additions(log), changed | untracked)
+    added = additions(log)
+    signed = signed_paths(root, stored_objects(tracked & changed, indexed, added))
+    return Worktree(tracked, added, changed | untracked, signed)
 
 
 def removal(worktree: Worktree, path: str, kind: str) -> str:

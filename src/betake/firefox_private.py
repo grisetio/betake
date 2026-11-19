@@ -151,15 +151,17 @@ class PrivateFirefoxDriver(FirefoxDriver):
         self._closing_jars.clear()
         for task in closing:
             task.cancel()
-        await asyncio.gather(*closing, return_exceptions=True)
         try:
+            await asyncio.gather(*closing, return_exceptions=True)
             await super()._teardown(
                 shutdown_failure_detail=shutdown_failure_detail,
                 require_exit=require_exit,
             )
         finally:
-            await self._stop_exit_watch()
-            self._remove_scratch()
+            try:
+                await self._stop_exit_watch()
+            finally:
+                self._remove_scratch()
 
     async def create_tab(
         self,

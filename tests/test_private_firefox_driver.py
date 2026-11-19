@@ -251,6 +251,35 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.driver.scratch)
         self.assertEqual([], list(self.root.glob("scratch*")))
 
+    async def test_a_stop_cancelled_while_jars_close_still_removes_the_profile(
+        self,
+    ) -> None:
+        profile = await self.started(ExitingProcess())
+        released = asyncio.Event()
+
+        async def slow_jar_close() -> None:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                await released.wait()
+
+        jar = asyncio.create_task(slow_jar_close())
+        self.driver._closing_jars.add(jar)
+        stop = asyncio.create_task(self.driver.stop())
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+        stop.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await stop
+
+        self.assertFalse(profile.exists())
+        self.assertIsNone(self.driver.scratch)
+        self.assertIsNone(self.driver._exit_watch)
+        self.assertEqual([], list(self.root.glob("scratch*")))
+        released.set()
+        await asyncio.gather(jar, return_exceptions=True)
+
     async def test_a_scratch_inside_the_persistent_profile_is_refused(self) -> None:
         inside = self.root / "data" / "profile" / "scratch"
         driver = PrivateFirefoxDriver(

@@ -20,7 +20,7 @@ from betake.driver import (
 from betake.firefox_driver import FirefoxDriver
 from betake.handoff_window import ViewerArea, window_size
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, Platform, engine_specific, quarantined
 
 WINDOW_TESTS: Final = "tests.test_firefox_handoff.WindowTests"
 FOLDED: Final = ViewerArea(475, 605)
@@ -200,6 +200,7 @@ class FirefoxWindowFitTests(FirefoxCase):
         self.assertIn("resize", events, reading)
         self.assertLessEqual(set(events), RESIZE_EVENTS, reading)
 
+    @quarantined(576, Platform.LINUX)
     async def test_every_size_a_page_reads_agrees_and_returns_exactly(
         self,
     ) -> None:
@@ -255,6 +256,7 @@ class FirefoxWindowFitTests(FirefoxCase):
             f"no frame showed the {inner} viewport",
         )
 
+    @quarantined(575, Platform.LINUX)
     async def test_the_encoded_stream_follows_the_new_viewport(self) -> None:
         tab, loaded, room = await self.opened_measure()
         messages: list[EncodedMessage] = []

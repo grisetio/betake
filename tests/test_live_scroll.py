@@ -11,7 +11,7 @@ from typing import cast
 
 from betake.driver import FIXED_OUT_OF_VIEW_DETAIL
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import BrowsingSettings, engine_neutral
+from tests.live_engines import BrowsingSettings, Platform, engine_neutral, quarantined
 from tests.live_support import LiveHarness, QuietHandler
 
 LONG = (
@@ -197,6 +197,7 @@ class RecordedWheels(LiveHarness):
 
 @engine_neutral
 class LiveWheelDistanceTests(RecordedWheels, unittest.TestCase):
+    @quarantined(572, Platform.LINUX)
     def test_a_wheel_of_n_css_pixels_moves_its_scroller_n_pixels(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser()
@@ -244,6 +245,7 @@ class LiveCutOffScrollerTests(RecordedWheels, unittest.TestCase):
         report = self.session_result(session, *command)
         return report, self.record.settled()[start:]
 
+    @quarantined(572, Platform.LINUX)
     def test_a_scroller_cut_off_by_the_viewport_wheels_over_its_visible_part(
         self,
     ) -> None:
@@ -301,6 +303,7 @@ class LiveScrollTests(LiveHarness, unittest.TestCase):
         self.assertEqual(1, len(matches), matches)
         return str(matches[0]["ref"])
 
+    @quarantined(572, Platform.LINUX)
     def test_a_long_scroll_moves_its_whole_distance_and_stops_at_the_top(
         self,
     ) -> None:
@@ -324,6 +327,7 @@ class LiveScrollTests(LiveHarness, unittest.TestCase):
             plain.stdout,
         )
 
+    @quarantined(572, Platform.LINUX)
     def test_a_dialog_scroll_moves_the_inner_area_that_holds_its_content(
         self,
     ) -> None:

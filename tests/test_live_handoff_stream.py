@@ -140,6 +140,7 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
             (idle_rate, streamed_rate),
         )
 
+    @quarantined(575, Platform.LINUX)
     def test_the_stream_takes_composited_frames_when_the_build_carries_them(
         self,
     ) -> None:

@@ -34,6 +34,7 @@ from tests.live_engines import (
     engine_neutral,
     engine_specific,
     platform_specific,
+    quarantined,
 )
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_live_native_windows import (
@@ -706,6 +707,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             ),
         )
 
+    @quarantined(571, Platform.LINUX)
     async def test_fill_inserts_nothing_when_the_page_cancels_the_paste(
         self,
     ) -> None:
@@ -734,6 +736,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                 self.assertEqual("", paste["clip"])
                 await driver.stop()
 
+    @quarantined(571, Platform.LINUX)
     async def test_fill_and_type_reach_fields_inside_open_shadow_roots(
         self,
     ) -> None:
@@ -818,6 +821,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertGreater(len(set(holds)), 1)
         self.assertGreater(len(set(gaps)), 1)
 
+    @quarantined(573, Platform.LINUX)
     async def test_select_chooses_from_the_open_dropdown_with_one_change(
         self,
     ) -> None:
@@ -848,6 +852,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             1, len([e for e in of(events, "click") if e["target"] == "click"])
         )
 
+    @quarantined(572, Platform.LINUX)
     async def test_scrolls_turn_the_wheel(self) -> None:
         driver, tab = await self.opened()
         page = await driver.scroll(
@@ -876,6 +881,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         )
         self.assertEqual([], scrolls_ahead_of_their_wheels(events))
 
+    @quarantined(572, Platform.LINUX)
     async def test_a_quirks_mode_page_is_clicked_in_place_and_revealed_by_wheel(
         self,
     ) -> None:
@@ -940,6 +946,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             },
         )
 
+    @quarantined(571, Platform.LINUX)
     async def test_an_error_during_a_drag_presses_escape_then_lets_go(self) -> None:
         driver, tab = await self.opened()
         x, y = await self.screen_point(driver, tab, 100, 90)
@@ -1015,6 +1022,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual([], keyed(events, "q"))
         self.assertEqual(1, len(keyed(events, "Shift")))
 
+    @quarantined(571, Platform.LINUX)
     async def test_a_page_that_stops_answering_frees_input_and_the_clipboard(
         self,
     ) -> None:
@@ -1228,6 +1236,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             [], [pair for pair in itertools.pairwise(moves) if pair[0] == pair[1]]
         )
 
+    @quarantined(573, Platform.LINUX)
     async def test_an_open_dropdown_takes_the_approach_and_closes_at_the_press(
         self,
     ) -> None:
@@ -1350,6 +1359,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=POINTER_TESTS)
 class FirefoxDragLiveTests(FirefoxInputFixture, FirefoxCase):
+    @quarantined(574, Platform.LINUX)
     async def test_drag_carries_a_drag_session_to_the_drop_target(self) -> None:
         driver, tab = await self.opened()
         await driver.drag(

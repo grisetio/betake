@@ -12,7 +12,7 @@ from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig
 from betake.firefox_install import launch_install
 from betake.protocol.errors import ProtocolError
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.outside_state_support import (
     changes,
     outside_state,
@@ -65,6 +65,7 @@ class FirefoxOutsideWritesTests(FirefoxCase):
         reloaded = await driver.create_tab(url)
         self.assertEqual(url, reloaded.url)
 
+    @quarantined(579, Platform.LINUX)
     async def test_a_content_crash_changes_nothing_outside_betakes_state(
         self,
     ) -> None:

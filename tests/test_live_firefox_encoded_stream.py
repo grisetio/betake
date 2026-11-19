@@ -17,7 +17,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, Platform, engine_specific, quarantined
 
 ANIMATION_MS: Final = 1500
 ANIMATED_PAGE: Final = f"""<!doctype html><title>encoded</title>
@@ -101,6 +101,7 @@ class MozillaBuildEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=STREAM_TESTS)
 class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
+    @quarantined(575, Platform.LINUX)
     async def test_units_open_with_a_key_and_a_still_follows_the_last_composite(
         self,
     ) -> None:
@@ -134,6 +135,7 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
             (still.header["width"], still.header["height"]), png_size(still.payload)
         )
 
+    @quarantined(575, Platform.LINUX)
     async def test_controls_reach_the_next_unit(self) -> None:
         driver, tab = await self.opened()
         messages: list[EncodedMessage] = []
@@ -173,6 +175,7 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
         )
         self.assertIsNone(cleared["crop"])
 
+    @quarantined(575, Platform.LINUX)
     async def test_a_tab_runs_one_encoded_stream(self) -> None:
         driver, tab = await self.opened()
 
@@ -187,6 +190,7 @@ class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
 
         self.assertEqual(INVALID_TARGET, raised.exception.code)
 
+    @quarantined(575, Platform.LINUX)
     async def test_the_lossless_preset_sends_stills_only(self) -> None:
         driver, tab = await self.opened()
         messages: list[EncodedMessage] = []

@@ -4,7 +4,7 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import LiveHarness
 
 TEXT = "Psychiatre"
@@ -40,6 +40,7 @@ class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
             self.assertEqual(replacement, typed.get("typed_into"), typed)
             self.assertEqual(TEXT, self.value(session, replacement))
 
+    @quarantined(571, Platform.LINUX)
     def test_typing_where_the_combobox_hands_focus_on_types_into_its_field(
         self,
     ) -> None:

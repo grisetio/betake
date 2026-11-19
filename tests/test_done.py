@@ -13,12 +13,12 @@ from pathlib import Path
 from tests.done import (
     BASE_REF,
     DONE_COMMAND,
+    LIVE_COMMAND,
     LIVE_GATE_PATHS,
     REPOSITORY_ROOT,
     STEPS,
     Worktree,
     check,
-    live_gate_command,
     live_gate_paths,
     read_worktree,
     runtime_problems,
@@ -194,7 +194,7 @@ class CheckTests(unittest.TestCase):
         worktree = clean(changed=frozenset({"src/betake/observation.py"}))
         status, lines = check(lambda: worktree, FakeRunner())
         self.assertEqual(0, status)
-        self.assertIn(live_gate_command(), lines[1])
+        self.assertIn(f"run {LIVE_COMMAND} on each engine", lines[1])
         self.assertEqual("ci/done cannot tell whether the live gate ran.", lines[2])
 
     def test_passing_without_a_base_says_the_live_gate_is_unknown(self) -> None:

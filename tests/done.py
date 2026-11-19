@@ -18,6 +18,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 BASE_REF = "origin/main"
 SCRATCH_DIRECTORY = ".work/"
 DONE_COMMAND = "devenv shell -- ci/done"
+LIVE_COMMAND = "devenv shell -- ci/live"
 REQUIRED_CHECK = "tier1"
 LIVE_GATE_PATHS = (
     "src/betake/driver.py",
@@ -319,12 +320,6 @@ def live_gate_paths(changed: Iterable[str]) -> list[str]:
     )
 
 
-def live_gate_command() -> str:
-    from tests.live_engines import DEFAULT_ENGINE
-
-    return f"devenv shell -- uv run python -m tests.live_gate {DEFAULT_ENGINE.value}"
-
-
 def live_gate_lines(changed: frozenset[str] | None) -> list[str]:
     if changed is None:
         return [
@@ -337,7 +332,7 @@ def live_gate_lines(changed: frozenset[str] | None) -> list[str]:
     more = len(reached) - LISTED_LIVE_GATE_PATHS
     named = f"{listed} and {more} more" if more > 0 else listed
     return [
-        f"live gate: {named} reach browser code; run {live_gate_command()} on each engine they reach.",
+        f"live gate: {named} reach browser code; run {LIVE_COMMAND} on each engine they reach.",
         "ci/done cannot tell whether the live gate ran.",
     ]
 

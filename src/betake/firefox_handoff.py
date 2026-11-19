@@ -105,6 +105,7 @@ HANDOFF_KEYS: Final[Mapping[str, Key]] = {
     "CapsLock": Key("CapsLock", "CapsLock", 20),
 }
 SHORTCUT_MODIFIERS: Final = frozenset({"Meta", "Control"})
+VIEWER_COMMAND_KEY: Final = "Meta"
 ALT_GRAPH: Final = frozenset({"Control", "Alt"})
 
 
@@ -181,6 +182,8 @@ def shows(view: object, box: WindowSize) -> bool:
 
 
 def handoff_key(name: str) -> Key:
+    if name == VIEWER_COMMAND_KEY:
+        return key_named(EDITING.command)
     return HANDOFF_KEYS.get(name) or key_named(name)
 
 

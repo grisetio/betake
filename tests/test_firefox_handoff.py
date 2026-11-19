@@ -52,7 +52,7 @@ from betake.firefox_handoff import (
 )
 from betake.firefox_input import InputState, Plan, View, admitted_ms
 from betake.protocol.errors import INVALID_TARGET, ProtocolError
-from tests.test_firefox_input import on_macos
+from tests.test_firefox_input import on_linux, on_macos
 
 VIEW = {
     "clientWidth": 800,
@@ -754,6 +754,97 @@ def viewport(width: int, height: int) -> dict[str, object]:
         "clientWidth": width,
         "clientHeight": height,
     }
+
+
+def keys_in(handoff: Handoff) -> list[list[tuple[object, ...]]]:
+    return [
+        [
+            (step["kind"], step.get("key", step.get("text")))
+            for step in cast("list[dict[str, object]]", run["steps"])
+            if step["kind"] in {"keydown", "keyup", "copy", "clear"}
+        ]
+        for run in handoff.runs()
+    ]
+
+
+@on_linux
+class LinuxForwardedInputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_the_viewers_command_key_reaches_the_tab_as_control(self) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("a", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("a", pressed=False))
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=False))
+
+        self.assertEqual(
+            [
+                [("keydown", "Control")],
+                [("keydown", "a")],
+                [("keyup", "a")],
+                [("keyup", "Control")],
+            ],
+            keys_in(handoff),
+        )
+
+    async def test_editing_chords_from_either_command_key_reach_the_tab(
+        self,
+    ) -> None:
+        for modifiers, key in (
+            (("Meta",), "z"),
+            (("Control",), "a"),
+            (("Meta", "Shift"), "Z"),
+            (("Control", "Alt"), "@"),
+        ):
+            with self.subTest(modifiers=modifiers, key=key):
+                handoff = Handoff()
+                for modifier in modifiers:
+                    await handoff.forward_input(TAB, KeyPress(modifier, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=False))
+
+                self.assertEqual(
+                    [*("Control" if m == "Meta" else m for m in modifiers), key, key],
+                    [step["key"] for step in handoff.steps()],
+                )
+
+    async def test_a_linux_browser_shortcut_from_the_viewer_never_reaches_the_tab(
+        self,
+    ) -> None:
+        for modifiers, key in (
+            (("Meta",), "w"),
+            (("Control",), "w"),
+            (("Control",), "l"),
+            (("Control",), "Tab"),
+        ):
+            with self.subTest(modifiers=modifiers, key=key):
+                handoff = Handoff()
+                for modifier in modifiers:
+                    await handoff.forward_input(TAB, KeyPress(modifier, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=False))
+
+                self.assertNotIn(key, [step["key"] for step in handoff.steps()])
+
+    async def test_the_paste_chord_presses_control_v_whichever_command_is_held(
+        self,
+    ) -> None:
+        for held in (("Meta",), ("Control",), ()):
+            with self.subTest(held=held):
+                handoff = Handoff()
+                for name in held:
+                    await handoff.forward_input(TAB, KeyPress(name, pressed=True))
+                await handoff.forward_input(TAB, PastedText("hunter2", chord=True))
+                chord = [("keydown", "v"), ("keyup", "v")]
+                if not held:
+                    chord = [("keydown", "Control"), *chord, ("keyup", "Control")]
+                self.assertEqual(
+                    [
+                        *([("keydown", "Control")] for _ in held),
+                        [("copy", "hunter2"), *chord, ("clear", None)],
+                    ],
+                    keys_in(handoff),
+                )
 
 
 class WindowTests(unittest.IsolatedAsyncioTestCase):

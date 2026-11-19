@@ -7,10 +7,13 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
+
+	"betake/tailnet/internal/rtc/rtctest"
 )
 
 var loopback = netip.MustParseAddr("127.0.0.1")
@@ -26,50 +29,54 @@ func listen(t *testing.T) *net.UDPConn {
 }
 
 func TestFilterDropsOtherSourcesAndEverythingOutsideASession(t *testing.T) {
-	server := listen(t)
-	sources := &Sources{}
-	filtered := Filter(server, sources)
-	sender := listen(t)
+	synctest.Test(t, func(t *testing.T) {
+		network := rtctest.NewNet()
+		server, sender := network.Listen(), network.Listen()
+		defer server.Close()
+		defer sender.Close()
+		sources := &Sources{}
+		filtered := Filter(server, sources)
 
-	send := func(text string) {
-		if _, err := sender.WriteTo([]byte(text), server.LocalAddr()); err != nil {
-			t.Fatal(err)
+		send := func(text string) {
+			if _, err := sender.WriteTo([]byte(text), server.LocalAddr()); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	read := func() (string, error) {
-		filtered.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
-		buffer := make([]byte, 64)
-		n, _, err := filtered.ReadFrom(buffer)
-		return string(buffer[:n]), err
-	}
+		read := func() (string, error) {
+			filtered.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+			buffer := make([]byte, 64)
+			n, _, err := filtered.ReadFrom(buffer)
+			return string(buffer[:n]), err
+		}
 
-	send("outside a session")
-	if got, err := read(); err == nil {
-		t.Fatalf("read %q with no viewer allowed", got)
-	}
+		send("outside a session")
+		if got, err := read(); err == nil {
+			t.Fatalf("read %q with no viewer allowed", got)
+		}
 
-	release := sources.Allow(netip.MustParseAddr("127.0.0.2"))
-	send("from another source")
-	if got, err := read(); err == nil {
-		t.Fatalf("read %q from a source that is not the viewer", got)
-	}
-	release()
+		release := sources.Allow(netip.MustParseAddr("127.0.0.2"))
+		send("from another source")
+		if got, err := read(); err == nil {
+			t.Fatalf("read %q from a source that is not the viewer", got)
+		}
+		release()
 
-	release = sources.Allow(loopback)
-	send("from the viewer")
-	if got, err := read(); err != nil || got != "from the viewer" {
-		t.Fatalf("read %q, %v", got, err)
-	}
-	release()
-	release()
+		release = sources.Allow(loopback)
+		send("from the viewer")
+		if got, err := read(); err != nil || got != "from the viewer" {
+			t.Fatalf("read %q, %v", got, err)
+		}
+		release()
+		release()
 
-	send("after the session")
-	if got, err := read(); err == nil {
-		t.Fatalf("read %q after the session ended", got)
-	}
-	if counts := sources.Counts(); counts != (Counts{Accepted: 1, Dropped: 3}) {
-		t.Fatalf("counts = %+v", counts)
-	}
+		send("after the session")
+		if got, err := read(); err == nil {
+			t.Fatalf("read %q after the session ended", got)
+		}
+		if counts := sources.Counts(); counts != (Counts{Accepted: 1, Dropped: 3}) {
+			t.Fatalf("counts = %+v", counts)
+		}
+	})
 }
 
 func viewer(t *testing.T) (*webrtc.PeerConnection, *webrtc.DataChannel) {

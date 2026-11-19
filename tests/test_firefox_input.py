@@ -40,9 +40,12 @@ from betake.firefox_input import (
     DROPDOWN_KEY_BURST,
     DROPDOWN_MISSED_DETAIL,
     DROPDOWN_UNOPENED_DETAIL,
+    EDITING,
     FOCUS_KEPT_DETAIL,
     GLIDE_LIMITS_SECONDS,
     LEAVES_VIEW_DETAIL,
+    LINUX_EDITING,
+    MACOS_EDITING,
     NAMED_KEYS,
     NOTHING_HELD_DETAIL,
     POINTER_SPACING_MS,
@@ -54,6 +57,7 @@ from betake.firefox_input import (
     WHEEL_LEAD_SECONDS,
     WHEEL_TRANSACTION_SECONDS,
     Box,
+    EditingKeys,
     FirefoxInputOperations,
     InputState,
     LeadingSegment,
@@ -66,6 +70,7 @@ from betake.firefox_input import (
     chord_named,
     clear_areas,
     dropdown_keys,
+    editing_keys,
     glide_path,
     glide_seconds,
     key_named,
@@ -73,6 +78,7 @@ from betake.firefox_input import (
     page_safe,
     typeahead_prefix,
 )
+from betake.firefox_install import LINUX, MACOS, firefox_platform
 from betake.firefox_page import FirefoxTarget
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
@@ -80,6 +86,21 @@ from betake.registry import TARGET_READY_GRACE_MS
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
+EDITING_MODULES = ("betake.firefox_input", "betake.firefox_handoff")
+
+
+def on_editing[Case: type](case: Case, editing: EditingKeys) -> Case:
+    for module in EDITING_MODULES:
+        case = unittest.mock.patch(f"{module}.EDITING", editing)(case)
+    return case
+
+
+def on_macos[Case: type](case: Case) -> Case:
+    return on_editing(case, MACOS_EDITING)
+
+
+def on_linux[Case: type](case: Case) -> Case:
+    return on_editing(case, LINUX_EDITING)
 
 
 class Planner(FirefoxInputOperations):
@@ -146,6 +167,42 @@ def number(step: Mapping[str, object], key: str) -> float:
     return float(value)
 
 
+class EditingKeysTests(unittest.TestCase):
+    def test_the_browsers_platform_chooses_its_editing_chords(self) -> None:
+        self.assertIs(MACOS_EDITING, editing_keys(MACOS))
+        self.assertIs(LINUX_EDITING, editing_keys(LINUX))
+        self.assertIs(editing_keys(firefox_platform()), EDITING)
+
+    def test_macos_edits_with_command_and_linux_with_control(self) -> None:
+        for editing, command, to_end in (
+            (MACOS_EDITING, "Meta", ("Meta", "ArrowDown")),
+            (LINUX_EDITING, "Control", ("Control", "End")),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(
+                    (
+                        (command, "a"),
+                        (command, "v"),
+                        to_end,
+                        (command, "Backspace"),
+                    ),
+                    (
+                        editing.select_all,
+                        editing.paste,
+                        editing.to_end,
+                        editing.clear_segments,
+                    ),
+                )
+                for chord in (
+                    editing.select_all,
+                    editing.to_end,
+                    editing.clear_segments,
+                ):
+                    self.assertTrue(
+                        editing.page_safe[frozenset({command})] >= {chord[1]}
+                    )
+
+
 class KeyTableTests(unittest.TestCase):
     def test_keys_carry_firefox_key_codes(self) -> None:
         self.assertEqual(NAMED_KEYS["Meta"].key_code, 224)
@@ -163,10 +220,18 @@ class KeyTableTests(unittest.TestCase):
                 self.assertTrue(PRINTABLE_KEYS[shifted].shift)
 
     def test_aliases_name_mac_keys(self) -> None:
-        self.assertEqual(key_named("Cmd"), NAMED_KEYS["Meta"])
-        self.assertEqual(key_named("ControlOrMeta"), NAMED_KEYS["Meta"])
         self.assertEqual(key_named("Esc"), NAMED_KEYS["Escape"])
+        self.assertEqual(key_named("Option"), NAMED_KEYS["Alt"])
         self.assertEqual(key_named("Q"), PRINTABLE_KEYS["Q"])
+
+    def test_command_aliases_name_the_browsers_command_key(self) -> None:
+        for editing in (MACOS_EDITING, LINUX_EDITING):
+            for name in ("Cmd", "Command", "ControlOrMeta"):
+                with (
+                    self.subTest(command=editing.command, name=name),
+                    unittest.mock.patch("betake.firefox_input.EDITING", editing),
+                ):
+                    self.assertEqual(NAMED_KEYS[editing.command], key_named(name))
 
     def test_chords_split_on_plus_and_keep_a_literal_plus(self) -> None:
         self.assertEqual(
@@ -312,30 +377,44 @@ class PlanTests(unittest.TestCase):
     def test_paste_copies_to_the_browser_clipboard_then_presses_command_v(
         self,
     ) -> None:
-        plan = Plan(random.Random(2))
-        plan.copy("secret", 0)
-        plan.paste(0)
-        self.assertEqual(
-            [(step["kind"], step.get("key", step.get("text"))) for step in plan.steps],
-            [
-                ("copy", "secret"),
-                ("keydown", "Meta"),
-                ("keydown", "v"),
-                ("keyup", "v"),
-                ("keyup", "Meta"),
-                ("clear", None),
-            ],
-        )
-        self.assertEqual({0}, {plan.steps[0]["frame"], plan.steps[-1]["frame"]})
-        self.assertEqual(plan.steps[-2]["at"], plan.steps[-1]["at"])
+        for editing in (MACOS_EDITING, LINUX_EDITING):
+            command = editing.command
+            with (
+                self.subTest(command=command),
+                unittest.mock.patch("betake.firefox_input.EDITING", editing),
+            ):
+                plan = Plan(random.Random(2))
+                plan.copy("secret", 0)
+                plan.paste(0)
+                self.assertEqual(
+                    [
+                        (step["kind"], step.get("key", step.get("text")))
+                        for step in plan.steps
+                    ],
+                    [
+                        ("copy", "secret"),
+                        ("keydown", command),
+                        ("keydown", "v"),
+                        ("keyup", "v"),
+                        ("keyup", command),
+                        ("clear", None),
+                    ],
+                )
+                self.assertEqual({0}, {plan.steps[0]["frame"], plan.steps[-1]["frame"]})
+                self.assertEqual(plan.steps[-2]["at"], plan.steps[-1]["at"])
 
 
+async def pressed(combination: str) -> list[tuple[object, object]]:
+    sender = Sender(1)
+    await sender.press("tab", combination, target=None, mark_visible_input=unmarked)
+    (steps,) = sender.sent()
+    return keys_of(steps)
+
+
+@on_macos
 class PressChordTests(unittest.IsolatedAsyncioTestCase):
     async def pressed(self, combination: str) -> list[tuple[object, object]]:
-        sender = Sender(1)
-        await sender.press("tab", combination, target=None, mark_visible_input=unmarked)
-        (steps,) = sender.sent()
-        return keys_of(steps)
+        return await pressed(combination)
 
     async def test_a_shifted_printable_is_pressed_with_shift(self) -> None:
         for combination, key in (("A", "A"), ("?", "?"), ("!", "!")):
@@ -393,6 +472,94 @@ class PressChordTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([], sender.calls)
 
 
+@on_linux
+class LinuxPressChordTests(unittest.IsolatedAsyncioTestCase):
+    async def test_editing_chords_press_control(self) -> None:
+        self.assertEqual(
+            [
+                ("keydown", "Control"),
+                ("keydown", "a"),
+                ("keyup", "a"),
+                ("keyup", "Control"),
+            ],
+            await pressed("Control+a"),
+        )
+        self.assertEqual(
+            [
+                ("keydown", "Control"),
+                ("keydown", "Shift"),
+                ("keydown", "Z"),
+                ("keyup", "Z"),
+                ("keyup", "Shift"),
+                ("keyup", "Control"),
+            ],
+            await pressed("Control+Shift+z"),
+        )
+
+    async def test_a_shifted_key_with_control_needs_shift_named(self) -> None:
+        for combination in ("Control+A", "Control+Z", "Alt+A"):
+            with self.subTest(combination=combination):
+                sender = Sender(1)
+                with self.assertRaises(ProtocolError) as refused:
+                    await sender.press(
+                        "tab", combination, target=None, mark_visible_input=unmarked
+                    )
+                self.assertIn("Control+Shift+z", str(refused.exception))
+                self.assertEqual([], sender.calls)
+
+
+@on_linux
+class LinuxChordTests(unittest.TestCase):
+    def test_page_safe_chords_are_linux_editing_and_caret_keys(self) -> None:
+        for combination in (
+            "a",
+            "Shift+A",
+            "Enter",
+            "Control+a",
+            "Control+z",
+            "Control+Shift+z",
+            "Control+c",
+            "Control+x",
+            "Control+ArrowLeft",
+            "Control+Shift+ArrowRight",
+            "Control+End",
+            "Control+Shift+Home",
+            "Control+Backspace",
+            "Control+Delete",
+            "Cmd+a",
+            "ControlOrMeta+z",
+        ):
+            with self.subTest(combination=combination):
+                self.assertTrue(page_safe(chord_named(combination)))
+
+    def test_chords_linux_firefox_binds_are_refused(self) -> None:
+        for combination in (
+            "Control+q",
+            "Control+w",
+            "Control+t",
+            "Control+n",
+            "Control+l",
+            "Control+o",
+            "Control+s",
+            "Control+p",
+            "Control+v",
+            "Control+PageDown",
+            "Control+Tab",
+            "Control+Shift+Delete",
+            "Control+1",
+            "Control+=",
+            "Alt+ArrowLeft",
+            "Alt+ArrowRight",
+            "Alt+Home",
+            "Meta+a",
+            "Meta+z",
+            "Control",
+        ):
+            with self.subTest(combination=combination):
+                self.assertFalse(page_safe(chord_named(combination)))
+
+
+@on_macos
 class ChordTests(unittest.TestCase):
     def test_page_safe_chords_are_editing_and_caret_keys(self) -> None:
         for combination in (
@@ -726,18 +893,86 @@ class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_filling_a_date_with_nothing_clears_every_segment(self) -> None:
-        sender = segmented_sender("date")
-        await sender.fill("tab", "", target=self.target, mark_visible_input=unmarked)
-        _, keys = sender.sent()
-        self.assertEqual(
-            [
-                ("keydown", "Meta"),
-                ("keydown", "Backspace"),
-                ("keyup", "Backspace"),
-                ("keyup", "Meta"),
-            ],
-            keys_of(keys),
+        for editing in (MACOS_EDITING, LINUX_EDITING):
+            command = editing.command
+            sender = segmented_sender("date")
+            with (
+                self.subTest(command=command),
+                unittest.mock.patch("betake.firefox_input.EDITING", editing),
+            ):
+                await sender.fill(
+                    "tab", "", target=self.target, mark_visible_input=unmarked
+                )
+                _, keys = sender.sent()
+                self.assertEqual(
+                    [
+                        ("keydown", command),
+                        ("keydown", "Backspace"),
+                        ("keyup", "Backspace"),
+                        ("keyup", command),
+                    ],
+                    keys_of(keys),
+                )
+
+
+class FieldEditingTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    async def keyed(self, operation: str) -> list[Mapping[str, object]]:
+        sender = segmented_sender("line")
+        await getattr(sender, operation)(
+            "tab", "xy", target=self.target, mark_visible_input=unmarked
         )
+        _, keys = sender.sent()
+        return keys
+
+    async def test_fill_selects_all_then_pastes_with_the_platform_command(
+        self,
+    ) -> None:
+        for editing in (MACOS_EDITING, LINUX_EDITING):
+            command = editing.command
+            with (
+                self.subTest(command=command),
+                unittest.mock.patch("betake.firefox_input.EDITING", editing),
+            ):
+                steps = await self.keyed("fill")
+                self.assertEqual(
+                    [
+                        ("copy", "xy"),
+                        ("keydown", command),
+                        ("keydown", "a"),
+                        ("keyup", "a"),
+                        ("keyup", command),
+                        ("keydown", command),
+                        ("keydown", "v"),
+                        ("keyup", "v"),
+                        ("keyup", command),
+                        ("clear", None),
+                    ],
+                    [
+                        (step["kind"], step.get("key", step.get("text")))
+                        for step in steps
+                        if step["kind"] != "wait"
+                    ],
+                )
+
+    async def test_type_moves_to_the_end_with_the_platform_chord(self) -> None:
+        for editing in (MACOS_EDITING, LINUX_EDITING):
+            command, end = editing.to_end
+            with (
+                self.subTest(command=command),
+                unittest.mock.patch("betake.firefox_input.EDITING", editing),
+            ):
+                steps = await self.keyed("type_text")
+                self.assertEqual(
+                    [
+                        ("keydown", command),
+                        ("keydown", end),
+                        ("keyup", end),
+                        ("keyup", command),
+                    ],
+                    keys_of(steps)[:4],
+                )
 
 
 def asked_focus(sender: Sender) -> Mapping[str, object]:

@@ -4,7 +4,7 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import engine_neutral
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -371,7 +371,6 @@ class LiveActionChangeTests(LiveHarness, unittest.TestCase):
             self.edit_with(session, appeared, "Selected work")
             self.stop_browser()
 
-    @quarantined(571, Platform.LINUX)
     def test_a_listbox_closing_inside_a_dialog_keeps_the_dialog_refs(
         self,
     ) -> None:

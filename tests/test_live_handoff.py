@@ -25,7 +25,7 @@ from betake.driver import (
     PointerTap,
 )
 from betake.firefox_driver import FirefoxDriver
-from betake.firefox_input import Plan, key_named
+from betake.firefox_input import EDITING, Plan, key_named
 from betake.handoff import (
     FAST_POINTER_GAP_MS,
     MAX_PATH_SPAN_MS,
@@ -538,14 +538,13 @@ class HandoffPasteEndTests(HandoffLiveHarness, unittest.TestCase):
         async def press_command_v() -> None:
             await driver.forward_input(tab_id, PointerTap(DriverPoint(140, 55)))
             plan = Plan(driver._input.rng)
-            plan.chord((key_named("Meta"), key_named("v")))
+            plan.chord(tuple(key_named(name) for name in EDITING.paste))
             await driver._send(tab_id, plan, (0,))
 
         asyncio.run_coroutine_threadsafe(
             press_command_v(), RunningBroker.of(self.running).loop
         ).result(EVENT_TIMEOUT)
 
-    @quarantined(571, Platform.LINUX)
     def test_a_handoff_that_ends_mid_paste_leaves_the_browser_clipboard_empty(
         self,
     ) -> None:

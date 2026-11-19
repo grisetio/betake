@@ -8,7 +8,7 @@ from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from benchmark.studio_fixtures import png_image
 from betake.registry import READ_REF_LIMIT
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import engine_neutral
 from tests.live_support import LiveHarness
 
 CATALOG = (
@@ -501,7 +501,6 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
-    @quarantined(571, Platform.LINUX)
     def test_refs_from_read_act_on_the_marked_elements(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
         self.fixture_url("catalog-2.html", CATALOG_TWO)
@@ -641,7 +640,6 @@ class LiveReadRefTests(LiveHarness, unittest.TestCase):
                 self.session_result(session, "read"),
             )
 
-    @quarantined(571, Platform.LINUX)
     def test_fields_read_with_their_current_values_not_placeholders(self) -> None:
         fields_url = self.fixture_url("fields.html", FIELDS)
         with RunningBroker(self.broker(), start_browser=False):

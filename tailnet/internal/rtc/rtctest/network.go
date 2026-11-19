@@ -119,7 +119,13 @@ func (s *shaped) run() {
 			return
 		case next := <-s.pending:
 			if wait := time.Until(next.due); wait > 0 {
-				time.Sleep(wait)
+				timer := time.NewTimer(wait)
+				select {
+				case <-s.done:
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
 			}
 			s.PacketConn.WriteTo(next.datagram, next.addr)
 		}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pion/interceptor"
@@ -127,45 +128,49 @@ func newRecordedPacer(t *testing.T, bitrate int) (*pacer, *recorder) {
 }
 
 func TestPacerSendsAFrameThatFitsItsBurstAtOnce(t *testing.T) {
-	p, r := newRecordedPacer(t, 8_000_000)
-	start := time.Now()
-	writeFrame(t, p, 0, 40, nil)
-	sent := r.waitFor(t, 40, time.Second)
-	if spread := sent[len(sent)-1].at.Sub(start); spread > 3*time.Millisecond {
-		t.Fatalf("a 48 kB frame took %v to leave a pacer at an 8 Mbit/s target", spread)
-	}
-	for i, packet := range sent {
-		if packet.sequence != uint16(i) {
-			t.Fatalf("packet %d left as %d", i, packet.sequence)
+	synctest.Test(t, func(t *testing.T) {
+		p, r := newRecordedPacer(t, 8_000_000)
+		start := time.Now()
+		writeFrame(t, p, 0, 40, nil)
+		sent := r.waitFor(t, 40, time.Second)
+		if spread := sent[len(sent)-1].at.Sub(start); spread != 0 {
+			t.Fatalf("a 48 kB frame took %v to leave a pacer at an 8 Mbit/s target", spread)
 		}
-	}
+		for i, packet := range sent {
+			if packet.sequence != uint16(i) {
+				t.Fatalf("packet %d left as %d", i, packet.sequence)
+			}
+		}
+	})
 }
 
 func TestPacerSpreadsAFrameBeyondItsBurstInSpacedReleases(t *testing.T) {
-	p, r := newRecordedPacer(t, 1_000_000)
-	writeFrame(t, p, 0, 30, nil)
-	sent := r.waitFor(t, 30, 2*time.Second)
-	var releases [][]sentPacket
-	for _, packet := range sent {
-		if n := len(releases); n > 0 && packet.at.Sub(releases[n-1][0].at) < releaseSpacing/2 {
-			releases[n-1] = append(releases[n-1], packet)
-			continue
+	synctest.Test(t, func(t *testing.T) {
+		p, r := newRecordedPacer(t, 1_000_000)
+		writeFrame(t, p, 0, 30, nil)
+		sent := r.waitFor(t, 30, 2*time.Second)
+		var releases [][]sentPacket
+		for _, packet := range sent {
+			if n := len(releases); n > 0 && packet.at.Sub(releases[n-1][0].at) < releaseSpacing/2 {
+				releases[n-1] = append(releases[n-1], packet)
+				continue
+			}
+			releases = append(releases, []sentPacket{packet})
 		}
-		releases = append(releases, []sentPacket{packet})
-	}
-	if len(releases) < 3 {
-		t.Fatalf("36 kB at a 1 Mbit/s target left in %d releases", len(releases))
-	}
-	for i := 1; i < len(releases); i++ {
-		if gap := releases[i][0].at.Sub(releases[i-1][0].at); gap < releaseSpacing-time.Millisecond {
-			t.Fatalf("releases %d and %d are %v apart", i-1, i, gap)
+		if len(releases) < 3 {
+			t.Fatalf("36 kB at a 1 Mbit/s target left in %d releases", len(releases))
 		}
-	}
-	elapsed := sent[len(sent)-1].at.Sub(sent[0].at)
-	bytes := float64((len(sent) - len(releases[0])) * packetBytes)
-	if rate := bytes / elapsed.Seconds(); rate > 1.3*pacingFloor/8 {
-		t.Fatalf("the pacer drained at %.0f bytes/s, above its %d bit/s floor", rate, pacingFloor)
-	}
+		for i := 1; i < len(releases); i++ {
+			if gap := releases[i][0].at.Sub(releases[i-1][0].at); gap < releaseSpacing-time.Millisecond {
+				t.Fatalf("releases %d and %d are %v apart", i-1, i, gap)
+			}
+		}
+		elapsed := sent[len(sent)-1].at.Sub(sent[0].at)
+		bytes := float64((len(sent) - len(releases[0])) * packetBytes)
+		if rate := bytes / elapsed.Seconds(); rate > 1.3*pacingFloor/8 {
+			t.Fatalf("the pacer drained at %.0f bytes/s, above its %d bit/s floor", rate, pacingFloor)
+		}
+	})
 }
 
 type resend struct {
@@ -196,17 +201,19 @@ func (r *resend) state() (int, []bool) {
 type resendKey struct{}
 
 func TestPacerHoldsARetransmissionUntilItLeaves(t *testing.T) {
-	p, r := newRecordedPacer(t, 1_000_000)
-	writeFrame(t, p, 0, 30, nil)
-	owner := &resend{owners: 1}
-	writeFrame(t, p, 100, 1, interceptor.Attributes{resendKey{}: owner})
-	if owners, _ := owner.state(); owners != 2 {
-		t.Fatalf("a queued retransmission has %d owners, want 2", owners)
-	}
-	r.waitFor(t, 31, 2*time.Second)
-	if owners, finished := owner.state(); owners != 1 || len(finished) != 1 || !finished[0] {
-		t.Fatalf("after leaving, the retransmission has %d owners and releases %v", owners, finished)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p, r := newRecordedPacer(t, 1_000_000)
+		writeFrame(t, p, 0, 30, nil)
+		owner := &resend{owners: 1}
+		writeFrame(t, p, 100, 1, interceptor.Attributes{resendKey{}: owner})
+		if owners, _ := owner.state(); owners != 2 {
+			t.Fatalf("a queued retransmission has %d owners, want 2", owners)
+		}
+		r.waitFor(t, 31, 2*time.Second)
+		if owners, finished := owner.state(); owners != 1 || len(finished) != 1 || !finished[0] {
+			t.Fatalf("after leaving, the retransmission has %d owners and releases %v", owners, finished)
+		}
+	})
 }
 
 func TestPacerReleasesWhatItHoldsWhenClosed(t *testing.T) {
@@ -225,21 +232,23 @@ func TestPacerReleasesWhatItHoldsWhenClosed(t *testing.T) {
 }
 
 func TestPacerReportsARetransmissionItCouldNotSend(t *testing.T) {
-	p, r := newRecordedPacer(t, 8_000_000)
-	r.fail = true
-	owner := &resend{owners: 1}
-	writeFrame(t, p, 0, 1, interceptor.Attributes{resendKey{}: owner})
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, finished := owner.state(); len(finished) == 1 {
-			if finished[0] {
-				t.Fatal("a failed retransmission was released as sent")
+	synctest.Test(t, func(t *testing.T) {
+		p, r := newRecordedPacer(t, 8_000_000)
+		r.fail = true
+		owner := &resend{owners: 1}
+		writeFrame(t, p, 0, 1, interceptor.Attributes{resendKey{}: owner})
+		deadline := time.Now().Add(time.Second)
+		for {
+			if _, finished := owner.state(); len(finished) == 1 {
+				if finished[0] {
+					t.Fatal("a failed retransmission was released as sent")
+				}
+				return
 			}
-			return
+			if time.Now().After(deadline) {
+				t.Fatal("the pacer never released a retransmission it failed to send")
+			}
+			time.Sleep(time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the pacer never released a retransmission it failed to send")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	})
 }

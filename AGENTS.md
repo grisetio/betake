@@ -21,7 +21,7 @@ Measure a change by the turns and output an agent spends to finish its task.
 | --- | --- | --- |
 | `src/betake/` | Broker, CLI, command registry, browser drivers | |
 | `src/betake/firefox_experiment/` | Privileged extension that drives the patched Firefox | [AGENTS.md](src/betake/firefox_experiment/AGENTS.md) |
-| `ci/` | Check steps that `devenv test` and the Linux pull request check run, and `ci/done`, which tells an agent whether its change is done | |
+| `ci/` | Check steps that `devenv test` and the Linux pull request check run, `ci/done`, which tells an agent whether its change is done, and `ci/live`, which runs the live gate | |
 | `tests/` | Browser-free suites, live browser suite, support modules | [AGENTS.md](tests/AGENTS.md) |
 | `benchmark/` | Benchmarks and their harnesses | [AGENTS.md](benchmark/AGENTS.md) |
 | `engine/` | Firefox patch series and build, Playwright bundle rebuild | [AGENTS.md](engine/AGENTS.md) |
@@ -58,7 +58,7 @@ Run commands from the repository root, in this order.
 3. Keep scratch files under `.work/<task>/` and remove them when the task ends.
 4. Make the change with focused browser-free tests, run by module: `devenv shell -- uv run python -m unittest tests.test_registry`. Run other Python project commands with `devenv shell -- uv run <command>`.
 5. Run `devenv shell -- ci/done` until it passes. Each problem it reports names the command to run next. After changing project or Devenv metadata, also run `devenv test`.
-6. Observation, ref, find, bounds, or browser-driver changes also need the live gate on each engine they reach. `ci/done` names its command for those changes but cannot run it or tell whether it ran. Keep public-target checks explicit and opt-in.
+6. Observation, ref, find, bounds, or browser-driver changes also need the live gate, `ci/live`, on each engine they reach. `ci/done` names its command for those changes but cannot run it or tell whether it ran. Keep public-target checks explicit and opt-in.
 7. Open a pull request. It merges once its required `tier1` check passes.
 
 ## Issues

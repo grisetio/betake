@@ -359,12 +359,30 @@ def check_quarantines(
     )
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def gate_parser(
+    engines: Sequence[str] = tuple(engine.value for engine in Engine),
+) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m tests.live_gate")
-    parser.add_argument("engines", nargs="*", default=[e.value for e in Engine])
+    parser.add_argument("engines", nargs="*", default=list(engines))
     parser.add_argument("--pattern", default=LIVE_PATTERN)
     parser.add_argument("--report", type=Path)
-    arguments = parser.parse_args(argv)
+    return parser
+
+
+def failing(results: Sequence[EngineResult], quarantines: QuarantineCheck) -> list[str]:
+    failed = [result.engine for result in results if not result.passed_gate]
+    return failed if quarantines.passed else [*failed, "closed quarantines"]
+
+
+def verdict(results: Sequence[EngineResult], quarantines: QuarantineCheck) -> str:
+    failed = failing(results, quarantines)
+    if failed:
+        return f"live gate failed: {', '.join(failed)}"
+    return f"live gate passed: {', '.join(result.engine for result in results)}"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = gate_parser().parse_args(argv)
     if arguments.report is not None:
         return run_engine_suite(arguments.pattern, arguments.report)
     results = [gate_engine(engine, arguments.pattern) for engine in arguments.engines]
@@ -373,8 +391,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     quarantines = check_quarantines(declared_quarantines(arguments.pattern))
     for line in quarantines.lines():
         print(line)
-    passed = quarantines.passed and all(result.passed_gate for result in results)
-    return 0 if passed else 1
+    print(verdict(results, quarantines))
+    return 1 if failing(results, quarantines) else 0
 
 
 if __name__ == "__main__":

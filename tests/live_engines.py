@@ -258,6 +258,10 @@ class MethodDecorator(Protocol):
     def __call__[Method: Callable[..., object]](self, method: Method, /) -> Method: ...
 
 
+class CaseOrMethodDecorator(Protocol):
+    def __call__[Item: type | Callable[..., object]](self, item: Item, /) -> Item: ...
+
+
 def release_tree_acls(root: Path) -> None:
     if sys.platform == "darwin":
         subprocess.run(
@@ -355,8 +359,45 @@ class Quarantine:
     platforms: frozenset[Platform]
 
 
+@dataclass(frozen=True)
+class PlatformSpecific:
+    platforms: frozenset[Platform]
+    needs: str
+
+
 LIVE_QUARANTINES: dict[object, Quarantine] = {}
 LIVE_ALTERNATIVES: dict[object, str] = {}
+LIVE_PLATFORMS: dict[object, PlatformSpecific] = {}
+
+
+def platform_skip_reason(declaration: PlatformSpecific, platform: str) -> str | None:
+    if platform in declaration.platforms:
+        return None
+    platforms = ", ".join(sorted(declaration.platforms))
+    return (
+        f"{platform} is outside this test's platforms ({platforms}); "
+        f"it needs {declaration.needs}"
+    )
+
+
+def skip_in_place(item: object, reason: str) -> None:
+    if isinstance(item, type):
+        unittest.skip(reason)(item)
+    else:
+        vars(item).update(__unittest_skip__=True, __unittest_skip_why__=reason)
+
+
+def platform_specific(*platforms: Platform, needs: str) -> CaseOrMethodDecorator:
+    declaration = PlatformSpecific(frozenset(platforms), needs)
+
+    def declare[Item: type | Callable[..., object]](item: Item) -> Item:
+        LIVE_PLATFORMS[item] = declaration
+        reason = platform_skip_reason(declaration, sys.platform)
+        if reason is not None:
+            skip_in_place(item, reason)
+        return item
+
+    return declare
 
 
 def quarantined(issue: int, *platforms: Platform) -> MethodDecorator:
@@ -378,6 +419,15 @@ def alternative_to(test: str) -> MethodDecorator:
 def method_of(test: unittest.TestCase) -> object:
     case = getattr(test, "test_case", test)
     return getattr(type(case), getattr(case, "_testMethodName", ""), None)
+
+
+def platforms_of(test: unittest.TestCase) -> PlatformSpecific | None:
+    case = getattr(test, "test_case", test)
+    for item in (method_of(test), *type(case).__mro__):
+        declaration = LIVE_PLATFORMS.get(item)
+        if declaration is not None:
+            return declaration
+    return None
 
 
 if TYPE_CHECKING:

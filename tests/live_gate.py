@@ -23,11 +23,13 @@ from tests.live_engines import (
     TESTS_DIR,
     Engine,
     EngineSpecific,
+    PlatformSpecific,
     PublicTarget,
     declaration_of,
     known_engine,
     live_modules,
     method_of,
+    platforms_of,
 )
 
 Outcome = Literal["passed", "failed", "error", "skipped"]
@@ -43,6 +45,7 @@ class GateOutcome:
     detail: str = ""
     quarantine: int | None = None
     alternative: str = ""
+    platforms: str = ""
 
 
 @dataclass
@@ -79,6 +82,10 @@ class EngineResult:
             for entry in self.outcomes
             if entry.quarantine is not None and entry.outcome != "skipped"
         ]
+
+    @property
+    def platform_skips(self) -> list[GateOutcome]:
+        return [entry for entry in self.outcomes if entry.platforms]
 
     @property
     def problems(self) -> list[GateOutcome]:
@@ -152,6 +159,13 @@ def declared_skip(test: unittest.TestCase, engine: str) -> bool:
     )
 
 
+def platform_skip(test: unittest.TestCase, platform: str) -> PlatformSpecific | None:
+    declaration = platforms_of(test)
+    if declaration is None or platform in declaration.platforms:
+        return None
+    return declaration
+
+
 ExcInfo = (
     tuple[type[BaseException], BaseException, TracebackType] | tuple[None, None, None]
 )
@@ -213,12 +227,14 @@ class GateResult(unittest.TestResult):
 
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
         super().addSkip(test, reason)
+        outside = platform_skip(test, self.platform)
         entry = GateOutcome(
             test.id(),
             "skipped",
-            declared_skip=declared_skip(test, self.engine),
+            declared_skip=declared_skip(test, self.engine) or outside is not None,
             detail=reason,
             alternative=alternative_of(test),
+            platforms="" if outside is None else ", ".join(sorted(outside.platforms)),
         )
         self.outcomes.append(entry)
         self._print(entry)
@@ -286,6 +302,8 @@ def print_result(result: EngineResult) -> None:
         print(f"  {label}: {entry.test}")
     for entry in result.quarantined:
         print(f"  quarantined #{entry.quarantine}, {entry.outcome}: {entry.test}")
+    for entry in result.platform_skips:
+        print(f"  declared for {entry.platforms}: {entry.test}")
     if not result.outcomes:
         print(f"  the suite reported nothing (exit {result.exit_code})")
 

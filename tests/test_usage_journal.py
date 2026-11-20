@@ -291,6 +291,7 @@ class UsageExportTests(unittest.TestCase):
             for column, consumer in columns.items():
                 with self.subTest(table=table, column=column):
                     self.assertTrue(consumer.strip())
+                    self.assertFalse(consumer.strip().casefold().startswith("none"))
 
     def test_only_raw_records_may_be_kept_just_to_show_in_logs(self) -> None:
         for table, columns in JOURNAL_CONSUMERS.items():

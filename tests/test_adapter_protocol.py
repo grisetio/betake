@@ -11,6 +11,8 @@ from betake.adapter import (
     AdapterCodec,
     AdapterFrameDecoder,
     AdapterUnexpectedError,
+    EncodeError,
+    Event,
     RawMessage,
     Result,
     load_schema,
@@ -21,6 +23,8 @@ from betake.deadlines import DeadlineExpired
 from betake.diagnostics import DiagnosticStage, SanitizedCause
 from betake.driver import (
     DriverFailureError,
+    DriverPageOpened,
+    DriverTab,
     NavigationFailureReason,
     UnsupportedCodecError,
     invalid_target,
@@ -177,3 +181,26 @@ class AdapterProtocolTests(unittest.TestCase):
         assert isinstance(result, Result)
         self.assertIsInstance(result.error, AdapterUnexpectedError)
         self.assertEqual(str(result.error), "RuntimeError")
+
+    def test_page_text_with_a_lone_surrogate_arrives_as_a_replacement(self) -> None:
+        opened = DriverPageOpened(DriverTab("tab-1", "about:blank", "a\ud800b"), None)
+        event = decode_one(CODEC.encode(Event("page_opened", {"opened": opened})), {})
+        result = decode_one(
+            CODEC.encode(Result(3, "run_page_script", {"k\udc00": ["\udfff"]})),
+            {3: "run_page_script"},
+        )
+
+        self.assertEqual(
+            event,
+            Event(
+                "page_opened",
+                {
+                    "opened": DriverPageOpened(
+                        DriverTab("tab-1", "about:blank", "a\ufffdb"), None
+                    )
+                },
+            ),
+        )
+        self.assertEqual(result, Result(3, "run_page_script", {"k\ufffd": ["\ufffd"]}))
+        with self.assertRaises(EncodeError):
+            CODEC.encode(Result(3, "run_page_script", [2**63]))

@@ -25,3 +25,7 @@ JSON Schema describes documents but has no requests, events or capabilities, and
 ## Deadlines travel with each request (2026-11-20)
 
 The Python driver reads its deadline from a context variable the broker sets. An adapter process cannot see it, so each request carries the milliseconds left. The adapter enforces waits it is asked for; the broker owns the overall deadline and cancels when it passes, because only the broker knows how long the agent's command has.
+
+## Values keep to portable domains, and the sender replaces lone surrogates (2026-11-20, orchestrator)
+
+Integers are signed 64-bit, floats finite doubles, and strings Unicode scalar values, everywhere in a message, json values and object keys included, and a decoder refuses a message outside them. Python's JSON holds unbounded integers and lone surrogates, Rust's standard JSON and string types hold neither, and leaving the domains open would make Python's behaviour the contract. Pages can hold lone surrogates, and a page must not be able to make a command fail, so the sending side replaces each with U+FFFD rather than refusing to encode.

@@ -4,18 +4,17 @@ import json
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 
 
 @engine_neutral
-class LiveSmokeTests(InProcessLiveHarness, unittest.TestCase):
+class LiveSmokeTests(LiveHarness, unittest.TestCase):
     def test_public_command_surface_on_the_live_browser(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.assertEqual("stopped", self.in_process._browser_state.value)
+        with self.broker(start_browser=False):
+            self.assertEqual("stopped", self.browser_state())
 
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
 
             tab = self.session_result(session, "tab", "new", self.pages.index_url)
@@ -58,21 +57,19 @@ class LiveSmokeTests(InProcessLiveHarness, unittest.TestCase):
             self.session_result(session, "open", self.pages.profile_state_url)
             self.session_result(session, "wait", "--text", "profile state seeded")
 
-            self.assertEqual("running", self.in_process._browser_state.value)
+            self.assertEqual("running", self.browser_state())
 
-            self.stop_browser()
-            self.assertEqual("stopped", self.in_process._browser_state.value)
+            self.stop_broker()
+            self.assertEqual("stopped", self.browser_state())
 
-            self.start_browser()
+            self.start_broker()
             self.session_result(session, "open", self.pages.profile_state_url)
             self.session_result(session, "wait", "--text", "profile state restored")
 
-            self.stop_browser()
+            self.stop_broker()
 
     def test_public_observations_on_the_live_browser(self) -> None:
-
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
 
             tab = self.session_result(session, "tab", "new", self.pages.rich_url)
@@ -337,7 +334,7 @@ class LiveSmokeTests(InProcessLiveHarness, unittest.TestCase):
                 json.dumps([snapshot, interactive, scoped, links, buttons, labeled]),
             )
 
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

@@ -17,13 +17,15 @@ from betake.driver import (
 )
 from betake.journal import RequestEvent, RequestPhase, SQLiteJournal, UsageTable
 from betake.skill import skill_hash
+from tests.broker_client import (
+    project_cli,
+    run_cli,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     open_initial_tab,
-    project_cli,
-    run_cli,
 )
 from tests.test_broker_journal import stored_events
 

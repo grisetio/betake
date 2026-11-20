@@ -17,7 +17,7 @@ from unittest import mock
 from betake.broker import Broker
 from betake.driver import DriverFrame, FrameHandler, SemanticDriver
 from betake.protocol.errors import TAB_HANDED_OVER
-from tests.broker_test_support import (
+from tests.broker_client import (
     error_of,
     open_command_request,
     receive_message,

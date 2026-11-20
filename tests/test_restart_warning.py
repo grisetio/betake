@@ -9,10 +9,12 @@ from pathlib import Path
 from typing import cast
 
 from betake.protocol import STABLE_WARNING_CODES
+from tests.broker_client import (
+    run_cli,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     RunningBroker,
-    run_cli,
 )
 from tests.test_browser_supervision import (
     FIRST_SESSION,

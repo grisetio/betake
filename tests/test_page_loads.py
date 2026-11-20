@@ -33,13 +33,15 @@ from betake.page_loads import (
     PageLoadRecorder,
 )
 from betake.session import session_identity
+from tests.broker_client import (
+    open_command_request,
+    receive_message,
+    run_cli,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
-    open_command_request,
-    receive_message,
-    run_cli,
 )
 from tests.test_detection_journal import (
     HEADED,

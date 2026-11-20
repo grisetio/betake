@@ -22,10 +22,12 @@ from betake.driver import (
 )
 from betake.journal import SQLiteJournal
 from betake.page_data import REDACTED
+from tests.broker_client import (
+    run_cli,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
-    run_cli,
 )
 
 PNG = b"\x89PNG\r\n\x1a\nmedia-sentinel-30d1"

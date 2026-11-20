@@ -8,11 +8,13 @@ from pathlib import Path
 
 from betake.broker import Broker
 from betake.observation import ObservationEngine
+from tests.broker_client import (
+    open_command_request,
+    receive_message,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
-    open_command_request,
-    receive_message,
 )
 
 

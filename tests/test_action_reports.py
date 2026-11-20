@@ -22,11 +22,13 @@ from betake.driver import (
 )
 from betake.observation import ObservationEngine
 from betake.protocol import ProtocolError
+from tests.broker_client import (
+    run_cli,
+)
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
-    run_cli,
 )
 
 

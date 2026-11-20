@@ -17,13 +17,15 @@ from betake.driver import (
 from betake.journal import OperationalJournal, SQLiteJournal
 from betake.protocol import encode_frame
 from betake.session import DEFAULT_SESSION_ID, SESSION_ENVIRONMENT_VARIABLE
+from tests.broker_client import (
+    receive_message,
+    run_cli,
+)
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
     open_initial_tab,
-    receive_message,
-    run_cli,
     workspace_id_for,
 )
 

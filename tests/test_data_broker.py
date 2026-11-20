@@ -18,12 +18,14 @@ from betake.driver import (
 from betake.journal import SQLiteJournal
 from betake.output_bounds import DEFAULT_CONTENT_BYTES
 from betake.registry import CHANGE_REPORT_LIMITS
+from tests.broker_client import (
+    run_cli,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     bytes_under,
     exported_logs,
-    run_cli,
 )
 
 SENTINEL = "trim-sentinel-7c41d2"

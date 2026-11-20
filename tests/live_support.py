@@ -28,7 +28,12 @@ from betake.registry import (
     SearchEngine,
 )
 from betake.security_hold import SecurityHold
-from tests.broker_test_support import RunningBroker, run_cli
+from tests.broker_client import (
+    run_cli,
+)
+from tests.broker_test_support import (
+    RunningBroker,
+)
 from tests.live_engines import (
     BrowsingSettings,
     LiveEngineCase,

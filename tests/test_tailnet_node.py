@@ -41,14 +41,16 @@ from betake.tailnet_view import (
     TailnetView,
     helper_spawner,
 )
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
+from tests.broker_client import (
     open_command_request,
-    open_initial_tab,
     receive_message,
     result_of,
     run_cli,
+)
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
+    open_initial_tab,
 )
 from tests.tailnet_helper_support import (
     HELPER_TIMEOUT,

@@ -12,12 +12,14 @@ from betake.broker import Broker
 from betake.observation import BROWSER_PAGE_DETAIL
 from betake.protocol.errors import BROWSER_PAGE, INVALID_TARGET, ProtocolError
 from betake.registry import CHANGE_REPORT_LIMITS
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
+from tests.broker_client import (
     open_command_request,
     receive_message,
     run_cli,
+)
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
 )
 
 

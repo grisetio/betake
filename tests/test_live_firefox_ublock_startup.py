@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import tempfile
 import threading
@@ -15,8 +14,7 @@ from urllib.parse import urlsplit
 from betake.deadlines import DeadlineExpired
 from betake.protocol import ProtocolError
 from betake.registry import command_for_operation
-from betake.ublock_policy import ASSETS_IN_ADDON, PHISHING_FILTER_LIST
-from tests.addon_support import PHISHING_LIST, UBLOCK_PATH_ENV, copy_addon
+from tests.addon_support import PHISHING_LIST, UBLOCK_PATH_ENV, offline_ublock
 from tests.live_engines import (
     BrowsingSettings,
     Engine,
@@ -72,17 +70,6 @@ class SlowListSource:
         self._thread.join(5)
 
 
-def ublock_with_slow_phishing_source(source: Path, destination: Path, url: str) -> Path:
-    copy_addon(source, destination)
-    path = destination / ASSETS_IN_ADDON
-    assets = json.loads(path.read_text("utf-8"))
-    phishing = assets[PHISHING_FILTER_LIST]
-    phishing.pop("cdnURLs", None)
-    phishing["contentURL"] = url
-    path.write_text(json.dumps(assets), "utf-8")
-    return destination
-
-
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
 class UBlockStartupTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
@@ -96,7 +83,7 @@ class UBlockStartupTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.assert_no_browser_left, self.root)
         self.lists = SlowListSource()
         self.addCleanup(self.lists.close)
-        self.ublock = ublock_with_slow_phishing_source(
+        self.ublock = offline_ublock(
             Path(source), self.root / "ublock", self.lists.url(HELD_LIST_PATH)
         )
         self.phishing_list = self.root / "phishing-filter.txt"

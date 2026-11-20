@@ -265,7 +265,7 @@ def local_contents(urls: object) -> list[str]:
     return [url for url in listed if not url.startswith(REMOTE_SCHEMES)]
 
 
-def offline_ublock_assets(destination: Path, origin: str) -> None:
+def offline_ublock_assets(destination: Path, phishing_list_url: str) -> None:
     path = destination / UBLOCK_ASSETS
     assets = cast("dict[str, dict[str, object]]", json.loads(path.read_text("utf-8")))
     for asset in assets.values():
@@ -276,13 +276,18 @@ def offline_ublock_assets(destination: Path, origin: str) -> None:
             asset["contentURL"] = local
         else:
             asset["off"] = True
-    assets[PHISHING_LIST_KEY]["contentURL"] = origin + PHISHING_LIST_PATH
+    assets[PHISHING_LIST_KEY]["contentURL"] = phishing_list_url
     path.write_text(json.dumps(assets), encoding="utf-8")
 
 
-def instrumented_ublock(source: Path, destination: Path, origin: str) -> Path:
+def offline_ublock(source: Path, destination: Path, phishing_list_url: str) -> Path:
     copy_addon(source, destination)
-    offline_ublock_assets(destination, origin)
+    offline_ublock_assets(destination, phishing_list_url)
+    return destination
+
+
+def instrumented_ublock(source: Path, destination: Path, origin: str) -> Path:
+    offline_ublock(source, destination, origin + PHISHING_LIST_PATH)
     (destination / UBLOCK_PROBE_SCRIPT).write_text(
         UBLOCK_PROBE_TEMPLATE.replace("ORIGIN", origin), encoding="utf-8"
     )

@@ -28,7 +28,8 @@ from .protocol.errors import STABLE_ERROR_CODES
 from .registry import RECOVERY_ARGUMENTS, CommandKind, command_for_operation
 from .site_pacing import SiteBreaker
 
-SCHEMA_VERSION: Final[int] = 9
+SCHEMA_VERSION: Final[int] = 10
+USAGE_SCHEMA_VERSION: Final[int] = 9
 SELF_MANAGED_SCHEMA_VERSION: Final[int] = 8
 CHALLENGE_SCHEMA_VERSION: Final[int] = 7
 PACING_SCHEMA_VERSION: Final[int] = 6
@@ -1392,6 +1393,14 @@ _PRE_CHALLENGE_COLUMNS: Final[tuple[str, ...]] = _PRE_USAGE_COLUMNS[
 _PRE_DETECTION_COLUMNS: Final[tuple[str, ...]] = _PRE_CHALLENGE_COLUMNS[
     : -len(_DETECTION_COLUMNS)
 ]
+_LAUNCH_CONFIGURATION_COLUMNS: Final[tuple[str, ...]] = (
+    "config_id",
+    "browser_mode",
+    "browser_build",
+    "addons",
+    "identity_digest",
+)
+_UNREAD_LAUNCH_COLUMN: Final[str] = "first_seen_us"
 _DETECTION_TABLES: Final[tuple[str, ...]] = (
     """
     CREATE TABLE launch_configurations (
@@ -1399,8 +1408,7 @@ _DETECTION_TABLES: Final[tuple[str, ...]] = (
         browser_mode TEXT NOT NULL,
         browser_build TEXT NOT NULL,
         addons TEXT NOT NULL,
-        identity_digest TEXT NOT NULL,
-        first_seen_us INTEGER NOT NULL
+        identity_digest TEXT NOT NULL
     )
     """,
     """
@@ -1504,7 +1512,6 @@ JOURNAL_EXPORT: Final[Mapping[str, Mapping[str, Export]]] = {
         "browser_build": _L,
         "addons": _L,
         "identity_digest": _L,
-        "first_seen_us": _L,
     },
     "page_load_daily": {
         "day": _L,
@@ -2608,6 +2615,36 @@ class SQLiteJournal:
                 connection.execute(statement)
             connection.execute(
                 "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (USAGE_SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _migrate_pre_consumer_schema(connection: sqlite3.Connection) -> None:
+        columns = tuple(
+            row[1]
+            for row in connection.execute("PRAGMA table_info(launch_configurations)")
+        )
+        if columns not in {
+            _LAUNCH_CONFIGURATION_COLUMNS,
+            (*_LAUNCH_CONFIGURATION_COLUMNS, _UNREAD_LAUNCH_COLUMN),
+        }:
+            raise JournalError("journal schema columns are missing or malformed")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            if columns != _LAUNCH_CONFIGURATION_COLUMNS:
+                connection.execute(
+                    "ALTER TABLE launch_configurations "
+                    f"DROP COLUMN {_UNREAD_LAUNCH_COLUMN}"
+                )
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
                 (SCHEMA_VERSION,),
             )
             connection.execute("COMMIT")
@@ -2643,6 +2680,9 @@ class SQLiteJournal:
             row = (SELF_MANAGED_SCHEMA_VERSION,)
         if row is not None and row[0] == SELF_MANAGED_SCHEMA_VERSION:
             SQLiteJournal._migrate_pre_usage_schema(connection)
+            row = (USAGE_SCHEMA_VERSION,)
+        if row is not None and row[0] == USAGE_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_consumer_schema(connection)
             row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
@@ -2792,8 +2832,8 @@ class SQLiteJournal:
                 """
                 INSERT OR IGNORE INTO launch_configurations
                     (config_id, browser_mode, browser_build, addons,
-                     identity_digest, first_seen_us)
-                VALUES (?, ?, ?, ?, ?, ?)
+                     identity_digest)
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 (
                     configuration.config_id,
@@ -2801,7 +2841,6 @@ class SQLiteJournal:
                     configuration.browser_build,
                     ",".join(configuration.addons),
                     configuration.identity_digest,
-                    timestamp_us,
                 ),
             )
 

@@ -11,6 +11,7 @@ from uuid import UUID
 from betake.driver import BrowserMode, LaunchConfiguration
 from betake.journal import (
     SCHEMA_VERSION,
+    USAGE_SCHEMA_VERSION,
     CommittedEvent,
     EventContext,
     EventScope,
@@ -174,6 +175,44 @@ def write_version_six_journal(directory: Path, clock: Clock) -> CommittedEvent:
     )
     connection.execute(
         "UPDATE journal_metadata SET schema_version = 6 WHERE singleton = 1"
+    )
+    connection.commit()
+    connection.close()
+    return old
+
+
+def write_version_nine_journal(directory: Path, clock: Clock) -> CommittedEvent:
+    journal = SQLiteJournal.open(directory, clock=clock)
+    old = journal.append(LaunchEvent(CONTEXT, HEADED))
+    journal.close()
+    connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.execute("DROP TABLE launch_configurations")
+    connection.execute(
+        """
+        CREATE TABLE launch_configurations (
+            config_id TEXT PRIMARY KEY,
+            browser_mode TEXT NOT NULL,
+            browser_build TEXT NOT NULL,
+            addons TEXT NOT NULL,
+            identity_digest TEXT NOT NULL,
+            first_seen_us INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO launch_configurations VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            HEADED.config_id,
+            HEADED.browser_mode.value,
+            HEADED.browser_build,
+            ",".join(HEADED.addons),
+            HEADED.identity_digest,
+            1_700_000_000_000_000,
+        ),
+    )
+    connection.execute(
+        "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+        (USAGE_SCHEMA_VERSION,),
     )
     connection.commit()
     connection.close()
@@ -485,6 +524,34 @@ class PageLoadJournalTests(unittest.TestCase):
             .fetchone()[0]
         )
         self.assertEqual(SCHEMA_VERSION, version)
+
+    def test_version_nine_journal_stops_collecting_first_seen(self) -> None:
+        old = write_version_nine_journal(self.directory, self.clock)
+        database = self.directory / "operational-journal.sqlite3"
+
+        migrated = SQLiteJournal.open(self.directory, clock=self.clock)
+        self.addCleanup(migrated.close)
+        migrated.append(LaunchEvent(CONTEXT, HEADLESS))
+        migrated.append(load("example.com", launch=HEADED))
+        migrated.append(load("example.com", launch=HEADLESS))
+        retained = migrated.query(
+            QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+        ).records
+        report = migrated.page_load_report(1, split_by_launch=True)
+        migrated.close()
+        connection = sqlite3.connect(database)
+        version = connection.execute(
+            "SELECT schema_version FROM journal_metadata"
+        ).fetchone()[0]
+        columns = tuple(
+            row[1]
+            for row in connection.execute("PRAGMA table_info(launch_configurations)")
+        )
+        connection.close()
+        self.assertEqual(old, retained[-1])
+        self.assertEqual({HEADED, HEADLESS}, set(report.launches))
+        self.assertEqual(SCHEMA_VERSION, version)
+        self.assertNotIn("first_seen_us", columns)
 
     def test_each_challenge_outcome_round_trips(self) -> None:
         journal = self.open()

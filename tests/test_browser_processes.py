@@ -36,6 +36,7 @@ from tests.browser_process_fakes import (
     leftover_records,
     record,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
@@ -84,7 +85,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
                 cancelled.set()
                 raise
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         self.assertIsNone(outcome.shutdown_error)
@@ -101,7 +102,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         async def shutdown() -> None:
             await asyncio.Event().wait()
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         self.assertIn((300, signal.SIGKILL), table.sent)
@@ -116,7 +117,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         async def shutdown() -> None:
             await asyncio.Event().wait()
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertFalse(outcome.exited)
         self.assertTrue(processes.tracking)
@@ -181,7 +182,7 @@ class BrowserIdentificationTests(unittest.IsolatedAsyncioTestCase):
         async def shutdown() -> None:
             await asyncio.Event().wait()
 
-        outcome = await asyncio.wait_for(processes.close(shutdown), 5)
+        outcome = await asyncio.wait_for(processes.close(shutdown), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         signalled = {pid for pid, _ in table.sent}
@@ -243,7 +244,7 @@ class BrowserIdentificationTests(unittest.IsolatedAsyncioTestCase):
         table.exit_all(200, 300)
         table.records[301] = record(301, 1, "plugin-container -contentproc")
 
-        outcome = await asyncio.wait_for(processes.close(None), 5)
+        outcome = await asyncio.wait_for(processes.close(None), HANG_GUARD_SECONDS)
 
         self.assertTrue(outcome.exited)
         self.assertIn((301, signal.SIGTERM), table.sent)
@@ -270,7 +271,8 @@ class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
     ) -> tuple[bool, BrowserProcesses]:
         processes = fake_processes(table, profile)
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(executable, profile_lock_held=lock_held), 5
+            processes.reap_leftovers(executable, profile_lock_held=lock_held),
+            HANG_GUARD_SECONDS,
         )
         return cleared, processes
 
@@ -541,10 +543,10 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
             bystander = self.spawn(other, sleeper)
             processes = BrowserProcesses(profile, policy=FAST)
 
-            outcome = await asyncio.wait_for(processes.close(None), 10)
+            outcome = await asyncio.wait_for(processes.close(None), HANG_GUARD_SECONDS)
 
             self.assertTrue(outcome.exited)
-            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=5))
+            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=HANG_GUARD_SECONDS))
             self.assertIsNone(bystander.poll())
 
     async def test_kills_a_real_child_that_ignores_terminate(self) -> None:
@@ -557,10 +559,10 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
             browser = self.spawn(profile, stubborn)
             processes = BrowserProcesses(profile, policy=FAST)
 
-            outcome = await asyncio.wait_for(processes.close(None), 10)
+            outcome = await asyncio.wait_for(processes.close(None), HANG_GUARD_SECONDS)
 
             self.assertTrue(outcome.exited)
-            self.assertEqual(-signal.SIGKILL, browser.wait(timeout=5))
+            self.assertEqual(-signal.SIGKILL, browser.wait(timeout=HANG_GUARD_SECONDS))
 
     async def test_process_table_lists_this_process_with_a_stable_identity(
         self,
@@ -670,12 +672,12 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
             ],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=HANG_GUARD_SECONDS,
             check=True,
         )
         pid = int(launcher.stdout.strip())
         self.pids.append(pid)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while (
             next(
                 item.parent_pid
@@ -717,7 +719,8 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
         processes = BrowserProcesses(self.profile, policy=FAST)
 
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True),
+            HANG_GUARD_SECONDS,
         )
 
         self.assertTrue(cleared)
@@ -742,7 +745,7 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
             ],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=HANG_GUARD_SECONDS,
             check=True,
         )
         leftover = int(started.stdout.strip())
@@ -750,7 +753,8 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
         processes = BrowserProcesses(self.profile, policy=FAST)
 
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True),
+            HANG_GUARD_SECONDS,
         )
 
         self.assertTrue(cleared)
@@ -761,7 +765,8 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
         processes = BrowserProcesses(self.profile, policy=FAST, owner_pid=lambda: 2**22)
 
         cleared = await asyncio.wait_for(
-            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True),
+            HANG_GUARD_SECONDS,
         )
 
         self.assertFalse(cleared)

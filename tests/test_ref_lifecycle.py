@@ -30,6 +30,7 @@ from tests.broker_test_support import (
     receive_message,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class RefLifecycleContractTests(unittest.TestCase):
@@ -297,7 +298,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 )
                 with request:
                     self.assertEqual("accepted", receive_message(request)["type"])
-                    self.assertTrue(capture_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(HANG_GUARD_SECONDS))
                     driver.emit_document_changed("tab-1")
                     capture_gate.release()
                     terminal = receive_message(request)

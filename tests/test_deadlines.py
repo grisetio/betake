@@ -24,6 +24,7 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class _ManualClock:
@@ -235,7 +236,7 @@ class DeadlineContractTests(unittest.TestCase):
     ) -> None:
         asyncio.run_coroutine_threadsafe(
             clock.advance_to(when, before_wake), running.loop
-        ).result(2)
+        ).result(HANG_GUARD_SECONDS)
 
     def test_observation_expires_after_its_execution_timeout(self) -> None:
         clock = _ManualClock()
@@ -252,7 +253,7 @@ class DeadlineContractTests(unittest.TestCase):
                 ) as connection,
             ):
                 self.assertEqual("accepted", receive_message(connection)["type"])
-                self.assertTrue(driver.title_started.wait(2))
+                self.assertTrue(driver.title_started.wait(HANG_GUARD_SECONDS))
                 self.advance(running, clock, 0.011)
                 terminal = receive_message(connection)
 
@@ -285,8 +286,8 @@ class DeadlineContractTests(unittest.TestCase):
                 ) as connection,
             ):
                 self.assertEqual("accepted", receive_message(connection)["type"])
-                self.assertTrue(driver.title_started.wait(2))
-                self.assertTrue(execution_timer_started.wait(2))
+                self.assertTrue(driver.title_started.wait(HANG_GUARD_SECONDS))
+                self.assertTrue(execution_timer_started.wait(HANG_GUARD_SECONDS))
                 self.advance(
                     running,
                     clock,
@@ -321,9 +322,9 @@ class DeadlineContractTests(unittest.TestCase):
                 )
                 with first, queued:
                     self.assertEqual("accepted", receive_message(first)["type"])
-                    self.assertTrue(driver.title_started.wait(2))
+                    self.assertTrue(driver.title_started.wait(HANG_GUARD_SECONDS))
                     try:
-                        self.assertTrue(queue_timer_started.wait(2))
+                        self.assertTrue(queue_timer_started.wait(HANG_GUARD_SECONDS))
                         self.advance(running, clock, 0.010)
                         self.assertEqual("accepted", receive_message(queued)["type"])
                         queued_terminal = receive_message(queued)
@@ -363,8 +364,10 @@ class DeadlineContractTests(unittest.TestCase):
                     arguments={"ref": "@e1"},
                 ) as click:
                     self.assertEqual("accepted", receive_message(click)["type"])
-                    self.assertTrue(driver.actionability_wait_started.wait(2))
-                    self.assertTrue(execution_timer_started.wait(2))
+                    self.assertTrue(
+                        driver.actionability_wait_started.wait(HANG_GUARD_SECONDS)
+                    )
+                    self.assertTrue(execution_timer_started.wait(HANG_GUARD_SECONDS))
                     self.advance(running, clock, 10.0)
                     terminal = receive_message(click)
 
@@ -399,8 +402,8 @@ class DeadlineContractTests(unittest.TestCase):
                     arguments={"ref": "@e1"},
                 ) as click:
                     self.assertEqual("accepted", receive_message(click)["type"])
-                    self.assertTrue(driver.first_click_started.wait(2))
-                    self.assertTrue(execution_timer_started.wait(2))
+                    self.assertTrue(driver.first_click_started.wait(HANG_GUARD_SECONDS))
+                    self.assertTrue(execution_timer_started.wait(HANG_GUARD_SECONDS))
                     self.advance(running, clock, 10.0)
                     terminal = receive_message(click)
 
@@ -438,7 +441,7 @@ class DeadlineContractTests(unittest.TestCase):
                 )
                 with first:
                     self.assertEqual("accepted", receive_message(first)["type"])
-                    self.assertTrue(driver.first_click_started.wait(2))
+                    self.assertTrue(driver.first_click_started.wait(HANG_GUARD_SECONDS))
                     visible_queue_timer_started = clock.watch(120.0)
                     second = open_command_request(
                         root / "broker.sock",
@@ -453,7 +456,9 @@ class DeadlineContractTests(unittest.TestCase):
                     )
                     with second:
                         self.assertEqual("accepted", receive_message(second)["type"])
-                        self.assertTrue(visible_queue_timer_started.wait(2))
+                        self.assertTrue(
+                            visible_queue_timer_started.wait(HANG_GUARD_SECONDS)
+                        )
                         self.advance(running, clock, 0.011)
                         driver.release_first_click(running)
                         first_terminal = receive_message(first)

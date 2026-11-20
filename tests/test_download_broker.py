@@ -43,6 +43,7 @@ from tests.broker_test_support import (
     exported_logs,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_modals import waitlist
 
 SENTINEL = b"download-sentinel-4b9e21"
@@ -157,7 +158,7 @@ class BrokerDownloadTests(unittest.TestCase):
             await asyncio.sleep(0)
             await asyncio.gather(*self.broker._late_download_tasks)
 
-        asyncio.run_coroutine_threadsafe(start(), self.loop).result(5)
+        asyncio.run_coroutine_threadsafe(start(), self.loop).result(HANG_GUARD_SECONDS)
 
     def late(self, report: dict[str, object]) -> list[dict[str, object]]:
         return cast("list[dict[str, object]]", report.get("late_downloads", []))
@@ -523,7 +524,7 @@ class BrokerDownloadTests(unittest.TestCase):
             )
             asyncio.run_coroutine_threadsafe(
                 self.driver.emit_page_closed(other), self.loop
-            ).result(5)
+            ).result(HANG_GUARD_SECONDS)
             listed = self.result("tab", "list")
 
         self.assertNotIn(other, str(listed["tabs"]))
@@ -597,7 +598,7 @@ class BrokerDownloadTests(unittest.TestCase):
             waiter.join(WRITING_SECONDS)
             still_waiting = waiter.is_alive()
             self.driver.writing.set()
-            waiter.join(5)
+            waiter.join(HANG_GUARD_SECONDS)
             after = self.result("get", "title")
 
         self.assertTrue(still_waiting)

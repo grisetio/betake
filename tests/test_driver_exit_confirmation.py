@@ -35,6 +35,7 @@ from tests.browser_process_fakes import (
     leftover_records,
     record,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_browser_supervision import _ManualClock
 
 RELEASE = FirefoxRelease("153.6.0", "20261022211647")
@@ -207,7 +208,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             driver.closes = "hang"
             await driver.start()
 
-            await asyncio.wait_for(driver.stop(), 5)
+            await asyncio.wait_for(driver.stop(), HANG_GUARD_SECONDS)
 
             self.assertEqual(set(), self.survivors())
             self.assertFalse(self.authority.exists())
@@ -223,7 +224,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             await driver.start()
             self.table.immune = {(300, signal.SIGTERM)}
 
-            await asyncio.wait_for(driver.stop(), 5)
+            await asyncio.wait_for(driver.stop(), HANG_GUARD_SECONDS)
 
             self.assertIn((300, signal.SIGKILL), self.table.sent)
             self.assertEqual(set(), self.survivors())
@@ -239,7 +240,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
 
             with self.assertRaises(ProtocolError) as caught:
-                await asyncio.wait_for(driver.stop(), 5)
+                await asyncio.wait_for(driver.stop(), HANG_GUARD_SECONDS)
 
             self.assertEqual(BROWSER_CRASHED, caught.exception.code)
             self.assertTrue(self.authority.exists())
@@ -255,17 +256,17 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
 
             with self.assertRaises(ProtocolError):
-                await asyncio.wait_for(driver.recover(), 5)
+                await asyncio.wait_for(driver.recover(), HANG_GUARD_SECONDS)
             with self.assertRaises(ProtocolError):
-                await asyncio.wait_for(driver.recover(), 5)
+                await asyncio.wait_for(driver.recover(), HANG_GUARD_SECONDS)
             with self.assertRaises(ProtocolError):
-                await asyncio.wait_for(driver.start(), 5)
+                await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual(1, len(driver.launches))
 
             self.table.immune.clear()
             driver.closes = "exit"
-            await asyncio.wait_for(driver.recover(), 5)
+            await asyncio.wait_for(driver.recover(), HANG_GUARD_SECONDS)
 
             self.assertEqual(2, len(driver.launches))
             self.assertEqual(set(), self.survivors(1))
@@ -299,7 +300,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
 
             with self.assertRaises(ProtocolError) as caught:
-                await asyncio.wait_for(driver.start(), 5)
+                await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual(BROWSER_CRASHED, caught.exception.code)
             self.assertTrue(self.authority.exists())
@@ -310,7 +311,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             driver.launch_failure = RuntimeError("the channel never connected")
 
             with self.assertRaises(RuntimeError):
-                await asyncio.wait_for(driver.start(), 5)
+                await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertFalse(self.authority.exists())
             self.assertEqual([], self.table.sent)
@@ -332,7 +333,7 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
 
             driver._launch = observed_launch
 
-            await asyncio.wait_for(driver.start(), 5)
+            await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual([set()], alive_at_launch)
             self.assertEqual(
@@ -350,7 +351,7 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
             self.add_leftover(driver, parent_pid=700)
 
             with self.assertRaises(ProtocolError) as caught:
-                await asyncio.wait_for(driver.start(), 5)
+                await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual(PROFILE_IN_USE, caught.exception.code)
             self.assertEqual([], self.table.sent)
@@ -368,14 +369,14 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
             self.table.immune = {(400, signal.SIGTERM), (400, signal.SIGKILL)}
 
             with self.assertRaises(ProtocolError) as caught:
-                await asyncio.wait_for(driver.start(), 5)
+                await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual(PROFILE_IN_USE, caught.exception.code)
             self.assertEqual([], driver.launches)
             self.assertFalse(self.authority.exists())
 
             self.table.immune.clear()
-            await asyncio.wait_for(driver.start(), 5)
+            await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual(1, len(driver.launches))
             self.assertTrue(self.authority.exists())
@@ -389,7 +390,7 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
             self.table.failing = True
 
             with self.assertRaises(ProtocolError) as caught:
-                await asyncio.wait_for(driver.start(), 5)
+                await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual(PROFILE_IN_USE, caught.exception.code)
             self.assertEqual([], self.table.sent)
@@ -408,7 +409,7 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
             ):
                 self.table.records[item.pid] = item
 
-            await asyncio.wait_for(driver.start(), 5)
+            await asyncio.wait_for(driver.start(), HANG_GUARD_SECONDS)
 
             self.assertEqual(set(LEFTOVER_TREE), {pid for pid, _ in self.table.sent})
             for pid in (500, 501, 502):
@@ -431,7 +432,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
         return running.broker._browser_state.value
 
     def wait_until(self, condition: Callable[[], bool]) -> None:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not condition():
             if time.monotonic() > deadline:
                 self.fail("condition was not reached")
@@ -513,7 +514,9 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
         )
 
     def advance(self, running: RunningBroker, clock: _ManualClock, when: float) -> None:
-        asyncio.run_coroutine_threadsafe(clock.advance_to(when), running.loop).result(5)
+        asyncio.run_coroutine_threadsafe(clock.advance_to(when), running.loop).result(
+            HANG_GUARD_SECONDS
+        )
 
 
 if __name__ == "__main__":

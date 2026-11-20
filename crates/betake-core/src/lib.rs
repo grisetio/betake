@@ -15,6 +15,7 @@ pub mod page;
 pub mod python_text;
 pub mod session;
 pub mod site_refusal;
+pub mod supervision;
 pub mod tab;
 pub mod time;
 
@@ -32,5 +33,6 @@ pub use outcome::OutcomeError;
 pub use page::{NavigationFailureReason, PageError};
 pub use session::{SessionError, SessionId, SessionValue};
 pub use site_refusal::SiteRefusal;
+pub use supervision::{BackoffFactor, BrowserFailure, Restart, SupervisionPolicy};
 pub use tab::{TabError, TabKind, TabLimit};
 pub use time::{Monotonic, Span, UtcSecond, Wall};

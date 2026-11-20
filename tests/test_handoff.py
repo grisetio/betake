@@ -60,7 +60,7 @@ from betake.driver import (
 from betake.firefox_handoff import NOT_PASTED_DETAIL
 from betake.handoff import FAST_POINTER_GAP_MS, MAX_PASTE_CHARS, TOKEN_BYTES, Handoff
 from betake.journal import SQLiteJournal
-from betake.page_classifier import registrable_site
+from betake.page_classifier import AbckState, PageSignals, registrable_site
 from betake.protocol.errors import (
     INVALID_TARGET,
     SITE_COOLING_DOWN,
@@ -106,6 +106,10 @@ VIEWER_B = "fedcba9876543210fedcba9876543210"
 STARTED_AT = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
 STALLED_FRAME_BYTES = 32 * 1024 * 1024
 STALLED_TAKE_BACK_SECONDS = 9.0
+ORDINARY_PAGES = (
+    ("https://accounts.example.com/consent", "Allow access"),
+    ("https://www.example.com/home", "Your account"),
+)
 
 
 def _gone(url: str) -> bool:
@@ -1520,6 +1524,49 @@ class HandoffBrokerTests(HandoffBrokerCase):
         self.assertEqual(200, http_request(url).status)
         self.assertEqual(["handoff.started"], [row for row, _ in self.journal_rows()])
         self.assertEqual("taken_back", self.take_back()["outcome"])
+
+    def test_a_page_that_looks_ordinary_again_ends_nothing(self) -> None:
+        url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+
+        async def ordinary(_: object) -> PageSignals:
+            return PageSignals(
+                str(self.driver.url),
+                self.driver.title,
+                200,
+                (),
+                (),
+                AbckState.ABSENT,
+                "Welcome back",
+                12,
+            )
+
+        self.driver.page_signals = ordinary
+        self.driver.current_signals = ordinary
+        for step, (page_url, title) in enumerate(ORDINARY_PAGES, start=1):
+            self.driver.url = page_url
+            self.driver.title = title
+            self.running.loop.call_soon_threadsafe(
+                self.driver.emit_navigation, self.tab_id, page_url
+            )
+            self.running.loop.call_soon_threadsafe(
+                self.driver.emit_document_changed, self.tab_id
+            )
+            viewer.send({"type": "history", "direction": "forward"})
+            wait_until(lambda step=step: len(self.driver.history_calls) == step)
+            viewer.send({"type": "ping"})
+            viewer.receive_message("pong")
+            refused = error_of(self.command("page.read"))
+            self.assertEqual("tab_handed_over", refused["code"])
+        self.assertEqual([("start", self.tab_id)], self.driver.stream_events)
+        self.assertEqual(200, http_request(url).status)
+        self.assertEqual(["handoff.started"], [row for row, _ in self.journal_rows()])
+        result = self.take_back()
+        self.assertEqual(
+            ("taken_back", *ORDINARY_PAGES[-1]),
+            (result["outcome"], result["url"], result["title"]),
+        )
 
     def test_the_timeout_ends_a_handoff_no_view_opened_and_take_back_reports_it(
         self,

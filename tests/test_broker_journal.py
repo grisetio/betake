@@ -57,6 +57,8 @@ from tests.broker_test_support import (
     run_cli,
     workspace_id_for,
 )
+from tests.tailnet_helper_support import wait_until
+from tests.test_browser_supervision import _ManualClock
 
 
 def _records(message: Mapping[str, object]) -> list[dict[str, object]]:
@@ -236,6 +238,73 @@ class BrokerJournalContractTests(unittest.TestCase):
             all(event.context.browser_generation == 1 for event in title_events)
         )
         self.assertNotIn("caller-secret-request-id", repr(events))
+
+    def test_every_request_records_how_long_it_queued_and_ran(self) -> None:
+        self.maxDiff = None
+        held_seconds = 3.0
+        driver = _BlockingTitleDriver()
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = Broker(
+                root / "broker.sock",
+                driver=driver,
+                journal_factory=lambda: SQLiteJournal.open(journal_directory),
+                clock=clock,
+            )
+            with RunningBroker(broker) as running:
+                active = open_command_request(
+                    root / "broker.sock",
+                    request_id="active-title",
+                    operation="page.get_title",
+                    arguments={},
+                )
+                self.assertEqual("accepted", receive_message(active)["type"])
+                self.assertTrue(driver.title_gate.entered.wait(2))
+                queued = open_command_request(
+                    root / "broker.sock",
+                    request_id="queued-url",
+                    operation="page.get_url",
+                    arguments={},
+                )
+                wait_until(
+                    lambda: any(
+                        isinstance(record.event, RequestEvent)
+                        and record.event.operation == "page.get_url"
+                        for record in stored_events(journal_directory)
+                    )
+                )
+                asyncio.run_coroutine_threadsafe(
+                    clock.advance_to(held_seconds), running.loop
+                ).result(5)
+                driver.title_gate.release()
+                self.assertEqual("succeeded", receive_message(active)["status"])
+                self.assertEqual("accepted", receive_message(queued)["type"])
+                self.assertEqual("succeeded", receive_message(queued)["status"])
+                active.close()
+                queued.close()
+            stored = stored_events(journal_directory)
+
+        held_us = int(held_seconds * 1_000_000)
+        timings = {
+            (event.operation, event.phase): (
+                event.queue_duration_us,
+                event.execution_duration_us,
+            )
+            for event in (record.event for record in stored)
+            if isinstance(event, RequestEvent)
+            and event.phase in {RequestPhase.EXECUTION_STARTED, RequestPhase.TERMINAL}
+        }
+        self.assertEqual(
+            {
+                ("page.get_title", RequestPhase.EXECUTION_STARTED): (0, None),
+                ("page.get_title", RequestPhase.TERMINAL): (0, held_us),
+                ("page.get_url", RequestPhase.EXECUTION_STARTED): (held_us, None),
+                ("page.get_url", RequestPhase.TERMINAL): (held_us, 0),
+            },
+            timings,
+        )
 
     def test_workspace_logs_filter_and_export_without_cross_workspace_data(
         self,

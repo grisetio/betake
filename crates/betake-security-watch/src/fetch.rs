@@ -1,0 +1,232 @@
+use std::ffi::OsStr;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ureq::config::AutoHeaderValue;
+use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_pem};
+use ureq::{Agent, Proxy};
+
+pub const USER_AGENT: &str = "betake";
+const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+pub const MAX_RESPONSE_BYTES: usize = 4 << 20;
+const MAX_REDIRECTS: u32 = 10;
+#[cfg(target_os = "macos")]
+const DEFAULT_CERT_FILE: &str = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_CERT_FILE: &str = "/etc/ssl/certs/ca-certificates.crt";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("could not fetch the document")]
+pub struct FetchError {
+    pub status: Option<u16>,
+}
+
+pub trait Fetch {
+    fn fetch(&mut self, url: &str) -> Result<Vec<u8>, FetchError>;
+}
+
+pub struct Environment {
+    pub https_proxy: Option<String>,
+    pub no_proxy: Option<String>,
+    pub cert_file: Option<PathBuf>,
+    pub cert_directory: Option<String>,
+}
+
+impl Environment {
+    pub fn from_variables(lookup: impl Fn(&str) -> Option<String>) -> Self {
+        let pick = |lower: &str, upper: &str| lookup(lower).or_else(|| lookup(upper));
+        Self {
+            https_proxy: pick("https_proxy", "HTTPS_PROXY").filter(|value| !value.is_empty()),
+            no_proxy: pick("no_proxy", "NO_PROXY").filter(|value| !value.is_empty()),
+            cert_file: lookup("NIX_SSL_CERT_FILE")
+                .or_else(|| lookup("SSL_CERT_FILE"))
+                .map(PathBuf::from),
+            cert_directory: lookup("SSL_CERT_DIR"),
+        }
+    }
+}
+
+fn hashed_name(name: &OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    match name.split_once('.') {
+        Some((hash, number)) => {
+            hash.len() == 8
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+                && !number.is_empty()
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+        }
+        None => false,
+    }
+}
+
+fn certificates_in(pem: &[u8], into: &mut Vec<Certificate<'static>>) {
+    for item in parse_pem(pem) {
+        if let Ok(PemItem::Certificate(certificate)) = item {
+            into.push(certificate);
+        }
+    }
+}
+
+fn root_certificates(environment: &Environment) -> Vec<Certificate<'static>> {
+    let mut certificates = Vec::new();
+    let file = environment
+        .cert_file
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_CERT_FILE));
+    if let Ok(pem) = std::fs::read(file) {
+        certificates_in(&pem, &mut certificates);
+    }
+    let directories = environment.cert_directory.clone().unwrap_or_default();
+    for directory in directories.split(':').filter(|part| !part.is_empty()) {
+        let Ok(entries) = std::fs::read_dir(Path::new(directory)) else {
+            continue;
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.file_name().is_some_and(hashed_name))
+            .collect();
+        paths.sort();
+        for path in paths {
+            if let Ok(pem) = std::fs::read(path) {
+                certificates_in(&pem, &mut certificates);
+            }
+        }
+    }
+    certificates
+}
+
+fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
+    if no_proxy == "*" {
+        return true;
+    }
+    let host = host.to_lowercase();
+    let host_only = host
+        .rsplit_once(':')
+        .map_or(host.as_str(), |(name, _)| name);
+    no_proxy
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .any(|name| {
+            let name = name.trim_start_matches('.').to_lowercase();
+            let dotted = format!(".{name}");
+            host_only == name
+                || host == name
+                || host_only.ends_with(&dotted)
+                || host.ends_with(&dotted)
+        })
+}
+
+fn host_of(url: &str) -> &str {
+    let rest = url.strip_prefix("https://").unwrap_or(url);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
+pub struct PublicFetch {
+    agent: Option<Agent>,
+    no_proxy_agent: Agent,
+    no_proxy: Option<String>,
+}
+
+fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .root_certs(RootCerts::new_with_certs(&root_certificates(environment)))
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .build();
+    Agent::config_builder()
+        .tls_config(tls)
+        .proxy(proxy)
+        .https_only(true)
+        .max_redirects(MAX_REDIRECTS)
+        .http_status_as_error(false)
+        .user_agent(USER_AGENT)
+        .accept(AutoHeaderValue::None)
+        .accept_encoding(AutoHeaderValue::None)
+        .timeout_resolve(Some(FETCH_TIMEOUT))
+        .timeout_connect(Some(FETCH_TIMEOUT))
+        .timeout_per_read(Some(FETCH_TIMEOUT))
+        .timeout_per_write(Some(FETCH_TIMEOUT))
+        .build()
+        .into()
+}
+
+impl PublicFetch {
+    pub fn new(environment: &Environment) -> Self {
+        let agent_for_proxy = match environment.https_proxy.as_deref().map(Proxy::new) {
+            None => Some(agent(environment, None)),
+            Some(Ok(proxy)) => Some(agent(environment, Some(proxy))),
+            Some(Err(_)) => None,
+        };
+        Self {
+            agent: agent_for_proxy,
+            no_proxy_agent: agent(environment, None),
+            no_proxy: environment.no_proxy.clone(),
+        }
+    }
+}
+
+impl Fetch for PublicFetch {
+    fn fetch(&mut self, url: &str) -> Result<Vec<u8>, FetchError> {
+        let refused = FetchError { status: None };
+        if !url.starts_with("https://") || !url.is_ascii() {
+            return Err(refused);
+        }
+        let direct = self
+            .no_proxy
+            .as_deref()
+            .is_some_and(|no_proxy| bypasses_proxy(host_of(url), no_proxy));
+        let agent = if direct {
+            &self.no_proxy_agent
+        } else {
+            self.agent.as_ref().ok_or(refused)?
+        };
+        let response = agent.get(url).call().map_err(|_| refused)?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(FetchError {
+                status: Some(status),
+            });
+        }
+        let mut payload = Vec::new();
+        response
+            .into_body()
+            .into_reader()
+            .take(u64::try_from(MAX_RESPONSE_BYTES + 1).unwrap_or(u64::MAX))
+            .read_to_end(&mut payload)
+            .map_err(|_| refused)?;
+        if payload.len() > MAX_RESPONSE_BYTES {
+            return Err(refused);
+        }
+        Ok(payload)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bypasses_proxy, hashed_name};
+    use std::ffi::OsStr;
+
+    #[test]
+    fn no_proxy_matches_like_urllib() {
+        assert!(bypasses_proxy("api.github.com", "github.com"));
+        assert!(bypasses_proxy("api.github.com", " .github.com ,x"));
+        assert!(bypasses_proxy("anything", "*"));
+        assert!(!bypasses_proxy("api.github.com", "hub.com"));
+        assert!(bypasses_proxy("API.GitHub.com:443", "github.com"));
+    }
+
+    #[test]
+    fn only_hashed_certificate_names_are_read_from_a_directory() {
+        assert!(hashed_name(OsStr::new("5ad8a5d6.0")));
+        assert!(!hashed_name(OsStr::new("ca-bundle.crt")));
+        assert!(!hashed_name(OsStr::new("5AD8A5D6.0")));
+    }
+}

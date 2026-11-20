@@ -1,5 +1,8 @@
 pub mod advisory;
+pub mod cli;
+pub mod clock;
 pub mod crash;
+pub mod fetch;
 pub mod hold;
 pub mod protected_fs;
 pub mod pydate;
@@ -9,4 +12,5 @@ mod pytext;
 mod python_tables;
 pub mod releases;
 pub mod version;
+pub mod watch;
 pub mod yaml;

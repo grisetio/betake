@@ -5,6 +5,7 @@ import re
 from collections.abc import Sequence
 from typing import Final
 
+WIRE_INTEGER_LIMIT: Final = 2**53 - 1
 _IDENTIFIER: Final = re.compile(r"[A-Za-z_$][\w$]*")
 _PATH_STEP: Final = re.compile(
     r"\.(?P<key>[A-Za-z_$][\w$]*)|\[(?P<index>[0-9]+)\]|\[(?P<quoted>\"(?:[^\"\\]|\\.)*\")\]"
@@ -28,11 +29,20 @@ def parse_path(text: str) -> tuple[str | int, ...]:
         if match["key"] is not None:
             steps.append(match["key"])
         elif match["index"] is not None:
-            steps.append(int(match["index"]))
+            steps.append(_index(match["index"]))
         else:
             steps.append(json.loads(match["quoted"]))
         position = match.end()
     return tuple(steps)
+
+
+def _index(digits: str) -> int:
+    value = digits.lstrip("0") or "0"
+    if len(value) > len(str(WIRE_INTEGER_LIMIT)) or int(value) > WIRE_INTEGER_LIMIT:
+        raise ValueError(f"PATH index must be at most {WIRE_INTEGER_LIMIT}")
+    if value != digits:
+        raise ValueError(f"PATH index [{digits}] has leading zeros; write [{value}]")
+    return int(value)
 
 
 def format_path(steps: Sequence[str | int]) -> str:

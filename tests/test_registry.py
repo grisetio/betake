@@ -456,6 +456,23 @@ class RegistryContractTests(unittest.TestCase):
             {"direction": "down", "pixels": registry.WIRE_INTEGER_LIMIT}
         )
 
+    def test_the_broker_refuses_a_path_index_the_cli_refuses(self) -> None:
+        data = registry.command_for_operation("page.data")
+        assert data is not None
+
+        data.validate_wire_arguments(
+            {"source": "s", "path": f"$.a[0][{registry.WIRE_INTEGER_LIMIT}]"}
+        )
+        refused = {
+            "$.a[03]": r"^PATH index \[03\] has leading zeros; write \[3\]$",
+            "$.a[99999999999999999999999]": (
+                rf"^PATH index must be at most {registry.WIRE_INTEGER_LIMIT}$"
+            ),
+        }
+        for path, message in refused.items():
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, message):
+                data.validate_wire_arguments({"source": "s", "path": path})
+
     def test_durations_resolve_exactly_to_whole_milliseconds(self) -> None:
         timeout = registry.COMMON_ARGUMENTS[registry.CommonOption.TIMEOUT]
         self.assertEqual(1_500, timeout.parse_cli_value("1.50s"))

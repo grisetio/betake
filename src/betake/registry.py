@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Final, cast
 
-from .data_paths import parse_path
+from .data_paths import WIRE_INTEGER_LIMIT, parse_path
 from .input_pace import PLAN_ADMIT_FACTOR, SHIFTED_CHARACTER_SECONDS
 from .uploads import is_upload
 from .web_addresses import UnsafeUrl, canonical_url
@@ -20,7 +20,6 @@ _DURATION_UNIT_MS: Final = {"ms": 1, "s": 1_000, "m": 60_000, "h": 3_600_000}
 _WHOLE_FRACTION_DIGITS: Final = len(str(max(_DURATION_UNIT_MS.values())))
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 REF_PREFIX: Final = "@e"
-WIRE_INTEGER_LIMIT: Final = 2**53 - 1
 BROWSER_TIMER_LIMIT_MS: Final = 2**31 - 1
 POINTER_COORDINATE_LIMIT: Final = 100_000
 

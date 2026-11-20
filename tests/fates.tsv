@@ -4,6 +4,7 @@ tests.broker_test_support	broker-core	dropped	open	its fake driver gives way to 
 tests.browser_process_fakes	firefox-adapter	dropped	open	fakes the process table for the tests ported to Rust units; goes with its last user
 tests.firefox_build_support	stays-python	stays	open	serves the engine/ and live tests; needs the driver prefs and frame gates from the Firefox adapter; loses betake.firefox_driver, betake.firefox_identity
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
+tests.firefox_launch_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/launch from the Python launch plan; the checked-in vectors stay as the Rust launch plan's contract and the generator goes with betake.firefox_driver
 tests.firefox_lines	stays-python	stays	open	serves the release line comparison; needs the patch gates from the Firefox adapter; loses betake.browser_processes, betake.firefox_driver
 tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cases; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.launch_failures
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
@@ -92,6 +93,7 @@ tests.test_firefox_handoff	firefox-adapter	rust-unit	open
 tests.test_firefox_input	firefox-adapter	rust-unit	open	
 tests.test_firefox_install	firefox-adapter	rust-unit	open	
 tests.test_firefox_launch	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch_vectors	firefox-adapter	dropped	open	records what the Python launch plan does in fixtures/firefox/launch, which the Rust launch plan replays; goes with betake.firefox_driver, and the files stay as the record
 tests.test_firefox_lines	stays-python	stays	open	tests the release line comparison in tests.firefox_lines; needs nothing from the binaries; loses betake.browser_processes
 tests.test_firefox_machine	firefox-adapter	rust-unit	open	
 tests.test_firefox_media_plugins	firefox-adapter	rust-unit	open	

@@ -1,0 +1,477 @@
+{
+  "root_token": "$ROOT",
+  "layouts": {
+    "darwin": {
+      "executable": "APP/Contents/MacOS/firefox",
+      "resources": "APP/Contents/Resources",
+      "distribution": "APP/Contents/Resources/distribution",
+      "application_ini": "APP/Contents/Resources/application.ini",
+      "patch_manifest": "APP/Contents/Resources/betake-patches.json",
+      "user_defaults_in_arguments": true,
+      "copies_app": true,
+      "frame_rate_pref": null
+    },
+    "linux": {
+      "executable": "APP/firefox",
+      "resources": "APP",
+      "distribution": "APP/distribution",
+      "application_ini": "APP/application.ini",
+      "patch_manifest": "APP/betake-patches.json",
+      "user_defaults_in_arguments": false,
+      "copies_app": false,
+      "frame_rate_pref": "layout.frame_rate"
+    }
+  },
+  "named": {
+    "darwin": "darwin",
+    "linux": "linux",
+    "freebsd14": "linux",
+    "win32": "linux"
+  },
+  "apps": [
+    {
+      "name": "macos-app-in-the-directory",
+      "platform": "darwin",
+      "browser_dir": "browser",
+      "files": {
+        "browser/Firefox.app/Contents/MacOS/firefox": ""
+      },
+      "app": "$ROOT/browser/Firefox.app"
+    },
+    {
+      "name": "macos-the-app-itself",
+      "platform": "darwin",
+      "browser_dir": "browser/Firefox.app",
+      "files": {
+        "browser/Firefox.app/Contents/MacOS/firefox": ""
+      },
+      "app": "$ROOT/browser/Firefox.app"
+    },
+    {
+      "name": "macos-another-name",
+      "platform": "darwin",
+      "browser_dir": "browser",
+      "files": {
+        "browser/Nightly.app/Contents/MacOS/firefox": "",
+        "browser/notes.txt": ""
+      },
+      "app": "$ROOT/browser/Nightly.app"
+    },
+    {
+      "name": "macos-an-app-without-an-executable-does-not-count",
+      "platform": "darwin",
+      "browser_dir": "browser",
+      "files": {
+        "browser/Firefox.app/Contents/MacOS/firefox": "",
+        "browser/Empty.app/Contents/Info.plist": ""
+      },
+      "app": "$ROOT/browser/Firefox.app"
+    },
+    {
+      "name": "macos-a-directory-that-is-not-an-app-does-not-count",
+      "platform": "darwin",
+      "browser_dir": "browser",
+      "files": {
+        "browser/Firefox/Contents/MacOS/firefox": ""
+      },
+      "error": {
+        "detail": "expected one Firefox app in $ROOT/browser",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "macos-the-suffix-is-matched-by-case",
+      "platform": "darwin",
+      "browser_dir": "browser",
+      "files": {
+        "browser/Firefox.APP/Contents/MacOS/firefox": ""
+      },
+      "error": {
+        "detail": "expected one Firefox app in $ROOT/browser",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "macos-two-apps",
+      "platform": "darwin",
+      "browser_dir": "browser",
+      "files": {
+        "browser/Firefox.app/Contents/MacOS/firefox": "",
+        "browser/Other.app/Contents/MacOS/firefox": ""
+      },
+      "error": {
+        "detail": "expected one Firefox app in $ROOT/browser",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "macos-no-directory",
+      "platform": "darwin",
+      "browser_dir": "browser",
+      "files": {},
+      "error": {
+        "detail": "expected one Firefox app in $ROOT/browser",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "linux-app-in-the-directory",
+      "platform": "linux",
+      "browser_dir": "browser",
+      "files": {
+        "browser/firefox/firefox": ""
+      },
+      "app": "$ROOT/browser/firefox"
+    },
+    {
+      "name": "linux-the-app-itself",
+      "platform": "linux",
+      "browser_dir": "browser/firefox",
+      "files": {
+        "browser/firefox/firefox": ""
+      },
+      "app": "$ROOT/browser/firefox"
+    },
+    {
+      "name": "linux-a-hidden-directory-counts",
+      "platform": "linux",
+      "browser_dir": "browser",
+      "files": {
+        "browser/.firefox-153/firefox": ""
+      },
+      "app": "$ROOT/browser/.firefox-153"
+    },
+    {
+      "name": "linux-two-apps",
+      "platform": "linux",
+      "browser_dir": "browser",
+      "files": {
+        "browser/a/firefox": "",
+        "browser/b/firefox": ""
+      },
+      "error": {
+        "detail": "expected one Firefox app in $ROOT/browser",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "linux-the-executable-is-a-directory",
+      "platform": "linux",
+      "browser_dir": "browser",
+      "files": {
+        "browser/a/firefox/readme": ""
+      },
+      "error": {
+        "detail": "expected one Firefox app in $ROOT/browser",
+        "cause": "unclassified"
+      }
+    }
+  ],
+  "release_app": "app",
+  "releases": [
+    {
+      "name": "as-firefox-ships-it",
+      "ini_hex": "3b20546869732066696c65206973206e6f7420757365642e20496620796f75206d6f6469667920697420616e642077616e7420746865206170706c69636174696f6e20746f207573650a3b20796f7572206d6f64696669636174696f6e732c206d6f766520697420756e646572207468652062726f777365722f207375626469726563746f72792e0a0a5b4170705d0a56656e646f723d4d6f7a696c6c610a4e616d653d46697265666f780a56657273696f6e3d3135332e362e300a4275696c6449443d32303236313032323231313634370a49443d7b65633830333066372d633230612d343634662d396230652d3133613361396539373338347d0a0a5b4765636b6f5d0a4d696e56657273696f6e3d3135332e362e300a4d617856657273696f6e3d3135332e362e300a0a5b5852455d0a456e61626c6550726f66696c654d69677261746f723d310a",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      }
+    },
+    {
+      "name": "minimal",
+      "ini_hex": "5b4170705d0a56657273696f6e3d3135332e362e300a4275696c6449443d32303236313032323231313634370a",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      }
+    },
+    {
+      "name": "carriage-returns",
+      "ini_hex": "5b4170705d0d0a56657273696f6e3d312e300d0a4275696c6449443d320d0a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "old-mac-line-ends",
+      "ini_hex": "5b4170705d0d56657273696f6e3d312e300d4275696c6449443d320d",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "no-final-line-end",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a4275696c6449443d32",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "names-in-any-case",
+      "ini_hex": "5b4170705d0a56455253494f4e3d312e300a6275696c6469643d320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "colon-delimiter",
+      "ini_hex": "5b4170705d0a56657273696f6e3a20312e300a4275696c6449443a320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "spaces-around-names-and-values",
+      "ini_hex": "20205b4170705d20200a202056657273696f6e20203d2020312e3020200a204275696c644944093d0932200a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "value-with-delimiters",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e303d626574613a320a4275696c6449443d3d320a",
+      "release": {
+        "version": "1.0=beta:2",
+        "build_id": "=2"
+      }
+    },
+    {
+      "name": "empty-values",
+      "ini_hex": "5b4170705d0a56657273696f6e3d0a4275696c6449443d0a",
+      "release": {
+        "version": "",
+        "build_id": ""
+      }
+    },
+    {
+      "name": "comments",
+      "ini_hex": "232066697273740a5b4170705d0a3b206e6f74650a20202320696e64656e7465640a56657273696f6e3d312e30203b206b6570740a4275696c6449443d320a",
+      "release": {
+        "version": "1.0 ; kept",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "defaults-fill-the-section",
+      "ini_hex": "5b44454641554c545d0a56657273696f6e3d312e300a5b4170705d0a4275696c6449443d320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "section-values-win-over-defaults",
+      "ini_hex": "5b44454641554c545d0a56657273696f6e3d300a5b4170705d0a56657273696f6e3d312e300a4275696c6449443d320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "defaults-after-the-section",
+      "ini_hex": "5b4170705d0a4275696c6449443d320a5b44454641554c545d0a56657273696f6e3d312e300a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "continued-value",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a2020626574610a0a202074776f0a4275696c6449443d320a",
+      "release": {
+        "version": "1.0\nbeta\n\ntwo",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "continuation-needs-a-deeper-indent",
+      "ini_hex": "5b4170705d0a202056657273696f6e3d312e300a20204275696c6449443d320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "blank-line-inside-a-value-is-trimmed",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a0a0a4275696c6449443d320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "comment-inside-a-continued-value",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a20203b206e6f74650a2020626574610a4275696c6449443d320a",
+      "release": {
+        "version": "1.0\nbeta",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "text-after-the-section-header",
+      "ini_hex": "5b4170705d20747261696c696e670a56657273696f6e3d312e300a4275696c6449443d320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "bracket-inside-the-section-header",
+      "ini_hex": "5b4170705d5d0a56657273696f6e3d312e300a4275696c6449443d320a5b4170705d0a56657273696f6e3d330a4275696c6449443d340a",
+      "release": {
+        "version": "3",
+        "build_id": "4"
+      }
+    },
+    {
+      "name": "section-reopened-after-defaults",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a5b44454641554c545d0a783d310a5b44454641554c545d0a4275696c6449443d320a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "non-ascii-values",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e3020c3a920e4b8ade6968720f09f98800a4275696c6449443d320a",
+      "release": {
+        "version": "1.0 \u00e9 \u4e2d\u6587 \ud83d\ude00",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "other-white-space-is-trimmed",
+      "ini_hex": "5b4170705d0a56657273696f6e3dc2a0e28083312e301f0b0a4275696c6449443d0c321c0a",
+      "release": {
+        "version": "1.0",
+        "build_id": "2"
+      }
+    },
+    {
+      "name": "missing-file",
+      "ini_hex": null,
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "file_missing"
+      }
+    },
+    {
+      "name": "empty-file",
+      "ini_hex": "",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "no-app-section",
+      "ini_hex": "5b4765636b6f5d0a56657273696f6e3d312e300a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "section-name-in-another-case",
+      "ini_hex": "5b6170705d0a56657273696f6e3d312e300a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "no-version",
+      "ini_hex": "5b4170705d0a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "no-build-id",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "no-section-header",
+      "ini_hex": "56657273696f6e3d312e300a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "byte-order-mark",
+      "ini_hex": "efbbbf5b4170705d0a56657273696f6e3d312e300a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "line-without-a-delimiter",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a4275696c6449443d320a73747261790a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "line-without-a-name",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a4275696c6449443d320a3d330a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "duplicate-name",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a76657273696f6e3d322e300a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "duplicate-section",
+      "ini_hex": "5b4170705d0a56657273696f6e3d312e300a5b4170705d0a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "duplicate-name-in-defaults",
+      "ini_hex": "5b44454641554c545d0a783d310a583d320a5b4170705d0a56657273696f6e3d312e300a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "empty-section-header",
+      "ini_hex": "5b5d0a56657273696f6e3d312e300a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "not-utf8",
+      "ini_hex": "5b4170705d0a56657273696f6e3dff0a4275696c6449443d320a",
+      "error": {
+        "detail": "the Firefox release at $ROOT/app cannot be read",
+        "cause": "unclassified"
+      }
+    }
+  ]
+}

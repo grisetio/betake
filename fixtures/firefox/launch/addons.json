@@ -1,0 +1,791 @@
+{
+  "root_token": "$ROOT",
+  "addon_directory": "addon",
+  "ublock_directory": "ublock",
+  "assets_in_addon": "assets/assets.json",
+  "ublock_id": "uBlock0@raymondhill.net",
+  "phishing_filter_list": "curben-phishing",
+  "manifests": [
+    {
+      "name": "browser-specific-settings",
+      "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+      "id": "uBlock0@raymondhill.net"
+    },
+    {
+      "name": "applications",
+      "manifest": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+      "id": "gdpr@cavi.au.dk"
+    },
+    {
+      "name": "first-key-wins",
+      "manifest": "{\"browser_specific_settings\": {\"gecko\": {\"id\": \"first@a.invalid\"}}, \"applications\": {\"gecko\": {\"id\": \"second@a.invalid\"}}}",
+      "id": "first@a.invalid"
+    },
+    {
+      "name": "empty-first-key-object-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": {}, \"applications\": {\"gecko\": {\"id\": \"second@b.invalid\"}}}",
+      "id": "second@b.invalid"
+    },
+    {
+      "name": "empty-first-key-list-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": [], \"applications\": {\"gecko\": {\"id\": \"second@b.invalid\"}}}",
+      "id": "second@b.invalid"
+    },
+    {
+      "name": "empty-first-key-null-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": null, \"applications\": {\"gecko\": {\"id\": \"second@b.invalid\"}}}",
+      "id": "second@b.invalid"
+    },
+    {
+      "name": "empty-first-key-false-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": false, \"applications\": {\"gecko\": {\"id\": \"second@b.invalid\"}}}",
+      "id": "second@b.invalid"
+    },
+    {
+      "name": "empty-first-key-zero-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": 0, \"applications\": {\"gecko\": {\"id\": \"second@b.invalid\"}}}",
+      "id": "second@b.invalid"
+    },
+    {
+      "name": "empty-first-key-float-zero-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": 0.0, \"applications\": {\"gecko\": {\"id\": \"second@b.invalid\"}}}",
+      "id": "second@b.invalid"
+    },
+    {
+      "name": "empty-first-key-text-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": \"\", \"applications\": {\"gecko\": {\"id\": \"second@b.invalid\"}}}",
+      "id": "second@b.invalid"
+    },
+    {
+      "name": "first-key-that-is-not-empty-is-not-skipped",
+      "manifest": "{\"browser_specific_settings\": {\"gecko\": {}}, \"applications\": {\"gecko\": {\"id\": \"second@c.invalid\"}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "non-ascii-id",
+      "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"\\u00e9\\u4e2d\\u6587\\ud83d\\ude00@example.invalid\"}}}",
+      "id": "\u00e9\u4e2d\u6587\ud83d\ude00@example.invalid"
+    },
+    {
+      "name": "missing-manifest",
+      "manifest": null,
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "file_missing"
+      }
+    },
+    {
+      "name": "not-json",
+      "manifest": "{",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "empty-object",
+      "manifest": "{}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "no-gecko",
+      "manifest": "{\"browser_specific_settings\": {\"chrome\": {}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "gecko-is-text",
+      "manifest": "{\"browser_specific_settings\": {\"gecko\": \"id\"}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "settings-are-text",
+      "manifest": "{\"browser_specific_settings\": \"gecko\"}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "settings-are-a-list",
+      "manifest": "{\"browser_specific_settings\": [\"gecko\"]}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "settings-are-a-number",
+      "manifest": "{\"applications\": 7}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "no-id",
+      "manifest": "{\"browser_specific_settings\": {\"gecko\": {}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "empty-id",
+      "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"\"}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "id-is-a-number",
+      "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": 7}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "id-is-null",
+      "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": null}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "id-is-a-list",
+      "manifest": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": [\"a\"]}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    }
+  ],
+  "asset_lists": [
+    {
+      "name": "as-ublock-ships-them",
+      "assets": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+      "shipped": [
+        "user-filters",
+        "ublock-filters",
+        "easylist"
+      ],
+      "selected": [
+        "user-filters",
+        "ublock-filters",
+        "easylist",
+        "curben-phishing"
+      ],
+      "arguments": [
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__0",
+          "user-filters"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__1",
+          "ublock-filters"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__2",
+          "easylist"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__3",
+          "curben-phishing"
+        ]
+      ]
+    },
+    {
+      "name": "phishing-list-already-on",
+      "assets": "{\"curben-phishing\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}}",
+      "shipped": [
+        "user-filters",
+        "curben-phishing",
+        "easylist"
+      ],
+      "selected": [
+        "user-filters",
+        "curben-phishing",
+        "easylist"
+      ],
+      "arguments": [
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__0",
+          "user-filters"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__1",
+          "curben-phishing"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__2",
+          "easylist"
+        ]
+      ]
+    },
+    {
+      "name": "no-lists",
+      "assets": "{}",
+      "shipped": [
+        "user-filters"
+      ],
+      "selected": [
+        "user-filters",
+        "curben-phishing"
+      ],
+      "arguments": [
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__0",
+          "user-filters"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__1",
+          "curben-phishing"
+        ]
+      ]
+    },
+    {
+      "name": "only-lists-with-filters-that-are-not-off",
+      "assets": "{\"a\": {\"content\": \"filters\", \"off\": false}, \"b\": {\"content\": \"filters\", \"off\": 1}, \"c\": {\"content\": \"filters\", \"off\": \"true\"}, \"d\": {\"content\": \"filters\", \"off\": true}, \"e\": {\"content\": \"internal\"}, \"f\": {}, \"g\": \"filters\", \"h\": null, \"i\": [\"filters\"], \"j\": {\"content\": [\"filters\"]}}",
+      "shipped": [
+        "user-filters",
+        "a",
+        "b",
+        "c"
+      ],
+      "selected": [
+        "user-filters",
+        "a",
+        "b",
+        "c",
+        "curben-phishing"
+      ],
+      "arguments": [
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__0",
+          "user-filters"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__1",
+          "a"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__2",
+          "b"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__3",
+          "c"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__4",
+          "curben-phishing"
+        ]
+      ]
+    },
+    {
+      "name": "fifty-one-selected-is-the-most",
+      "assets": "{\"list-0\": {\"content\": \"filters\"}, \"list-1\": {\"content\": \"filters\"}, \"list-2\": {\"content\": \"filters\"}, \"list-3\": {\"content\": \"filters\"}, \"list-4\": {\"content\": \"filters\"}, \"list-5\": {\"content\": \"filters\"}, \"list-6\": {\"content\": \"filters\"}, \"list-7\": {\"content\": \"filters\"}, \"list-8\": {\"content\": \"filters\"}, \"list-9\": {\"content\": \"filters\"}, \"list-10\": {\"content\": \"filters\"}, \"list-11\": {\"content\": \"filters\"}, \"list-12\": {\"content\": \"filters\"}, \"list-13\": {\"content\": \"filters\"}, \"list-14\": {\"content\": \"filters\"}, \"list-15\": {\"content\": \"filters\"}, \"list-16\": {\"content\": \"filters\"}, \"list-17\": {\"content\": \"filters\"}, \"list-18\": {\"content\": \"filters\"}, \"list-19\": {\"content\": \"filters\"}, \"list-20\": {\"content\": \"filters\"}, \"list-21\": {\"content\": \"filters\"}, \"list-22\": {\"content\": \"filters\"}, \"list-23\": {\"content\": \"filters\"}, \"list-24\": {\"content\": \"filters\"}, \"list-25\": {\"content\": \"filters\"}, \"list-26\": {\"content\": \"filters\"}, \"list-27\": {\"content\": \"filters\"}, \"list-28\": {\"content\": \"filters\"}, \"list-29\": {\"content\": \"filters\"}, \"list-30\": {\"content\": \"filters\"}, \"list-31\": {\"content\": \"filters\"}, \"list-32\": {\"content\": \"filters\"}, \"list-33\": {\"content\": \"filters\"}, \"list-34\": {\"content\": \"filters\"}, \"list-35\": {\"content\": \"filters\"}, \"list-36\": {\"content\": \"filters\"}, \"list-37\": {\"content\": \"filters\"}, \"list-38\": {\"content\": \"filters\"}, \"list-39\": {\"content\": \"filters\"}, \"list-40\": {\"content\": \"filters\"}, \"list-41\": {\"content\": \"filters\"}, \"list-42\": {\"content\": \"filters\"}, \"list-43\": {\"content\": \"filters\"}, \"list-44\": {\"content\": \"filters\"}, \"list-45\": {\"content\": \"filters\"}, \"list-46\": {\"content\": \"filters\"}, \"list-47\": {\"content\": \"filters\"}, \"list-48\": {\"content\": \"filters\"}}",
+      "shipped": [
+        "user-filters",
+        "list-0",
+        "list-1",
+        "list-2",
+        "list-3",
+        "list-4",
+        "list-5",
+        "list-6",
+        "list-7",
+        "list-8",
+        "list-9",
+        "list-10",
+        "list-11",
+        "list-12",
+        "list-13",
+        "list-14",
+        "list-15",
+        "list-16",
+        "list-17",
+        "list-18",
+        "list-19",
+        "list-20",
+        "list-21",
+        "list-22",
+        "list-23",
+        "list-24",
+        "list-25",
+        "list-26",
+        "list-27",
+        "list-28",
+        "list-29",
+        "list-30",
+        "list-31",
+        "list-32",
+        "list-33",
+        "list-34",
+        "list-35",
+        "list-36",
+        "list-37",
+        "list-38",
+        "list-39",
+        "list-40",
+        "list-41",
+        "list-42",
+        "list-43",
+        "list-44",
+        "list-45",
+        "list-46",
+        "list-47",
+        "list-48"
+      ],
+      "selected": [
+        "user-filters",
+        "list-0",
+        "list-1",
+        "list-2",
+        "list-3",
+        "list-4",
+        "list-5",
+        "list-6",
+        "list-7",
+        "list-8",
+        "list-9",
+        "list-10",
+        "list-11",
+        "list-12",
+        "list-13",
+        "list-14",
+        "list-15",
+        "list-16",
+        "list-17",
+        "list-18",
+        "list-19",
+        "list-20",
+        "list-21",
+        "list-22",
+        "list-23",
+        "list-24",
+        "list-25",
+        "list-26",
+        "list-27",
+        "list-28",
+        "list-29",
+        "list-30",
+        "list-31",
+        "list-32",
+        "list-33",
+        "list-34",
+        "list-35",
+        "list-36",
+        "list-37",
+        "list-38",
+        "list-39",
+        "list-40",
+        "list-41",
+        "list-42",
+        "list-43",
+        "list-44",
+        "list-45",
+        "list-46",
+        "list-47",
+        "list-48",
+        "curben-phishing"
+      ],
+      "arguments": [
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__0",
+          "user-filters"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__1",
+          "list-0"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__2",
+          "list-1"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__3",
+          "list-2"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__4",
+          "list-3"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__5",
+          "list-4"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__6",
+          "list-5"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__7",
+          "list-6"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__8",
+          "list-7"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__9",
+          "list-8"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__10",
+          "list-9"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__11",
+          "list-10"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__12",
+          "list-11"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__13",
+          "list-12"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__14",
+          "list-13"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__15",
+          "list-14"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__16",
+          "list-15"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__17",
+          "list-16"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__18",
+          "list-17"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__19",
+          "list-18"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__20",
+          "list-19"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__21",
+          "list-20"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__22",
+          "list-21"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__23",
+          "list-22"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__24",
+          "list-23"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__25",
+          "list-24"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__26",
+          "list-25"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__27",
+          "list-26"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__28",
+          "list-27"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__29",
+          "list-28"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__30",
+          "list-29"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__31",
+          "list-30"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__32",
+          "list-31"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__33",
+          "list-32"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__34",
+          "list-33"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__35",
+          "list-34"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__36",
+          "list-35"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__37",
+          "list-36"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__38",
+          "list-37"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__39",
+          "list-38"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__40",
+          "list-39"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__41",
+          "list-40"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__42",
+          "list-41"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__43",
+          "list-42"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__44",
+          "list-43"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__45",
+          "list-44"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__46",
+          "list-45"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__47",
+          "list-46"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__48",
+          "list-47"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__49",
+          "list-48"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__50",
+          "curben-phishing"
+        ]
+      ]
+    },
+    {
+      "name": "fifty-two-selected-is-too-many",
+      "assets": "{\"list-0\": {\"content\": \"filters\"}, \"list-1\": {\"content\": \"filters\"}, \"list-2\": {\"content\": \"filters\"}, \"list-3\": {\"content\": \"filters\"}, \"list-4\": {\"content\": \"filters\"}, \"list-5\": {\"content\": \"filters\"}, \"list-6\": {\"content\": \"filters\"}, \"list-7\": {\"content\": \"filters\"}, \"list-8\": {\"content\": \"filters\"}, \"list-9\": {\"content\": \"filters\"}, \"list-10\": {\"content\": \"filters\"}, \"list-11\": {\"content\": \"filters\"}, \"list-12\": {\"content\": \"filters\"}, \"list-13\": {\"content\": \"filters\"}, \"list-14\": {\"content\": \"filters\"}, \"list-15\": {\"content\": \"filters\"}, \"list-16\": {\"content\": \"filters\"}, \"list-17\": {\"content\": \"filters\"}, \"list-18\": {\"content\": \"filters\"}, \"list-19\": {\"content\": \"filters\"}, \"list-20\": {\"content\": \"filters\"}, \"list-21\": {\"content\": \"filters\"}, \"list-22\": {\"content\": \"filters\"}, \"list-23\": {\"content\": \"filters\"}, \"list-24\": {\"content\": \"filters\"}, \"list-25\": {\"content\": \"filters\"}, \"list-26\": {\"content\": \"filters\"}, \"list-27\": {\"content\": \"filters\"}, \"list-28\": {\"content\": \"filters\"}, \"list-29\": {\"content\": \"filters\"}, \"list-30\": {\"content\": \"filters\"}, \"list-31\": {\"content\": \"filters\"}, \"list-32\": {\"content\": \"filters\"}, \"list-33\": {\"content\": \"filters\"}, \"list-34\": {\"content\": \"filters\"}, \"list-35\": {\"content\": \"filters\"}, \"list-36\": {\"content\": \"filters\"}, \"list-37\": {\"content\": \"filters\"}, \"list-38\": {\"content\": \"filters\"}, \"list-39\": {\"content\": \"filters\"}, \"list-40\": {\"content\": \"filters\"}, \"list-41\": {\"content\": \"filters\"}, \"list-42\": {\"content\": \"filters\"}, \"list-43\": {\"content\": \"filters\"}, \"list-44\": {\"content\": \"filters\"}, \"list-45\": {\"content\": \"filters\"}, \"list-46\": {\"content\": \"filters\"}, \"list-47\": {\"content\": \"filters\"}, \"list-48\": {\"content\": \"filters\"}, \"list-49\": {\"content\": \"filters\"}}",
+      "error": {
+        "detail": "uBlock Origin selects more lists than a policy can carry",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "fifty-one-shipped-with-the-phishing-list",
+      "assets": "{\"list-0\": {\"content\": \"filters\"}, \"list-1\": {\"content\": \"filters\"}, \"list-2\": {\"content\": \"filters\"}, \"list-3\": {\"content\": \"filters\"}, \"list-4\": {\"content\": \"filters\"}, \"list-5\": {\"content\": \"filters\"}, \"list-6\": {\"content\": \"filters\"}, \"list-7\": {\"content\": \"filters\"}, \"list-8\": {\"content\": \"filters\"}, \"list-9\": {\"content\": \"filters\"}, \"list-10\": {\"content\": \"filters\"}, \"list-11\": {\"content\": \"filters\"}, \"list-12\": {\"content\": \"filters\"}, \"list-13\": {\"content\": \"filters\"}, \"list-14\": {\"content\": \"filters\"}, \"list-15\": {\"content\": \"filters\"}, \"list-16\": {\"content\": \"filters\"}, \"list-17\": {\"content\": \"filters\"}, \"list-18\": {\"content\": \"filters\"}, \"list-19\": {\"content\": \"filters\"}, \"list-20\": {\"content\": \"filters\"}, \"list-21\": {\"content\": \"filters\"}, \"list-22\": {\"content\": \"filters\"}, \"list-23\": {\"content\": \"filters\"}, \"list-24\": {\"content\": \"filters\"}, \"list-25\": {\"content\": \"filters\"}, \"list-26\": {\"content\": \"filters\"}, \"list-27\": {\"content\": \"filters\"}, \"list-28\": {\"content\": \"filters\"}, \"list-29\": {\"content\": \"filters\"}, \"list-30\": {\"content\": \"filters\"}, \"list-31\": {\"content\": \"filters\"}, \"list-32\": {\"content\": \"filters\"}, \"list-33\": {\"content\": \"filters\"}, \"list-34\": {\"content\": \"filters\"}, \"list-35\": {\"content\": \"filters\"}, \"list-36\": {\"content\": \"filters\"}, \"list-37\": {\"content\": \"filters\"}, \"list-38\": {\"content\": \"filters\"}, \"list-39\": {\"content\": \"filters\"}, \"list-40\": {\"content\": \"filters\"}, \"list-41\": {\"content\": \"filters\"}, \"list-42\": {\"content\": \"filters\"}, \"list-43\": {\"content\": \"filters\"}, \"list-44\": {\"content\": \"filters\"}, \"list-45\": {\"content\": \"filters\"}, \"list-46\": {\"content\": \"filters\"}, \"list-47\": {\"content\": \"filters\"}, \"list-48\": {\"content\": \"filters\"}, \"list-49\": {\"content\": \"filters\"}, \"curben-phishing\": {\"content\": \"filters\"}}",
+      "error": {
+        "detail": "uBlock Origin selects more lists than a policy can carry",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "missing-file",
+      "assets": null,
+      "error": {
+        "detail": "uBlock Origin's asset list at $ROOT/ublock/assets/assets.json is unreadable",
+        "cause": "file_missing"
+      }
+    },
+    {
+      "name": "not-json",
+      "assets": "assets",
+      "error": {
+        "detail": "uBlock Origin's asset list at $ROOT/ublock/assets/assets.json is unreadable",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "a-list",
+      "assets": "[]",
+      "error": {
+        "detail": "uBlock Origin at $ROOT/ublock lists no assets",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "null",
+      "assets": "null",
+      "error": {
+        "detail": "uBlock Origin at $ROOT/ublock lists no assets",
+        "cause": "unclassified"
+      }
+    }
+  ],
+  "enabled": [
+    {
+      "name": "in-the-order-given",
+      "files": {
+        "addons/ublock/manifest.json": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+        "addons/ublock/assets/assets.json": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+        "addons/consent/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+        "addons/twin/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      "paths": [
+        "addons/ublock",
+        "addons/consent"
+      ],
+      "disabled": false,
+      "addons": [
+        [
+          "uBlock0@raymondhill.net",
+          "addons/ublock"
+        ],
+        [
+          "gdpr@cavi.au.dk",
+          "addons/consent"
+        ]
+      ]
+    },
+    {
+      "name": "reversed",
+      "files": {
+        "addons/ublock/manifest.json": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+        "addons/ublock/assets/assets.json": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+        "addons/consent/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+        "addons/twin/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      "paths": [
+        "addons/consent",
+        "addons/ublock"
+      ],
+      "disabled": false,
+      "addons": [
+        [
+          "gdpr@cavi.au.dk",
+          "addons/consent"
+        ],
+        [
+          "uBlock0@raymondhill.net",
+          "addons/ublock"
+        ]
+      ]
+    },
+    {
+      "name": "disabled",
+      "files": {
+        "addons/ublock/manifest.json": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+        "addons/ublock/assets/assets.json": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+        "addons/consent/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+        "addons/twin/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      "paths": [
+        "addons/ublock",
+        "addons/consent"
+      ],
+      "disabled": true,
+      "addons": []
+    },
+    {
+      "name": "disabled-and-missing",
+      "files": {
+        "addons/ublock/manifest.json": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+        "addons/ublock/assets/assets.json": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+        "addons/consent/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+        "addons/twin/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      "paths": [
+        "addons/missing"
+      ],
+      "disabled": true,
+      "addons": []
+    },
+    {
+      "name": "none",
+      "files": {
+        "addons/ublock/manifest.json": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+        "addons/ublock/assets/assets.json": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+        "addons/consent/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+        "addons/twin/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      "paths": [],
+      "disabled": false,
+      "addons": []
+    },
+    {
+      "name": "twins",
+      "files": {
+        "addons/ublock/manifest.json": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+        "addons/ublock/assets/assets.json": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+        "addons/consent/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+        "addons/twin/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      "paths": [
+        "addons/ublock",
+        "addons/consent",
+        "addons/twin"
+      ],
+      "disabled": false,
+      "error": {
+        "detail": "two add-ons share the Gecko ID uBlock0@raymondhill.net",
+        "cause": "unclassified"
+      }
+    },
+    {
+      "name": "missing",
+      "files": {
+        "addons/ublock/manifest.json": "{\"manifest_version\": 2, \"browser_specific_settings\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}",
+        "addons/ublock/assets/assets.json": "{\"assets.json\": {\"content\": \"internal\"}, \"ublock-filters\": {\"content\": \"filters\"}, \"easylist\": {\"content\": \"filters\"}, \"adguard-mobile\": {\"content\": \"filters\", \"off\": true, \"ua\": \"mobile\"}, \"curben-phishing\": {\"content\": \"filters\", \"off\": true}}",
+        "addons/consent/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"gdpr@cavi.au.dk\"}}}",
+        "addons/twin/manifest.json": "{\"manifest_version\": 2, \"applications\": {\"gecko\": {\"id\": \"uBlock0@raymondhill.net\"}}}"
+      },
+      "paths": [
+        "addons/consent",
+        "addons/missing"
+      ],
+      "disabled": false,
+      "error": {
+        "detail": "the add-on at $ROOT/addons/missing names no Gecko ID",
+        "cause": "file_missing"
+      }
+    }
+  ]
+}

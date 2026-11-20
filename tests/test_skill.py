@@ -15,6 +15,8 @@ from betake.registry import (
 from betake.skill import GUIDANCE, SKILL_NAME, render_skill
 
 MAX_SKILL_BYTES = 10031
+BARE_OPTION_LEADS = frozenset({"Use", "another"})
+ARGUMENT_VALUE = r"[A-Z][A-Z0-9_,]*|@\w+|[0-9][0-9,.]*"
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -187,13 +189,24 @@ class GeneratedSkillTests(unittest.TestCase):
         for word in re.findall(r"(?<!to )\b[Rr]un ([a-z]+)", GUIDANCE):
             with self.subTest(run=word):
                 self.assertIn(word, flags_by_command)
-        named = ""
-        for token in re.findall(r"--[a-z][a-z-]*|[A-Za-z]+", GUIDANCE):
-            if not token.startswith("--"):
+        named: str | None = None
+        previous = ""
+        for raw in GUIDANCE.split():
+            token = raw.strip(".,;:()")
+            if token.startswith("--"):
+                with self.subTest(command=named or previous, flag=token):
+                    if named is None:
+                        self.assertIn(previous, BARE_OPTION_LEADS)
+                        self.assertIn(token, any_flag)
+                    else:
+                        self.assertIn(token, flags_by_command[named])
+            elif token in flags_by_command:
                 named = token
-                continue
-            with self.subTest(command=named, flag=token):
-                self.assertIn(token, flags_by_command.get(named, any_flag))
+            elif not re.fullmatch(ARGUMENT_VALUE, token):
+                named = None
+            if raw.rstrip(".,;:)") != raw:
+                named = None
+            previous = token
 
     def test_the_skill_stays_small(self) -> None:
         self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)

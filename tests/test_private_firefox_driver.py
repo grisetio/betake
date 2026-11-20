@@ -10,7 +10,7 @@ from typing import cast
 from unittest import mock
 
 from betake.browser_processes import BrowserProcesses, CloseOutcome
-from betake.driver import DriverPageOpened
+from betake.driver import DriverPageOpened, DriverTab
 from betake.firefox_channel import FirefoxChannel
 from betake.firefox_driver import (
     TAB_CLOSED_EVENT,
@@ -419,6 +419,57 @@ class PrivateFirefoxJarTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [{"jar": 6}, {"jar": 7}],
             [{"jar": call["jar"]} for call in self.driver.calls_to("open_jar_tab")],
+        )
+        self.assertEqual(("session",), self.driver.private_jars())
+
+    def run_restartable(self) -> None:
+        self.driver._running = _Running(
+            cast("asyncio.subprocess.Process", ExitingProcess()),
+            cast("FirefoxChannel", ClosingChannel()),
+            None,
+        )
+
+    async def restart(self) -> None:
+        async def relaunched(_driver: FirefoxDriver) -> None:
+            self.run_restartable()
+
+        with (
+            mock.patch.object(
+                BrowserProcesses,
+                "close",
+                autospec=True,
+                return_value=CloseOutcome(exited=True),
+            ),
+            mock.patch.object(FirefoxDriver, "start", relaunched),
+        ):
+            await self.driver.recover()
+        self.addAsyncCleanup(self.driver._stop_exit_watch)
+
+    async def test_a_private_tab_reopened_after_a_restart_opens_a_fresh_jar(
+        self,
+    ) -> None:
+        self.run_restartable()
+        tabs = await self.session_tabs()
+        tab = await tabs.create("session", private=True)
+        await tabs.record_navigation(
+            "session", DriverTab(tab.tab_id, "https://a.test/page", "")
+        )
+
+        await tabs.suspend()
+        await self.restart()
+        await tabs.open()
+        reopened = await tabs.resolve("session", tab.tab_id, load=TabLoad.RESTORED)
+
+        self.assertEqual(tab.tab_id, reopened.tab_id)
+        self.assertEqual([], self.driver.calls_to("close_jar"))
+        self.assertEqual(2, len(self.driver.calls_to("open_jar")))
+        self.assertEqual(
+            [{"jar": 6}, {"jar": 7}],
+            [{"jar": call["jar"]} for call in self.driver.calls_to("open_jar_tab")],
+        )
+        self.assertEqual(
+            ["https://a.test/page"],
+            [call["url"] for call in self.driver.calls_to("navigate")],
         )
         self.assertEqual(("session",), self.driver.private_jars())
 

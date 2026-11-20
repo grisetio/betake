@@ -1,0 +1,30 @@
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "MPL-2.0"]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+exceptions = [{ crate = "unicode-ident", allow = ["Unicode-3.0"] }]
+
+[licenses.private]
+ignore = true
+
+[bans]
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "anyhow", use-instead = "thiserror", reason = "errors are enums mapped to protocol error codes" },
+    { crate = "clap", reason = "help and error text come from the command registry" },
+    { crate = "openssl-sys", use-instead = "rustls", reason = "one static binary without a system OpenSSL" },
+    { crate = "async-std", use-instead = "tokio", reason = "the broker runs on tokio" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

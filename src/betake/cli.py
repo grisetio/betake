@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import signal
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -1852,6 +1855,40 @@ def _view_setup(environ: Mapping[str, str], err: TextIO) -> int:
     return 1
 
 
+STANDARD_STREAMS: Final = ((0, "stdin", "r"), (1, "stdout", "w"), (2, "stderr", "w"))
+
+
+def _behave_as_a_unix_program() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    for descriptor, name, mode in STANDARD_STREAMS:
+        try:
+            os.fstat(descriptor)
+        except OSError:
+            null = os.open(os.devnull, os.O_RDWR)
+            if null != descriptor:
+                os.dup2(null, descriptor)
+                os.close(null)
+            os.set_inheritable(descriptor, True)
+        if getattr(sys, name) is None:
+            setattr(
+                sys,
+                name,
+                io.TextIOWrapper(
+                    io.FileIO(descriptor, mode, closefd=False),
+                    encoding="utf-8",
+                    errors="surrogateescape",
+                ),
+            )
+
+
+def _discard_output(*streams: TextIO) -> None:
+    null = os.open(os.devnull, os.O_WRONLY)
+    for stream in streams:
+        with contextlib.suppress(OSError, ValueError):
+            os.dup2(null, stream.fileno())
+    os.close(null)
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -1861,14 +1898,36 @@ def main(
     stderr: TextIO | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> int:
-
-    args = list(sys.argv[1:] if argv is None else argv)
-    source = sys.stdin if stdin is None else stdin
+    if argv is None:
+        _behave_as_a_unix_program()
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
-    env = os.environ if environ is None else environ
-    send = _default_dispatch if dispatch is None else dispatch
+    try:
+        status = _main(
+            list(sys.argv[1:] if argv is None else argv),
+            dispatch=_default_dispatch if dispatch is None else dispatch,
+            source=sys.stdin if stdin is None else stdin,
+            out=out,
+            err=err,
+            env=os.environ if environ is None else environ,
+        )
+        out.flush()
+        err.flush()
+    except BrokenPipeError:
+        _discard_output(out, err)
+        return 1
+    return status
 
+
+def _main(
+    args: list[str],
+    *,
+    dispatch: Callable[[ParsedCommand], int | ClientResult | None],
+    source: TextIO,
+    out: TextIO,
+    err: TextIO,
+    env: Mapping[str, str],
+) -> int:
     help_topic = _help_topic(args)
     if help_topic is not None:
         try:
@@ -1891,7 +1950,7 @@ def main(
         return _view_setup(env, err)
 
     try:
-        response = send(parsed)
+        response = dispatch(parsed)
     except OperationError as error:
         _render_failure(parsed, error, out, err)
         return 1
@@ -1928,6 +1987,8 @@ def former_name_main(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
 ) -> int:
+    if argv is None:
+        _behave_as_a_unix_program()
     err = sys.stderr if stderr is None else stderr
     day = datetime.now().astimezone().date() if today is None else today
     err.write(former_name_notice(day))

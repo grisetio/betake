@@ -36,6 +36,7 @@ CASE_KEYS: Final = frozenset(
         "timeout",
         "exit",
         "from",
+        "issue",
     }
 )
 STEP_KEYS: Final = frozenset({"receive", "send", "chunks", "hang"})
@@ -87,6 +88,7 @@ class Case:
     timeout: float
     exit: int | str
     runs_from: date | None = None
+    issue: int | None = None
 
     def stream_path(self, stream: str) -> Path:
         specific = self.directory / f"{stream}.{sys.platform}"
@@ -309,6 +311,11 @@ def load(name: str) -> Case:
         f"exit must be 0 to 255, {TIMED_OUT!r} or 'signal N'",
     )
     runs_from = reader.day(fields.get("from"), "from")
+    issue = fields.get("issue")
+    reader.require(
+        issue is None or (type(issue) is int and issue > 0),
+        "issue must be the number of the issue that reports the bug the case pins",
+    )
     return Case(
         name=name,
         directory=directory,
@@ -331,6 +338,7 @@ def load(name: str) -> Case:
         timeout=float(cast("float", timeout)),
         exit=cast("int | str", exit_code),
         runs_from=runs_from,
+        issue=cast("int | None", issue),
     )
 
 

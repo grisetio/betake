@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import ClassVar, Final
@@ -147,6 +148,14 @@ class CaseFileTests(unittest.TestCase):
         case = load("name-live-web-after-cutoff")
         self.assertEqual(date(2026, 11, 26), case.waits_until(date(2026, 11, 25)))
         self.assertIsNone(case.waits_until(date(2026, 11, 26)))
+
+    def test_a_case_that_pins_a_bug_names_its_issue_when_it_fails(self) -> None:
+        case = replace(load("success-json"), issue=720)
+        outcome = Outcome(3, b"", b"", (), {})
+        self.assertIn(
+            "case success-json (it pins the Python bug in #720) fails on betake:",
+            failure(case, outcome, Path("betake")) or "",
+        )
 
     def test_every_case_file_is_in_canonical_form(self) -> None:
         drifted = [

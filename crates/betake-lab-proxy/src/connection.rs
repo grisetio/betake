@@ -1,0 +1,229 @@
+use std::convert::Infallible;
+use std::io::{self, Write};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use betake_lab_targets::{Host, LabTarget, Route, Scheme, TargetSet};
+use tokio::io::{
+    AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy, copy_bidirectional, split,
+};
+use tokio::net::TcpStream;
+use tokio::time::{sleep, timeout};
+
+use crate::listener::Listener;
+use crate::record::{Refusals, recorded_host};
+use crate::request::{Destination, Forwarded, Head, MAX_HEAD_BYTES, Request, parse};
+use crate::resolve::Resolve;
+
+const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+const ESTABLISHED: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
+
+pub struct Proxy<R> {
+    targets: TargetSet,
+    resolver: R,
+    refusals: Refusals,
+    own: Option<SocketAddr>,
+}
+
+enum Unserved {
+    Refused,
+    Unreachable,
+}
+
+impl<R: Resolve> Proxy<R> {
+    pub async fn run(
+        listener: Listener,
+        targets: TargetSet,
+        resolver: R,
+        records: Box<dyn Write + Send>,
+        clock: fn() -> u64,
+    ) -> io::Result<Infallible> {
+        let proxy = Arc::new(Self {
+            targets,
+            resolver,
+            refusals: Refusals::new(records, clock),
+            own: listener.address()?,
+        });
+        loop {
+            match &listener {
+                Listener::Tcp(listener) => match listener.accept().await {
+                    Ok((client, _)) => {
+                        let _ = client.set_nodelay(true);
+                        tokio::spawn(Arc::clone(&proxy).serve(client));
+                    }
+                    Err(_) => sleep(ACCEPT_PAUSE).await,
+                },
+                Listener::Unix(listener, _) => match listener.accept().await {
+                    Ok((client, _)) => {
+                        tokio::spawn(Arc::clone(&proxy).serve(client));
+                    }
+                    Err(_) => sleep(ACCEPT_PAUSE).await,
+                },
+            }
+        }
+    }
+
+    async fn serve<S>(self: Arc<Self>, mut client: S)
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let mut buffer = Vec::new();
+        let (request, length) =
+            match timeout(HEAD_TIMEOUT, read_head(&mut client, &mut buffer)).await {
+                Ok(Some(Head::Complete { request, length })) => (request, length),
+                Ok(None) => return,
+                Ok(Some(Head::Partial | Head::Malformed)) | Err(_) => {
+                    return answer(
+                        client,
+                        "400 Bad Request",
+                        "send CONNECT host:port or a request for an http:// address",
+                    )
+                    .await;
+                }
+            };
+        let pending = buffer.split_off(length);
+        let (scheme, destination, forwarded) = match request {
+            Request::Tunnel(destination) => (None, destination, None),
+            Request::Forward(destination, forwarded) => {
+                (Some(Scheme::Http), destination, Some(forwarded))
+            }
+        };
+        let named = format!("{}:{}", recorded_host(&destination.host), destination.port);
+        match self.reach(scheme, &destination).await {
+            Ok((target, upstream)) => match forwarded {
+                None => tunnel(client, upstream, &pending).await,
+                Some(forwarded) => forward(client, upstream, &forwarded, &target, &pending).await,
+            },
+            Err(Unserved::Refused) => {
+                self.refusals.record(&destination.host, destination.port);
+                answer(
+                    client,
+                    "403 Forbidden",
+                    &format!("{named} is not a lab target"),
+                )
+                .await;
+            }
+            Err(Unserved::Unreachable) => {
+                answer(
+                    client,
+                    "502 Bad Gateway",
+                    &format!("the lab target {named} cannot be reached"),
+                )
+                .await;
+            }
+        }
+    }
+
+    async fn reach(
+        &self,
+        scheme: Option<Scheme>,
+        destination: &Destination,
+    ) -> Result<(LabTarget, TcpStream), Unserved> {
+        let host = Host::parse(&destination.host).map_err(|_| Unserved::Refused)?;
+        let target = match scheme {
+            Some(scheme) => self.targets.admit(scheme, host, Some(destination.port)),
+            None => self.targets.admit_tunnel(host, destination.port),
+        }
+        .map_err(|_| Unserved::Refused)?;
+        let addresses = self
+            .addresses(&target)
+            .await
+            .map_err(|_| Unserved::Unreachable)?;
+        if addresses.iter().any(|address| Some(*address) == self.own) {
+            return Err(Unserved::Refused);
+        }
+        for address in addresses {
+            if let Ok(Ok(upstream)) = timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
+                let _ = upstream.set_nodelay(true);
+                return Ok((target, upstream));
+            }
+        }
+        Err(Unserved::Unreachable)
+    }
+
+    async fn addresses(&self, target: &LabTarget) -> io::Result<Vec<SocketAddr>> {
+        let port = target.port();
+        match target.route() {
+            Route::Address(address) => Ok(vec![SocketAddr::new(address, port)]),
+            Route::Loopback => Ok(vec![
+                SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
+                SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            ]),
+            Route::Lookup(name) => self.resolver.lookup(name, port).await,
+        }
+    }
+}
+
+async fn read_head<S>(client: &mut S, buffer: &mut Vec<u8>) -> Option<Head>
+where
+    S: AsyncRead + Unpin,
+{
+    loop {
+        let room = u64::try_from(MAX_HEAD_BYTES.saturating_sub(buffer.len())).ok()?;
+        if room == 0 {
+            return Some(Head::Malformed);
+        }
+        if (&mut *client).take(room).read_buf(buffer).await.ok()? == 0 {
+            return None;
+        }
+        let head = parse(buffer);
+        if head != Head::Partial {
+            return Some(head);
+        }
+    }
+}
+
+async fn answer<S>(mut client: S, status: &str, line: &str)
+where
+    S: AsyncWrite + Unpin,
+{
+    let body = format!("betake lab proxy: {line}\n");
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    if client.write_all(response.as_bytes()).await.is_ok() {
+        let _ = client.shutdown().await;
+    }
+}
+
+async fn tunnel<S>(mut client: S, mut upstream: TcpStream, pending: &[u8])
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    if client.write_all(ESTABLISHED).await.is_ok() && upstream.write_all(pending).await.is_ok() {
+        let _ = copy_bidirectional(&mut client, &mut upstream).await;
+    }
+}
+
+async fn forward<S>(
+    client: S,
+    upstream: TcpStream,
+    forwarded: &Forwarded,
+    target: &LabTarget,
+    pending: &[u8],
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (mut from_client, mut to_client) = split(client);
+    let (mut from_upstream, mut to_upstream) = upstream.into_split();
+    if to_upstream
+        .write_all(&forwarded.head(target))
+        .await
+        .is_err()
+        || to_upstream.write_all(pending).await.is_err()
+    {
+        return;
+    }
+    let requests = tokio::spawn(async move {
+        let _ = copy(&mut from_client, &mut to_upstream).await;
+        let _ = to_upstream.shutdown().await;
+    });
+    let _ = copy(&mut from_upstream, &mut to_client).await;
+    requests.abort();
+    let _ = to_client.shutdown().await;
+}

@@ -1,0 +1,547 @@
+{
+  "name": "migrate-v6",
+  "steps": [
+    {
+      "do": "open",
+      "now": 1767323045000000
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "challenge",
+        "vendor": "cloudflare",
+        "rule": "cloudflare_challenge_title",
+        "launch_config": "f3d624120d3fe479",
+        "http_status": 403,
+        "site": "example.com"
+      }
+    },
+    {
+      "do": "close"
+    },
+    {
+      "do": "sql",
+      "statements": ["DROP TRIGGER journal_events_immutable", "CREATE TEMP TABLE saved_sequence AS SELECT seq FROM sqlite_sequence WHERE name = 'journal_events'", "ALTER TABLE journal_events RENAME TO journal_events_current", "DROP INDEX journal_events_scope_sequence", "DROP INDEX journal_events_trace_sequence", "CREATE TABLE journal_events (\n                sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp_us INTEGER NOT NULL,\n                event_type TEXT NOT NULL,\n                broker_instance_id TEXT NOT NULL,\n                trace_id TEXT,\n                scope_kind TEXT NOT NULL,\n                workspace_id TEXT,\n                operation TEXT,\n                browser_generation INTEGER,\n                outcome TEXT,\n                error_code TEXT,\n                queue_duration_us INTEGER,\n                execution_duration_us INTEGER,\n                state_domain TEXT,\n                state_from TEXT,\n                state_to TEXT,\n                diagnostic_stage TEXT,\n                sanitized_cause TEXT,\n                event_count INTEGER,\n                record_bytes INTEGER NOT NULL,\n                artifact_id TEXT,\n                site TEXT, page_class TEXT, vendor TEXT, rule TEXT, http_status INTEGER, page_flags TEXT, launch_config TEXT, browser_mode TEXT, browser_build TEXT, addons TEXT, identity_digest TEXT, challenge_outcome TEXT, usage_tab TEXT, ref_origin TEXT, ref_age INTEGER, result_flags TEXT, late_download_after TEXT, hint_tags TEXT, hint_followed INTEGER, gap_ms INTEGER, stderr_discarded INTEGER, skill_hash TEXT\n            )", "INSERT INTO journal_events (sequence, timestamp_us, event_type, broker_instance_id, trace_id, scope_kind, workspace_id, operation, browser_generation, outcome, error_code, queue_duration_us, execution_duration_us, state_domain, state_from, state_to, diagnostic_stage, sanitized_cause, event_count, record_bytes, artifact_id, page_class, vendor, rule, http_status, page_flags, launch_config, browser_mode, browser_build, addons, identity_digest, challenge_outcome, usage_tab, ref_origin, ref_age, result_flags, late_download_after, hint_tags, hint_followed, gap_ms, stderr_discarded, skill_hash) SELECT sequence, timestamp_us, event_type, broker_instance_id, trace_id, scope_kind, workspace_id, operation, browser_generation, outcome, error_code, queue_duration_us, execution_duration_us, state_domain, state_from, state_to, diagnostic_stage, sanitized_cause, event_count, record_bytes, artifact_id, page_class, vendor, rule, http_status, page_flags, launch_config, browser_mode, browser_build, addons, identity_digest, challenge_outcome, usage_tab, ref_origin, ref_age, result_flags, late_download_after, hint_tags, hint_followed, gap_ms, stderr_discarded, skill_hash FROM journal_events_current", "DROP TABLE journal_events_current", "DELETE FROM sqlite_sequence WHERE name = 'journal_events'", "INSERT INTO sqlite_sequence (name, seq) SELECT 'journal_events', seq FROM saved_sequence", "DROP TABLE saved_sequence", "CREATE INDEX journal_events_scope_sequence\n                ON journal_events(workspace_id, sequence DESC)", "CREATE INDEX journal_events_trace_sequence\n                ON journal_events(trace_id, sequence)", "UPDATE journal_events SET site = 'example.com', record_bytes = record_bytes + 11 WHERE sequence = 1", "ALTER TABLE journal_events DROP COLUMN usage_tab", "ALTER TABLE journal_events DROP COLUMN ref_origin", "ALTER TABLE journal_events DROP COLUMN ref_age", "ALTER TABLE journal_events DROP COLUMN result_flags", "ALTER TABLE journal_events DROP COLUMN late_download_after", "ALTER TABLE journal_events DROP COLUMN hint_tags", "ALTER TABLE journal_events DROP COLUMN hint_followed", "ALTER TABLE journal_events DROP COLUMN gap_ms", "ALTER TABLE journal_events DROP COLUMN stderr_discarded", "ALTER TABLE journal_events DROP COLUMN skill_hash", "DROP TABLE usage_command_daily", "DROP TABLE usage_flag_daily", "DROP TABLE usage_ref_daily", "DROP TABLE usage_after_error_daily", "DROP TABLE usage_recovery_daily", "DROP TABLE usage_loop_daily", "DROP TABLE usage_handoff_daily", "DROP TABLE usage_site_daily", "ALTER TABLE journal_events DROP COLUMN challenge_outcome", "CREATE TRIGGER journal_events_immutable BEFORE UPDATE ON journal_events BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END", "UPDATE journal_metadata SET schema_version = 6 WHERE singleton = 1"]
+    },
+    {
+      "do": "dump"
+    },
+    {
+      "do": "open",
+      "now": 1767409445000000
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333"
+    },
+    {
+      "do": "health"
+    },
+    {
+      "do": "append",
+      "now": 1767409445000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.snapshot",
+        "outcome": "succeeded",
+        "usage": {
+          "tab": "t2"
+        }
+      },
+      "usage": [
+        {
+          "table": "usage_command_daily",
+          "keys": ["page.open", "succeeded", "", "1-5s", "no"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_flag_daily",
+          "keys": ["page.click", "late_download"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_ref_daily",
+          "keys": ["page.click", "page.snapshot", "2", "succeeded", ""],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_after_error_daily",
+          "keys": ["page.click", "stale_ref", "page.snapshot", "succeeded", "", "yes"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_recovery_daily",
+          "keys": ["action", "stale_ref", "2", "page.snapshot", "page.click"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_loop_daily",
+          "keys": ["action", "stale_ref"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_handoff_daily",
+          "keys": ["page.click", "5-30s", "0"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_site_daily",
+          "keys": ["example.com", "page.open", "failed", "navigation_failed"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        }
+      ]
+    },
+    {
+      "do": "usage_report",
+      "now": 1767409445000000,
+      "days": 2
+    },
+    {
+      "do": "page_load_report",
+      "now": 1767409445000000,
+      "days": 2
+    },
+    {
+      "do": "page_load_report",
+      "now": 1767409445000000,
+      "days": 2,
+      "split_by_launch": true
+    },
+    {
+      "do": "close"
+    },
+    {
+      "do": "dump"
+    }
+  ],
+  "results": [
+    {
+      "ok": true
+    },
+    {
+      "sequence": 1
+    },
+    {
+      "ok": true
+    },
+    {
+      "ok": true
+    },
+    {
+      "pragmas": [
+        ["user_version", 0],
+        ["application_id", 0],
+        ["journal_mode", "wal"],
+        ["page_size", 4096],
+        ["auto_vacuum", 0],
+        ["encoding", "UTF-8"]
+      ],
+      "schema": [
+        ["index", "journal_events_scope_sequence", "journal_events", "CREATE INDEX journal_events_scope_sequence\n                ON journal_events(workspace_id, sequence DESC)"],
+        ["index", "journal_events_trace_sequence", "journal_events", "CREATE INDEX journal_events_trace_sequence\n                ON journal_events(trace_id, sequence)"],
+        ["index", "sqlite_autoindex_launch_configurations_1", "launch_configurations", null],
+        ["table", "journal_events", "journal_events", "CREATE TABLE journal_events (\n                sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp_us INTEGER NOT NULL,\n                event_type TEXT NOT NULL,\n                broker_instance_id TEXT NOT NULL,\n                trace_id TEXT,\n                scope_kind TEXT NOT NULL,\n                workspace_id TEXT,\n                operation TEXT,\n                browser_generation INTEGER,\n                outcome TEXT,\n                error_code TEXT,\n                queue_duration_us INTEGER,\n                execution_duration_us INTEGER,\n                state_domain TEXT,\n                state_from TEXT,\n                state_to TEXT,\n                diagnostic_stage TEXT,\n                sanitized_cause TEXT,\n                event_count INTEGER,\n                record_bytes INTEGER NOT NULL,\n                artifact_id TEXT,\n                site TEXT, page_class TEXT, vendor TEXT, rule TEXT, http_status INTEGER, page_flags TEXT, launch_config TEXT, browser_mode TEXT, browser_build TEXT, addons TEXT, identity_digest TEXT)"],
+        ["table", "journal_metadata", "journal_metadata", "CREATE TABLE journal_metadata (\n                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n                schema_version INTEGER NOT NULL,\n                pruning_occurred INTEGER NOT NULL CHECK (pruning_occurred IN (0, 1))\n            )"],
+        ["table", "launch_configurations", "launch_configurations", "CREATE TABLE launch_configurations (\n        config_id TEXT PRIMARY KEY,\n        browser_mode TEXT NOT NULL,\n        browser_build TEXT NOT NULL,\n        addons TEXT NOT NULL,\n        identity_digest TEXT NOT NULL\n    )"],
+        ["table", "pacing_wait_daily", "pacing_wait_daily", "CREATE TABLE pacing_wait_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        waits INTEGER NOT NULL CHECK (waits > 0),\n        wait_ms INTEGER NOT NULL CHECK (wait_ms >= 0),\n        PRIMARY KEY (day, site)\n    ) WITHOUT ROWID\n    "],
+        ["table", "page_load_daily", "page_load_daily", "CREATE TABLE page_load_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        page_class TEXT NOT NULL,\n        vendor TEXT NOT NULL,\n        launch_config TEXT NOT NULL,\n        loads INTEGER NOT NULL CHECK (loads > 0),\n        PRIMARY KEY (day, site, page_class, vendor, launch_config)\n    ) WITHOUT ROWID\n    "],
+        ["table", "site_breaker", "site_breaker", "CREATE TABLE site_breaker (\n        site TEXT PRIMARY KEY,\n        level INTEGER NOT NULL CHECK (level > 0),\n        reopens_at INTEGER NOT NULL\n    ) WITHOUT ROWID\n    "],
+        ["table", "sqlite_sequence", "sqlite_sequence", "CREATE TABLE sqlite_sequence(name,seq)"],
+        ["trigger", "journal_events_immutable", "journal_events", "CREATE TRIGGER journal_events_immutable BEFORE UPDATE ON journal_events BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"]
+      ],
+      "tables": [
+        {
+          "name": "journal_events",
+          "columns": ["sequence", "timestamp_us", "event_type", "broker_instance_id", "trace_id", "scope_kind", "workspace_id", "operation", "browser_generation", "outcome", "error_code", "queue_duration_us", "execution_duration_us", "state_domain", "state_from", "state_to", "diagnostic_stage", "sanitized_cause", "event_count", "record_bytes", "artifact_id", "site", "page_class", "vendor", "rule", "http_status", "page_flags", "launch_config", "browser_mode", "browser_build", "addons", "identity_digest"],
+          "rows": [
+            [1, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 275, null, "example.com", "challenge", "cloudflare", "cloudflare_challenge_title", 403, null, "f3d624120d3fe479", null, null, null, null]
+          ]
+        },
+        {
+          "name": "journal_metadata",
+          "columns": ["singleton", "schema_version", "pruning_occurred"],
+          "rows": [
+            [1, 6, 0]
+          ]
+        },
+        {
+          "name": "launch_configurations",
+          "columns": ["config_id", "browser_mode", "browser_build", "addons", "identity_digest"],
+          "rows": []
+        },
+        {
+          "name": "pacing_wait_daily",
+          "columns": ["day", "site", "waits", "wait_ms"],
+          "rows": []
+        },
+        {
+          "name": "page_load_daily",
+          "columns": ["day", "site", "page_class", "vendor", "launch_config", "loads"],
+          "rows": [
+            ["2026-01-02", "example.com", "challenge", "cloudflare", "f3d624120d3fe479", 1]
+          ]
+        },
+        {
+          "name": "site_breaker",
+          "columns": ["site", "level", "reopens_at"],
+          "rows": []
+        },
+        {
+          "name": "sqlite_sequence",
+          "columns": ["name", "seq"],
+          "rows": [
+            ["journal_events", 1]
+          ]
+        }
+      ]
+    },
+    {
+      "ok": true
+    },
+    {
+      "records": [
+        [
+          ["sequence", 1],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "challenge"],
+          ["vendor", "cloudflare"],
+          ["rule", "cloudflare_challenge_title"],
+          ["http_status", 403],
+          ["launch_config", "f3d624120d3fe479"]
+        ]
+      ],
+      "retained_range": [1, 1],
+      "size": 264,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "state": "healthy",
+      "retained_range": [1, 1],
+      "size": 264,
+      "pruning_occurred": false
+    },
+    {
+      "sequence": 2
+    },
+    {
+      "days": 2,
+      "sections": [
+        [
+          "loops",
+          [
+            [
+              ["kind", "action"],
+              ["error_code", "stale_ref"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "after_error",
+          [
+            [
+              ["operation", "page.click"],
+              ["error_code", "stale_ref"],
+              ["next_operation", "page.snapshot"],
+              ["next_outcome", "succeeded"],
+              ["next_error_code", ""],
+              ["hint_followed", "yes"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "recovery",
+          [
+            [
+              ["kind", "action"],
+              ["error_code", "stale_ref"],
+              ["tries", "2"],
+              ["recovered_by", "page.snapshot"],
+              ["preceded_by", "page.click"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "flags",
+          [
+            [
+              ["operation", "page.click"],
+              ["flag", "late_download"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "handoff",
+          [
+            [
+              ["first_action", "page.click"],
+              ["gap", "5-30s"],
+              ["refused", "0"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "refs",
+          [
+            [
+              ["operation", "page.click"],
+              ["ref_origin", "page.snapshot"],
+              ["ref_age", "2"],
+              ["outcome", "succeeded"],
+              ["error_code", ""],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "sites",
+          [
+            [
+              ["site", "example.com"],
+              ["operation", "page.open"],
+              ["outcome", "failed"],
+              ["error_code", "navigation_failed"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "gaps",
+          [
+            [
+              ["gap", "1-5s"],
+              ["stderr_discarded", "no"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "skills",
+          [
+            [
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["count", 1]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "days": 2,
+      "rows": [
+        [
+          ["site", "example.com"],
+          ["loads", 1],
+          ["flagged", 1],
+          [
+            "classes",
+            [
+              ["challenge", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1]
+            ]
+          ]
+        ]
+      ],
+      "launches": [],
+      "pacing": []
+    },
+    {
+      "days": 2,
+      "rows": [
+        [
+          ["site", "example.com"],
+          ["launch", "f3d624120d3fe479"],
+          ["loads", 1],
+          ["flagged", 1],
+          [
+            "classes",
+            [
+              ["challenge", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1]
+            ]
+          ]
+        ]
+      ],
+      "launches": [],
+      "pacing": []
+    },
+    {
+      "ok": true
+    },
+    {
+      "pragmas": [
+        ["user_version", 0],
+        ["application_id", 0],
+        ["journal_mode", "wal"],
+        ["page_size", 4096],
+        ["auto_vacuum", 0],
+        ["encoding", "UTF-8"]
+      ],
+      "schema": [
+        ["index", "journal_events_scope_sequence", "journal_events", "CREATE INDEX journal_events_scope_sequence\n                ON journal_events(workspace_id, sequence DESC)"],
+        ["index", "journal_events_trace_sequence", "journal_events", "CREATE INDEX journal_events_trace_sequence\n                ON journal_events(trace_id, sequence)"],
+        ["index", "sqlite_autoindex_launch_configurations_1", "launch_configurations", null],
+        ["table", "journal_events", "journal_events", "CREATE TABLE journal_events (\n                sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp_us INTEGER NOT NULL,\n                event_type TEXT NOT NULL,\n                broker_instance_id TEXT NOT NULL,\n                trace_id TEXT,\n                scope_kind TEXT NOT NULL,\n                workspace_id TEXT,\n                operation TEXT,\n                browser_generation INTEGER,\n                outcome TEXT,\n                error_code TEXT,\n                queue_duration_us INTEGER,\n                execution_duration_us INTEGER,\n                state_domain TEXT,\n                state_from TEXT,\n                state_to TEXT,\n                diagnostic_stage TEXT,\n                sanitized_cause TEXT,\n                event_count INTEGER,\n                record_bytes INTEGER NOT NULL,\n                artifact_id TEXT,\n                page_class TEXT, vendor TEXT, rule TEXT, http_status INTEGER, page_flags TEXT, launch_config TEXT, browser_mode TEXT, browser_build TEXT, addons TEXT, identity_digest TEXT, challenge_outcome TEXT, usage_tab TEXT, ref_origin TEXT, ref_age INTEGER, result_flags TEXT, late_download_after TEXT, hint_tags TEXT, hint_followed INTEGER, gap_ms INTEGER, stderr_discarded INTEGER, skill_hash TEXT)"],
+        ["table", "journal_metadata", "journal_metadata", "CREATE TABLE journal_metadata (\n                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n                schema_version INTEGER NOT NULL,\n                pruning_occurred INTEGER NOT NULL CHECK (pruning_occurred IN (0, 1))\n            )"],
+        ["table", "launch_configurations", "launch_configurations", "CREATE TABLE launch_configurations (\n        config_id TEXT PRIMARY KEY,\n        browser_mode TEXT NOT NULL,\n        browser_build TEXT NOT NULL,\n        addons TEXT NOT NULL,\n        identity_digest TEXT NOT NULL\n    )"],
+        ["table", "pacing_wait_daily", "pacing_wait_daily", "CREATE TABLE pacing_wait_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        waits INTEGER NOT NULL CHECK (waits > 0),\n        wait_ms INTEGER NOT NULL CHECK (wait_ms >= 0),\n        PRIMARY KEY (day, site)\n    ) WITHOUT ROWID\n    "],
+        ["table", "page_load_daily", "page_load_daily", "CREATE TABLE page_load_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        page_class TEXT NOT NULL,\n        vendor TEXT NOT NULL,\n        launch_config TEXT NOT NULL,\n        loads INTEGER NOT NULL CHECK (loads > 0),\n        PRIMARY KEY (day, site, page_class, vendor, launch_config)\n    ) WITHOUT ROWID\n    "],
+        ["table", "site_breaker", "site_breaker", "CREATE TABLE site_breaker (\n        site TEXT PRIMARY KEY,\n        level INTEGER NOT NULL CHECK (level > 0),\n        reopens_at INTEGER NOT NULL\n    ) WITHOUT ROWID\n    "],
+        ["table", "sqlite_sequence", "sqlite_sequence", "CREATE TABLE sqlite_sequence(name,seq)"],
+        ["table", "usage_after_error_daily", "usage_after_error_daily", "CREATE TABLE usage_after_error_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, error_code TEXT NOT NULL, next_operation TEXT NOT NULL, next_outcome TEXT NOT NULL, next_error_code TEXT NOT NULL, hint_followed TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, error_code, next_operation, next_outcome, next_error_code, hint_followed)) WITHOUT ROWID"],
+        ["table", "usage_command_daily", "usage_command_daily", "CREATE TABLE usage_command_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, gap TEXT NOT NULL, stderr_discarded TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, outcome, error_code, gap, stderr_discarded)) WITHOUT ROWID"],
+        ["table", "usage_flag_daily", "usage_flag_daily", "CREATE TABLE usage_flag_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, flag TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, flag)) WITHOUT ROWID"],
+        ["table", "usage_handoff_daily", "usage_handoff_daily", "CREATE TABLE usage_handoff_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, first_action TEXT NOT NULL, gap TEXT NOT NULL, refused TEXT NOT NULL, handoffs INTEGER NOT NULL CHECK (handoffs > 0), PRIMARY KEY (day, betake_version, skill_hash, first_action, gap, refused)) WITHOUT ROWID"],
+        ["table", "usage_loop_daily", "usage_loop_daily", "CREATE TABLE usage_loop_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, kind TEXT NOT NULL, error_code TEXT NOT NULL, loops INTEGER NOT NULL CHECK (loops > 0), PRIMARY KEY (day, betake_version, skill_hash, kind, error_code)) WITHOUT ROWID"],
+        ["table", "usage_recovery_daily", "usage_recovery_daily", "CREATE TABLE usage_recovery_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, kind TEXT NOT NULL, error_code TEXT NOT NULL, tries TEXT NOT NULL, recovered_by TEXT NOT NULL, preceded_by TEXT NOT NULL, recoveries INTEGER NOT NULL CHECK (recoveries > 0), PRIMARY KEY (day, betake_version, skill_hash, kind, error_code, tries, recovered_by, preceded_by)) WITHOUT ROWID"],
+        ["table", "usage_ref_daily", "usage_ref_daily", "CREATE TABLE usage_ref_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, ref_origin TEXT NOT NULL, ref_age TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, uses INTEGER NOT NULL CHECK (uses > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, ref_origin, ref_age, outcome, error_code)) WITHOUT ROWID"],
+        ["table", "usage_site_daily", "usage_site_daily", "CREATE TABLE usage_site_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, site TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, site, operation, outcome, error_code)) WITHOUT ROWID"],
+        ["trigger", "journal_events_immutable", "journal_events", "CREATE TRIGGER journal_events_immutable\n        BEFORE UPDATE ON journal_events\n        BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"]
+      ],
+      "tables": [
+        {
+          "name": "journal_events",
+          "columns": ["sequence", "timestamp_us", "event_type", "broker_instance_id", "trace_id", "scope_kind", "workspace_id", "operation", "browser_generation", "outcome", "error_code", "queue_duration_us", "execution_duration_us", "state_domain", "state_from", "state_to", "diagnostic_stage", "sanitized_cause", "event_count", "record_bytes", "artifact_id", "page_class", "vendor", "rule", "http_status", "page_flags", "launch_config", "browser_mode", "browser_build", "addons", "identity_digest", "challenge_outcome", "usage_tab", "ref_origin", "ref_age", "result_flags", "late_download_after", "hint_tags", "hint_followed", "gap_ms", "stderr_discarded", "skill_hash"],
+          "rows": [
+            [1, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 264, null, "challenge", "cloudflare", "cloudflare_challenge_title", 403, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [2, 1767409445000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", null, "succeeded", null, null, null, null, null, null, null, null, null, 231, null, null, null, null, null, null, null, null, null, null, null, null, "t2", null, null, null, null, null, null, null, null, null]
+          ]
+        },
+        {
+          "name": "journal_metadata",
+          "columns": ["singleton", "schema_version", "pruning_occurred"],
+          "rows": [
+            [1, 11, 0]
+          ]
+        },
+        {
+          "name": "launch_configurations",
+          "columns": ["config_id", "browser_mode", "browser_build", "addons", "identity_digest"],
+          "rows": []
+        },
+        {
+          "name": "pacing_wait_daily",
+          "columns": ["day", "site", "waits", "wait_ms"],
+          "rows": []
+        },
+        {
+          "name": "page_load_daily",
+          "columns": ["day", "site", "page_class", "vendor", "launch_config", "loads"],
+          "rows": [
+            ["2026-01-02", "example.com", "challenge", "cloudflare", "f3d624120d3fe479", 1]
+          ]
+        },
+        {
+          "name": "site_breaker",
+          "columns": ["site", "level", "reopens_at"],
+          "rows": []
+        },
+        {
+          "name": "sqlite_sequence",
+          "columns": ["name", "seq"],
+          "rows": [
+            ["journal_events", 2]
+          ]
+        },
+        {
+          "name": "usage_after_error_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "error_code", "next_operation", "next_outcome", "next_error_code", "hint_followed", "commands"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "page.click", "stale_ref", "page.snapshot", "succeeded", "", "yes", 1]
+          ]
+        },
+        {
+          "name": "usage_command_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "outcome", "error_code", "gap", "stderr_discarded", "commands"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "page.open", "succeeded", "", "1-5s", "no", 1]
+          ]
+        },
+        {
+          "name": "usage_flag_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "flag", "commands"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "page.click", "late_download", 1]
+          ]
+        },
+        {
+          "name": "usage_handoff_daily",
+          "columns": ["day", "betake_version", "skill_hash", "first_action", "gap", "refused", "handoffs"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "page.click", "5-30s", "0", 1]
+          ]
+        },
+        {
+          "name": "usage_loop_daily",
+          "columns": ["day", "betake_version", "skill_hash", "kind", "error_code", "loops"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "action", "stale_ref", 1]
+          ]
+        },
+        {
+          "name": "usage_recovery_daily",
+          "columns": ["day", "betake_version", "skill_hash", "kind", "error_code", "tries", "recovered_by", "preceded_by", "recoveries"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "action", "stale_ref", "2", "page.snapshot", "page.click", 1]
+          ]
+        },
+        {
+          "name": "usage_ref_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "ref_origin", "ref_age", "outcome", "error_code", "uses"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "page.click", "page.snapshot", "2", "succeeded", "", 1]
+          ]
+        },
+        {
+          "name": "usage_site_daily",
+          "columns": ["day", "betake_version", "skill_hash", "site", "operation", "outcome", "error_code", "commands"],
+          "rows": [
+            ["2026-01-03", "0.1.0", "fedcba9876543210", "example.com", "page.open", "failed", "navigation_failed", 1]
+          ]
+        }
+      ]
+    }
+  ]
+}

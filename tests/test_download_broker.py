@@ -10,6 +10,7 @@ import time
 import unittest
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -127,13 +128,17 @@ class BrokerDownloadTests(unittest.TestCase):
 
     @contextmanager
     def running(
-        self, clock: EventLoopClock | None = None, driver: FakeDriver | None = None
+        self,
+        clock: EventLoopClock | None = None,
+        driver: FakeDriver | None = None,
+        wall_clock: Callable[[], datetime] | None = None,
     ) -> Iterator[None]:
         self.broker = Broker(
             self.root / "broker.sock",
             driver=self.driver if driver is None else driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             clock=clock,
+            wall_clock=wall_clock,
         )
         with RunningBroker(self.broker) as running:
             self.loop = running.loop
@@ -332,6 +337,33 @@ class BrokerDownloadTests(unittest.TestCase):
             [{"name": NAME, "type": "text/csv", "error": "unstored"}],
             report["downloads"],
         )
+
+    def test_a_download_expires_a_day_after_it_was_stored_like_a_capture(
+        self,
+    ) -> None:
+        stored_at = datetime(2026, 1, 1, tzinfo=UTC)
+        wall = [stored_at]
+
+        def stored(name: str) -> Path:
+            self.pending(DownloadedFile(name, "text/csv", SENTINEL))
+            (download,) = cast(
+                "list[dict[str, object]]", self.result("click", "@e1")["downloads"]
+            )
+            return Path(cast("str", download["path"]))
+
+        with self.running(wall_clock=lambda: wall[0]):
+            older = stored(NAME)
+            wall[0] = stored_at + timedelta(hours=1)
+            younger = stored("younger.csv")
+            wall[0] = stored_at + timedelta(hours=24) - timedelta(seconds=1)
+            self.result("tab", "list")
+            kept_until_a_day = older.exists()
+            wall[0] = stored_at + timedelta(hours=24)
+            self.result("tab", "list")
+
+        self.assertTrue(kept_until_a_day)
+        self.assertFalse(older.exists())
+        self.assertTrue(younger.exists())
 
     def test_a_downloaded_file_cannot_be_uploaded_back_out(self) -> None:
         with self.running():

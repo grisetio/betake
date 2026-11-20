@@ -6,16 +6,25 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from betake.installation import (
-    ADDON_PATHS_ENV,
-    BROKER_ENGINE_ENV,
-    BROWSER_DIR_ENVS,
-    PHISHING_LIST_ENV,
-    SERVE_VIEW_ON_LOOPBACK_ENV,
-    BrokerEngine,
+ADDON_PATHS_ENV: Final = "BETAKE_ADDON_PATHS"
+BROKER_ENGINE_ENV: Final = "BETAKE_BROKER_ENGINE"
+BROWSER_DIR_ENV: Final = "BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+DISABLE_ADDONS_ENV: Final = "BETAKE_DISABLE_ADDONS"
+FIREFOX_PREFS_ENV: Final = "BETAKE_FIREFOX_PREFS"
+MACHINE_IDENTITY_ENV: Final = "BETAKE_MACHINE_IDENTITY"
+PHISHING_LIST_ENV: Final = "BETAKE_UBLOCK_PHISHING_LIST"
+REFUSE_NONLOCAL_CONNECTIONS_ENV: Final = "BETAKE_REFUSE_NONLOCAL_CONNECTIONS"
+SERVE_VIEW_ON_LOOPBACK_ENV: Final = "BETAKE_SERVE_VIEW_ON_LOOPBACK"
+SESSION_ENV: Final = "BETAKE_SESSION"
+PATCHED_ENGINE: Final = "firefox-patched"
+FLAGS: Final = frozenset(
+    {
+        BROKER_ENGINE_ENV,
+        DISABLE_ADDONS_ENV,
+        REFUSE_NONLOCAL_CONNECTIONS_ENV,
+        SERVE_VIEW_ON_LOOPBACK_ENV,
+    }
 )
-
-BROWSER_DIR_ENV = BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]
 
 
 class IsolationError(RuntimeError):
@@ -68,7 +77,7 @@ def isolated_variables(
         "BETAKE_RUNTIME_DIR": str(root / "runtime"),
         "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
         BROWSER_DIR_ENV: str(browser_dir),
-        BROKER_ENGINE_ENV: BrokerEngine.FIREFOX_PATCHED.value,
+        BROKER_ENGINE_ENV: PATCHED_ENGINE,
         SERVE_VIEW_ON_LOOPBACK_ENV: "1",
     }
     if addon_path:
@@ -81,7 +90,7 @@ def isolated_variables(
 def guarded_paths(variables: Mapping[str, str]) -> dict[str, Path]:
     paths: dict[str, Path] = {}
     for name, value in variables.items():
-        if name in (BROKER_ENGINE_ENV, SERVE_VIEW_ON_LOOPBACK_ENV):
+        if name in FLAGS:
             continue
         if name == ADDON_PATHS_ENV:
             for index, entry in enumerate(value.split(os.pathsep)):

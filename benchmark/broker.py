@@ -8,18 +8,23 @@ import socket
 import subprocess
 import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from types import TracebackType
+from typing import Final
 
+from benchmark.binaries import CLI_NAME, Binaries
 from benchmark.isolation import (
+    DISABLE_ADDONS_ENV,
+    FIREFOX_PREFS_ENV,
+    MACHINE_IDENTITY_ENV,
+    REFUSE_NONLOCAL_CONNECTIONS_ENV,
+    SESSION_ENV,
     guarded_paths,
     isolated_variables,
     process_environment,
     refuse_managed_paths,
 )
-from betake.machine_identity import MachineIdentity, identity_path
-from betake.protected_fs import ensure_private_directory, write_once
 
 SETUP_TIMEOUT_SECONDS = 120
 READY_TIMEOUT_SECONDS = 30
@@ -28,6 +33,13 @@ START_ATTEMPTS = 2
 ROOT_PREFIX = "lwb-"
 REPOSITORY = Path(__file__).resolve().parent.parent
 WARMUP_SESSION = "benchmark-warmup"
+LAUNCH_DIRECTORY: Final = "launch"
+IDENTITY_FILE: Final = "machine-identity.json"
+PREFS_FILE: Final = "firefox-prefs.json"
+EXECUTABLE_DIRECTORY: Final = "bin"
+PRIVATE_DIRECTORY_MODE: Final = 0o700
+PRIVATE_FILE_MODE: Final = 0o600
+PRIVATE_FILE_FLAGS: Final = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 
 
 MACOS_CHMOD = Path("/bin/chmod")
@@ -49,45 +61,64 @@ def remove_root(root: Path) -> None:
     shutil.rmtree(root)
 
 
+def write_private_json(path: Path, record: object) -> Path:
+    path.parent.mkdir(mode=PRIVATE_DIRECTORY_MODE, exist_ok=True)
+    path.parent.chmod(PRIVATE_DIRECTORY_MODE)
+    descriptor = os.open(path, PRIVATE_FILE_FLAGS, PRIVATE_FILE_MODE)
+    try:
+        os.write(
+            descriptor, (json.dumps(record, indent=2, sort_keys=True) + "\n").encode()
+        )
+        os.fchmod(descriptor, PRIVATE_FILE_MODE)
+    finally:
+        os.close(descriptor)
+    return path
+
+
 class IsolatedBroker:
     def __init__(
         self,
         *,
         browser_dir: Path,
         addon_path: str | None,
-        executable_dir: Path,
-        machine_identity: MachineIdentity,
+        binaries: Binaries,
+        machine_identity: Mapping[str, object],
         inherited: Mapping[str, str] | None = None,
-        broker_command: Sequence[str] | None = None,
         phishing_list: Path | None = None,
+        disable_addons: bool = False,
+        refuse_nonlocal_connections: bool = False,
+        firefox_prefs: Mapping[str, object] | None = None,
     ) -> None:
-        self._broker_command = None if broker_command is None else tuple(broker_command)
-        self._browser_dir = browser_dir
-        self._addon_path = addon_path
-        self._executable_dir = executable_dir
+        self._binaries = binaries
         self._inherited = dict(os.environ if inherited is None else inherited)
         self.root = Path(tempfile.mkdtemp(prefix=ROOT_PREFIX)).resolve()
         self.variables = isolated_variables(
             self.root, browser_dir, addon_path, phishing_list
         )
+        self._executable_dir = self.root / EXECUTABLE_DIRECTORY
         self._process: subprocess.Popen[bytes] | None = None
         try:
             refuse_managed_paths(
                 {"root": self.root, **guarded_paths(self.variables)},
             )
-            self._import_identity(machine_identity)
+            launch = self.root / LAUNCH_DIRECTORY
+            self.variables[MACHINE_IDENTITY_ENV] = str(
+                write_private_json(launch / IDENTITY_FILE, machine_identity)
+            )
+            if firefox_prefs is not None:
+                self.variables[FIREFOX_PREFS_ENV] = str(
+                    write_private_json(launch / PREFS_FILE, firefox_prefs)
+                )
+            if disable_addons:
+                self.variables[DISABLE_ADDONS_ENV] = "1"
+            if refuse_nonlocal_connections:
+                self.variables[REFUSE_NONLOCAL_CONNECTIONS_ENV] = "1"
+            self._executable_dir.mkdir()
+            (self._executable_dir / CLI_NAME).symlink_to(binaries.cli)
         except Exception:
             remove_root(self.root)
             raise
         (self.root / "work").mkdir()
-
-    def _import_identity(self, identity: MachineIdentity) -> None:
-        data_dir = Path(self.variables["BETAKE_DATA_DIR"])
-        target = identity_path(data_dir)
-        ensure_private_directory(data_dir)
-        ensure_private_directory(target.parent)
-        payload = json.dumps(identity.record(), indent=2, sort_keys=True) + "\n"
-        write_once(target, payload.encode())
 
     @property
     def pid(self) -> int | None:
@@ -96,6 +127,14 @@ class IsolatedBroker:
     @property
     def work_dir(self) -> Path:
         return self.root / "work"
+
+    @property
+    def cli(self) -> Path:
+        return self._binaries.cli
+
+    @property
+    def data_dir(self) -> Path:
+        return Path(self.variables["BETAKE_DATA_DIR"])
 
     def agent_environment(self) -> dict[str, str]:
         return process_environment(
@@ -118,10 +157,7 @@ class IsolatedBroker:
         log = open(self.root / "broker.log", "ab")
         try:
             self._process = subprocess.Popen(
-                list(
-                    self._broker_command
-                    or (str(self._executable_dir / "betake-broker"),)
-                ),
+                [str(self._binaries.broker)],
                 env=environment,
                 cwd=REPOSITORY,
                 stdin=subprocess.DEVNULL,
@@ -133,8 +169,8 @@ class IsolatedBroker:
             log.close()
         self._wait_until_listening()
         warmup = subprocess.run(
-            [str(self._executable_dir / "betake"), "tab", "list"],
-            env={**environment, "BETAKE_SESSION": WARMUP_SESSION},
+            [str(self._binaries.cli), "tab", "list"],
+            env={**environment, SESSION_ENV: WARMUP_SESSION},
             capture_output=True,
             text=True,
             timeout=SETUP_TIMEOUT_SECONDS,

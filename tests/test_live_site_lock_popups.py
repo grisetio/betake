@@ -5,7 +5,6 @@ import unittest
 from contextlib import ExitStack
 from typing import Final
 
-from benchmark.broker_main import committed_loads, watch_loads
 from betake.page_classifier import LOOPBACK_SITE
 from betake.protocol.errors import SITE_BLOCKED
 from tests.broker_test_support import RunningBroker
@@ -14,6 +13,7 @@ from tests.live_engines import engine_neutral
 from tests.live_support import (
     snapshot_ref,
 )
+from tests.site_lock import committed_loads, watch_loads
 
 POLL_SECONDS: Final = 0.05
 LOAD_TIMEOUT_SECONDS: Final = 10.0

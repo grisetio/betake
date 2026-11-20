@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import threading
 import unittest
@@ -7,7 +8,6 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Self
 
-from benchmark.broker_main import FileNotice
 from benchmark.fixtures import FixtureSite
 from benchmark.mail_fixtures import (
     MAIL_PASSWORD,
@@ -81,7 +81,6 @@ class AttendantTests(unittest.TestCase):
     def setUp(self) -> None:
         self._stack = ExitStack()
         self.root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
-        self.viewer_file = self.root / "viewer.json"
         self.driver = FakeDriver(url="http://127.0.0.1:1/mail/sign-in")
         self.driver.forwarding.set()
         self.site = FixtureSite()
@@ -90,9 +89,6 @@ class AttendantTests(unittest.TestCase):
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             serve_view_on_loopback=True,
-        )
-        self._stack.enter_context(
-            FileNotice(self.root / "handoff.json", self.viewer_file).observing()
         )
         self._stack.enter_context(RunningBroker(broker))
         self.socket_path = broker.socket_path
@@ -117,9 +113,11 @@ class AttendantTests(unittest.TestCase):
             return receive_message(connection)
 
     def hand_off(self, person: MailboxPerson) -> tuple[dict[str, object], Attendant]:
-        with Attendant(person, self.site, self.viewer_file) as attendant:
+        with Attendant(person, self.site) as attendant:
             started = self.command("tab.handoff", {"reason": "Sign in to your mailbox"})
             self.assertEqual("succeeded", started["status"])
+            attendant.notice(json.dumps(started))
+            attendant.notice(json.dumps(started))
             wait_until(lambda: bool(attendant.attended), HANDOFF_SECONDS)
             self.assertEqual(
                 "tab_handed_over",

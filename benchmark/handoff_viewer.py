@@ -12,10 +12,9 @@ from dataclasses import dataclass
 from typing import Final, Self
 from urllib.parse import urlsplit
 
-from betake.registry import HANDOFF_PERSON_ACTIVE_SECONDS
-
 VIEWER_TIMEOUT: Final = 10.0
-REPLY_SECONDS: Final = HANDOFF_PERSON_ACTIVE_SECONDS + 1.0
+PERSON_ACTIVE_SECONDS: Final = 5.0
+REPLY_SECONDS: Final = PERSON_ACTIVE_SECONDS + 1.0
 FRAME_HEADER: Final = struct.Struct(">II")
 
 

@@ -1,0 +1,680 @@
+#![cfg(test)]
+
+use std::collections::BTreeSet;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+
+use betake_adapter_protocol::types::{
+    AdapterError, Capabilities, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed,
+    LaunchFailureCause, LoadState, PageOpened, PlainFailure, SanitizedCause, Tab, UploadFile,
+};
+use betake_adapter_protocol::{
+    BrokerSession, Bytes, Call, DeadlineMs, ElementTarget, Event, FromAdapter, MAX_FRAME_BYTES,
+    MINORS, Outcome, TabId, Ticket, ops,
+};
+use serde_json::{Value, json};
+
+const ADAPTER: &str = env!("CARGO_BIN_EXE_betake-firefox-adapter");
+const FAKE_BROWSER: &str = env!("CARGO_BIN_EXE_betake-fake-browser");
+const READ_BYTES: usize = 1 << 16;
+
+struct Scene {
+    directory: PathBuf,
+}
+
+impl Scene {
+    fn new(name: &str) -> Self {
+        let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        Self { directory }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.directory.join(name)
+    }
+
+    fn command(&self, script: Option<&Value>) -> Command {
+        let config = self.path("adapter-firefox.json");
+        let written = json!({
+            "data_dir": self.path("data"),
+            "runtime_dir": self.path("runtime"),
+            "browser_dir": self.path("browser"),
+            "addon_paths": [],
+            "disable_addons": true,
+            "phishing_list": null,
+            "engine": "firefox-patched",
+            "release_line": "esr",
+        });
+        std::fs::write(&config, written.to_string()).unwrap();
+        let mut command = Command::new(ADAPTER);
+        command
+            .arg("--config")
+            .arg(config)
+            .env("BETAKE_DATA_DIR", self.path("data"))
+            .env("BETAKE_SOCKET_PATH", self.path("no-broker.sock"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if let Some(script) = script {
+            std::fs::write(self.path("script.json"), script.to_string()).unwrap();
+            command
+                .arg("--scripted-browser")
+                .arg(FAKE_BROWSER)
+                .env("BETAKE_FAKE_BROWSER_SCRIPT", self.path("script.json"))
+                .env("BETAKE_FAKE_BROWSER_RECORD", self.path("record.jsonl"));
+        }
+        command
+    }
+
+    fn record(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.path("record.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn requests(&self) -> Vec<(String, Value)> {
+        self.record()
+            .iter()
+            .filter_map(|line| line.get("received"))
+            .filter(|message| message["type"] == "request")
+            .map(|message| {
+                (
+                    message["method"].as_str().unwrap().to_owned(),
+                    message["params"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn browser_is_gone(&self) -> bool {
+        let record = self.record();
+        let mut browsers = record.iter().filter_map(|line| line.get("connected"));
+        browsers.all(|browser| {
+            let pid = browser["pid"].as_u64().unwrap();
+            !Command::new("ps")
+                .args(["-p", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        })
+    }
+}
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+struct Driven {
+    child: Child,
+    input: Option<ChildStdin>,
+    output: Option<ChildStdout>,
+    session: BrokerSession,
+    events: Vec<Event>,
+}
+
+impl Driven {
+    fn start(scene: &Scene, script: Option<&Value>) -> Self {
+        let mut child = scene.command(script).spawn().unwrap();
+        let mut driven = Self {
+            input: child.stdin.take(),
+            output: child.stdout.take(),
+            child,
+            session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+            events: Vec::new(),
+        };
+        driven.flush();
+        let Some(FromAdapter::Welcomed(welcome)) = driven.next() else {
+            panic!("the adapter sent no welcome");
+        };
+        assert_eq!(welcome.engine.name, "firefox-patched");
+        assert_eq!(welcome.capabilities, Capabilities::all());
+        assert_eq!(welcome.capabilities.iter().count(), 16);
+        driven
+    }
+
+    fn flush(&mut self) {
+        let input = self.input.as_mut().unwrap();
+        while let Some(encoded) = self.session.poll_transmit() {
+            for chunk in encoded.chunks() {
+                input.write_all(chunk).unwrap();
+            }
+        }
+        input.flush().unwrap();
+    }
+
+    fn next(&mut self) -> Option<FromAdapter> {
+        loop {
+            if let Some(message) = self.session.poll_message().unwrap() {
+                return Some(message);
+            }
+            let output = self.output.as_mut()?;
+            let buffer = self.session.buffer_mut();
+            let filled = buffer.len();
+            buffer.resize(filled + READ_BYTES, 0);
+            let read = output.read(&mut buffer[filled..]).unwrap();
+            buffer.truncate(filled + read);
+            if read == 0 {
+                return None;
+            }
+        }
+    }
+
+    fn send<C: Call>(&mut self, call: C) -> Ticket<C> {
+        let ticket = self
+            .session
+            .send(call, DeadlineMs::new(30_000).unwrap())
+            .unwrap();
+        self.flush();
+        ticket
+    }
+
+    fn result<C: Call>(&mut self, ticket: &Ticket<C>) -> Outcome<C::Output> {
+        loop {
+            match self.next() {
+                Some(FromAdapter::Event(event)) => self.events.push(event),
+                Some(FromAdapter::Completed(completion)) => {
+                    return ticket
+                        .claim(completion)
+                        .unwrap_or_else(|other| panic!("a result for request {}", other.id()));
+                }
+                other => panic!("no result for request {}: {other:?}", ticket.id()),
+            }
+        }
+    }
+
+    fn call<C: Call>(&mut self, call: C) -> Outcome<C::Output> {
+        let ticket = self.send(call);
+        self.result(&ticket)
+    }
+
+    fn rest(mut self) -> (ExitStatus, Vec<FromAdapter>) {
+        let mut rest = Vec::new();
+        while let Some(message) = self.next() {
+            rest.push(message);
+        }
+        (self.child.wait().unwrap(), rest)
+    }
+
+    fn close(mut self) -> (ExitStatus, Vec<FromAdapter>) {
+        self.input.take();
+        self.rest()
+    }
+}
+
+fn failed(code: ErrorCode, detail: &str) -> AdapterError {
+    AdapterError::Failed(PlainFailure {
+        code,
+        detail: detail.into(),
+    })
+}
+
+fn tab(id: &str) -> TabId {
+    TabId::new(id)
+}
+
+fn open_tab_reply(handle: &str) -> Value {
+    json!({"method": "open_tab", "result": {"tab": handle, "url": "about:blank", "title": ""}})
+}
+
+#[test]
+fn without_a_browser_the_shell_answers_the_handshake_sync_and_every_operation() {
+    let scene = Scene::new("no-browser");
+    let mut adapter = Driven::start(&scene, None);
+
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(
+        adapter.events,
+        [Event::LaunchConfiguration {
+            configuration: None
+        }]
+    );
+    assert_eq!(
+        adapter.call(ops::Capture {
+            tab_id: tab("tab-1"),
+            target: None
+        }),
+        Err(failed(
+            ErrorCode::UnsupportedOperation,
+            "this adapter does not support capture"
+        ))
+    );
+    assert_eq!(
+        adapter.call(ops::Start {}),
+        Err(failed(
+            ErrorCode::UnsupportedOperation,
+            "this adapter does not support start"
+        ))
+    );
+    assert_eq!(
+        adapter.call(ops::CheckHealth {}),
+        Err(failed(
+            ErrorCode::BrowserCrashed,
+            "the browser is not running"
+        ))
+    );
+
+    let (status, rest) = adapter.close();
+    assert!(status.success());
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+fn raw(message: &Value) -> Vec<u8> {
+    let payload = message.to_string().into_bytes();
+    let mut frame = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
+    frame.extend(payload);
+    frame
+}
+
+#[test]
+fn a_message_outside_the_schema_gets_a_violation_and_ends_the_adapter() {
+    let scene = Scene::new("violation");
+    let mut adapter = Driven::start(&scene, None);
+    let unknown = json!({
+        "type": "request",
+        "request_id": 1,
+        "operation": "no_such_operation",
+        "deadline_ms": 1000,
+        "arguments": {},
+    });
+    adapter
+        .input
+        .as_mut()
+        .unwrap()
+        .write_all(&raw(&unknown))
+        .unwrap();
+
+    let (status, rest) = adapter.rest();
+    assert!(status.success());
+    let [FromAdapter::Event(_), FromAdapter::Violation(notice)] = rest.as_slice() else {
+        panic!("{rest:?}");
+    };
+    assert_eq!(notice.reason, "invalid_message");
+}
+
+#[test]
+fn another_major_is_refused_and_the_adapter_exits() {
+    let scene = Scene::new("refused");
+    let mut child = scene.command(None).spawn().unwrap();
+    let hello = json!({
+        "type": "hello",
+        "protocol": {"name": "betake-adapter", "major": 2, "minors": [0]},
+    });
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(&raw(&hello)).unwrap();
+    let mut answer = Vec::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_end(&mut answer)
+        .unwrap();
+
+    assert!(child.wait().unwrap().success());
+    let refused: Value = serde_json::from_slice(&answer[4..]).unwrap();
+    assert_eq!(refused["type"], "refused");
+    assert_eq!(refused["error"]["code"], "incompatible_protocol");
+    drop(input);
+}
+
+#[test]
+fn both_wires_carry_requests_events_and_a_cancel_with_its_cleanup() {
+    let scene = Scene::new("both-wires");
+    let script = json!({
+        "after_welcome": [{"event": {
+            "name": "tab_opened", "tab": "popup", "url": "https://popup.test/", "title": "Popup",
+        }}],
+        "replies": [
+            {"method": "ping", "repeat": true,
+             "result": {"tabs": 1, "windows": 1, "file_choosers": 0}},
+            open_tab_reply("first"),
+            open_tab_reply("second"),
+            {"method": "navigate", "params": {"tab": "first"},
+             "send": [{"event": {
+                 "name": "tab_navigated", "tab": "first", "url": "https://example.test/",
+             }}],
+             "result": {"tab": "first", "url": "https://example.test/", "title": "Example"}},
+            {"method": "navigate", "params": {"tab": "second"}, "silent": true},
+            {"method": "close_tab", "repeat": true, "result": {}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    assert_eq!(adapter.call(ops::CheckHealth {}), Ok(()));
+    assert_eq!(
+        adapter.events,
+        [
+            Event::LaunchConfiguration {
+                configuration: None
+            },
+            Event::PageOpened {
+                opened: PageOpened {
+                    tab: Tab {
+                        tab_id: tab("tab-1"),
+                        url: "https://popup.test/".into(),
+                        title: "Popup".into(),
+                    },
+                    opener_tab_id: None,
+                    private: false,
+                }
+            },
+        ]
+    );
+
+    let created = adapter.call(ops::CreateTab {
+        url: None,
+        tab_id: None,
+        jar: None,
+    });
+    assert_eq!(
+        created,
+        Ok(Tab {
+            tab_id: tab("tab-2"),
+            url: "about:blank".into(),
+            title: String::new(),
+        })
+    );
+    adapter.events.clear();
+    let navigated = adapter.call(ops::Navigate {
+        tab_id: tab("tab-2"),
+        url: "https://example.test/".into(),
+        wait_until: LoadState::Domcontentloaded,
+    });
+    assert_eq!(
+        navigated,
+        Ok(Tab {
+            tab_id: tab("tab-2"),
+            url: "https://example.test/".into(),
+            title: "Example".into(),
+        })
+    );
+    assert_eq!(
+        adapter.events,
+        [Event::TabNavigated {
+            tab_id: tab("tab-2"),
+            url: "https://example.test/".into(),
+        }]
+    );
+
+    let stuck = adapter.send(ops::CreateTab {
+        url: Some("https://slow.test/".into()),
+        tab_id: Some(tab("mine")),
+        jar: None,
+    });
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert!(adapter.session.cancel(stuck.id()).unwrap());
+    adapter.flush();
+    assert_eq!(adapter.result(&stuck), Err(AdapterError::Cancelled));
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+
+    assert_eq!(adapter.call(ops::Stop {}), Ok(()));
+    assert_eq!(
+        adapter.call(ops::CheckHealth {}),
+        Err(failed(
+            ErrorCode::BrowserCrashed,
+            "the browser is not running"
+        ))
+    );
+    let (status, rest) = adapter.close();
+    assert!(status.success());
+    assert!(rest.is_empty(), "{rest:?}");
+
+    let requests = scene.requests();
+    let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
+    assert_eq!(
+        methods,
+        [
+            "ping",
+            "open_tab",
+            "navigate",
+            "open_tab",
+            "ping",
+            "navigate",
+            "ping",
+            "close_tab",
+            "ping",
+            "quit"
+        ]
+    );
+    let (_, slow) = &requests[5];
+    assert_eq!(slow["tab"], "second");
+    assert_eq!(slow["url"], "https://slow.test/");
+    assert!(slow["timeoutMs"].as_u64().is_some_and(|ms| ms <= 30_000));
+    assert_eq!(requests[7].1["tab"], "second");
+    assert!(scene.browser_is_gone());
+}
+
+#[test]
+fn an_event_written_with_its_response_always_precedes_the_result() {
+    const ROUNDS: usize = 10_000;
+    let scene = Scene::new("event-order");
+    let script = json!({
+        "replies": [
+            open_tab_reply("only"),
+            {"method": "ping", "repeat": true,
+             "send": [{"event": {
+                 "name": "tab_navigated", "tab": "only", "url": "https://example.test/$id",
+             }}],
+             "result": {}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let created = adapter.call(ops::CreateTab {
+        url: None,
+        tab_id: None,
+        jar: None,
+    });
+    assert!(created.is_ok());
+    let first_ping = 2;
+
+    let deadline = DeadlineMs::new(60_000).unwrap();
+    let ids: Vec<_> = (0..ROUNDS)
+        .map(|round| {
+            if round % 7 == 0 {
+                adapter.session.send(ops::Sync {}, deadline).unwrap().id()
+            } else {
+                adapter
+                    .session
+                    .send(ops::CheckHealth {}, deadline)
+                    .unwrap()
+                    .id()
+            }
+        })
+        .collect();
+    adapter.flush();
+
+    let mut navigated = BTreeSet::new();
+    let mut completed = 0;
+    while completed < ROUNDS {
+        match adapter.next() {
+            Some(FromAdapter::Event(Event::TabNavigated { url, .. })) => {
+                let id = url.strip_prefix("https://example.test/").unwrap();
+                navigated.insert(id.parse::<usize>().unwrap());
+            }
+            Some(FromAdapter::Completed(completion)) => {
+                assert_eq!(completion.id(), ids[completed]);
+                assert!(completion.into_outcome().failure().is_none());
+                assert!(
+                    navigated.contains(&(first_ping + completed)),
+                    "result {completed} came before its event"
+                );
+                completed += 1;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(navigated.len(), ROUNDS);
+    assert!(adapter.close().0.success());
+}
+
+fn leaves_no_browser_behind(name: &str, end: impl FnOnce(&mut Driven), after: &[&str]) {
+    let scene = Scene::new(name);
+    let script = json!({
+        "replies": [
+            {"method": "ping", "repeat": true, "result": {}},
+            open_tab_reply("only"),
+            {"method": "navigate", "silent": true},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    adapter.send(ops::CreateTab {
+        url: Some("https://slow.test/".into()),
+        tab_id: None,
+        jar: None,
+    });
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+
+    end(&mut adapter);
+    let (status, rest) = adapter.rest();
+    assert!(status.success());
+    assert!(rest.is_empty(), "{rest:?}");
+    let requests = scene.requests();
+    let methods: Vec<&str> = requests.iter().map(|(method, _)| method.as_str()).collect();
+    assert_eq!(
+        methods,
+        [&["open_tab", "ping", "navigate", "ping"], after].concat()
+    );
+    assert!(scene.browser_is_gone());
+}
+
+#[test]
+fn the_brokers_end_closing_early_stops_the_browser_and_writes_no_result() {
+    leaves_no_browser_behind(
+        "input-closed",
+        |adapter| {
+            adapter.input.take();
+        },
+        &["close_tab", "quit"],
+    );
+}
+
+#[test]
+fn a_termination_signal_stops_the_browser_and_writes_no_result() {
+    leaves_no_browser_behind(
+        "terminated",
+        |adapter| {
+            let signalled = Command::new("kill")
+                .args(["-TERM", &adapter.child.id().to_string()])
+                .status()
+                .unwrap();
+            assert!(signalled.success());
+        },
+        &["close_tab", "quit"],
+    );
+}
+
+#[test]
+fn a_write_error_on_the_brokers_side_stops_the_browser() {
+    leaves_no_browser_behind(
+        "output-closed",
+        |adapter| {
+            adapter.output.take();
+            adapter.send(ops::Sync {});
+        },
+        &["ping", "close_tab", "quit"],
+    );
+}
+
+#[test]
+fn a_browser_that_dies_fails_its_request_and_the_next_start_replaces_it() {
+    let scene = Scene::new("browser-lost");
+    let script = json!({
+        "replies": [
+            {"method": "open_tab", "silent": true, "exit": 3},
+            {"method": "ping", "repeat": true, "result": {}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    let lost = adapter.call(ops::CreateTab {
+        url: None,
+        tab_id: None,
+        jar: None,
+    });
+    assert_eq!(
+        lost,
+        Err(AdapterError::DriverFailure(DriverFailure {
+            stage: DiagnosticStage::Transport,
+            cause: SanitizedCause::EngineTransportFailure,
+            code: ErrorCode::BrowserCrashed,
+            detail: "the browser channel closed".into(),
+        }))
+    );
+    assert_eq!(
+        adapter.call(ops::CheckHealth {}),
+        Err(failed(
+            ErrorCode::BrowserCrashed,
+            "the browser is not running"
+        ))
+    );
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    assert_eq!(adapter.call(ops::CheckHealth {}), Ok(()));
+
+    let (status, rest) = adapter.close();
+    assert!(status.success());
+    assert!(rest.is_empty(), "{rest:?}");
+    let record = scene.record();
+    let browsers: Vec<&Value> = record
+        .iter()
+        .filter_map(|line| line.get("connected"))
+        .collect();
+    assert_eq!(browsers.len(), 2);
+    assert_ne!(browsers[0], browsers[1]);
+    assert!(scene.browser_is_gone());
+}
+
+#[test]
+fn a_browser_that_speaks_another_version_fails_the_start_and_is_closed() {
+    let scene = Scene::new("other-version");
+    let script = json!({
+        "hello": {"type": "hello", "protocol": "betake-firefox", "versions": [2]},
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+
+    assert_eq!(
+        adapter.call(ops::Start {}),
+        Err(AdapterError::LaunchFailed(LaunchFailed {
+            cause: LaunchFailureCause::DriverProtocolIncompatible,
+            detail: "the browser's driver speaks no protocol version this broker supports".into(),
+        }))
+    );
+    assert!(scene.browser_is_gone());
+    assert!(adapter.close().0.success());
+}
+
+#[test]
+fn a_frame_of_the_largest_size_passes_the_input_pump() {
+    let scene = Scene::new("largest-frame");
+    let mut adapter = Driven::start(&scene, None);
+
+    let uploaded = adapter.call(ops::Upload {
+        tab_id: tab("tab-1"),
+        file: UploadFile {
+            name: "large.bin".into(),
+            content: Bytes::from(vec![7; MAX_FRAME_BYTES]),
+        },
+        target: ElementTarget::new("[0,\"d\",\"e\"]").unwrap(),
+    });
+    assert_eq!(
+        uploaded,
+        Err(failed(
+            ErrorCode::UnsupportedOperation,
+            "this adapter does not support upload"
+        ))
+    );
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert!(adapter.close().0.success());
+}

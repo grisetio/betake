@@ -1748,6 +1748,8 @@ def _render_success(
                 f"{sequence}\t{timestamp}\t{event_type}"
                 f"\t{operation or '-'}\t{outcome or '-'}\t{error_code or '-'}\n"
             )
+        if response.result.get("pruned") is True:
+            err.write("older records were pruned\n")
         _render_log_continuation(response.result, err)
         return
     if parsed.command.plain_result is PlainResult.LOG_EXPORT:

@@ -5480,6 +5480,8 @@ class Broker:
         }
         if cursor_expired:
             result["cursor_expired"] = True
+        if page.pruning_occurred:
+            result["pruned"] = True
         if (
             page.records
             and len(page.records) == limit

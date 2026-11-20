@@ -1084,6 +1084,36 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertIn("oldest retained sequence", plain.stderr)
         self.assertTrue(plain.stdout)
 
+    def test_log_list_says_older_records_were_pruned_only_after_pruning(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            clock = [datetime(2025, 1, 1, tzinfo=UTC)]
+            broker = self.broker(
+                root,
+                FakeDriver(),
+                lambda: SQLiteJournal.open(
+                    root / "journal",
+                    clock=lambda: clock[0],
+                    retention=RetentionPolicy(
+                        max_age=timedelta(days=1), max_bytes=1_000_000
+                    ),
+                ),
+            )
+            with RunningBroker(broker, start_browser=False):
+                whole = self.request(root / "broker.sock", "whole-log", "logs.list")
+                whole_plain = run_cli(root, ("logs",))
+                clock[0] += timedelta(days=2)
+                pruned = self.request(root / "broker.sock", "pruned-log", "logs.list")
+                pruned_plain = run_cli(root, ("logs",))
+
+        self.assertNotIn("pruned", result_of(whole))
+        self.assertNotIn("pruned", whole_plain.stderr)
+        self.assertIs(True, result_of(pruned)["pruned"])
+        self.assertEqual(0, pruned_plain.returncode, pruned_plain.stderr)
+        self.assertIn("older records were pruned\n", pruned_plain.stderr)
+
     def test_operational_transitions_are_sanitized_and_session_scoped(self) -> None:
         other_session = "private-second-session-name"
         secret_text = "private-page-data" * 2_000

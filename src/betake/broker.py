@@ -42,6 +42,7 @@ from .deadlines import (
     EventLoopClock,
     engine_deadline,
     engine_timeout_ms,
+    run_within,
 )
 from .diagnostics import (
     MAX_DEBUG_EVENTS,
@@ -814,7 +815,11 @@ class Broker:
         )
         self._modals = ModalGuard(driver, self._observations, self._clock)
         self._action_changes = ActionChangeReporter(
-            driver, self._observations, self._tabs, modals=self._modals
+            driver,
+            self._observations,
+            self._tabs,
+            modals=self._modals,
+            clock=self._clock,
         )
         self._dialog_baselines: dict[tuple[str, str], ActionBaseline] = {}
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
@@ -858,7 +863,7 @@ class Broker:
             else TailnetNotSetUp()
         )
         self._page_loads = PageLoadRecorder(
-            driver, self._tabs.owner, self._record_page_load
+            driver, self._tabs.owner, self._record_page_load, clock=self._clock
         )
         self._pacing = SitePacer(
             self._clock,
@@ -2200,14 +2205,14 @@ class Broker:
     async def _pixels_changed(
         self, tab_id: str, box: DriverBox, before: bytes, *, settle: float
     ) -> bool | None:
-        deadline = asyncio.get_running_loop().time() + settle
+        deadline = self._clock.time() + settle
         while True:
             after = await self._driver.capture_pixels(tab_id, box)
             if after is None or after != before:
                 return None if after is None else True
-            if asyncio.get_running_loop().time() >= deadline:
+            if self._clock.time() >= deadline:
                 return False
-            await asyncio.sleep(_SETTLE_POLL_SECONDS)
+            await self._clock.sleep_until(self._clock.time() + _SETTLE_POLL_SECONDS)
 
     @staticmethod
     def _image_point(frame: _LookFrame, value: object) -> DriverPoint:
@@ -4070,7 +4075,7 @@ class Broker:
     ) -> None:
         try:
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(handoff.ending), seconds)
+                await run_within(self._clock, asyncio.shield(handoff.ending), seconds)
             handoff.finish(HandoffOutcome.TIMED_OUT)
         finally:
             handoff.finish(HandoffOutcome.CLOSED)
@@ -4855,12 +4860,14 @@ class Broker:
         close_ref: str | None = None
         try:
             with engine_deadline(Deadline(self._clock, _MODAL_EXPLANATION_MS)):
-                modal = await asyncio.wait_for(
+                modal = await run_within(
+                    self._clock,
                     self._modals.inspect(workspace_id, tab_id),
                     _MODAL_EXPLANATION_MS / 1000,
                 )
                 if modal is not None:
-                    close_ref = await asyncio.wait_for(
+                    close_ref = await run_within(
+                        self._clock,
                         self._modals.close_ref(workspace_id, tab_id, modal),
                         _MODAL_EXPLANATION_MS / 1000,
                     )

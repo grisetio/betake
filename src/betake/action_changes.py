@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import math
 from collections import Counter
@@ -9,7 +8,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, TypeVar, cast
 
-from .deadlines import engine_timeout_ms
+from .deadlines import DeadlineClock, EventLoopClock, engine_timeout_ms, run_within
 from .driver import DriverPlacement, DriverPoint, SemanticDriver
 from .modals import Modal, ModalGuard, describe_modal
 from .observation import DIALOG_ROLES, DescribedElement, ObservationEngine, PageSurvey
@@ -332,12 +331,14 @@ class ActionChangeReporter:
         tabs: TabState,
         limits: ChangeReportLimits = CHANGE_REPORT_LIMITS,
         modals: ModalGuard | None = None,
+        clock: DeadlineClock | None = None,
     ) -> None:
         self._driver = driver
         self._observations = observations
         self._tabs = tabs
         self._limits = limits
         self._modals = modals
+        self._clock = EventLoopClock() if clock is None else clock
 
     async def begin(
         self,
@@ -499,7 +500,8 @@ class ActionChangeReporter:
         if budget < MIN_BUDGET_MS:
             return False
         try:
-            return await asyncio.wait_for(
+            return await run_within(
+                self._clock,
                 self._driver.finish_animations(
                     baseline.tab_id,
                     around.target,
@@ -1430,7 +1432,8 @@ class ActionChangeReporter:
         budget = min(self._limits.settle_ms, engine_timeout_ms() // 2)
         if budget < MIN_BUDGET_MS:
             return
-        await asyncio.wait_for(
+        await run_within(
+            self._clock,
             self._driver.settle(
                 tab_id, quiet_ms=self._limits.quiet_ms, timeout_ms=budget
             ),
@@ -1444,4 +1447,4 @@ class ActionChangeReporter:
             if close is not None:
                 close()
             raise TimeoutError
-        return await asyncio.wait_for(work, budget / 1000)
+        return await run_within(self._clock, work, budget / 1000)

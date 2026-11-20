@@ -67,6 +67,7 @@ tests.test_date_keys	broker-core	rust-unit	open
 tests.test_deadlines.ControllableClockTests	broker-core	rust-unit	open	
 tests.test_deadlines.DeadlineContractTests	broker-core	broker-boundary	open	
 tests.test_deadlines.PausableDeadlineTests	broker-core	rust-unit	open	
+tests.test_deadlines.RunWithinTests	broker-core	rust-unit	open	
 tests.test_detection_journal	journal	rust-unit	open	
 tests.test_download_broker	broker-core	broker-boundary	open	
 tests.test_downloads.DownloadLimitTests	broker-core	dropped	open	pins that two limits are equal; the download limit an agent meets is pinned by tests.test_download_broker

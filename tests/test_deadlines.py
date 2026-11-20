@@ -9,7 +9,7 @@ from pathlib import Path
 
 from betake.broker import Broker
 from betake.controllable_clock import ControllableClock
-from betake.deadlines import Deadline
+from betake.deadlines import Deadline, run_within
 from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
@@ -183,6 +183,22 @@ class ControllableClockTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([100_000, 200_000, 300_000], woken)
         self.assertEqual((300_000, ()), (reading.monotonic_us, reading.waits_us))
+
+
+class RunWithinTests(unittest.IsolatedAsyncioTestCase):
+    async def test_work_that_answers_its_cancellation_keeps_its_answer(self) -> None:
+        async def stubborn() -> str:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                return "answered"
+            return "finished"
+
+        clock = ControllableClock()
+        within = asyncio.create_task(run_within(clock, stubborn(), 0.5))
+        await clock.answer(AdvanceClock(us=500_000))
+
+        self.assertEqual(await asyncio.wait_for(stubborn(), 0.001), await within)
 
 
 class DeadlineContractTests(unittest.TestCase):

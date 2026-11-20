@@ -41,9 +41,12 @@ async def run_within[Result](
             return work.result()
         timer = asyncio.ensure_future(clock.sleep_until(clock.time() + seconds))
         await asyncio.wait((work, timer), return_when=asyncio.FIRST_COMPLETED)
-        if work.done():
-            return work.result()
-        raise TimeoutError
+        if not work.done():
+            work.cancel()
+            await asyncio.gather(work, return_exceptions=True)
+            if work.cancelled():
+                raise TimeoutError
+        return work.result()
     finally:
         if timer is not None and not timer.done():
             timer.cancel()

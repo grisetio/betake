@@ -41,6 +41,7 @@ from betake.page_media import (
 )
 from betake.protocol import encode_frame
 from betake.recent_pages import LoadedPage, RecentPages
+from betake.reference import dismissed_notice, modal_notice
 from betake.registry import SEARCH_ENGINES
 from betake.search_results import decode_result_url, parse_results, search_url
 from betake.shown_documents import document_file, is_page_type, shown_file_entry
@@ -1548,9 +1549,63 @@ def told_apart_vectors() -> dict[str, Json]:
     }
 
 
+MODALS = (
+    {"role": "dialog", "name": "Sign up", "inert": 12, "close": "@e9"},
+    {"role": "alertdialog", "name": "Saving", "inert": 1},
+    {"role": "dialog", "name": "Cookies", "inert": 3, "reject": "@e4"},
+    {"role": "dialog", "name": "Cookies", "inert": 3, "reject": "@e4", "close": "@e5"},
+    {"role": "dialog", "inert": 0, "close": "@e2"},
+    {"role": "dialog", "name": None, "inert": 2},
+    {"role": "dialog", "name": 5, "inert": 2},
+    {"role": "dialog", "name": "", "inert": 2},
+    {"role": "dialog", "name": 'say "hi"\n\\ é\x00\x7f ', "inert": 2},
+    {"role": "dialog", "name": "lone \ud83d", "inert": 2, "close": "@e\udc00"},
+    {"role": "dialog", "inert": 1.0},
+    {"role": "dialog", "inert": True},
+    {"role": "dialog", "inert": 2.5},
+    {"role": "dialog", "inert": None},
+    {"role": "dialog", "inert": "1"},
+    {"role": "dialog", "inert": -1},
+    {"role": "dialog", "inert": 1, "reject": 4, "close": "@e1"},
+    {"role": "dialog", "inert": 1, "reject": None, "close": None},
+    {"inert": 1},
+    {"role": None, "inert": 1},
+    {"role": ["x", 1], "inert": {"a": "b"}},
+)
+DISMISSED = (
+    {"role": "dialog", "name": "Cookies", "consent": "refused"},
+    {"role": "dialog", "name": "Promo"},
+    {"role": "dialog", "name": "Promo", "consent": "accepted"},
+    {"role": "dialog", "name": "Promo", "consent": None},
+    {"role": "alertdialog"},
+    {"role": "dialog", "name": 7, "consent": "refused"},
+    {"role": "dialog", "name": 'quote " and \\ and \t'},
+    {"role": "dialog", "name": "lone \udfff"},
+    {},
+    {"role": 3.0, "consent": ["refused"]},
+)
+
+
+def notice_vectors() -> dict[str, Json]:
+    return {
+        "modal_notice": [
+            [wire(row), payload({"notice": modal_notice(json.loads(wire(row))["raw"])})]
+            for row in MODALS
+        ],
+        "dismissed_notice": [
+            [
+                wire(row),
+                payload({"notice": dismissed_notice(json.loads(wire(row))["raw"])}),
+            ]
+            for row in DISMISSED
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "downloads.json": download_vectors(),
+        "modal-notices.json": notice_vectors(),
         "page-media.json": page_media_vectors(),
         "python-base64.json": base64_vectors(),
         "python-mimetypes.json": mime_vectors(),

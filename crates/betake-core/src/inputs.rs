@@ -130,3 +130,5 @@ pub struct Geometry {
     pub placements: Vec<Option<Placement>>,
     pub viewport: Option<Point>,
 }
+
+pub const CLICK_COMMAND: [&str; 2] = ["betake", "click"];

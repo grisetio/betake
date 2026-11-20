@@ -1,0 +1,37 @@
+{
+ "modal_notice": [
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"Sign up\",\"inert\":12,\"close\":\"@e9\"}}","{\"notice\":\"dialog \\\"Sign up\\\" is open and 12 controls behind it are inert; close it with: betake click @e9\"}"],
+  ["{\"raw\":{\"role\":\"alertdialog\",\"name\":\"Saving\",\"inert\":1}}","{\"notice\":\"alertdialog \\\"Saving\\\" is open and 1 control behind it is inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"Cookies\",\"inert\":3,\"reject\":\"@e4\"}}","{\"notice\":\"dialog \\\"Cookies\\\" is open and 3 controls behind it are inert; refuse consent with: betake click @e4\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"Cookies\",\"inert\":3,\"reject\":\"@e4\",\"close\":\"@e5\"}}","{\"notice\":\"dialog \\\"Cookies\\\" is open and 3 controls behind it are inert; refuse consent with: betake click @e4\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":0,\"close\":\"@e2\"}}","{\"notice\":\"dialog is open and 0 controls behind it are inert; close it with: betake click @e2\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":null,\"inert\":2}}","{\"notice\":\"dialog is open and 2 controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":5,\"inert\":2}}","{\"notice\":\"dialog is open and 2 controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"\",\"inert\":2}}","{\"notice\":\"dialog \\\"\\\" is open and 2 controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"say \\\"hi\\\"\\n\\\\ \\u00e9\\u0000\\u007f\\u2028\",\"inert\":2}}","{\"notice\":\"dialog \\\"say \\\\\\\"hi\\\\\\\"\\\\n\\\\\\\\ \\u00e9\\\\u0000\\u007f\\u2028\\\" is open and 2 controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"lone \\ud83d\",\"inert\":2,\"close\":\"@e\\udc00\"}}","{\"notice\":\"dialog \\\"lone \\ud83d\\\" is open and 2 controls behind it are inert; close it with: betake click @e\\udc00\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":1.0}}","{\"notice\":\"dialog is open and 1 control behind it is inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":true}}","{\"notice\":\"dialog is open and 1 control behind it is inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":2.5}}","{\"notice\":\"dialog is open and 2.5 controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":null}}","{\"notice\":\"dialog is open and None controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":\"1\"}}","{\"notice\":\"dialog is open and 1 controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":-1}}","{\"notice\":\"dialog is open and -1 controls behind it are inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":1,\"reject\":4,\"close\":\"@e1\"}}","{\"notice\":\"dialog is open and 1 control behind it is inert; close it with: betake click @e1\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"inert\":1,\"reject\":null,\"close\":null}}","{\"notice\":\"dialog is open and 1 control behind it is inert; it has no close control\"}"],
+  ["{\"raw\":{\"inert\":1}}","{\"notice\":\"None is open and 1 control behind it is inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":null,\"inert\":1}}","{\"notice\":\"None is open and 1 control behind it is inert; it has no close control\"}"],
+  ["{\"raw\":{\"role\":[\"x\",1],\"inert\":{\"a\":\"b\"}}}","{\"notice\":\"['x', 1] is open and {'a': 'b'} controls behind it are inert; it has no close control\"}"]
+ ],
+ "dismissed_notice": [
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"Cookies\",\"consent\":\"refused\"}}","{\"notice\":\"refused consent in dialog \\\"Cookies\\\", which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"Promo\"}}","{\"notice\":\"dismissed dialog \\\"Promo\\\", which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"Promo\",\"consent\":\"accepted\"}}","{\"notice\":\"dismissed dialog \\\"Promo\\\", which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"Promo\",\"consent\":null}}","{\"notice\":\"dismissed dialog \\\"Promo\\\", which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":\"alertdialog\"}}","{\"notice\":\"dismissed alertdialog, which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":7,\"consent\":\"refused\"}}","{\"notice\":\"refused consent in dialog, which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"quote \\\" and \\\\ and \\t\"}}","{\"notice\":\"dismissed dialog \\\"quote \\\\\\\" and \\\\\\\\ and \\\\t\\\", which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":\"dialog\",\"name\":\"lone \\udfff\"}}","{\"notice\":\"dismissed dialog \\\"lone \\udfff\\\", which covered the page, before running the command\"}"],
+  ["{\"raw\":{}}","{\"notice\":\"dismissed None, which covered the page, before running the command\"}"],
+  ["{\"raw\":{\"role\":3.0,\"consent\":[\"refused\"]}}","{\"notice\":\"dismissed 3.0, which covered the page, before running the command\"}"]
+ ]
+}

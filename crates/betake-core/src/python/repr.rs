@@ -1,6 +1,6 @@
 use betake_protocol::{FiniteF64, JsonString, Object, Value, encode_frame};
 
-use super::text::{is_printable, is_space};
+use super::text::{is_printable, is_space, json_string};
 
 const FLOAT_FRAME_START: &str = "{\"a\":";
 
@@ -190,5 +190,32 @@ pub fn python_str(value: &Value) -> PythonText {
         PythonText::default()
     } else {
         python_display(value)
+    }
+}
+
+pub fn json_text(text: &PythonText) -> PythonText {
+    let mut out = PythonText::default();
+    out.push_str("\"");
+    for &point in &text.0 {
+        match char::from_u32(point) {
+            Some(character) => {
+                let encoded = json_string(character.encode_utf8(&mut [0; 4]));
+                out.push_str(
+                    encoded
+                        .strip_prefix('"')
+                        .and_then(|inner| inner.strip_suffix('"'))
+                        .unwrap_or_default(),
+                );
+            }
+            None => out.push_point(point),
+        }
+    }
+    out.push_str("\"");
+    out
+}
+
+impl PythonText {
+    pub fn append(&mut self, other: &Self) {
+        self.0.extend_from_slice(&other.0);
     }
 }

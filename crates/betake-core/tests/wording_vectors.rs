@@ -8,9 +8,10 @@ use betake_core::inputs::{
 };
 use betake_core::python::base64::{self, Alphabet, Base64Error};
 use betake_core::python::number::RoundError;
+use betake_core::python::repr::PythonText;
 use betake_core::python::{mimetypes, text, url};
 use betake_core::recent_pages::RecentPages;
-use betake_core::{page_media, search_results, shown_documents, told_apart};
+use betake_core::{modal_notices, page_media, search_results, shown_documents, told_apart};
 use betake_protocol::{FiniteF64, Object, Value as ProtocolValue, decode_payload, encode_frame};
 use serde_json::Value;
 
@@ -613,5 +614,27 @@ fn find_lines_match_python() {
             Err(_) => serde_json::json!({"error": "RuntimeError"}),
         };
         assert_eq!(entry[1], produced, "{entry}");
+    }
+}
+
+type Notice = fn(&Object) -> PythonText;
+
+#[test]
+fn modal_notices_match_python() {
+    let vectors = vectors("modal-notices.json").unwrap();
+    let sections: [(&str, Notice); 2] = [
+        ("modal_notice", modal_notices::modal_notice),
+        ("dismissed_notice", modal_notices::dismissed_notice),
+    ];
+    for (section, notice) in sections {
+        for entry in entries(&vectors, section).unwrap() {
+            let wire = decode_payload(string(&entry[0]).as_bytes()).unwrap();
+            let Some(ProtocolValue::Object(row)) = wire.get("raw") else {
+                panic!("{entry}");
+            };
+            let mut message = Object::new();
+            message.insert("notice", ProtocolValue::String(notice(row).to_json()));
+            assert_eq!(string(&entry[1]), payload(&message), "{entry}");
+        }
     }
 }

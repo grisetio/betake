@@ -3,28 +3,23 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import io
 import json
 import os
 import platform
-import random
-import resource
 import shutil
 import statistics
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
-from PIL import Image
-
+from benchmark.binaries import Binaries, binaries
+from benchmark.broker import IsolatedBroker
 from benchmark.efficiency.harness import (
     Commands,
-    RunningBroker,
     _measure_commands,
     ref_for,
 )
@@ -37,13 +32,19 @@ from benchmark.efficiency.usage import (
     cpu_percent,
     process_records,
 )
+from benchmark.engine.builds import (
+    BENCHMARK_IDENTITY,
+    EXECUTABLE_IN_APP,
+    REFRESH_RATE,
+    BenchmarkError,
+    Build,
+    identity_record,
+    launch_identity,
+)
 from benchmark.engine.extract import (
     TellRuns,
     Tells,
     cadence_metrics,
-    click_latencies,
-    frames_per_second,
-    page_frame_rate,
     tells,
 )
 from benchmark.engine.plan import mouse_plan
@@ -52,26 +53,8 @@ from benchmark.engine.scoring import (
     CANDIDATE,
     REFERENCE,
     RESULTS_SCHEMA,
-    percentile,
 )
-from betake.broker import Broker
-from betake.driver import (
-    DriverFrame,
-    DriverPoint,
-    PointerButton,
-    PointerMove,
-    PointerPress,
-)
-from betake.firefox_driver import (
-    DRIVER_PREFS,
-    GPU_PROCESS_PREF,
-    PATCH_GATES,
-    PATCH_MANIFEST_IN_APP,
-    find_app,
-    read_release,
-)
-from betake.firefox_identity import firefox_presentation
-from betake.private_browsing import firefox_browsing
+from benchmark.engine.stream import streamed
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
@@ -96,21 +79,15 @@ from tests.firefox_lines import (
 )
 from tests.live_engines import (
     BROWSER_DIR_ENVS,
-    FIREFOX_BUILDS,
     LIVE_PATTERN,
-    BrowsingSettings,
+    QUIET_SERVICE_PREFS,
     Engine,
-    firefox_config,
     kill_browsers_launched_under,
+    loopback_only_prefs,
     release_tree_acls,
 )
 from tests.live_gate import gate_engine
-from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
-if TYPE_CHECKING:
-    from betake.driver import SemanticDriver
-
-BENCHMARK_IDENTITY: Final = dataclasses.replace(SYNTHETIC_IDENTITY, refresh_rate=120)
 TAB_COUNTS: Final = (1, 20)
 TABS_POLL_SECONDS: Final = 0.1
 PROBE_ENGINES: Final = frozenset({Engine.FIREFOX_PATCHED})
@@ -119,18 +96,6 @@ CADENCE_PAGE: Final = "cadence.html"
 CADENCE_REPORT: Final = "cadence"
 CADENCE_RELEASE_REPORT: Final = "driver"
 LATE_IDLE_AFTER_SECONDS: Final = 60.0
-STREAM_PAGE: Final = "stream.html"
-STREAM_SETTLE_SECONDS: Final = 10.0
-STREAM_IDLE_SECONDS: Final = 6.0
-STREAM_WARM_SECONDS: Final = 1.0
-STREAM_SECONDS: Final = 10.0
-STREAM_CLICKS: Final = 20
-STREAM_PROBE_CSS: Final = 40.0
-STREAM_PAD: Final = DriverPoint(550, 400)
-STREAM_CLICK_HOLD_SECONDS: Final = 0.03
-STREAM_CLICK_GAP_SECONDS: Final = (0.3, 0.5)
-STREAM_TAIL_SECONDS: Final = 1.5
-LIT_LEVEL: Final = 128
 COMMAND_SETTINGS: Final = HarnessSettings(
     command_iterations=10, command_warmup_rounds=1
 )
@@ -147,7 +112,6 @@ SCROLL_PIXELS: Final = "600"
 IDENTITY_TESTS: Final = "test_live_machine_identity.py"
 ORIGIN_PLACEHOLDER: Final = "ORIGIN"
 DEFAULT_QUIET_LIMIT_SECONDS: Final = 600.0
-EME_PREF: Final = "media.eme.enabled"
 
 
 class Metric(StrEnum):
@@ -161,66 +125,7 @@ class Metric(StrEnum):
 
 
 DRIVER_METRICS: Final = frozenset({Metric.STREAM, Metric.COMMANDS, Metric.TELLS})
-
-
-class BenchmarkError(RuntimeError):
-    pass
-
-
-@dataclass(frozen=True)
-class Build:
-    role: str
-    browser_dir: Path
-    engine: Engine
-
-    @property
-    def app(self) -> Path:
-        return find_app(self.browser_dir)
-
-    def record(self) -> dict[str, object]:
-        record: dict[str, object] = {
-            "dir": str(self.browser_dir),
-            "app": str(self.app),
-            "engine": self.engine.value,
-        }
-        release = read_release(self.app)
-        record |= {"version": release.version, "build_id": release.build_id}
-        manifest = self.app / PATCH_MANIFEST_IN_APP
-        record["patches"] = (
-            json.loads(manifest.read_text(encoding="utf-8"))
-            if manifest.is_file()
-            else None
-        )
-        return record
-
-
-def identify(role: str, browser_dir: Path) -> Build:
-    browser_dir = browser_dir.resolve()
-    app = find_app(browser_dir)
-    patched = (app / PATCH_MANIFEST_IN_APP).is_file()
-    return Build(
-        role,
-        browser_dir,
-        Engine.FIREFOX_PATCHED if patched else Engine.FIREFOX_SIGNED,
-    )
-
-
-def identity_record() -> dict[str, object]:
-    return BENCHMARK_IDENTITY.record()
-
-
-def launch_identity() -> tuple[dict[str, str], dict[str, object | None]]:
-    presentation = firefox_presentation(BENCHMARK_IDENTITY)
-    variables = {
-        **PATCH_GATES,
-        **presentation.patch_gates,
-        **presentation.environment,
-    }
-    return variables, {
-        **presentation.prefs,
-        EME_PREF: DRIVER_PREFS[EME_PREF],
-        GPU_PROCESS_PREF: DRIVER_PREFS[GPU_PROCESS_PREF],
-    }
+BINARY_METRICS: Final = frozenset({Metric.COMMANDS, Metric.TELLS})
 
 
 def host_record() -> dict[str, object]:
@@ -374,7 +279,7 @@ def opened_tabs(
         with log_path.open("wb") as log:
             process = subprocess.Popen(
                 [
-                    str(app / "Contents" / "MacOS" / "firefox"),
+                    str(app / EXECUTABLE_IN_APP),
                     "-headless",
                     "-no-remote",
                     "-profile",
@@ -397,13 +302,6 @@ def opened_tabs(
                 raise BenchmarkError(f"{timeout}; log tail:\n{log_tail}") from timeout
             finally:
                 stop_process_group(process)
-
-
-async def click_pad(driver: SemanticDriver, tab: str) -> None:
-    await driver.forward_input(tab, PointerMove(STREAM_PAD))
-    await driver.forward_input(tab, PointerPress(STREAM_PAD, PointerButton.LEFT, True))
-    await asyncio.sleep(STREAM_CLICK_HOLD_SECONDS)
-    await driver.forward_input(tab, PointerPress(STREAM_PAD, PointerButton.LEFT, False))
 
 
 def released_cadence(running: RunningBrowser) -> object:
@@ -432,20 +330,6 @@ def animation_sampler(app: Path) -> Callable[[RunningBrowser], dict[str, object]
     return sample
 
 
-def driver_for(build: Build, root: Path) -> SemanticDriver:
-    settings = BrowsingSettings(
-        profile_dir=root / "profile",
-        profile_authority_path=root / "profile-authority.json",
-        ignore_https_errors=False,
-        disable_addons=True,
-        idle_stop_seconds=0,
-    )
-    config = firefox_config(FIREFOX_BUILDS[build.engine], build.browser_dir, settings)
-    if build.engine is Engine.FIREFOX_PATCHED:
-        config = dataclasses.replace(config, machine_identity=BENCHMARK_IDENTITY)
-    return firefox_browsing(config, idle_stop_seconds=0)
-
-
 def without_origin(value: Any, origin: str) -> Any:
     return json.loads(json.dumps(value).replace(origin, ORIGIN_PLACEHOLDER))
 
@@ -464,21 +348,6 @@ def latest_report(server: FixtureServer, name: str) -> Any:
         return reports[-1] if reports else None
 
 
-def self_cpu_seconds() -> float:
-    own = resource.getrusage(resource.RUSAGE_SELF)
-    return own.ru_utime + own.ru_stime
-
-
-def frame_is_lit(frame: DriverFrame, viewport: tuple[float, float]) -> bool:
-    image = Image.open(io.BytesIO(frame.jpeg))
-    image.draft("L", (max(1, image.width // 8), max(1, image.height // 8)))
-    grey = image.convert("L")
-    x = min(grey.width - 1, int(STREAM_PROBE_CSS / viewport[0] * grey.width))
-    y = min(grey.height - 1, int(STREAM_PROBE_CSS / viewport[1] * grey.height))
-    level = grey.getpixel((x, y))
-    return isinstance(level, int | float) and level > LIT_LEVEL
-
-
 class Runner:
     def __init__(
         self,
@@ -490,8 +359,10 @@ class Runner:
         metrics: Sequence[Metric],
         quiet_limit: float,
         log: Callable[[str], None],
+        binaries: Binaries | None = None,
     ) -> None:
         self.builds = builds
+        self.binaries = binaries
         self.recorder = recorder
         self.rounds = rounds
         self.tell_runs = tell_runs
@@ -622,113 +493,34 @@ class Runner:
         driver = result.reports.get(CADENCE_RELEASE_REPORT) or {}
         if "error" in driver:
             raise BenchmarkError(f"the probe failed: {driver['error']}")
-        found = cadence_metrics(
-            result.reports["cadence"], BENCHMARK_IDENTITY.refresh_rate
-        )
+        found = cadence_metrics(result.reports["cadence"], REFRESH_RATE)
         for metric, value in found.items():
             self.recorder.add(build.role, round_index, metric, value, measured)
 
     async def stream(self, build: Build, round_index: int) -> None:
         measured = await asyncio.to_thread(self.conditions)
         with scratch("lwe-stream-") as root, FixtureServer() as server:
-            found = await self.streamed(build, root, server)
+            found = await streamed(build, root, server, tree_reader(build.app))
         for metric, value in found.items():
             self.recorder.add(build.role, round_index, metric, value, measured)
 
-    async def streamed(
-        self, build: Build, root: Path, server: FixtureServer
-    ) -> dict[str, float]:
-        driver = driver_for(build, root)
-        tree = tree_reader(build.app)
-        frames: list[tuple[float, bool, int]] = []
-        quiet: list[tuple[float, bool, int]] = []
-        downs: list[tuple[Any, ...]] = []
-        counts: list[tuple[float, float]] = []
-        idle_window = stream_window = (0.0, 0.0)
-        await driver.start()
-        try:
-            tab = (await driver.create_tab(f"{server.base_url}/{STREAM_PAGE}")).tab_id
-            size = await asyncio.to_thread(
-                server.wait_for, "ready", LAUNCH_TIMEOUT_SECONDS
-            )
-            viewport = (float(size[0]), float(size[1]))
-            await click_pad(driver, tab)
-            await asyncio.sleep(STREAM_SETTLE_SECONDS)
-            with server.condition:
-                server.reports["down"].clear()
-            before = await asyncio.to_thread(tree)
-            started = time.monotonic()
-            idle_window = (time.time() * 1000, idle_window[1])
-            await asyncio.sleep(STREAM_IDLE_SECONDS)
-            idle_window = (idle_window[0], time.time() * 1000)
-            idle = cpu_percent(
-                before.cpu_seconds_by_pid(),
-                (await asyncio.to_thread(tree)).cpu_seconds_by_pid(),
-                time.monotonic() - started,
-            )
-
-            def on_frame(frame: DriverFrame) -> None:
-                frames.append(
-                    (time.time() * 1000, frame_is_lit(frame, viewport), len(frame.jpeg))
-                )
-
-            async with driver.stream_tab(tab, on_frame):
-                await asyncio.sleep(STREAM_WARM_SECONDS)
-                frames.clear()
-                before = await asyncio.to_thread(tree)
-                own_before = self_cpu_seconds()
-                started = time.monotonic()
-                stream_window = (time.time() * 1000, stream_window[1])
-                await asyncio.sleep(STREAM_SECONDS)
-                stream_window = (stream_window[0], time.time() * 1000)
-                elapsed = time.monotonic() - started
-                streaming = cpu_percent(
-                    before.cpu_seconds_by_pid(),
-                    (await asyncio.to_thread(tree)).cpu_seconds_by_pid(),
-                    elapsed,
-                )
-                receiver = 100 * (self_cpu_seconds() - own_before) / elapsed
-                quiet = list(frames)
-                for _ in range(STREAM_CLICKS):
-                    await click_pad(driver, tab)
-                    await asyncio.sleep(random.uniform(*STREAM_CLICK_GAP_SECONDS))
-                await asyncio.sleep(STREAM_TAIL_SECONDS)
-            with server.condition:
-                downs = [tuple(down) for down in server.reports["down"]]
-                counts = [(float(at), float(n)) for at, n in server.reports["frames"]]
-        finally:
-            await driver.stop()
-        trusted = [
-            (float(at), bool(lit)) for at, is_trusted, lit in downs if is_trusted
-        ]
-        clicks = click_latencies(trusted, [(at, lit) for at, lit, _ in frames])
-        if not clicks.latencies_ms or not quiet:
-            raise BenchmarkError(f"{build.role} streamed no frame showing a click")
-        rates = {
-            "stream_page_fps_idle": page_frame_rate(counts, *idle_window),
-            "stream_page_fps_streaming": page_frame_rate(counts, *stream_window),
-        }
-        return {
-            **{name: rate for name, rate in rates.items() if rate is not None},
-            "stream_fps": frames_per_second([at for at, _, _ in quiet]),
-            "stream_down_to_frame_p50": percentile(clicks.latencies_ms, 0.5),
-            "stream_down_to_frame_p95": percentile(clicks.latencies_ms, 0.95),
-            "stream_cpu_idle": idle,
-            "stream_cpu_streaming": streaming,
-            "stream_cost": streaming - idle,
-            "stream_receiver_cpu": receiver,
-            "stream_frame_kb": statistics.median(size for _, _, size in quiet) / 1000,
-            "stream_unseen_clicks": float(clicks.unseen + STREAM_CLICKS - len(trusted)),
-        }
+    def driven_broker(self, build: Build) -> IsolatedBroker:
+        if self.binaries is None:
+            raise BenchmarkError("the run named no betake binaries")
+        return IsolatedBroker(
+            browser_dir=build.browser_dir,
+            addon_path=None,
+            binaries=self.binaries,
+            machine_identity=BENCHMARK_IDENTITY,
+            disable_addons=True,
+            refuse_nonlocal_connections=True,
+            firefox_prefs={**QUIET_SERVICE_PREFS, **loopback_only_prefs()},
+        )
 
     def commands(self, build: Build, round_index: int, site: LoopbackSite) -> None:
         measured = self.conditions()
-        with scratch("lwe-") as root:
-            broker = Broker(root / "broker.sock", driver=driver_for(build, root))
-            with RunningBroker(broker):
-                timings = _measure_commands(
-                    Commands(root / "broker.sock"), site, COMMAND_SETTINGS
-                )
+        with self.driven_broker(build) as broker:
+            timings = _measure_commands(broker_commands(broker), site, COMMAND_SETTINGS)
         for name, timing in timings.items():
             for statistic in ("median", "p95"):
                 value = timing[statistic]
@@ -765,7 +557,7 @@ class Runner:
             found: Tells = tells(
                 runs[role],
                 runs[REFERENCE],
-                BENCHMARK_IDENTITY.refresh_rate,
+                REFRESH_RATE,
                 failures,
             )
             measured[role] = found.record()
@@ -820,16 +612,15 @@ class Runner:
 
     def driven_tells(self, build: Build, runs: TellRuns) -> None:
         measured = self.conditions()
-        with scratch("lwe-") as root, FixtureServer() as server:
-            socket_path = root / "broker.sock"
-            with RunningBroker(Broker(socket_path, driver=driver_for(build, root))):
-                commands = Commands(socket_path)
+        with FixtureServer() as server:
+            with self.driven_broker(build) as broker:
+                commands = broker_commands(broker)
                 commands.run(0, "open", f"{server.base_url}/{TELLS_PAGE}")
                 static = server.wait_for(
                     TELLS_STATIC_REPORT, TELLS_REPORT_TIMEOUT_SECONDS
                 )
                 _, observed = commands.run(0, "read")
-                content = str(observed.result.get("content", ""))
+                content = str(observed.get("content", ""))
                 commands.run(0, "click", ref_for(content, "Target"))
                 commands.run(0, "type", ref_for(content, "Field"), TYPED_TELLS_TEXT)
                 commands.run(0, "scroll", "down", SCROLL_PIXELS)
@@ -886,6 +677,16 @@ def driven(build: Build) -> bool:
     return build.engine in DRIVEN_ENGINES
 
 
+def broker_commands(broker: IsolatedBroker) -> Commands:
+    return Commands(broker.cli, broker.agent_environment(), broker.data_dir)
+
+
+def needs_binaries(builds: Mapping[str, Build], metrics: Sequence[Metric]) -> bool:
+    return bool(BINARY_METRICS & set(metrics)) and any(
+        driven(build) for role, build in builds.items() if role != REFERENCE
+    )
+
+
 def undriven_metrics(
     builds: Mapping[str, Build], metrics: Sequence[Metric]
 ) -> dict[str, list[str]]:
@@ -935,6 +736,7 @@ def run(
         metrics=metrics,
         quiet_limit=quiet_limit,
         log=log,
+        binaries=binaries() if needs_binaries(builds, metrics) else None,
     )
     with scratch("lwe-engine-") as work:
         runner.efficiency(work)

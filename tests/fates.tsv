@@ -30,8 +30,8 @@ tests.test_action_report_rendering	cli	cli-boundary	open
 tests.test_action_reports	broker-core	broker-boundary	open	
 tests.test_addon_support	stays-python	stays	open	tests the offline uBlock Origin copy in tests.addon_support; needs nothing from the binaries; loses betake.ublock_policy
 tests.test_benchmark_broker_main	benchmarks	stays	done	moved to tests.test_site_lock with #621, without the handoff notice and pinned identity, which the benchmark now gets from the agent's stream and BETAKE_MACHINE_IDENTITY
-tests.test_benchmark_efficiency	benchmarks	stays	open	moves to the boundary with #621; needs nothing from the binaries; loses betake.browser_processes
-tests.test_benchmark_engine	benchmarks	stays	open	moves to the boundary with #621; needs the patch manifest location in the app and the stream frame format from the adapter protocol (#612); loses betake.driver, betake.firefox_driver
+tests.test_benchmark_efficiency	benchmarks	stays	done	moved to the boundary with #621; runs the command harness on fake binaries and the command lines on BETAKE_BIN
+tests.test_benchmark_engine	benchmarks	stays	open	moved to the boundary with #621 except the stream metric, which still drives the adapter in process; needs the stream frame format from the adapter protocol (#612); loses betake.driver
 tests.test_benchmark_isolation	benchmarks	stays	open	moved to the boundary with #621; still pins the launch settings the benchmark writes against what the Python broker reads; needs the same reading from BETAKE_BROKER_BIN; loses betake.installation
 tests.test_benchmark_person	benchmarks	stays	open	moves to the boundary with #621; needs BETAKE_BROKER_BIN against the scripted fake adapter (#612); loses betake.broker, betake.driver, betake.journal
 tests.test_benchmark_report	benchmarks	stays	done	moved to the boundary with #621; the default skill is the checked-in boundary/cli/skill.md

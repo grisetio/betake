@@ -18,6 +18,15 @@ from unittest import mock
 
 from PIL import Image
 
+from benchmark.efficiency.metrics import TIMED_COMMANDS, HarnessSettings
+from benchmark.efficiency.pages import (
+    ADD_BUTTON,
+    DOCS_HREF,
+    DOCS_LINK,
+    NAME_FIELD,
+    SEARCH_FIELD,
+    LoopbackSite,
+)
 from benchmark.engine.__main__ import (
     REPOSITORY,
     TrackedOutputError,
@@ -26,6 +35,14 @@ from benchmark.engine.__main__ import (
     parse_arguments,
     refuse_tree_output,
     render,
+)
+from benchmark.engine.builds import (
+    BENCHMARK_IDENTITY,
+    PATCH_MANIFEST_IN_APP,
+    BenchmarkError,
+    Build,
+    identify,
+    launch_identity,
 )
 from benchmark.engine.extract import (
     DETECT,
@@ -41,15 +58,7 @@ from benchmark.engine.extract import (
     tells,
     without,
 )
-from benchmark.engine.live import (
-    BENCHMARK_IDENTITY,
-    BenchmarkError,
-    Build,
-    frame_is_lit,
-    identify,
-    launch_identity,
-    opened_tabs,
-)
+from benchmark.engine.live import Metric, Recorder, Runner, opened_tabs
 from benchmark.engine.plan import mouse_plan
 from benchmark.engine.scoring import (
     BASELINE,
@@ -73,9 +82,11 @@ from benchmark.engine.scoring import (
     summary,
     verdict,
 )
+from benchmark.engine.stream import frame_is_lit
 from betake.driver import DriverFrame
-from betake.firefox_driver import PATCH_MANIFEST_IN_APP
-from tests.live_engines import Engine
+from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
+from tests.firefox_build_support import FixtureServer
+from tests.live_engines import QUIET_SERVICE_PREFS, Engine, loopback_only_prefs
 
 PERIOD_MS = 1000 / 120
 SAME_CADENCE = {
@@ -766,11 +777,14 @@ class IdentityTests(unittest.TestCase):
         variables, prefs = launch_identity()
         self.assertEqual("120", variables["MOZ_HEADLESS_REFRESH_RATE"])
         self.assertEqual(
-            str(BENCHMARK_IDENTITY.screen.width * BENCHMARK_IDENTITY.pixel_ratio),
+            str(
+                BENCHMARK_IDENTITY["screen"]["width"]
+                * BENCHMARK_IDENTITY["pixel_ratio"]
+            ),
             variables["MOZ_HEADLESS_WIDTH"],
         )
         self.assertEqual("2.0", prefs["layout.css.devPixelsPerPx"])
-        self.assertEqual(BENCHMARK_IDENTITY.time_zone, variables["TZ"])
+        self.assertEqual(BENCHMARK_IDENTITY["time_zone"], variables["TZ"])
 
     def test_undriven_launches_keep_eme_off_as_the_driver_does(self) -> None:
         _variables, prefs = launch_identity()
@@ -779,6 +793,116 @@ class IdentityTests(unittest.TestCase):
     def test_undriven_launches_run_the_gpu_process_as_the_driver_does(self) -> None:
         _variables, prefs = launch_identity()
         self.assertIs(True, prefs["layers.gpu-process.allow-headless"])
+
+
+MEASURED = {
+    "at": "2026-11-20T00:00:00+00:00",
+    "load_average": [1.0, 1.0, 1.0],
+    "displays_asleep": True,
+    "waited_seconds": 0.0,
+}
+TELLS_OBSERVED = "Target [@e1] Field [@e2 textbox]"
+
+
+class DrivenTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.build = Build(CANDIDATE, self.root / "build", Engine.FIREFOX_PATCHED)
+        self.build.browser_dir.mkdir()
+        self.recorder = Recorder(self.root / "out.json", {"records": []})
+        for patch in (
+            mock.patch.dict("os.environ", {RECORD_ENV: str(self.root)}),
+            mock.patch.object(Runner, "conditions", return_value=MEASURED),
+            mock.patch(
+                "benchmark.engine.live.COMMAND_SETTINGS",
+                HarnessSettings(command_iterations=1, command_warmup_rounds=0),
+            ),
+            mock.patch("benchmark.engine.live.TELLS_SETTLE_SECONDS", 0.0),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def runner(self, replies: dict[str, dict[str, object]]) -> Runner:
+        return Runner(
+            {CANDIDATE: self.build},
+            self.recorder,
+            rounds=1,
+            tell_runs=1,
+            metrics=[Metric.COMMANDS, Metric.TELLS],
+            quiet_limit=0.0,
+            log=lambda _message: None,
+            binaries=write_fake_binaries(self.root, replies),
+        )
+
+    def test_commands_are_timed_on_the_named_binaries_as_the_benchmark_launches(
+        self,
+    ) -> None:
+        observed = (
+            f"{NAME_FIELD} [@e4]\n{DOCS_LINK} [@e2] {ADD_BUTTON} [@e7]\n"
+            f"{SEARCH_FIELD} [@e9]"
+        )
+        runner = self.runner(
+            {
+                "read": {"status": "succeeded", "result": {"content": observed}},
+                "get": {"status": "succeeded", "result": {"value": DOCS_HREF}},
+            }
+        )
+        with LoopbackSite() as site:
+            runner.commands(self.build, 0, site)
+
+        launch = launched(self.root)
+        variables = launch["variables"]
+        self.assertEqual(
+            str(self.build.browser_dir),
+            variables["BETAKE_FIREFOX_PATCHED_BROWSER_DIR"],
+        )
+        self.assertEqual("1", variables["BETAKE_DISABLE_ADDONS"])
+        self.assertEqual("1", variables["BETAKE_REFUSE_NONLOCAL_CONNECTIONS"])
+        self.assertEqual(BENCHMARK_IDENTITY, launch["files"]["BETAKE_MACHINE_IDENTITY"])
+        self.assertEqual(
+            json.loads(json.dumps({**QUIET_SERVICE_PREFS, **loopback_only_prefs()})),
+            launch["files"]["BETAKE_FIREFOX_PREFS"],
+        )
+        self.assertEqual(
+            ["tab", "open", "read", "click", "fill", "type", "get"],
+            [entry["argv"][0] for entry in issued(self.root)],
+        )
+        self.assertEqual(
+            {
+                f"command_{name}_{statistic}"
+                for name in TIMED_COMMANDS
+                for statistic in ("median", "p95")
+            },
+            {entry["metric"] for entry in self.recorder.results["records"]},
+        )
+        self.assertFalse(Path(str(variables["BETAKE_DATA_DIR"])).exists())
+
+    def test_driven_tells_reach_the_page_through_the_named_cli(self) -> None:
+        runner = self.runner(
+            {"read": {"status": "succeeded", "result": {"content": TELLS_OBSERVED}}}
+        )
+        runs = TellRuns()
+        with mock.patch.object(
+            FixtureServer, "wait_for", return_value={"page": "ORIGIN"}
+        ):
+            runner.driven_tells(self.build, runs)
+
+        sent = [entry["argv"] for entry in issued(self.root)][1:]
+        self.assertEqual(
+            ["open", "read", "click", "type", "scroll", "open"],
+            [argv[0] for argv in sent],
+        )
+        self.assertEqual(["click", "@e1", "--json"], sent[2])
+        self.assertEqual(["type", "@e2", "tells", "--json"], sent[3])
+        self.assertEqual(["scroll", "down", "600", "--json"], sent[4])
+        self.assertEqual([{"page": "ORIGIN"}], runs.static)
+        self.assertEqual([{"page": "ORIGIN"}], runs.detect)
+        self.assertEqual(
+            [CANDIDATE],
+            [entry["role"] for entry in self.recorder.results["tells_conditions"]],
+        )
 
 
 class CommandTests(unittest.TestCase):

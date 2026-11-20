@@ -10,11 +10,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from benchmark.binaries import BinaryMissing
+from benchmark.engine.builds import identify
 from benchmark.engine.extract import recounted
 from benchmark.engine.live import (
     DEFAULT_QUIET_LIMIT_SECONDS,
     Metric,
-    identify,
     run,
 )
 from benchmark.engine.scoring import (
@@ -254,6 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ScoreError,
         IncomparableError,
         TrackedOutputError,
+        BinaryMissing,
         OSError,
         json.JSONDecodeError,
     ) as error:

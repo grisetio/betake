@@ -1,0 +1,398 @@
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, VecDeque};
+use alloc::format;
+use alloc::vec::Vec;
+use core::marker::PhantomData;
+
+use bytes::BytesMut;
+
+use crate::error::{SendError, Violation, invalid};
+use crate::events::Event;
+use crate::framing::{Encoded, FrameReader};
+use crate::ids::{DeadlineMs, HoldId, RequestId, StreamId, TabId};
+use crate::message::{
+    AdapterMessage, BrokerMessage, Cancel, Hello, MAJOR, Refused, Reply, Request, ViolationNotice,
+    Welcome, decode_from_adapter,
+};
+use crate::ops::{AnyOutcome, Call, Operation, Outcome, SessionEffect};
+use crate::types::{Capabilities, EngineInfo};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Completion {
+    id: RequestId,
+    outcome: Box<AnyOutcome>,
+}
+
+impl Completion {
+    pub fn id(&self) -> RequestId {
+        self.id
+    }
+
+    pub fn operation(&self) -> Operation {
+        self.outcome.operation()
+    }
+
+    pub fn into_outcome(self) -> AnyOutcome {
+        *self.outcome
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Ticket<C> {
+    id: RequestId,
+    call: PhantomData<fn() -> C>,
+}
+
+impl<C: Call> Ticket<C> {
+    pub fn id(&self) -> RequestId {
+        self.id
+    }
+
+    pub fn claim(&self, completion: Completion) -> Result<Outcome<C::Output>, Completion> {
+        if completion.id != self.id {
+            return Err(completion);
+        }
+        C::claim(completion.outcome).map_err(|outcome| Completion {
+            id: completion.id,
+            outcome,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FromAdapter {
+    Welcomed(Welcome),
+    Refused(Refused),
+    Event(Event),
+    Completed(Completion),
+    Violation(ViolationNotice),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Lost {
+    pub requests: Vec<(RequestId, Operation)>,
+    pub streams: Vec<StreamId>,
+    pub holds: Vec<HoldId>,
+}
+
+#[derive(Debug)]
+struct Pending {
+    operation: Operation,
+    effect: SessionEffect,
+    cancelled: bool,
+}
+
+#[derive(Debug)]
+enum State {
+    AwaitingWelcome,
+    Ready {
+        capabilities: Capabilities,
+        engine: EngineInfo,
+        minor: i64,
+    },
+    Closed(Option<Violation>),
+}
+
+#[derive(Debug)]
+pub struct BrokerSession {
+    reader: FrameReader,
+    outbox: VecDeque<Encoded>,
+    offered: Vec<i64>,
+    state: State,
+    last_id: Option<RequestId>,
+    pending: BTreeMap<RequestId, Pending>,
+    streams: BTreeMap<StreamId, TabId>,
+    holds: BTreeMap<HoldId, TabId>,
+}
+
+impl BrokerSession {
+    pub fn new(minors: Vec<i64>) -> Result<Self, SendError> {
+        let hello = BrokerMessage::Hello(Hello::new(minors.clone())).encode()?;
+        Ok(Self {
+            reader: FrameReader::default(),
+            outbox: VecDeque::from([hello]),
+            offered: minors,
+            state: State::AwaitingWelcome,
+            last_id: None,
+            pending: BTreeMap::new(),
+            streams: BTreeMap::new(),
+            holds: BTreeMap::new(),
+        })
+    }
+
+    pub fn buffer_mut(&mut self) -> &mut BytesMut {
+        self.reader.buffer_mut()
+    }
+
+    pub fn extend(&mut self, data: &[u8]) {
+        self.reader.extend(data);
+    }
+
+    pub fn poll_transmit(&mut self) -> Option<Encoded> {
+        self.outbox.pop_front()
+    }
+
+    pub fn capabilities(&self) -> Option<Capabilities> {
+        match &self.state {
+            State::Ready { capabilities, .. } => Some(*capabilities),
+            State::AwaitingWelcome | State::Closed(_) => None,
+        }
+    }
+
+    pub fn engine(&self) -> Option<(&EngineInfo, i64)> {
+        match &self.state {
+            State::Ready { engine, minor, .. } => Some((engine, *minor)),
+            State::AwaitingWelcome | State::Closed(_) => None,
+        }
+    }
+
+    pub fn is_stream_open(&self, stream: StreamId) -> bool {
+        self.streams.contains_key(&stream)
+    }
+
+    pub fn is_holding(&self, tab: &TabId) -> bool {
+        self.holds.values().any(|held| held == tab)
+    }
+
+    pub fn send<C: Call>(&mut self, call: C, deadline: DeadlineMs) -> Result<Ticket<C>, SendError> {
+        let capabilities = match &self.state {
+            State::Ready { capabilities, .. } => *capabilities,
+            State::AwaitingWelcome => return Err(SendError::NotReady),
+            State::Closed(_) => return Err(SendError::Closed),
+        };
+        if !capabilities.any_of(C::OPERATION.capabilities()) {
+            return Err(SendError::Unsupported(C::OPERATION));
+        }
+        let id = match self.last_id {
+            None => RequestId::MIN,
+            Some(last) => last.next().ok_or(SendError::RequestIdsExhausted)?,
+        };
+        let effect = call.effect();
+        let encoded = Request {
+            id,
+            deadline,
+            call: call.into_any(),
+        }
+        .encode()?;
+        self.outbox.push_back(encoded);
+        self.last_id = Some(id);
+        match &effect {
+            SessionEffect::OpensHold(tab) => {
+                self.holds.insert(HoldId::from(id), tab.clone());
+            }
+            SessionEffect::ReleasesHold(hold) => {
+                self.holds.remove(hold);
+            }
+            SessionEffect::None
+            | SessionEffect::OpensStream(_)
+            | SessionEffect::ClosesStream(_) => {}
+        }
+        self.pending.insert(
+            id,
+            Pending {
+                operation: C::OPERATION,
+                effect,
+                cancelled: false,
+            },
+        );
+        Ok(Ticket {
+            id,
+            call: PhantomData,
+        })
+    }
+
+    pub fn cancel(&mut self, id: RequestId) -> Result<bool, SendError> {
+        let Some(pending) = self
+            .pending
+            .get_mut(&id)
+            .filter(|pending| !pending.cancelled)
+        else {
+            return Ok(false);
+        };
+        let encoded = BrokerMessage::Cancel(Cancel { request_id: id }).encode()?;
+        pending.cancelled = true;
+        self.outbox.push_back(encoded);
+        Ok(true)
+    }
+
+    pub fn poll_message(&mut self) -> Result<Option<FromAdapter>, Violation> {
+        if let State::Closed(Some(violation)) = &self.state {
+            return Err(violation.clone());
+        }
+        self.read().inspect_err(|violation| {
+            if let Ok(notice) = BrokerMessage::Violation(ViolationNotice::from(violation)).encode()
+            {
+                self.outbox.push_back(notice);
+            }
+            self.close(Some(violation.clone()));
+        })
+    }
+
+    fn read(&mut self) -> Result<Option<FromAdapter>, Violation> {
+        let Some(raw) = self.reader.next_message()? else {
+            return Ok(None);
+        };
+        let message = decode_from_adapter(&raw, |id| {
+            self.pending.get(&id).map(|pending| pending.operation)
+        })?;
+        self.apply(message).map(Some)
+    }
+
+    fn apply(&mut self, message: AdapterMessage) -> Result<FromAdapter, Violation> {
+        let capabilities = match (&self.state, &message) {
+            (State::AwaitingWelcome, AdapterMessage::Welcome(welcome)) => {
+                let protocol = &welcome.protocol;
+                if protocol.major != MAJOR || !self.offered.contains(&protocol.minor) {
+                    return Err(Violation::InvalidHandshake {
+                        detail: format!(
+                            "the adapter chose {}.{}, which the broker did not offer",
+                            protocol.major, protocol.minor
+                        ),
+                    });
+                }
+                self.state = State::Ready {
+                    capabilities: welcome.capabilities,
+                    engine: welcome.engine.clone(),
+                    minor: protocol.minor,
+                };
+                return Ok(FromAdapter::Welcomed(welcome.clone()));
+            }
+            (State::AwaitingWelcome, AdapterMessage::Refused(refused)) => {
+                let refused = refused.clone();
+                self.close(None);
+                return Ok(FromAdapter::Refused(refused));
+            }
+            (
+                State::AwaitingWelcome | State::Ready { .. } | State::Closed(_),
+                AdapterMessage::Violation(notice),
+            ) => {
+                let notice = notice.clone();
+                self.close(None);
+                return Ok(FromAdapter::Violation(notice));
+            }
+            (
+                State::Ready { capabilities, .. },
+                AdapterMessage::Reply(_) | AdapterMessage::Event(_),
+            ) => *capabilities,
+            (
+                State::AwaitingWelcome | State::Ready { .. } | State::Closed(_),
+                AdapterMessage::Welcome(_)
+                | AdapterMessage::Refused(_)
+                | AdapterMessage::Reply(_)
+                | AdapterMessage::Event(_),
+            ) => {
+                return Err(Violation::InvalidHandshake {
+                    detail: "the adapter sent a message out of handshake order".into(),
+                });
+            }
+        };
+        match message {
+            AdapterMessage::Reply(reply) => self.complete(reply).map(FromAdapter::Completed),
+            AdapterMessage::Event(event) => self
+                .observe(capabilities, &event)
+                .map(|()| FromAdapter::Event(event)),
+            AdapterMessage::Welcome(_)
+            | AdapterMessage::Refused(_)
+            | AdapterMessage::Violation(_) => Err(invalid(
+                "the adapter sent a handshake message after the handshake",
+            )),
+        }
+    }
+
+    fn complete(&mut self, reply: Reply) -> Result<Completion, Violation> {
+        let pending = self.pending.remove(&reply.id).ok_or_else(|| {
+            invalid(format!(
+                "result for request {}, which is not pending",
+                reply.id
+            ))
+        })?;
+        if reply.outcome.failure().is_none() {
+            match pending.effect {
+                SessionEffect::OpensStream(_) if pending.cancelled => {
+                    return Err(invalid(format!(
+                        "stream open {} succeeded after its cancel",
+                        reply.id
+                    )));
+                }
+                SessionEffect::OpensStream(tab) => {
+                    self.streams.insert(StreamId::from(reply.id), tab);
+                }
+                SessionEffect::ClosesStream(stream) => {
+                    self.streams.remove(&stream);
+                }
+                SessionEffect::None
+                | SessionEffect::OpensHold(_)
+                | SessionEffect::ReleasesHold(_) => {}
+            }
+        }
+        Ok(Completion {
+            id: reply.id,
+            outcome: Box::new(reply.outcome),
+        })
+    }
+
+    fn observe(&mut self, capabilities: Capabilities, event: &Event) -> Result<(), Violation> {
+        let name = event.name();
+        if !capabilities.any_of(name.capabilities()) {
+            return Err(invalid(format!(
+                "the adapter declared no capability of event {name}"
+            )));
+        }
+        match event {
+            Event::StreamFrame { stream, .. } | Event::StreamEncoded { stream, .. } => {
+                if !self.streams.contains_key(stream) {
+                    return Err(invalid(format!(
+                        "{name} for stream {stream}, which is not open"
+                    )));
+                }
+            }
+            Event::StreamEnded { stream, .. } => {
+                if self.streams.remove(stream).is_none() {
+                    return Err(invalid(format!(
+                        "stream_ended for stream {stream}, which is not open"
+                    )));
+                }
+            }
+            Event::InputVisible { request_id } => {
+                if !self.pending.contains_key(request_id) {
+                    return Err(invalid(format!(
+                        "input_visible for request {request_id}, which is not pending"
+                    )));
+                }
+            }
+            Event::LaunchConfiguration { .. }
+            | Event::PageOpened { .. }
+            | Event::TabNavigated { .. }
+            | Event::PageClosed { .. }
+            | Event::PageLoaded { .. }
+            | Event::NetworkRequestStarted { .. }
+            | Event::NetworkRequestEnded { .. }
+            | Event::PointerHeld { .. }
+            | Event::DialogOpened { .. }
+            | Event::DialogClosed { .. }
+            | Event::DownloadStarted { .. }
+            | Event::FileChooserOpened { .. }
+            | Event::ExternalAppRequested { .. }
+            | Event::PrintRequested { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn close(&mut self, violation: Option<Violation>) {
+        self.state = State::Closed(violation);
+    }
+
+    pub fn connection_lost(&mut self) -> Lost {
+        if !matches!(self.state, State::Closed(Some(_))) {
+            self.close(None);
+        }
+        Lost {
+            requests: core::mem::take(&mut self.pending)
+                .into_iter()
+                .map(|(id, pending)| (id, pending.operation))
+                .collect(),
+            streams: core::mem::take(&mut self.streams).into_keys().collect(),
+            holds: core::mem::take(&mut self.holds).into_keys().collect(),
+        }
+    }
+}

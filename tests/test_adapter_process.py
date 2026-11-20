@@ -23,6 +23,8 @@ from betake.installation import InstallationPaths, firefox_adapter_proxy
 from betake.machine_setup import MachineSetup
 from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_CRASHED
+from tests import test_read_refs
+from tests.adapter_loopback import broker_through_loopback
 from tests.broker_test_support import RunningBroker, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
 
@@ -95,7 +97,9 @@ class AdapterCrashTests(FakeAdapters, unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(ProtocolError) as in_flight:
             await crashing.navigate(
-                "tab-1", "https://example.test/next", wait_until=LoadState.DOM_CONTENT_LOADED
+                "tab-1",
+                "https://example.test/next",
+                wait_until=LoadState.DOM_CONTENT_LOADED,
             )
         with self.assertRaises(ProtocolError) as afterwards:
             await crashing.get_url("tab-1")
@@ -165,3 +169,8 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
         for refused in ("[]", '"betake-adapter"', "[1]", "not json"):
             with self.subTest(value=refused), self.assertRaises(RuntimeError):
                 adapter_command_from_environment({ADAPTER_COMMAND_ENV: refused})
+
+
+class ReadRefsThroughAnAdapterTests(test_read_refs.ReadRefContractTests):
+    def setUp(self) -> None:
+        self.addCleanup(broker_through_loopback())

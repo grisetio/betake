@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import sys
+import weakref
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -73,6 +74,7 @@ from ..page_activity import RequestsInFlight
 from ..protocol import ProtocolError, ProtocolViolation
 from ..protocol.errors import BROWSER_CRASHED, NOT_FOUND
 from ..uploads import UploadFile
+from .bindings import PYTHON_BINDINGS, ElementTarget, TokenBinding
 from .codec import (
     AdapterCodec,
     AdapterMessage,
@@ -155,7 +157,24 @@ class AdapterProxy:
         schema: Schema | None = None,
     ) -> None:
         self._schema = load_schema() if schema is None else schema
-        self._codec = AdapterCodec(self._schema)
+        targets: weakref.WeakValueDictionary[str, ElementTarget] = (
+            weakref.WeakValueDictionary()
+        )
+
+        def interned(token: str) -> object:
+            target = targets.get(token)
+            if target is None:
+                target = targets[token] = ElementTarget(token)
+            return target
+
+        element = cast("TokenBinding", PYTHON_BINDINGS["ElementTarget"])
+        self._codec = AdapterCodec(
+            self._schema,
+            {
+                **PYTHON_BINDINGS,
+                "ElementTarget": TokenBinding(element.to_token, interned),
+            },
+        )
         self._launcher = launcher
         self._on_machine_report = on_machine_report
         self._connection: _Connection | None = None

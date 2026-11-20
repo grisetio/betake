@@ -1,0 +1,7 @@
+{
+  "args": [
+    "data",
+    "not a source"
+  ],
+  "exit": 2
+}

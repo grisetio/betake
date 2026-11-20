@@ -40,3 +40,9 @@ The user agreed these terms; #464 marks which details were settled from the stud
 - Every payload is kept in a local log exactly as sent. The user sees what was sent and what the next send holds whenever they ask, and is never shown it unasked.
 - The receiver is a public dataset run by the project, on a host chosen when sending opens, or nothing is sent. It accepts only payloads that match the upload list, publishes them as received, and keeps no address or other transport record. Published data stays public for good, and the opt-in says so.
 - A payload travels only through a relay run by someone other than the receiver, such as Oblivious HTTP. Without one nothing is sent, and sending directly would need a new decision. Send times are randomised within the period, because timing is outside what a relay hides.
+
+## The Rust journal's SQLite binding (2026-11-20, #636)
+
+The Rust journal keeps the Python journal's file and schema, so either broker continues a journal the other wrote, and the scripts under `fixtures/journal/` replay both ways. It uses rusqlite with the SQLite it bundles, built and linked statically, because the binary then carries one known SQLite whatever the machine has, and the binding keeps `unsafe` out of this repository. Rejected: the system SQLite, because its version and build options differ between machines; sqlx, because its asynchronous interface would run a file lock and an fsync on the broker's runtime, where one blocked call stalls every request.
+
+The crate is synchronous. The broker gives the journal to one blocking thread, through a dedicated thread or tokio's spawn_blocking, and sends it work in order, because each append waits on SQLite's write lock and a full fsync.

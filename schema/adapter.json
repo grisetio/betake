@@ -7,8 +7,9 @@
     "length_prefix_bytes": 4,
     "byte_order": "big",
     "max_frame_bytes": 67108864,
+    "max_message_bytes": 268435456,
     "payload": "A message frame is a frame of the client protocol: a UTF-8 JSON object with no duplicate keys and only finite numbers. Every value in it, envelope fields, json values and object keys included, keeps within the primitive domains, and a decoder refuses a message that does not.",
-    "attachments": "A message whose values hold bytes sets its top-level attachments member to the number of byte values it holds, and the raw frames follow it at once, one per byte value, in the order the values are first met when the message is read depth first in schema field order. A bytes value is written as the index of its frame. The attachments member is absent when there are none, and every attachment is referenced exactly once."
+    "attachments": "A message whose values hold bytes sets its top-level attachments member to the number of byte values it holds, and the raw frames follow it at once, one per byte value, in the order the values are first met when the message is read depth first in schema field order. A bytes value is written as the index of its frame. The attachments member is absent when there are none, and every attachment is referenced exactly once. A decoder refuses a message whose head does not hold every index below its attachments member before it reads any attachment, and refuses a frame that takes the payloads of one message, head included, past max_message_bytes before it reads that frame."
   },
 
   "primitives": {

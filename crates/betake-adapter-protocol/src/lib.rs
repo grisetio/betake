@@ -21,8 +21,10 @@ pub use broker::{BrokerSession, Completion, FromAdapter, Lost, Ticket};
 pub use bytes::{Bytes, BytesMut};
 pub use error::{EncodeError, SendError, Violation};
 pub use events::{Event, EventName};
-pub use framing::{Encoded, FrameReader, RawMessage};
-pub use ids::{DeadlineMs, ElementTarget, FrameLimit, HoldId, RequestId, StreamId, TabId};
+pub use framing::{Encoded, FrameReader, MAX_MESSAGE_BYTES, RawMessage};
+pub use ids::{
+    DeadlineMs, ElementTarget, FrameLimit, HoldId, MessageLimit, RequestId, StreamId, TabId,
+};
 pub use json::{IntegerBeyond64Bits, Json, JsonObject};
 pub use message::{
     AdapterMessage, BrokerMessage, Cancel, Hello, INCOMPATIBLE_PROTOCOL, MAJOR, MINORS, PROTOCOL,

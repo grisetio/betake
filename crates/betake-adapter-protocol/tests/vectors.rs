@@ -5,10 +5,11 @@ mod support;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use betake_adapter_protocol::types::Frame;
 use betake_adapter_protocol::{
-    AdapterMessage, Bytes, Call, FrameReader, Json, MAJOR, MAX_FRAME_BYTES, MINORS, Object,
-    Operation, RawMessage, RequestId, Value, Violation, decode_from_adapter, decode_from_broker,
-    ops, reflect,
+    AdapterMessage, Bytes, Call, Event, FrameLimit, FrameReader, Json, MAJOR, MAX_FRAME_BYTES,
+    MINORS, MessageLimit, Object, Operation, RawMessage, RequestId, StreamId, Value, Violation,
+    decode_from_adapter, decode_from_broker, ops, reflect,
 };
 use support::{get, list, load, object, repository, text};
 
@@ -246,4 +247,30 @@ fn a_page_script_result_nested_to_the_frame_limit_decodes_on_a_small_stack() {
         json = items.pop().unwrap_or(Json::Null);
     }
     assert_eq!(nested, depth);
+}
+
+#[test]
+fn a_frame_past_the_message_limit_is_refused_at_its_length() {
+    let jpeg = Bytes::from_static(b"jpeg");
+    let event = Event::StreamFrame {
+        stream: StreamId(7),
+        frame: Frame {
+            jpeg: jpeg.clone(),
+            width: 1,
+            height: 1,
+        },
+    };
+    let bytes = event.encode().unwrap().to_vec();
+    let head = bytes.len() - 2 * 4 - jpeg.len();
+    let mut reader = FrameReader::new(
+        FrameLimit::MAX,
+        MessageLimit::new(head + jpeg.len() - 1).unwrap(),
+    );
+    reader.extend(&bytes[..bytes.len() - jpeg.len()]);
+    assert_eq!(
+        reader
+            .next_message()
+            .map_err(|violation| violation.reason()),
+        Err("frame_too_large")
+    );
 }

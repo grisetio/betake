@@ -4,6 +4,7 @@ use core::fmt;
 use betake_protocol::{Integer, MAX_FRAME_BYTES, Value};
 
 use crate::error::{Violation, invalid};
+use crate::framing::MAX_MESSAGE_BYTES;
 use crate::wire::{
     AttachmentsIn, AttachmentsOut, Definition, Named, Shape, Wire, integer, string_value, text,
 };
@@ -177,6 +178,27 @@ impl FrameLimit {
 }
 
 impl Default for FrameLimit {
+    fn default() -> Self {
+        Self::MAX
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MessageLimit(usize);
+
+impl MessageLimit {
+    pub const MAX: Self = Self(MAX_MESSAGE_BYTES);
+
+    pub fn new(bytes: usize) -> Option<Self> {
+        (bytes <= MAX_MESSAGE_BYTES).then_some(Self(bytes))
+    }
+
+    pub fn get(self) -> usize {
+        self.0
+    }
+}
+
+impl Default for MessageLimit {
     fn default() -> Self {
         Self::MAX
     }

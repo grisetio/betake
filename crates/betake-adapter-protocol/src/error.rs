@@ -11,6 +11,14 @@ pub enum Violation {
     Frame(#[from] betake_protocol::Violation),
     #[error("attachments must be a positive integer when present")]
     InvalidAttachments,
+    #[error(
+        "declared frame of {declared} bytes takes the message past its {limit}-byte limit, {held} bytes held"
+    )]
+    MessageTooLarge {
+        declared: usize,
+        held: usize,
+        limit: usize,
+    },
     #[error("{detail}")]
     InvalidHandshake { detail: String },
     #[error("{detail}")]
@@ -22,6 +30,7 @@ impl Violation {
         match self {
             Self::Frame(violation) => violation.reason(),
             Self::InvalidAttachments => "invalid_attachments",
+            Self::MessageTooLarge { .. } => "frame_too_large",
             Self::InvalidHandshake { .. } => "invalid_handshake",
             Self::InvalidMessage { .. } => "invalid_message",
         }
@@ -32,9 +41,10 @@ impl Violation {
             Self::InvalidMessage { detail } => Self::InvalidMessage {
                 detail: format!("{place}.{detail}"),
             },
-            other @ (Self::Frame(_) | Self::InvalidAttachments | Self::InvalidHandshake { .. }) => {
-                other
-            }
+            other @ (Self::Frame(_)
+            | Self::InvalidAttachments
+            | Self::MessageTooLarge { .. }
+            | Self::InvalidHandshake { .. }) => other,
         }
     }
 }

@@ -15,9 +15,11 @@ from betake.adapter import (
     Event,
     RawMessage,
     Result,
+    encode_message,
     load_schema,
 )
 from betake.adapter.bindings import StructBinding
+from betake.adapter.framing import MAX_MESSAGE_BYTES
 from betake.adapter.schema import EnumDef, Ref
 from betake.deadlines import DeadlineExpired
 from betake.diagnostics import DiagnosticStage, SanitizedCause
@@ -74,6 +76,7 @@ class AdapterProtocolTests(unittest.TestCase):
         assert isinstance(codes, EnumDef)
 
         self.assertEqual(SCHEMA.max_frame_bytes, MAX_FRAME_BYTES)
+        self.assertEqual(SCHEMA.max_message_bytes, MAX_MESSAGE_BYTES)
         self.assertLessEqual(set(codes.values), STABLE_ERROR_CODES)
 
     def test_checked_in_vectors_are_what_the_schema_and_codec_produce(self) -> None:
@@ -141,6 +144,20 @@ class AdapterProtocolTests(unittest.TestCase):
                     decode_one(bytes.fromhex(vector["bytes_hex"]), operations(vector))
 
                 self.assertEqual(caught.exception.reason, vector["reason"])
+
+    def test_a_frame_past_the_message_limit_is_refused_at_its_length(self) -> None:
+        frame = {"jpeg": 0, "width": 1, "height": 1}
+        data = encode_message(
+            {"type": "event", "event": "stream_frame", "data": {"stream": 7, "frame": frame}},
+            [b"jpeg"],
+        )
+        head = len(data) - 2 * 4 - len(b"jpeg")
+        decoder = AdapterFrameDecoder(max_message_bytes=head + len(b"jpeg") - 1)
+
+        with self.assertRaises(ProtocolViolation) as caught:
+            decoder.feed(data[:-4])
+
+        self.assertEqual(caught.exception.reason, "frame_too_large")
 
     def test_driver_failures_keep_the_class_and_fields_the_broker_reads(self) -> None:
         failures: list[BaseException] = [

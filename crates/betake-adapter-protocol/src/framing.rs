@@ -1,14 +1,17 @@
+use alloc::collections::BTreeSet;
+use alloc::format;
 use alloc::vec::Vec;
 
 use betake_protocol::{MAX_FRAME_BYTES, Object, Value, decode_payload, encode_frame};
 use bytes::{Buf, Bytes, BytesMut};
 
-use crate::error::{EncodeError, Violation};
-use crate::ids::FrameLimit;
+use crate::error::{EncodeError, Violation, invalid};
+use crate::ids::{FrameLimit, MessageLimit};
 use crate::wire::AttachmentsOut;
 
 pub(crate) const ATTACHMENTS: &str = "attachments";
 const PREFIX_BYTES: usize = 4;
+pub const MAX_MESSAGE_BYTES: usize = 4 * MAX_FRAME_BYTES;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawMessage {
@@ -36,15 +39,18 @@ struct Gathering {
 #[derive(Debug, Default)]
 pub struct FrameReader {
     limit: FrameLimit,
+    message_limit: MessageLimit,
+    held: usize,
     buffer: BytesMut,
     gathering: Option<Gathering>,
     violation: Option<Violation>,
 }
 
 impl FrameReader {
-    pub fn new(limit: FrameLimit) -> Self {
+    pub fn new(limit: FrameLimit, message_limit: MessageLimit) -> Self {
         Self {
             limit,
+            message_limit,
             ..Self::default()
         }
     }
@@ -73,9 +79,17 @@ impl FrameReader {
                 declared: u64::from(declared),
                 limit: self.limit.get(),
             })?;
+        if self.held.saturating_add(length) > self.message_limit.get() {
+            return Err(Violation::MessageTooLarge {
+                declared: length,
+                held: self.held,
+                limit: self.message_limit.get(),
+            });
+        }
         if self.buffer.len() < PREFIX_BYTES + length {
             return Ok(None);
         }
+        self.held += length;
         self.buffer.advance(PREFIX_BYTES);
         Ok(Some(self.buffer.split_to(length).freeze()))
     }
@@ -87,6 +101,7 @@ impl FrameReader {
         self.read().inspect_err(|violation| {
             self.buffer.clear();
             self.gathering = None;
+            self.held = 0;
             self.violation = Some(violation.clone());
         })
     }
@@ -97,11 +112,13 @@ impl FrameReader {
                 let object = decode_payload(&frame)?;
                 let expected = attachment_count(&object)?;
                 if expected == 0 {
+                    self.held = 0;
                     return Ok(Some(RawMessage {
                         object,
                         attachments: Vec::new(),
                     }));
                 }
+                check_references(&object, expected)?;
                 self.gathering = Some(Gathering {
                     object,
                     expected,
@@ -111,6 +128,7 @@ impl FrameReader {
             };
             gathering.attachments.push(frame);
             if gathering.attachments.len() == gathering.expected {
+                self.held = 0;
                 return Ok(self.gathering.take().map(|done| RawMessage {
                     object: done.object,
                     attachments: done.attachments,
@@ -138,6 +156,39 @@ fn attachment_count(object: &Object) -> Result<usize, Violation> {
             | Value::Object(_),
         ) => Err(Violation::InvalidAttachments),
     }
+}
+
+fn check_references(object: &Object, count: usize) -> Result<(), Violation> {
+    let mut referenced = BTreeSet::new();
+    let mut stack: Vec<&Value> = object
+        .iter()
+        .filter(|(key, _)| key.to_utf8().as_deref() != Some(ATTACHMENTS))
+        .map(|(_, value)| value)
+        .collect();
+    while referenced.len() < count {
+        let Some(value) = stack.pop() else { break };
+        match value {
+            Value::Integer(integer) => {
+                if let Some(index) = integer
+                    .as_i64()
+                    .and_then(|index| usize::try_from(index).ok())
+                    .filter(|index| *index < count)
+                {
+                    referenced.insert(index);
+                }
+            }
+            Value::Array(items) => stack.extend(items),
+            Value::Object(object) => stack.extend(object.iter().map(|(_, value)| value)),
+            Value::Null | Value::Bool(_) | Value::Float(_) | Value::String(_) => {}
+        }
+    }
+    if referenced.len() < count {
+        return Err(invalid(format!(
+            "the message references {} of its {count} attachments",
+            referenced.len()
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

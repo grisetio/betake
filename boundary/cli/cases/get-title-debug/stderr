@@ -1,0 +1,4 @@
+debug	22222222-2222-4222-8222-222222222222
+debug	request	accepted
+debug	diagnostic	request_output_bounding	output_limit_exceeded
+debug	request	terminal	succeeded

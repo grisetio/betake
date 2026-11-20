@@ -1,0 +1,109 @@
+{
+  "args": [
+    "drag",
+    "--by",
+    "107,0",
+    "--hold"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.drag",
+          "arguments": {
+            "by": [
+              107,
+              0
+            ],
+            "hold": true,
+            "queue_timeout_ms": 120000,
+            "release": false,
+            "timeout_ms": 10000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": true,
+              "moved": [
+                {
+                  "ref": "@e4",
+                  "by": [
+                    107,
+                    0
+                  ]
+                },
+                {
+                  "ref": "@e3",
+                  "by": [
+                    115,
+                    0
+                  ]
+                }
+              ],
+              "out_of_step": [
+                {
+                  "ref": "@e3",
+                  "by": [
+                    115,
+                    0
+                  ],
+                  "pointer": [
+                    107,
+                    0
+                  ],
+                  "times": 1.07,
+                  "correct_by": [
+                    -7,
+                    0
+                  ]
+                }
+              ],
+              "zoom": 0.89,
+              "holding": true
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

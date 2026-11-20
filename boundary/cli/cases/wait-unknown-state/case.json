@@ -1,0 +1,9 @@
+{
+  "args": [
+    "wait",
+    "@e1",
+    "--state",
+    "shown"
+  ],
+  "exit": 2
+}

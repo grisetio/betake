@@ -29,6 +29,7 @@ from betake.page_media import (
     parse_srcset,
 )
 from betake.protocol import encode_frame
+from betake.recent_pages import LoadedPage, RecentPages
 from betake.shown_documents import document_file, is_page_type, shown_file_entry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -846,6 +847,124 @@ def page_media_vectors() -> dict[str, Json]:
     }
 
 
+PAGE_SCRIPTS = (
+    (
+        120,
+        3,
+        (
+            ("put", "w", ("https://a.test/", "https://a.test/final"), "body", 100.0),
+            ("get", "w", "https://a.test/", 219.0),
+            ("get", "w", "https://a.test/final", 219.0),
+            ("get", "w", "https://a.test/", 220.0),
+            ("get", "w", "https://a.test/final", 219.0),
+        ),
+    ),
+    (
+        120,
+        3,
+        (
+            ("put", "w", ("https://a.test/",), "body", 100.0),
+            ("get", "other", "https://a.test/", 100.0),
+            ("get", "w", "https://a.test/", 100.0),
+        ),
+    ),
+    (
+        120,
+        3,
+        (
+            ("put", "w", ("https://a.test/",), "mine", 100.0),
+            ("put", "other", ("https://a.test/",), "theirs", 100.0),
+            ("forget", "w"),
+            ("get", "w", "https://a.test/", 100.0),
+            ("get", "other", "https://a.test/", 100.0),
+            ("forget", "nobody"),
+            ("get", "other", "https://a.test/", 100.0),
+        ),
+    ),
+    (
+        120,
+        3,
+        (
+            ("put", "w", ("https://a.test/0",), "0", 100.0),
+            ("put", "w", ("https://a.test/1",), "1", 100.0),
+            ("put", "w", ("https://a.test/2",), "2", 100.0),
+            ("put", "w", ("https://a.test/0",), "0 again", 101.0),
+            ("put", "w", ("https://a.test/3",), "3", 102.0),
+            ("get", "w", "https://a.test/1", 102.0),
+            ("get", "w", "https://a.test/0", 102.0),
+            ("get", "w", "https://a.test/2", 102.0),
+            ("get", "w", "https://a.test/3", 102.0),
+        ),
+    ),
+    (
+        120,
+        2,
+        (
+            ("put", "w", ("a", "b", "c", "a"), "many", 0.0),
+            ("get", "w", "b", 0.0),
+            ("get", "w", "c", 0.0),
+            ("get", "w", "a", 0.0),
+        ),
+    ),
+    (
+        10,
+        2,
+        (
+            ("put", "w", ("a",), "old", 0.0),
+            ("put", "w", ("b",), "new", 5.0),
+            ("get", "w", "a", 10.0),
+            ("put", "w", ("c",), "newer", 10.0),
+            ("get", "w", "b", 10.0),
+            ("get", "w", "c", 10.0),
+            ("get", "w", "b", 14.999),
+            ("get", "w", "b", 15.0),
+        ),
+    ),
+    (
+        0,
+        1,
+        (
+            ("put", "w", ("a",), "now", 5.0),
+            ("get", "w", "a", 5.0),
+            ("put", "w", ("b",), "clock back", 5.0),
+            ("get", "w", "b", 4.0),
+        ),
+    ),
+    (
+        120,
+        0,
+        (
+            ("put", "w", ("a",), "gone", 0.0),
+            ("get", "w", "a", 0.0),
+            ("put", "w", (), "nothing", 0.0),
+        ),
+    ),
+)
+
+
+def page_script(keep_seconds: int, capacity: int, operations: Sequence) -> Json:
+    pages = RecentPages(lambda: now, keep_seconds=keep_seconds, capacity=capacity)
+    now = 0.0
+    results: list[Json] = []
+    for operation in operations:
+        match operation:
+            case ("put", workspace, urls, text, loaded_at):
+                pages.put(workspace, urls, LoadedPage("", "", text, "", loaded_at))
+                results.append([*operation[:2], list(urls), text, loaded_at])
+            case ("get", workspace, url, at):
+                now = at
+                page = pages.get(workspace, url)
+                results.append([*operation, None if page is None else page.text])
+            case ("forget", workspace):
+                pages.forget(workspace)
+                results.append(list(operation))
+    return [keep_seconds, capacity, results]
+
+
+def recent_page_vectors() -> dict[str, Json]:
+    return {"scripts": [page_script(*script) for script in PAGE_SCRIPTS]}
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "downloads.json": download_vectors(),
@@ -855,6 +974,7 @@ def vector_files() -> dict[str, dict[str, Json]]:
         "python-text.json": text_vectors(),
         "shown-documents.json": shown_document_vectors(),
         "python-url.json": url_vectors(),
+        "recent-pages.json": recent_page_vectors(),
     }
 
 

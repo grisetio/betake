@@ -13,6 +13,7 @@ from betake.journal import (
     _JOURNAL_COLUMNS,
     _USAGE_COLUMNS,
     EXPORTABLE_KINDS,
+    JOURNAL_CONSUMERS,
     JOURNAL_EXPORT,
     SCHEMA_VERSION,
     SELF_MANAGED_SCHEMA_VERSION,
@@ -273,6 +274,16 @@ class UsageExportTests(unittest.TestCase):
             for column, export in columns.items():
                 with self.subTest(table=table, column=column):
                     self.assertIs(Export, type(export))
+
+    def test_every_stored_column_names_its_consumer(self) -> None:
+        self.assertEqual(
+            {table: set(columns) for table, columns in JOURNAL_EXPORT.items()},
+            {table: set(columns) for table, columns in JOURNAL_CONSUMERS.items()},
+        )
+        for table, columns in JOURNAL_CONSUMERS.items():
+            for column, consumer in columns.items():
+                with self.subTest(table=table, column=column):
+                    self.assertTrue(consumer.strip())
 
     def test_an_exportable_rollup_cannot_declare_a_local_only_value(self) -> None:
         self.assertNotIn(ValueKind.SITE, EXPORTABLE_KINDS)

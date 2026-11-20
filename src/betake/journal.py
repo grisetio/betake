@@ -1529,6 +1529,85 @@ JOURNAL_EXPORT: Final[Mapping[str, Mapping[str, Export]]] = {
     },
 }
 
+_LOGS = "betake logs"
+_DETECTION = "betake detection report"
+JOURNAL_CONSUMERS: Final[Mapping[str, Mapping[str, str]]] = {
+    "journal_metadata": {
+        "singleton": "Journal open: the one metadata row",
+        "schema_version": "Journal open: migrating an older schema in place",
+        "pruning_occurred": "betake logs: telling the reader older records are gone",
+    },
+    "sqlite_sequence": {
+        "name": "SQLite AUTOINCREMENT: never reusing a pruned sequence",
+        "seq": "SQLite AUTOINCREMENT: never reusing a pruned sequence",
+    },
+    "journal_events": {
+        "sequence": "betake logs paging, and size pruning oldest first",
+        "timestamp_us": "Age pruning, betake logs --since, and the benchmark timeline",
+        "event_type": "Benchmark trace request and fault counts, and betake logs",
+        "broker_instance_id": _LOGS,
+        "trace_id": "betake logs: grouping one request's records",
+        "scope_kind": "betake logs: scoping records to a session",
+        "workspace_id": "betake logs: scoping records to a session",
+        "operation": "Benchmark trace operation counts, and betake logs --operation",
+        "browser_generation": _LOGS,
+        "outcome": "betake logs --failed",
+        "error_code": "Benchmark trace tool faults and timeline",
+        "queue_duration_us": "Benchmark trace tool time and timeline",
+        "execution_duration_us": "Benchmark trace tool time and timeline",
+        "state_domain": _LOGS,
+        "state_from": _LOGS,
+        "state_to": _LOGS,
+        "diagnostic_stage": "Benchmark trace refusal faults",
+        "sanitized_cause": _LOGS,
+        "event_count": "betake logs: how many records a pruning removed",
+        "record_bytes": "Size pruning and the journal's reported size",
+        "artifact_id": "betake logs: naming a diagnostics capture",
+        "page_class": _LOGS,
+        "vendor": _LOGS,
+        "rule": _LOGS,
+        "http_status": _LOGS,
+        "page_flags": _LOGS,
+        "launch_config": _LOGS,
+        "browser_mode": _LOGS,
+        "browser_build": _LOGS,
+        "addons": _LOGS,
+        "identity_digest": _LOGS,
+        "challenge_outcome": _LOGS,
+        **{field.column: field.consumer for field in USAGE_FIELDS},
+    },
+    "launch_configurations": {
+        "config_id": f"{_DETECTION} --by-launch",
+        "browser_mode": f"{_DETECTION} --by-launch",
+        "browser_build": f"{_DETECTION} --by-launch",
+        "addons": f"{_DETECTION} --by-launch",
+        "identity_digest": f"{_DETECTION} --by-launch",
+    },
+    "page_load_daily": {
+        "day": _DETECTION,
+        "site": _DETECTION,
+        "page_class": _DETECTION,
+        "vendor": _DETECTION,
+        "launch_config": f"{_DETECTION} --by-launch",
+        "loads": _DETECTION,
+    },
+    "site_breaker": {
+        "site": "Site pacing: restoring each site's breaker after a restart",
+        "level": "Site pacing: restoring each site's breaker after a restart",
+        "reopens_at": "Site pacing: restoring each site's breaker after a restart",
+    },
+    "pacing_wait_daily": {
+        "day": _DETECTION,
+        "site": _DETECTION,
+        "waits": _DETECTION,
+        "wait_ms": _DETECTION,
+    },
+    **{
+        table.name: {column.name: table.consumer for column in table.columns}
+        for table in USAGE_TABLES.values()
+    },
+}
+
 
 @dataclass(frozen=True, slots=True)
 class _EventCodec[E: JournalEvent]:

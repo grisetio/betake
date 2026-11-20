@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import _sre
 import asyncio
 import functools
 import importlib
@@ -12,7 +11,6 @@ import unittest
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from re import _casefix
 from typing import Final, cast
 from unittest import mock
 
@@ -425,7 +423,7 @@ class Scenario:
             kept_refs=ACTIVE_REFS_KEPT if kept_refs is None else kept_refs,
         )
         self.steps: list[Step] = []
-        self.prepared: dict[str, PreparedSnapshot | PreparedFind] = {}
+        self.prepared: dict[str, PreparedSnapshot] = {}
         self.surveys: dict[str, PageSurvey] = {}
 
     def page(self, entries: Sequence[Entry], *, tab: str = TAB, url: str = URL) -> None:
@@ -2195,6 +2193,8 @@ def rust_table(name: str, kind: str, rows: Sequence[str]) -> str:
 
 
 def unicode_tables() -> str:
+    sre = importlib.import_module("_sre")
+    casefix = importlib.import_module("re._casefix")
     points = range(sys.maxunicode + 1)
     alnum = ranges([point for point in points if chr(point).isalnum()])
     folded = [
@@ -2203,11 +2203,11 @@ def unicode_tables() -> str:
         if chr(point).casefold() != chr(point)
     ]
     lower = [
-        (point, _sre.unicode_tolower(point))
+        (point, sre.unicode_tolower(point))
         for point in points
-        if _sre.unicode_tolower(point) != point
+        if sre.unicode_tolower(point) != point
     ]
-    extra = sorted(_casefix._EXTRA_CASES.items())
+    extra = sorted(casefix._EXTRA_CASES.items())
     return (
         "\n\n".join(
             [

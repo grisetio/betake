@@ -22,7 +22,13 @@ from .challenge_input import (
     widget_checkbox_box,
 )
 from .date_keys import SEGMENTED_TYPES, SegmentFacts, segment_keys
-from .deadlines import DeadlineClock, DeadlineExpired, EventLoopClock, engine_timeout_ms
+from .deadlines import (
+    DeadlineClock,
+    DeadlineExpired,
+    EventLoopClock,
+    engine_deadline_paused,
+    engine_timeout_ms,
+)
 from .driver import (
     COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
@@ -41,6 +47,15 @@ from .driver import (
 from .firefox_channel import DROPDOWN_CLOSED_DETAIL
 from .firefox_install import MACOS, FirefoxPlatform, firefox_platform
 from .firefox_page import FirefoxTarget
+from .input_pace import (
+    CHORD_STAGGER,
+    KEY_GAP,
+    KEY_HOLD,
+    PAUSE_BEFORE_KEYS,
+    PLAN_ADMIT_FACTOR,
+    PLAN_ADMIT_MARGIN_MS,
+    Pace,
+)
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, STALE_REF
 from .registry import TARGET_READY_GRACE_MS
@@ -84,8 +99,6 @@ SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
 SCROLL_TOLERANCE_PX: Final = 1.0
 WHEEL_LEAD_SECONDS: Final = (0.12, 0.25)
 WHEEL_TRANSACTION_SECONDS: Final = 1.5
-PLAN_ADMIT_FACTOR: Final = 1.1
-PLAN_ADMIT_MARGIN_MS: Final = 250.0
 PASTE_SETTLE_MS: Final = 2000.0
 FRAME_STATES: Final = frozenset({"stable"})
 POINTER_STATES: Final = ("visible", "enabled", "stable")
@@ -146,22 +159,6 @@ CHOICE_AVOID_MARGIN_PX: Final = 2.0
 CHOICE_MIN_SIDE_PX: Final = 2.0
 
 
-@dataclass(frozen=True, slots=True)
-class Pace:
-    median: float
-    spread: float
-    low: float
-    high: float
-
-    def sample(self, rng: random.Random) -> float:
-        drawn = rng.lognormvariate(math.log(self.median), self.spread)
-        return min(self.high, max(self.low, drawn))
-
-
-KEY_HOLD: Final = Pace(median=0.085, spread=0.25, low=0.045, high=0.16)
-KEY_GAP: Final = Pace(median=0.07, spread=0.5, low=0.02, high=0.4)
-CHORD_STAGGER: Final = Pace(median=0.05, spread=0.3, low=0.025, high=0.1)
-PAUSE_BEFORE_KEYS: Final = Pace(median=0.25, spread=0.3, low=0.12, high=0.5)
 CLEAR_KEY: Final = "Backspace"
 MODIFIER_KEYS: Final = frozenset({"Shift", "Control", "Alt", "Meta"})
 ARROW_KEYS: Final = frozenset({"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"})
@@ -809,12 +806,14 @@ class FirefoxInputOperations:
         if task is not None and self._input.holder is task:
             yield
             return
-        async with self._input.lock:
-            self._input.holder = task
-            try:
-                yield
-            finally:
-                self._input.holder = None
+        with engine_deadline_paused():
+            await self._input.lock.acquire()
+        self._input.holder = task
+        try:
+            yield
+        finally:
+            self._input.holder = None
+            self._input.lock.release()
 
     def _space_from_last_press(self, plan: Plan) -> None:
         down = plan.last("down")

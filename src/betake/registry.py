@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from enum import Enum
 from typing import Final, cast
 
 from .data_paths import parse_path
+from .input_pace import PLAN_ADMIT_FACTOR, SHIFTED_CHARACTER_SECONDS
 from .uploads import is_upload
 from .web_addresses import UnsafeUrl, canonical_url
 
@@ -25,6 +27,11 @@ HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
 HANDOFF_DEFAULT_TIMEOUT_MS: Final = HANDOFF_MAX_TIMEOUT_MS
 HANDOFF_REASON_CHARS: Final = 200
 HANDOFF_PERSON_ACTIVE_SECONDS: Final = 5.0
+INPUT_TIMEOUT_MS: Final = 10_000
+STATED_DURATION_STEP_MS: Final = 100
+TYPE_TIMEOUT_MS_PER_CHARACTER: Final = STATED_DURATION_STEP_MS * math.ceil(
+    PLAN_ADMIT_FACTOR * SHIFTED_CHARACTER_SECONDS * 1000 / STATED_DURATION_STEP_MS
+)
 
 
 class Audience(Enum):
@@ -358,6 +365,7 @@ class Command:
     plain_result: PlainResult = PlainResult.NONE
     plain_result_field: str | None = None
     timeout_default_ms: int | None = None
+    timeout_ms_per_character: int = 0
     recovery_tags: frozenset[str] = frozenset()
     targets_existing_tab: bool = False
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = ()
@@ -382,6 +390,11 @@ class Command:
             raise ValueError("input commands need a ref or a viewed page after handoff")
         if self.wait_timeout_detail is not None and self.timeout_default_ms is None:
             raise ValueError("a wait timeout detail needs a timeout")
+        if self.timeout_ms_per_character and (
+            self.timeout_default_ms is None
+            or "text" not in {argument.name for argument in self.arguments}
+        ):
+            raise ValueError("a per-character timeout needs a timeout and a text")
 
     def lifts_handoff_block(self, arguments: Mapping[str, object]) -> bool:
         if self.after_handoff is AfterHandoff.REPLACES_PAGE:
@@ -465,7 +478,11 @@ class Command:
             if argument.default is not None:
                 defaulted.setdefault(argument.name, argument.default)
         if self.timeout_default_ms is not None:
-            defaulted.setdefault("timeout_ms", self.timeout_default_ms)
+            defaulted.setdefault(
+                "timeout_ms",
+                self.timeout_default_ms
+                + self.timeout_ms_per_character * len(str(values.get("text", ""))),
+            )
         for group in self.mutually_exclusive_arguments:
             if any(defaulted.get(name) is True for name in group):
                 for name in group:
@@ -746,6 +763,7 @@ def _session(
     plain_result: PlainResult = PlainResult.NONE,
     plain_result_field: str | None = None,
     timeout_default_ms: int | None = None,
+    timeout_ms_per_character: int = 0,
     recovery_tags: frozenset[str] = frozenset(),
     gates: frozenset[Gate] = frozenset({Gate.BROWSER_RUNNING}),
     after_handoff: AfterHandoff,
@@ -773,6 +791,7 @@ def _session(
         ),
         plain_result_field=plain_result_field,
         timeout_default_ms=timeout_default_ms,
+        timeout_ms_per_character=timeout_ms_per_character,
         recovery_tags=recovery_tags,
         targets_existing_tab=(
             kind is CommandKind.ACTION
@@ -1214,13 +1233,16 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("type",),
         "page.type",
-        "Type after a field's current value.",
+        "Type after a field's current value, a key at a time; --timeout "
+        f"defaults to {INPUT_TIMEOUT_MS / 1000:g}s plus "
+        f"{TYPE_TIMEOUT_MS_PER_CHARACTER / 1000:g}s per character.",
         ACT,
         after_handoff=AfterHandoff.NEEDS_REF_OR_VIEW,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
-        timeout_default_ms=10_000,
+        timeout_default_ms=INPUT_TIMEOUT_MS,
+        timeout_ms_per_character=TYPE_TIMEOUT_MS_PER_CHARACTER,
     ),
     _session(
         ("press",),

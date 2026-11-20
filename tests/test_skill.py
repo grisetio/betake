@@ -14,7 +14,7 @@ from betake.registry import (
 )
 from betake.skill import GUIDANCE, SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 10031
+MAX_SKILL_BYTES = 10099
 BARE_OPTION_LEADS = frozenset({"Use", "another"})
 ARGUMENT_VALUE = r"[A-Z][A-Z0-9_,]*|@\w+|[0-9][0-9,.]*"
 

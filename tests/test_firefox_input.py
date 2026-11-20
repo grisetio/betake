@@ -80,6 +80,7 @@ from betake.firefox_input import (
 )
 from betake.firefox_install import LINUX, MACOS, firefox_platform
 from betake.firefox_page import FirefoxTarget
+from betake.input_pace import SHIFTED_CHARACTER_SECONDS
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
 from betake.registry import TARGET_READY_GRACE_MS
@@ -353,6 +354,16 @@ class PlanTests(unittest.TestCase):
             hold = (number(up, "at") - number(down, "at")) / 1000
             self.assertGreaterEqual(hold, PRESS_DELAY_SECONDS[0] - 1e-6)
             self.assertLessEqual(hold, PRESS_DELAY_SECONDS[1] + 1e-6)
+
+    def test_a_shifted_character_keys_at_the_pace_its_limit_assumes(self) -> None:
+        characters = 20_000
+        plan = Plan(random.Random(1))
+        plan.type("A" * (characters + 1))
+        self.assertAlmostEqual(
+            SHIFTED_CHARACTER_SECONDS * 1000,
+            plan.elapsed_ms / characters,
+            delta=SHIFTED_CHARACTER_SECONDS * 10,
+        )
 
     def test_typing_sends_one_key_per_character_with_shift_for_capitals(self) -> None:
         plan = Plan(random.Random(1))
@@ -708,6 +719,27 @@ class SendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             ["first", "first", "second"], [params["tab"] for _, params in sender.calls]
         )
+
+    async def test_waiting_behind_another_sessions_plan_keeps_the_deadline(
+        self,
+    ) -> None:
+        sender = Sender(1)
+        plan = Plan(random.Random(1))
+        plan.key("keydown", NAMED_KEYS["Enter"])
+        holding = asyncio.Event()
+
+        async def other_session() -> None:
+            async with sender._exclusive():
+                holding.set()
+                await asyncio.sleep(0.6)
+
+        async def this_session() -> None:
+            await holding.wait()
+            with engine_deadline(Deadline(EventLoopClock(), 400)):
+                await sender._send("tab", plan)
+
+        await asyncio.gather(other_session(), this_session())
+        self.assertEqual(1, len(sender.sent()))
 
     async def test_the_pointer_moves_only_once_the_plan_was_sent(self) -> None:
         sender = Sender(1)

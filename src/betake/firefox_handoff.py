@@ -58,7 +58,6 @@ from .encoded_stream import encoded_message, is_jpeg_frame
 from .firefox_channel import BinaryFrame
 from .firefox_input import (
     EDITING,
-    KEY_GAP,
     MODIFIER_KEYS,
     FirefoxInputOperations,
     Key,
@@ -69,6 +68,7 @@ from .firefox_input import (
     page_safe,
     same_point,
 )
+from .input_pace import KEY_GAP
 from .protocol.errors import INVALID_TARGET, UNSUPPORTED_OPERATION, ProtocolError
 
 STREAM_EXPERIMENT_FILES: Final = ("stream_schema.json", "stream_parent.js")

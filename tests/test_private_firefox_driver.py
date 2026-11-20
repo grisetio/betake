@@ -23,7 +23,11 @@ from betake.firefox_driver import (
     launch_prefs,
 )
 from betake.firefox_media_plugins import OPENH264
-from betake.firefox_private import PrivateFirefoxDriver
+from betake.firefox_private import (
+    PrivateFirefoxDriver,
+    remove_scratch,
+    scratch_directory,
+)
 from betake.private_browsing import PrivateBrowsing, firefox_browsing
 from betake.protocol import ProtocolError
 from betake.tab_state import TabLoad, TabState
@@ -141,6 +145,32 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.driver.scratch)
         self.assertFalse(scratch.exists())
         self.assertEqual([], list((self.root / "data").glob("*")))
+
+    async def test_the_private_profile_carries_no_mark_of_the_installation(
+        self,
+    ) -> None:
+        data = self.root / "data"
+        scratch = scratch_directory()
+        self.addCleanup(remove_scratch, scratch)
+        install_openh264(data / "profile")
+        await self.driver._claim_profile()
+        self.addCleanup(self.driver._release_profile_lock)
+
+        installations = {str(data), str(data.resolve())}
+        contents = b"".join(
+            path.read_bytes()
+            for path in self.driver.scratch_root.rglob("*")
+            if path.is_file()
+        )
+        prefs = "".join(map(str, launch_prefs(self.driver._config).values()))
+        self.assertEqual(
+            Path(tempfile.gettempdir()).resolve(), scratch.parent.resolve()
+        )
+        self.assertRegex(scratch.name, r"\Atmp[A-Za-z0-9_]+\Z")
+        for installation in installations:
+            with self.subTest(installation=installation):
+                self.assertNotIn(installation.encode(), contents)
+                self.assertNotIn(installation, prefs)
 
     async def test_the_private_browser_never_reaps_a_leftover_process(self) -> None:
         with mock.patch.object(

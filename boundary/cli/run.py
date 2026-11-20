@@ -46,7 +46,7 @@ class BinaryMissing(RuntimeError):
 def binary() -> Path:
     named = os.environ.get(BINARY_VARIABLE)
     if named:
-        return Path(named)
+        return Path(named).absolute()
     entry_point = Path(sys.executable).parent / "betake"
     if not entry_point.is_file():
         raise BinaryMissing(

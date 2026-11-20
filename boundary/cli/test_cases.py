@@ -86,6 +86,10 @@ class EnvironmentTests(unittest.TestCase):
             built,
         )
 
+    def test_a_relative_binary_is_taken_from_where_the_runner_started(self) -> None:
+        with mock.patch.dict(os.environ, {"BETAKE_BIN": "target/debug/betake"}):
+            self.assertEqual(Path.cwd() / "target/debug/betake", binary())
+
 
 class CaseFileTests(unittest.TestCase):
     def test_every_case_file_is_in_canonical_form(self) -> None:

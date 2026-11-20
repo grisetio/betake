@@ -1,0 +1,583 @@
+{
+  "refusal": {
+    "code": "profile_in_use",
+    "detail": "browser profile is already in use or has an unsafe lock"
+  },
+  "parent_lock_holder": "import fcntl, os, sys\ndescriptor = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\nfcntl.lockf(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)\nprint('ready', flush=True)\nsys.stdin.read()\n",
+  "encoded_records": [
+    {
+      "name": "plain",
+      "profile_name": "profile",
+      "hostname": "host.example",
+      "pid": 4242,
+      "process_start": "darwin:Fri Nov 20 20:04:51 2026",
+      "payload": "{\"hostname\":\"host.example\",\"kind\":\"betake-profile-authority\",\"pid\":4242,\"process_start\":\"darwin:Fri Nov 20 20:04:51 2026\",\"profile\":\"@ROOT@/profile\",\"version\":1}"
+    },
+    {
+      "name": "non-ascii",
+      "profile_name": "pr\u00f8fil-\u65e5\u672c-\ud83d\ude00",
+      "hostname": "h\u00f4te-\u65e5\u672c",
+      "pid": 1,
+      "process_start": "linux:123456",
+      "payload": "{\"hostname\":\"h\\u00f4te-\\u65e5\\u672c\",\"kind\":\"betake-profile-authority\",\"pid\":1,\"process_start\":\"linux:123456\",\"profile\":\"@ROOT@/pr\\u00f8fil-\\u65e5\\u672c-\\ud83d\\ude00\",\"version\":1}"
+    },
+    {
+      "name": "escapes",
+      "profile_name": "q\"uote\\back slash\ttab\nline\u007f\u0001",
+      "hostname": "h\"\\\b\f\r",
+      "pid": 2147483647,
+      "process_start": "start \"quoted\" \\ \u00e9",
+      "payload": "{\"hostname\":\"h\\\"\\\\\\b\\f\\r\",\"kind\":\"betake-profile-authority\",\"pid\":2147483647,\"process_start\":\"start \\\"quoted\\\" \\\\ \\u00e9\",\"profile\":\"@ROOT@/q\\\"uote\\\\back slash\\ttab\\nline\\u007f\\u0001\",\"version\":1}"
+    }
+  ],
+  "existing_authorities": [
+    {
+      "name": "absent",
+      "entry": null,
+      "outcome": "claimed"
+    },
+    {
+      "name": "dead-owner",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "claimed"
+    },
+    {
+      "name": "live-owner",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@LIVE_PID@,\"process_start\":\"@LIVE_START@\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "live-pid-with-another-start",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@LIVE_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "claimed"
+    },
+    {
+      "name": "unknown-field-beside-a-dead-owner",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\",\"extra\":[1, {\"a\": null}]}"
+      },
+      "outcome": "claimed"
+    },
+    {
+      "name": "repeated-field-keeps-the-last",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"/elsewhere\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\",\"profile\":\"@PROFILE@\"}"
+      },
+      "outcome": "claimed"
+    },
+    {
+      "name": "whitespace-around-a-dead-owner",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": " \n{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}\r\n\t"
+      },
+      "outcome": "claimed"
+    },
+    {
+      "name": "malformed-json",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{not json"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "empty-file",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": ""
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "trailing-data",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}x"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "byte-order-mark",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "\ufeff{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "not-an-object",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "[{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}]"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "foreign-profile",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@ROOT@/elsewhere\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "profile-not-resolved",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@/\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "foreign-hostname",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"other-host.invalid\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "readable-by-others",
+      "entry": {
+        "kind": "file",
+        "mode": "644",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "read-only",
+      "entry": {
+        "kind": "file",
+        "mode": "400",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "symbolic-link-to-a-dead-owner",
+      "entry": {
+        "kind": "symlink",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "directory",
+      "entry": {
+        "kind": "directory"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "version-two",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":2,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "version-as-text",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":\"1\",\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "version-missing",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "version-as-a-float",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1.0,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "claimed"
+    },
+    {
+      "name": "version-as-true",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":true,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "claimed"
+    },
+    {
+      "name": "another-kind",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "pid-zero",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":0,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "pid-negative",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":-7,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "pid-as-a-float",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@.0,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "pid-as-text",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":\"@DEAD_PID@\",\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "pid-as-true",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":true,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "pid-beyond-the-c-int",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":2147483648,\"process_start\":\"unused-start\"}"
+      },
+      "outcome": "refused",
+      "python_raises": "OverflowError"
+    },
+    {
+      "name": "empty-process-start",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":\"\"}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "process-start-as-a-number",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content": "{\"version\":1,\"kind\":\"betake-profile-authority\",\"profile\":\"@PROFILE@\",\"hostname\":\"@HOSTNAME@\",\"pid\":@DEAD_PID@,\"process_start\":7}"
+      },
+      "outcome": "refused"
+    },
+    {
+      "name": "invalid-utf8",
+      "entry": {
+        "kind": "file",
+        "mode": "600",
+        "content_hex": "7b22ff227d"
+      },
+      "outcome": "refused"
+    }
+  ],
+  "native_locks": [
+    {
+      "name": "no-lock-files",
+      "parent_lock": null,
+      "legacy_lock": null,
+      "safe": true
+    },
+    {
+      "name": "free-parent-lock",
+      "parent_lock": {
+        "kind": "file"
+      },
+      "legacy_lock": null,
+      "safe": true
+    },
+    {
+      "name": "parent-lock-held-by-another-process",
+      "parent_lock": {
+        "kind": "file",
+        "locked_by_another_process": true
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-lock-is-a-directory",
+      "parent_lock": {
+        "kind": "directory"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-to-a-dead-process",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+@DEAD_PID@"
+      },
+      "legacy_lock": null,
+      "safe": true
+    },
+    {
+      "name": "parent-link-to-a-live-process",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+@LIVE_PID@"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-without-the-mark",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:@DEAD_PID@"
+      },
+      "legacy_lock": null,
+      "safe": true
+    },
+    {
+      "name": "parent-link-over-ipv6",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "::1:+@DEAD_PID@"
+      },
+      "legacy_lock": null,
+      "safe": true
+    },
+    {
+      "name": "parent-link-to-another-host",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "203.0.113.7:+@DEAD_PID@"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-to-a-host-name",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "localhost:+@DEAD_PID@"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-without-a-pid",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-with-an-empty-pid",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-with-pid-zero",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+0"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-with-a-negative-pid",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:-7"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "parent-link-with-a-padded-pid",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+ @DEAD_PID@ "
+      },
+      "legacy_lock": null,
+      "safe": true
+    },
+    {
+      "name": "parent-link-beyond-the-c-int",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:2147483648"
+      },
+      "legacy_lock": null,
+      "safe": false,
+      "python_raises": "OverflowError"
+    },
+    {
+      "name": "dangling-parent-link-to-a-path",
+      "parent_lock": {
+        "kind": "symlink",
+        "target": "elsewhere/.parentlock"
+      },
+      "legacy_lock": null,
+      "safe": false
+    },
+    {
+      "name": "legacy-link-to-a-live-obsolete-process",
+      "parent_lock": null,
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+@LIVE_PID@"
+      },
+      "safe": true
+    },
+    {
+      "name": "legacy-link-while-the-parent-lock-is-held",
+      "parent_lock": {
+        "kind": "file",
+        "locked_by_another_process": true
+      },
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+@DEAD_PID@"
+      },
+      "safe": false
+    },
+    {
+      "name": "legacy-link-to-a-live-process",
+      "parent_lock": {
+        "kind": "file"
+      },
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:@LIVE_PID@"
+      },
+      "safe": false
+    },
+    {
+      "name": "legacy-link-to-a-dead-process",
+      "parent_lock": {
+        "kind": "file"
+      },
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:@DEAD_PID@"
+      },
+      "safe": true
+    },
+    {
+      "name": "legacy-link-to-another-host",
+      "parent_lock": null,
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "203.0.113.7:+@DEAD_PID@"
+      },
+      "safe": false
+    },
+    {
+      "name": "legacy-link-with-grouped-digits",
+      "parent_lock": null,
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+1_0"
+      },
+      "safe": true
+    },
+    {
+      "name": "legacy-link-with-doubled-separators",
+      "parent_lock": null,
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+1__0"
+      },
+      "safe": false
+    },
+    {
+      "name": "legacy-link-beyond-the-c-int",
+      "parent_lock": null,
+      "legacy_lock": {
+        "kind": "symlink",
+        "target": "127.0.0.1:+2147483648"
+      },
+      "safe": true
+    },
+    {
+      "name": "legacy-lock-is-a-file",
+      "parent_lock": null,
+      "legacy_lock": {
+        "kind": "file"
+      },
+      "safe": false
+    },
+    {
+      "name": "legacy-lock-is-a-directory",
+      "parent_lock": {
+        "kind": "file"
+      },
+      "legacy_lock": {
+        "kind": "directory"
+      },
+      "safe": false
+    }
+  ]
+}

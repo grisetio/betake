@@ -26,11 +26,19 @@ No published term lets a modified build run Google's Widevine module, and the mo
 
 uBlock Origin holds every page load until its lists are loaded, so a slow list server would stall the agent's first tabs if a fresh profile had to fetch the Phishing URL Blocklist (#381).
 
+## No Safe Browsing (2026-11-20, user)
+
+The patched build goes without a Google Safe Browsing key (#343). uBlock Origin's phishing list already blocks known phishing URLs (#394), a key would tie the build to the user's Google Cloud project and Google's terms and send partial hashes of visited URLs to Google, and pages cannot see the difference. Accepted risk: no malware or unwanted-download warnings, partly offset because downloads stay in betake's storage.
+
 ## Headless (2026-10-26)
 
 A headed browser opens windows that take focus and compete with the user's screen, and hidden headed windows stall pointer input. A person who must finish a step does so through a handoff instead.
 
 Exception for design sessions (2026-11-15, user): on the user's request, a lab tab shows in a real window on the same machine, because a window gives full frame rate and the browser's own DevTools where a stream cannot. Signed-in tabs stay headless ([design sessions](direction.md#design-sessions-2026-11-15-user)).
+
+## WebGL on Linux through surfaceless EGL (2026-11-20, user)
+
+Direction not yet built (#453): oracle's headless Firefox gets WebGL from a gated patch that creates GL contexts on Mesa's surfaceless EGL platform, or GBM on a render node. oracle runs a betake broker that browses with its own measured identity as a Linux desktop, and a desktop Firefox without WebGL is a detection signal, while maps and some puzzle widgets fail without it. One headless path keeps every headless patch applying. Rejected: Xvfb, which risks leaving headless mode and losing the input, screen and frame patches; and no WebGL.
 
 ## Clipboard reads are never granted (2026-10-29)
 
@@ -43,3 +51,5 @@ Sites bind logged-in accounts to the device they observe, and betake acts as the
 ## Recovery needs proof (2026-10-25, 2026-10-28)
 
 A restart discards every session's tabs and refs, so it needs proof that the browser is gone, and a frozen browser can still own its profile. A browser that fails to launch several times in a row usually has a fault in its host, such as a read-only or full disk, that no retry fixes, so agents are told to stop. A leftover browser is terminated only when it is provably this installation's, because a wrong signal costs more than a delayed start.
+
+Setup faults (2026-11-20, user): a fault in machine setup reports `identity_incompatible`, not `browser_cannot_start`, because retrying cannot fix an identity that cannot be applied (#536, S240).

@@ -23,3 +23,7 @@ Sessions keep agents from colliding, not from a hostile local process: every cal
 ## Private is not anonymous (2026-10-29)
 
 The private browser presents the same device, add-ons, prefs and pacing as the signed-in one, because a second device seen from the same address is itself a detection signal. Sites still see the user's address and device and can link the visit to the user. Its fresh profile at every start is an accepted cost: cookie-banner rules and the content blocker load cold (#176).
+
+## A private tab's looks and saves are output, not records (2026-11-20, user)
+
+Files that `look` and `save` write from a private tab are what the agent asked for, so they are kept like other captures. Deleting a private tab's files when its cookie jar is discarded was rejected, because it needs a mapping from each file to its tab, and private tabs exist to read and save pages. Accepted risk: those files outlive the jar by up to the capture expiry.

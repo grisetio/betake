@@ -377,6 +377,11 @@ class RepositorySeriesTests(unittest.TestCase):
         self.assertRegex(tag, r"^FIREFOX_\d+_\d+(_\d+)?(esr)?_RELEASE$")
         self.assertRegex(revision, r"^[0-9a-f]{40}$")
 
+    def test_the_pin_follows_the_rapid_release_line(self) -> None:
+        tag, _ = patchset.PatchSet.load().pinned()
+
+        self.assertNotIn("esr", tag.lower())
+
     def test_every_patch_is_format_patch_output_with_a_zero_commit(self) -> None:
         for patch in patchset.PatchSet.load().patches:
             with self.subTest(patch=patch.name):

@@ -1,0 +1,96 @@
+{
+  "args": [
+    "look",
+    "@e3",
+    "--tab",
+    "tab-2"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.look",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "ref": "@e3",
+            "tab_id": "tab-2"
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "path": "/data/looks/0001.png",
+              "width": 640,
+              "height": 300,
+              "zoom": 2.0,
+              "ref": "@e3",
+              "refs": [
+                {
+                  "ref": "@e3",
+                  "role": "group",
+                  "name": null,
+                  "box": [
+                    0,
+                    0,
+                    640,
+                    300
+                  ]
+                },
+                {
+                  "ref": "@e4",
+                  "role": "button",
+                  "name": "Zoom \"in\"",
+                  "box": [
+                    600,
+                    10,
+                    30,
+                    30
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

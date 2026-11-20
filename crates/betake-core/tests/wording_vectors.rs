@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
 use betake_core::downloads::{self, DownloadName};
-use betake_core::inputs::{ByteCount, ShownFile};
+use betake_core::inputs::{ByteCount, MediaBody, MediaKind, ShownFile};
 use betake_core::python::base64::{self, Alphabet, Base64Error};
 use betake_core::python::{mimetypes, text, url};
-use betake_core::shown_documents;
-use betake_protocol::{Object, encode_frame};
+use betake_core::{page_media, shown_documents};
+use betake_protocol::{FiniteF64, Object, encode_frame};
 use serde_json::Value;
 
 fn vectors(name: &str) -> Option<Value> {
@@ -293,5 +293,96 @@ fn shown_documents_match_python() {
             }
             None => assert!(described.is_err(), "{entry}"),
         }
+    }
+}
+
+fn source_error(error: &page_media::SourceError) -> &'static str {
+    match error {
+        page_media::SourceError::IntegerTooLong | page_media::SourceError::Url(_) => "ValueError",
+        page_media::SourceError::WidthTooLarge => "OverflowError",
+    }
+}
+
+fn media_kind(value: &str) -> Option<MediaKind> {
+    [
+        MediaKind::Image,
+        MediaKind::Svg,
+        MediaKind::Background,
+        MediaKind::Poster,
+        MediaKind::Canvas,
+    ]
+    .into_iter()
+    .find(|kind| kind.value() == value)
+}
+
+#[test]
+fn page_media_matches_python() {
+    let vectors = vectors("page-media.json").unwrap();
+    for entry in entries(&vectors, "parse_srcset").unwrap() {
+        let parsed = page_media::parse_srcset(string(&entry[0])).map(|candidates| {
+            candidates
+                .iter()
+                .map(|candidate| {
+                    serde_json::json!([
+                        candidate.url,
+                        candidate.width.as_ref().map(page_media::Width::as_str),
+                        candidate.density.map(f64::to_bits),
+                    ])
+                })
+                .collect::<Vec<_>>()
+        });
+        let produced = match &parsed {
+            Ok(candidates) => serde_json::json!({"value": candidates}),
+            Err(error) => serde_json::json!({"error": source_error(error)}),
+        };
+        assert_eq!(entry[1], produced, "{}", string(&entry[0]));
+    }
+    for entry in entries(&vectors, "largest_source").unwrap() {
+        let srcsets: Vec<&str> = entry[3].as_array().unwrap().iter().map(string).collect();
+        let largest = page_media::largest_source(
+            string(&entry[0]),
+            string(&entry[1]),
+            string(&entry[2]),
+            &srcsets,
+            FiniteF64::new(entry[4].as_f64().unwrap()).unwrap(),
+        );
+        let produced = match &largest {
+            Ok(url) => serde_json::json!({"value": url}),
+            Err(error) => serde_json::json!({"error": source_error(error)}),
+        };
+        assert_eq!(entry[5], produced, "{}", entry[1]);
+    }
+    for entry in entries(&vectors, "data_url_body").unwrap() {
+        let body = page_media::data_url_body(string(&entry[0]))
+            .map(|body| serde_json::json!([hex(&body.content), body.declared_type]));
+        assert_eq!(entry[1], body.unwrap_or_default(), "{entry}");
+    }
+    for entry in entries(&vectors, "media_file").unwrap() {
+        let body = MediaBody {
+            content: b"x".to_vec(),
+            declared_type: entry[2].as_str().map(str::to_owned),
+        };
+        let file = page_media::media_file(
+            media_kind(string(&entry[0])).unwrap(),
+            entry[1].as_str(),
+            &body,
+        );
+        let produced = match file {
+            Ok((name, media_type)) => serde_json::json!({"value": [name.as_str(), media_type]}),
+            Err(_) => serde_json::json!({"error": "ValueError"}),
+        };
+        assert_eq!(entry[3], produced, "{entry}");
+    }
+    for entry in entries(&vectors, "is_storable").unwrap() {
+        let body = MediaBody {
+            content: vec![b'x'; usize::try_from(entry[0].as_u64().unwrap()).unwrap()],
+            declared_type: None,
+        };
+        assert_eq!(
+            entry[2].as_bool(),
+            Some(page_media::is_storable(&body, string(&entry[1]))),
+            "{}",
+            entry[0]
+        );
     }
 }

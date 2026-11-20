@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import base64
-import mimetypes
 import json
+import mimetypes
 import os
+import struct
 import unicodedata
 import unittest
 from collections.abc import Callable, Iterable, Sequence
@@ -18,8 +19,15 @@ from urllib.parse import (
 )
 
 from betake.capture_store import ARTIFACT_NAME
-from betake.downloads import download_name, download_type
-from betake.driver import DriverShownFile
+from betake.downloads import DOWNLOAD_MAX_BYTES, download_name, download_type
+from betake.driver import DriverMediaBody, DriverShownFile, MediaKind
+from betake.page_media import (
+    data_url_body,
+    is_storable,
+    largest_source,
+    media_file,
+    parse_srcset,
+)
 from betake.protocol import encode_frame
 from betake.shown_documents import document_file, is_page_type, shown_file_entry
 
@@ -77,7 +85,7 @@ def lower_runs() -> list[tuple[int, int, int, int]]:
         assert len(lowered) == 1, hex(point)
         delta = ord(lowered) - point
         if runs:
-            start, end, stride, previous = runs[-1]
+            _, end, stride, previous = runs[-1]
             step = point - end
             if previous == delta and step in (1, 2) and stride in (0, step):
                 runs[-1][1:3] = [point, step]
@@ -235,7 +243,7 @@ SPLIT_TEXTS = (
     "",
     "  Many\n  spaces\t here ",
     "a\x1cb\x1dc\x1ed\x1ff",
-    "a\x85b\xa0c d​e　f᠎g",
+    "a\x85b\xa0c d\u200be　f᠎g",
     " line para\x0bvt\x0cff",
     "no-space",
 )
@@ -487,7 +495,9 @@ def mime_vectors() -> dict[str, Json]:
     names = [*FILE_NAMES, *(f"a{extension}" for extension in extensions)]
     known = [media_type for media_type, _ in first_extensions(system_mime_types())]
     return {
-        "guess_file_type": [[name, own.guess_type(name, strict=False)[0]] for name in names],
+        "guess_file_type": [
+            [name, own.guess_type(name, strict=False)[0]] for name in names
+        ],
         "guess_extension": [
             [media_type, mimetypes.guess_extension(media_type, strict=False)]
             for media_type in [*MEDIA_TYPES, *known]
@@ -634,7 +644,10 @@ def payload(message: dict[str, object]) -> str:
 def shown_document_vectors() -> dict[str, Json]:
     return {
         "document_file": [
-            [*document, outcome(lambda document=document: list(document_file(*document)))]
+            [
+                *document,
+                outcome(lambda document=document: list(document_file(*document))),
+            ]
             for document in DOCUMENTS
         ],
         "is_page_type": [[declared, is_page_type(declared)] for declared in PAGE_TYPES],
@@ -642,7 +655,9 @@ def shown_document_vectors() -> dict[str, Json]:
             [
                 *shown,
                 outcome(
-                    lambda shown=shown: payload(shown_file_entry(DriverShownFile(*shown)))
+                    lambda shown=shown: payload(
+                        shown_file_entry(DriverShownFile(*shown))
+                    )
                 ),
             ]
             for shown in SHOWN_FILES
@@ -650,9 +665,191 @@ def shown_document_vectors() -> dict[str, Json]:
     }
 
 
+LONG_WIDTH = "1" + "0" * 4299
+SRCSETS = (
+    "https://cdn.test/w_400,h_300/a.jpg 400w, b.jpg 2x,c.jpg,\n  d.jpg 1600w",
+    "",
+    " , ,, ",
+    "a.jpg,b.jpg",
+    "a.jpg 100w 2x, b.jpg 2x 100w, c.jpg 1.5x, d.jpg .5x, e.jpg 1e2x, f.jpg 1E-1x",
+    "a.jpg 1.x, b.jpg x, c.jpg w, d.jpg 0x, e.jpg 0w, f.jpg 007w, g.jpg +1x",
+    "a.jpg 1e999x, b.jpg 1e+2x, c.jpg 2e5e5x, d.jpg 1.5.5x",
+    "a.jpg (100w, 2x), b.jpg 300w",
+    "a.jpg 100w (unclosed, b.jpg 2x",
+    "a.jpg )) 100w, b.jpg 2x",
+    "a.jpg \u0661\u0662w, b.jpg \u0663.\u0665x, c.jpg \uff17w",
+    "a.jpg\u3000100w\u3000, b.jpg\x1c2x",
+    "a.jpg,, 100w",
+    "é.jpg 10w, 中.png 2x",
+    "a.jpg " + LONG_WIDTH + "w",
+    "a.jpg 0" + LONG_WIDTH + "w",
+    "a.jpg 1" + LONG_WIDTH + "w",
+    "a.jpg " + "\u0661" * 4301 + "w",
+    "a.jpg " + "0" * 4300 + "w",
+    "a.jpg " + "9" * 309 + "w",
+    "a.jpg " + "9" * 308 + "w",
+)
+SOURCE_BASE = "https://shop.test/gallery/"
+SOURCES = (
+    (
+        SOURCE_BASE,
+        "photo.jpg",
+        SOURCE_BASE + "photo-400.jpg",
+        [
+            "wide-1200.avif 1200w, wide-2000.avif 2000w",
+            "photo-400.jpg 400w, photo-1600.jpg 1600w",
+        ],
+        200.0,
+    ),
+    (
+        SOURCE_BASE,
+        "a.png",
+        "",
+        ["a@2x.png 2x, https://img.test/a@3x.png 3x, a-500.png 500w"],
+        200.0,
+    ),
+    (SOURCE_BASE, " plain.png ", "", [""], 0.0),
+    (SOURCE_BASE, "", "blob:x", [], 0.0),
+    (SOURCE_BASE, "", "", [], 0.0),
+    (SOURCE_BASE, "\u3000", "", [], 0.0),
+    (SOURCE_BASE, "a.png", "", ["b.png 1x, c.png 100w"], 100.0),
+    (SOURCE_BASE, "a.png", "", ["b.png 100w, c.png 1x"], 100.0),
+    (SOURCE_BASE, "a.png", "", ["b.png 0.5x"], -50.0),
+    (SOURCE_BASE, "a.png", "", ["b.png 0.5x, c.png 0x"], 0.5),
+    (SOURCE_BASE, "a.png", "", ["b.png 1e999x, c.png 1e999x"], 3.0),
+    (SOURCE_BASE, "a.png", "", ["b.png 0w"], 0.0),
+    (SOURCE_BASE, "../up.png", "", [], 0.0),
+    (SOURCE_BASE, "//other.test/x.png", "", [], 0.0),
+    (SOURCE_BASE, "a.png", "", ["http://[bad/x.png 9000w"], 0.0),
+    (SOURCE_BASE, "a.png", "", ["http://[bad/x.png 1w"], 0.0),
+    ("http://[bad/", "a.png", "", [], 0.0),
+    (SOURCE_BASE, "a.png", "", ["b.png " + "9" * 309 + "w"], 0.0),
+    (SOURCE_BASE, "a.png", "", ["b.png 2x", "c.png 1" + LONG_WIDTH + "w"], 0.0),
+)
+DATA_URLS = (
+    "data:image/png;base64,iVBORw==",
+    "data:image/svg+xml,%3Csvg/%3E",
+    "https://shop.test/a.png",
+    "DATA:image/gif;BASE64,R0lGODlh",
+    "data:,plain",
+    "data:image/png;base64",
+    "data:;base64,aGk=",
+    "data: image/png ; Base64 ,aGk",
+    "data:image/png;base64,aGk=;x",
+    "data:image/png;base64,a",
+    "data:image/png;base64,a%C3%A9",
+    "data:image/png;base64,%E2%82%ACaGk=",
+    "data:image/png;base64,aG k=",
+    "data:image/png;base64,aGk=aGk=",
+    "data:text/plain,%E2%82%AC%zz%",
+    "data:text/plain,é,x",
+    "dat:a,b",
+    "da",
+    "data:",
+    "data:,",
+)
+MEDIA = (
+    ("image", "https://a.test/i/photo-1600.png?s=1", "image/png"),
+    ("image", "https://a.test/render.php", "image/webp; q=1"),
+    ("poster", "https://a.test/v/", "image/jpeg"),
+    ("canvas", None, "image/png"),
+    ("background", "https://a.test/hero.svg", "text/plain"),
+    ("image", "https://a.test/login.png", "text/html; charset=utf-8"),
+    ("svg", "HTTPS://a.test/Pic%20One.SVG", None),
+    ("image", "ftp://a.test/pic.png", "image/png"),
+    ("image", "blob:https://a.test/0f3c", "image/png"),
+    ("image", "data:image/png;base64,iVBORw==", "image/png"),
+    ("image", "https://a.test/archive.tar.gz", "image/png"),
+    ("image", "https://a.test/noext", "image/x-unknown"),
+    ("image", "https://a.test/noext", "audio/midi"),
+    ("image", "https://a.test/photo.jpeg", "IMAGE/JPEG"),
+    ("image", "https://a.test/photo.jpg", "image/jpeg"),
+    ("image", "https://a.test/%2e%2e", "image/png"),
+    ("image", "https://a.test/a%2Fb.png", None),
+    ("image", "https://a.test/r%C3%A9sum%C3%A9", "image/avif"),
+    ("image", "http://[bad/x.png", "image/png"),
+    ("image", "not a url", "image/png"),
+    ("image", "https://a.test/x.png", "binary/octet-stream"),
+    ("image", "https://a.test/x.png", ""),
+)
+STORABLE = (
+    (1, "image/png"),
+    (1, "text/html"),
+    (0, "image/png"),
+    (DOWNLOAD_MAX_BYTES, "image/svg+xml"),
+    (DOWNLOAD_MAX_BYTES + 1, "image/png"),
+    (1, "IMAGE/PNG"),
+)
+
+
+def float_bits(value: float | None) -> Json:
+    return None if value is None else struct.unpack("<Q", struct.pack("<d", value))[0]
+
+
+def page_media_vectors() -> dict[str, Json]:
+    return {
+        "parse_srcset": [
+            [
+                srcset,
+                outcome(
+                    lambda srcset=srcset: [
+                        [
+                            candidate.url,
+                            None if candidate.width is None else str(candidate.width),
+                            float_bits(candidate.density),
+                        ]
+                        for candidate in parse_srcset(srcset)
+                    ]
+                ),
+            ]
+            for srcset in SRCSETS
+        ],
+        "largest_source": [
+            [
+                *source,
+                outcome(
+                    lambda source=source: largest_source(
+                        base=source[0],
+                        src=source[1],
+                        current_src=source[2],
+                        srcsets=source[3],
+                        layout_width=source[4],
+                    )
+                ),
+            ]
+            for source in SOURCES
+        ],
+        "data_url_body": [
+            [url, None if body is None else [body.content.hex(), body.declared_type]]
+            for url in DATA_URLS
+            for body in [data_url_body(url)]
+        ],
+        "media_file": [
+            [
+                *media,
+                outcome(
+                    lambda media=media: list(
+                        media_file(
+                            MediaKind(media[0]),
+                            media[1],
+                            DriverMediaBody(b"x", media[2]),
+                        )
+                    )
+                ),
+            ]
+            for media in MEDIA
+        ],
+        "is_storable": [
+            [size, media_type, is_storable(DriverMediaBody(b"x" * size), media_type)]
+            for size, media_type in STORABLE
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "downloads.json": download_vectors(),
+        "page-media.json": page_media_vectors(),
         "python-base64.json": base64_vectors(),
         "python-mimetypes.json": mime_vectors(),
         "python-text.json": text_vectors(),

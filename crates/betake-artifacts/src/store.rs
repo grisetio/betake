@@ -404,14 +404,23 @@ impl<L: Layout> Entry<'_, L> {
                 Err(errno) => return Err(errno.into()),
             }
         };
-        let settled = fs::unlinkat(self.directory, temporary.as_str(), AtFlags::empty())
-            .inspect(|()| self.temporary = None)
-            .and_then(|()| fs::fsync(self.directory));
-        if let Err(errno) = settled {
+        if let Err(error) = self.settle(&temporary, &published) {
             let _ = fs::unlinkat(self.directory, published.as_str(), AtFlags::empty());
-            return Err(errno.into());
+            return Err(error);
         }
         Ok(self.id)
+    }
+
+    fn settle(&mut self, temporary: &str, published: &str) -> Result<(), StoreError> {
+        let held = fs::fstat(&self.file)?;
+        let linked = fs::statat(self.directory, published, AtFlags::SYMLINK_NOFOLLOW)?;
+        if !is_regular(&linked) || !same_object(&linked, &held) {
+            return Err(StoreError::UnsafeArtifact);
+        }
+        fs::unlinkat(self.directory, temporary, AtFlags::empty())?;
+        self.temporary = None;
+        fs::fsync(self.directory)?;
+        Ok(())
     }
 }
 

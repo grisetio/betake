@@ -9,6 +9,7 @@ import unittest
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from betake.capture_store import CaptureStore, CaptureStoreError
 
@@ -187,6 +188,40 @@ class ArtifactStoreLanguageTests(unittest.TestCase):
             )
             self.assertEqual(b"keep", target.read_bytes())
             self.assertTrue((path / ("a" * 32)).is_symlink())
+
+    def test_python_publishes_a_symlink_swapped_in_for_its_temporary(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            store = CaptureStore.open(path, wall_clock=lambda: _NOW)
+            target = Path(directory) / "outside"
+            target.write_bytes(b"keep")
+            link = os.link
+
+            def swap_then_link(
+                source: str,
+                destination: str,
+                *,
+                src_dir_fd: int,
+                dst_dir_fd: int,
+                follow_symlinks: bool,
+            ) -> None:
+                os.unlink(source, dir_fd=src_dir_fd)
+                os.symlink(target, source, dir_fd=src_dir_fd)
+                link(
+                    source,
+                    destination,
+                    src_dir_fd=src_dir_fd,
+                    dst_dir_fd=dst_dir_fd,
+                    follow_symlinks=follow_symlinks,
+                )
+
+            with mock.patch.object(os, "link", side_effect=swap_then_link):
+                artifact_id = store.write(b"written")
+
+            published = store.path_of(artifact_id)
+            self.assertTrue(published.is_symlink())
+            self.assertEqual(b"keep", published.read_bytes())
+            self.assertEqual([published], list(path.iterdir()))
 
 
 if __name__ == "__main__":

@@ -45,7 +45,6 @@ class Row:
     error_code: str | None = None
     queue_us: int | None = None
     execution_us: int | None = None
-    site: str | None = None
     page_class: str | None = None
     vendor: str | None = None
     challenge_outcome: str | None = None
@@ -127,7 +126,7 @@ def read_rows(data_dir: Path) -> list[Row]:
         connection.row_factory = sqlite3.Row
         found = connection.execute(
             "SELECT event_type, operation, outcome, error_code, queue_duration_us,"
-            " execution_duration_us, site, page_class, vendor, challenge_outcome,"
+            " execution_duration_us, page_class, vendor, challenge_outcome,"
             " diagnostic_stage, sanitized_cause, timestamp_us"
             " FROM journal_events ORDER BY sequence"
         ).fetchall()
@@ -141,7 +140,6 @@ def read_rows(data_dir: Path) -> list[Row]:
             row["error_code"],
             row["queue_duration_us"],
             row["execution_duration_us"],
-            row["site"],
             row["page_class"],
             row["vendor"],
             row["challenge_outcome"],

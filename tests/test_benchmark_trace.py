@@ -15,7 +15,7 @@ class TraceTests(unittest.TestCase):
             Row("request.terminal", "element.click", "failed", "stale_ref", 0, 500_000),
             Row("request.terminal", "page.open", "failed", "browser_crashed", 0, 0),
             Row("browser.failed"),
-            Row("page.load", site="127.0.0.1", page_class="ok"),
+            Row("page.load", page_class="ok"),
         ]
 
     def test_sums_broker_spans_and_counts_tool_faults_only(self) -> None:
@@ -59,13 +59,13 @@ class TraceTests(unittest.TestCase):
                 "CREATE TABLE journal_events (sequence INTEGER, event_type TEXT,"
                 " operation TEXT, outcome TEXT, error_code TEXT,"
                 " queue_duration_us INTEGER, execution_duration_us INTEGER,"
-                " site TEXT, page_class TEXT, vendor TEXT, challenge_outcome TEXT,"
+                " page_class TEXT, vendor TEXT, challenge_outcome TEXT,"
                 " diagnostic_stage TEXT, sanitized_cause TEXT, timestamp_us INTEGER)"
             )
             connection.execute(
                 "INSERT INTO journal_events VALUES"
                 " (1, 'request.terminal', 'page.read', 'succeeded', NULL, 5, 7,"
-                " NULL, NULL, NULL, NULL, NULL, NULL, 1)"
+                " NULL, NULL, NULL, NULL, NULL, 1)"
             )
             connection.commit()
             connection.close()

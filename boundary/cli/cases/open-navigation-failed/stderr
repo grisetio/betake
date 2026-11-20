@@ -1,0 +1,3 @@
+navigation_failed: navigation failed: connection_refused
+Try:
+  betake get url

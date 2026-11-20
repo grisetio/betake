@@ -1,0 +1,7 @@
+{
+  "args": [
+    "open",
+    "https://challenged.example\\@other.example/"
+  ],
+  "exit": 2
+}

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -1295,6 +1297,25 @@ class CliContractTests(unittest.TestCase):
                 self.assertEqual("", stderr)
                 self.assertEqual(1, len(sent))
                 self.assertEqual(text, sent[0].arguments["text"])
+
+    def test_a_gone_reader_leaves_the_callers_descriptors_alone(self) -> None:
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        with tempfile.TemporaryFile() as log:
+            before = (os.fstat(writer), os.fstat(log.fileno()))
+            stdout = io.TextIOWrapper(io.FileIO(writer, "w", closefd=False))
+            stderr = io.TextIOWrapper(io.FileIO(log.fileno(), "w", closefd=False))
+            status = main(["help"], stdout=stdout, stderr=stderr)
+            after = (os.fstat(writer), os.fstat(log.fileno()))
+            with contextlib.suppress(BrokenPipeError):
+                stdout.close()
+            stderr.close()
+        self.assertEqual(1, status)
+        self.assertEqual(
+            [(stat.st_dev, stat.st_ino) for stat in before],
+            [(stat.st_dev, stat.st_ino) for stat in after],
+        )
 
 
 class FormerNameTests(unittest.TestCase):

@@ -1914,7 +1914,8 @@ def main(
         out.flush()
         err.flush()
     except BrokenPipeError:
-        _discard_output(out, err)
+        if argv is None:
+            _discard_output(out, err)
         return 1
     return status
 

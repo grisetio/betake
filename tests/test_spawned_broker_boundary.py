@@ -69,7 +69,6 @@ IN_PROCESS_CASES: Mapping[str, str] = {
     "test_live_sessions.py": PENDING,
     "test_live_shown_documents.py": PENDING,
     "test_live_site_lock_popups.py": PENDING,
-    "test_live_smoke.py": PENDING,
     "test_live_swapped_input.py": PENDING,
     "test_live_tab_list.py": PENDING,
     "test_live_titles.py": PENDING,

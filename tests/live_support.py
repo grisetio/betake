@@ -46,6 +46,7 @@ from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
+START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
 BROKER_ENGINES = frozenset({Engine.FIREFOX_PATCHED})
 BROKER_READY_SECONDS = 30.0
@@ -1151,16 +1152,36 @@ def write_private_json(path: Path, record: object) -> Path:
     return path
 
 
+def browser_events(journal_path: Path, after: int = 0) -> list[tuple[int, str, int]]:
+    if not journal_path.is_file():
+        return []
+    with closing(
+        sqlite3.connect(f"{journal_path.as_uri()}?mode=ro", uri=True)
+    ) as journal:
+        rows = journal.execute(
+            "SELECT sequence, state_to, browser_generation FROM journal_events "
+            "WHERE state_domain = 'browser' AND workspace_id IS NULL "
+            "AND sequence > ? ORDER BY sequence",
+            (after,),
+        ).fetchall()
+    return [(int(row[0]), str(row[1]), int(row[2])) for row in rows]
+
+
 class BrokerExitError(AssertionError):
     pass
 
 
 class BrokerProcess:
     def __init__(
-        self, socket_path: Path, log_path: Path, environ: Mapping[str, str]
+        self,
+        socket_path: Path,
+        log_path: Path,
+        journal_path: Path,
+        environ: Mapping[str, str],
     ) -> None:
         self.socket_path = socket_path
         self.log_path = log_path
+        self.journal_path = journal_path
         self.environ = dict(environ)
         self.process: subprocess.Popen[bytes] | None = None
 
@@ -1178,6 +1199,8 @@ class BrokerProcess:
     def start(self) -> None:
         if self.process is not None:
             return
+        seen = browser_events(self.journal_path)
+        after = seen[-1][0] if seen else 0
         with self.log_path.open("ab") as log:
             self.process = subprocess.Popen(
                 [str(broker_bin())],
@@ -1198,6 +1221,21 @@ class BrokerProcess:
                 self.stop()
                 raise BrokerExitError(f"{broker_bin()} did not listen in time")
             time.sleep(0.05)
+        if self.environ.get(START_BROWSER_ENV) == "1":
+            self._await_browser(after)
+
+    def _await_browser(self, after: int) -> None:
+        deadline = time.monotonic() + BROWSER_TIMEOUT_SECONDS
+        while True:
+            states = [state for _, state, _ in browser_events(self.journal_path, after)]
+            if "running" in states:
+                return
+            if "failed" in states or time.monotonic() > deadline:
+                self.stop()
+                raise BrokerExitError(
+                    f"the browser did not start: {states}\n{self.log_tail()}"
+                )
+            time.sleep(0.1)
 
     def _listening(self) -> bool:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
@@ -1365,9 +1403,15 @@ class LiveHarness(LiveEngineCase):
             ),
         }
 
-    def broker(self) -> BrokerProcess:
+    def broker(self, *, start_browser: bool = True) -> BrokerProcess:
         self.current_broker = BrokerProcess(
-            self.socket_path, self.broker_log, self.launch_environment()
+            self.socket_path,
+            self.broker_log,
+            self.journal_path,
+            {
+                **self.launch_environment(),
+                START_BROWSER_ENV: "1" if start_browser else "0",
+            },
         )
         return self.current_broker
 
@@ -1383,26 +1427,13 @@ class LiveHarness(LiveEngineCase):
     def stop_broker(self) -> None:
         self.running_broker().stop()
 
-    def browser_event(self) -> tuple[str, int] | None:
-        if not self.journal_path.is_file():
-            return None
-        with closing(
-            sqlite3.connect(f"{self.journal_path.as_uri()}?mode=ro", uri=True)
-        ) as journal:
-            row = journal.execute(
-                "SELECT state_to, browser_generation FROM journal_events "
-                "WHERE state_domain = 'browser' AND workspace_id IS NULL "
-                "ORDER BY sequence DESC LIMIT 1"
-            ).fetchone()
-        return None if row is None else (str(row[0]), int(row[1]))
-
     def browser_state(self) -> str:
-        event = self.browser_event()
-        return "stopped" if event is None else event[0]
+        events = browser_events(self.journal_path)
+        return events[-1][1] if events else "stopped"
 
     def browser_generation(self) -> int:
-        event = self.browser_event()
-        return 0 if event is None else event[1]
+        events = browser_events(self.journal_path)
+        return events[-1][2] if events else 0
 
     def session_name(self, label: str = "agent") -> str:
         return f"live-{label}"

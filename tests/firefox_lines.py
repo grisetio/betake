@@ -21,12 +21,12 @@ from benchmark.efficiency.metrics import MIB
 from benchmark.efficiency.pages import LoopbackSite
 from benchmark.efficiency.usage import (
     MacUsageReader,
+    ProcessRecord,
     browser_pids,
     cpu_percent,
     descendants,
     process_records,
 )
-from betake.browser_processes import ProcessRecord
 from betake.firefox_driver import PATCH_GATES
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,

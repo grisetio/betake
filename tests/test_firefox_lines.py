@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from betake.browser_processes import ProcessRecord
+from benchmark.efficiency.usage import ProcessRecord
 from tests import firefox_lines
 
 

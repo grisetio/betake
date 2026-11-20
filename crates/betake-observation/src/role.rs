@@ -316,3 +316,9 @@ impl RoleSets {
         value_carrying: false,
     };
 }
+
+impl Role {
+    pub(crate) fn frame() -> Self {
+        Self("iframe".to_owned())
+    }
+}

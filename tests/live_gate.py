@@ -176,7 +176,8 @@ def declared_skip(test: unittest.TestCase, engine: str) -> bool:
 
 
 def display_skip(test: unittest.TestCase, reason: str) -> bool:
-    return LIVE_DISPLAY_AWAKE.get(method_of(test)) == reason
+    declared = LIVE_DISPLAY_AWAKE.get(method_of(test))
+    return declared is not None and declared == reason
 
 
 def platform_skip(test: unittest.TestCase, platform: str) -> PlatformSpecific | None:

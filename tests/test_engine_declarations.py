@@ -724,6 +724,22 @@ class DisplayAwakeSkipTests(unittest.TestCase):
             Drawing.reason = ASLEEP
             self.assertFalse(gate_of(Drawing("test_rate")).passed_gate)
 
+    def test_an_undeclared_skip_without_a_reason_fails_the_gate(self) -> None:
+        class Undeclared(unittest.TestCase):
+            @unittest.skip(None)  # pyright: ignore[reportArgumentType]
+            def test_rate(self) -> None:
+                pass
+
+            def test_steady(self) -> None:
+                pass
+
+        gate = gate_of(Undeclared("test_rate"), Undeclared("test_steady"))
+        self.assertFalse(gate.passed_gate, gate.outcomes)
+        self.assertEqual(
+            [Undeclared("test_rate").id()],
+            [entry.test for entry in gate.undeclared_skips],
+        )
+
     def test_a_whole_run_passes_with_the_display_awake_and_asleep(self) -> None:
         with (
             mock.patch.dict(LIVE_DISPLAY_AWAKE),

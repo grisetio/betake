@@ -11,6 +11,9 @@ devenv.local.yaml
 # direnv
 .direnv/
 
+# Rust
+target/
+
 # Python
 .venv/
 __pycache__/

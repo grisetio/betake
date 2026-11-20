@@ -375,7 +375,7 @@ def create_production_broker(
         else machine_setup
     )
     config = firefox_driver_config(paths)
-    driver = firefox_browsing(config, machine=machine)
+    driver = firefox_browsing(config, machine=machine, clock=clock_control)
     tailnet = paths.tailnet
     tailnet_view = (
         TailnetView(

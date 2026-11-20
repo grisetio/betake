@@ -63,7 +63,9 @@ impl Cell {
         match self {
             Cell::Integer(integer) => *integer == expected,
             Cell::Real(real) => {
-                real.fract() == 0.0 && (i64::MIN as f64..i64::MAX as f64).contains(real) && *real as i64 == expected
+                real.fract() == 0.0
+                    && (i64::MIN as f64..i64::MAX as f64).contains(real)
+                    && *real as i64 == expected
             }
             Cell::Null | Cell::Text(_) | Cell::Blob(_) => false,
         }

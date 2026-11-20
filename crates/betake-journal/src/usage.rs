@@ -51,7 +51,11 @@ impl Hint {
             .iter()
             .enumerate()
             .all(|(index, tag)| !tags.iter().take(index).any(|earlier| earlier == tag));
-        if unique { Ok(Hint(tags)) } else { Err(Invalid::Hint) }
+        if unique {
+            Ok(Hint(tags))
+        } else {
+            Err(Invalid::Hint)
+        }
     }
 
     #[must_use]
@@ -98,7 +102,9 @@ impl RequestUsage {
     pub(crate) fn columns(&self) -> [Option<Value>; 10] {
         let flag = |value: Option<bool>| value.map(|value| Value::Integer(i64::from(value)));
         [
-            self.tab.as_ref().map(|tab| Value::Text(tab.as_str().to_owned())),
+            self.tab
+                .as_ref()
+                .map(|tab| Value::Text(tab.as_str().to_owned())),
             self.reference
                 .map(|reference| Value::Text(reference.origin.as_str().to_owned())),
             self.reference
@@ -123,7 +129,18 @@ impl RequestUsage {
         if cells.iter().all(|cell| cell.is_null()) {
             return Ok(None);
         }
-        let [tab, origin, age, flags, late, hint, followed, gap, stderr, skill] = cells;
+        let [
+            tab,
+            origin,
+            age,
+            flags,
+            late,
+            hint,
+            followed,
+            gap,
+            stderr,
+            skill,
+        ] = cells;
         let text = |cell: &Cell| cell.text().map(str::to_owned).ok_or(Invalid::Tab);
         let flag = |cell: &Cell| match cell {
             Cell::Null => Ok(None),
@@ -162,7 +179,9 @@ impl RequestUsage {
                     if action.is_empty() {
                         Ok(None)
                     } else {
-                        Operation::new(action).map(Some).map_err(|_| Invalid::LateDownload)
+                        Operation::new(action)
+                            .map(Some)
+                            .map_err(|_| Invalid::LateDownload)
                     }
                 })
                 .collect::<Result<Vec<_>, _>>()?,
@@ -189,7 +208,9 @@ impl RequestUsage {
             skill_hash: if skill.is_null() {
                 None
             } else {
-                Some(SkillHash::new(&text(skill).map_err(|_| Invalid::SkillHash)?)?)
+                Some(SkillHash::new(
+                    &text(skill).map_err(|_| Invalid::SkillHash)?,
+                )?)
             },
         }))
     }
@@ -409,8 +430,12 @@ pub(crate) fn holds(kind: ValueKind, cell: &Cell) -> bool {
         ValueKind::Day => parsed(|text| Day::parse(text).is_ok()),
         ValueKind::Version => parsed(|text| text == UNKNOWN_VALUE || is_version(text)),
         ValueKind::Skill => parsed(|text| text == UNKNOWN_VALUE || is_short_digest(text)),
-        ValueKind::Operation => parsed(|text| text.is_empty() || listed(OPERATIONS, text).is_some()),
-        ValueKind::ErrorCode => parsed(|text| text.is_empty() || listed(ERROR_CODES, text).is_some()),
+        ValueKind::Operation => {
+            parsed(|text| text.is_empty() || listed(OPERATIONS, text).is_some())
+        }
+        ValueKind::ErrorCode => {
+            parsed(|text| text.is_empty() || listed(ERROR_CODES, text).is_some())
+        }
         ValueKind::Outcome => parsed(|text| EventOutcome::parse(text).is_some()),
         ValueKind::CommandKind => parsed(|text| CommandKind::parse(text).is_some()),
         ValueKind::ResultFlag => parsed(|text| ResultFlag::parse(text).is_some()),

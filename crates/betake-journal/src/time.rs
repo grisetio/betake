@@ -113,8 +113,7 @@ impl Day {
         let shifted = self.0 + 719_468;
         let era = shifted.div_euclid(146_097);
         let of_era = shifted.rem_euclid(146_097);
-        let year_of_era =
-            (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+        let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
         let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
         let shifted_month = (5 * of_year + 2) / 153;
         let day = of_year - (153 * shifted_month + 2) / 5 + 1;
@@ -208,10 +207,22 @@ mod tests {
 
     #[test]
     fn days_round_trip_through_the_civil_calendar() {
-        for text in ["0001-01-01", "1969-12-31", "1970-01-01", "2000-02-29", "9999-12-31"] {
+        for text in [
+            "0001-01-01",
+            "1969-12-31",
+            "1970-01-01",
+            "2000-02-29",
+            "9999-12-31",
+        ] {
             assert_eq!(text, Day::parse(text).unwrap().to_string());
         }
-        for text in ["0000-01-01", "2001-02-29", "2026-1-02", "2026-01-02 ", "２０２６-01-02"] {
+        for text in [
+            "0000-01-01",
+            "2001-02-29",
+            "2026-1-02",
+            "2026-01-02 ",
+            "２０２６-01-02",
+        ] {
             assert_eq!(Err(Invalid::Day), Day::parse(text));
         }
     }

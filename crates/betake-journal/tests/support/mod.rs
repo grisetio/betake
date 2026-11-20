@@ -1,6 +1,8 @@
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use betake_journal::{
@@ -12,8 +14,8 @@ use betake_journal::{
     PageLoadParts, PageLoadReport, Query, QueryLimit, QueryPage, RecoveryTag, Reference,
     ReportDays, ReportRow, Request, RequestOperation, RequestPhase, RequestStage, RequestUsage,
     ResultFlag, ResultFlags, RetentionPolicy, RuleName, SanitizedCause, Scope, Sequence, Site,
-    SiteBreaker, SkillHash, StateValue, TabPseudonym, Timestamp, UNKNOWN_LAUNCH_CONFIG,
-    UsageCount, UsageTable, Uuid, Value, Vendor, WarningKind, WorkspaceId,
+    SiteBreaker, SkillHash, StateValue, TabPseudonym, Timestamp, UNKNOWN_LAUNCH_CONFIG, UsageCount,
+    UsageTable, Uuid, Value, Vendor, WarningKind, WorkspaceId,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
@@ -38,7 +40,10 @@ pub fn fixtures() -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = fs::read_dir(repository().join("fixtures/journal"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.file_name().is_some_and(|name| name != "vocabulary.json"))
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name != "vocabulary.json")
+        })
         .collect();
     paths.sort();
     paths
@@ -96,9 +101,10 @@ impl From<Invalid> for Failure {
 
 impl From<JournalError> for Failure {
     fn from(error: JournalError) -> Failure {
-        match error {
-            JournalError::Invalid(_) => Failure::Invalid,
-            other => Failure::Journal(other),
+        if let JournalError::Invalid(_) = error {
+            Failure::Invalid
+        } else {
+            Failure::Journal(error)
         }
     }
 }
@@ -203,7 +209,10 @@ fn build_usage(spec: &Json) -> Outcome<RequestUsage> {
 
 fn conclusion(spec: &Json, outcome: Option<EventOutcome>) -> Outcome<Conclusion> {
     let error_code = optional(spec, "error_code", checked(ErrorCode::new))?;
-    Ok(Conclusion::new(outcome.ok_or(Failure::Invalid)?, error_code)?)
+    Ok(Conclusion::new(
+        outcome.ok_or(Failure::Invalid)?,
+        error_code,
+    )?)
 }
 
 fn build_kind(spec: &Json) -> Outcome<Kind> {
@@ -223,7 +232,11 @@ fn build_kind(spec: &Json) -> Outcome<Kind> {
                     named(RequestPhase::parse)(field("phase")?)?,
                     conclusion,
                     optional(spec, "queue_duration_us", non_negative("queue duration"))?,
-                    optional(spec, "execution_duration_us", non_negative("execution duration"))?,
+                    optional(
+                        spec,
+                        "execution_duration_us",
+                        non_negative("execution duration"),
+                    )?,
                     optional(spec, "usage", build_usage)?,
                 )?,
             })
@@ -250,7 +263,9 @@ fn build_kind(spec: &Json) -> Outcome<Kind> {
             conclusion: conclusion(spec, Some(named(EventOutcome::parse)(field("outcome")?)?))?,
         }),
         "warning" => Kind::Warning(named(WarningKind::parse)(field("kind")?)?),
-        "retention" => Kind::Retention(non_negative("pruned record count")(field("pruned_records")?)?),
+        "retention" => Kind::Retention(non_negative("pruned record count")(field(
+            "pruned_records",
+        )?)?),
         "capture" => Kind::Capture(Capture::new(
             named(CapturePhase::parse)(field("phase")?)?,
             checked(Operation::new)(field("operation")?)?,
@@ -276,16 +291,26 @@ fn build_kind(spec: &Json) -> Outcome<Kind> {
                     Some(launch) => launch,
                     None => LaunchId::new(UNKNOWN_LAUNCH_CONFIG)?,
                 },
-                challenge_outcome: optional(spec, "challenge_outcome", named(ChallengeOutcome::parse))?,
+                challenge_outcome: optional(
+                    spec,
+                    "challenge_outcome",
+                    named(ChallengeOutcome::parse),
+                )?,
             })?)
         }
         "launch" => {
             let configuration = field("configuration")?;
             Kind::Launch(LaunchConfiguration {
                 browser_mode: named(BrowserMode::parse)(required(configuration, "browser_mode")?)?,
-                browser_build: checked(BrowserBuild::new)(required(configuration, "browser_build")?)?,
+                browser_build: checked(BrowserBuild::new)(required(
+                    configuration,
+                    "browser_build",
+                )?)?,
                 addons: list(configuration, "addons", checked(Addon::new))?,
-                identity_digest: checked(IdentityDigest::new)(required(configuration, "identity_digest")?)?,
+                identity_digest: checked(IdentityDigest::new)(required(
+                    configuration,
+                    "identity_digest",
+                )?)?,
             })
         }
         "machine_identity" => Kind::MachineIdentity(MachineIdentity {
@@ -419,7 +444,9 @@ fn dump(database: &Path) -> Json {
         .iter()
         .map(|name| {
             let value = connection
-                .query_row(&format!("PRAGMA {name}"), [], |row| Ok(dumped_cell(row.get_ref(0)?)))
+                .query_row(&format!("PRAGMA {name}"), [], |row| {
+                    Ok(dumped_cell(row.get_ref(0)?))
+                })
                 .unwrap();
             json!([name, value])
         })
@@ -438,22 +465,23 @@ fn dump(database: &Path) -> Json {
             .unwrap()
     };
     let schema = select("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name");
-    let tables: Vec<Json> = select("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-        .into_iter()
-        .map(|row| {
-            let name = row[0].as_str().unwrap().to_owned();
-            let columns: Vec<Json> = select(&format!("PRAGMA table_info(\"{name}\")"))
-                .into_iter()
-                .map(|column| column[1].clone())
-                .collect();
-            let order = (1..=columns.len())
-                .map(|index| index.to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let rows = select(&format!("SELECT * FROM \"{name}\" ORDER BY {order}"));
-            json!({"name": name, "columns": columns, "rows": rows})
-        })
-        .collect();
+    let tables: Vec<Json> =
+        select("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .into_iter()
+            .map(|row| {
+                let name = row[0].as_str().unwrap().to_owned();
+                let columns: Vec<Json> = select(&format!("PRAGMA table_info(\"{name}\")"))
+                    .into_iter()
+                    .map(|column| column[1].clone())
+                    .collect();
+                let order = (1..=columns.len())
+                    .map(|index| index.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let rows = select(&format!("SELECT * FROM \"{name}\" ORDER BY {order}"));
+                json!({"name": name, "columns": columns, "rows": rows})
+            })
+            .collect();
     connection.close().unwrap();
     json!({"pragmas": pragmas, "schema": schema, "tables": tables})
 }
@@ -501,7 +529,9 @@ impl Runner {
         match self.perform(step) {
             Ok(result) => result,
             Err(Failure::Invalid) => json!({"error": "invalid"}),
-            Err(Failure::Journal(error)) => json!({"error": "journal", "message": error.to_string()}),
+            Err(Failure::Journal(error)) => {
+                json!({"error": "journal", "message": error.to_string()})
+            }
         }
     }
 
@@ -581,9 +611,14 @@ impl Runner {
             }
             "page_load_report" => {
                 let days = ReportDays::new(integer(field("days")?)?)?;
-                let split = step.get("split_by_launch").and_then(Json::as_bool).unwrap_or(false);
+                let split = step
+                    .get("split_by_launch")
+                    .and_then(Json::as_bool)
+                    .unwrap_or(false);
                 let now = self.now;
-                Ok(page_load_json(&self.opened().page_load_report(days, split, now)?))
+                Ok(page_load_json(
+                    &self.opened().page_load_report(days, split, now)?,
+                ))
             }
             "exportable_rollups" => {
                 let day = Day::parse(text(field("day")?)?)?;
@@ -632,12 +667,20 @@ impl Runner {
             "write_file" => {
                 let path = self.path(text(field("path")?)?);
                 fs::write(&path, from_hex(text(field("hex")?)?)).unwrap();
-                fs::set_permissions(&path, fs::Permissions::from_mode(mode(text(field("mode")?)?))).unwrap();
+                fs::set_permissions(
+                    &path,
+                    fs::Permissions::from_mode(mode(text(field("mode")?)?)),
+                )
+                .unwrap();
                 Ok(ok)
             }
             "chmod" => {
                 let path = self.path(text(field("path")?)?);
-                fs::set_permissions(&path, fs::Permissions::from_mode(mode(text(field("mode")?)?))).unwrap();
+                fs::set_permissions(
+                    &path,
+                    fs::Permissions::from_mode(mode(text(field("mode")?)?)),
+                )
+                .unwrap();
                 Ok(ok)
             }
             "remove" => {
@@ -650,7 +693,11 @@ impl Runner {
                 Ok(ok)
             }
             "symlink" => {
-                symlink(self.path(text(field("target")?)?), self.path(text(field("path")?)?)).unwrap();
+                symlink(
+                    self.path(text(field("target")?)?),
+                    self.path(text(field("path")?)?),
+                )
+                .unwrap();
                 Ok(ok)
             }
             other => panic!("unknown step {other}"),
@@ -663,7 +710,9 @@ impl Runner {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
         )
         .unwrap();
-        connection.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        connection
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
         let executed = statements.iter().try_for_each(|statement| {
             let mut prepared = connection.prepare(statement.as_str().unwrap())?;
             let mut rows = prepared.raw_query();
@@ -699,7 +748,55 @@ pub fn differences(name: &str, expected: &[Json], actual: &[Json], steps: &[Json
         })
         .collect();
     if expected.len() != actual.len() {
-        found.push(format!("{name}: {} results, expected {}", actual.len(), expected.len()));
+        found.push(format!(
+            "{name}: {} results, expected {}",
+            actual.len(),
+            expected.len()
+        ));
     }
     found
+}
+
+pub struct Python {
+    child: std::process::Child,
+    output: BufReader<std::process::ChildStdout>,
+}
+
+impl Python {
+    pub fn start() -> Python {
+        let root = repository();
+        let mut child = Command::new("python")
+            .args(["-m", "tests.journal_scripts"])
+            .current_dir(&root)
+            .env("PYTHONPATH", root.join("src"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the cross-continuation test runs the Python journal through python on PATH");
+        let output = BufReader::new(child.stdout.take().unwrap());
+        Python { child, output }
+    }
+
+    pub fn run(
+        &mut self,
+        fixture: &std::path::Path,
+        root: &std::path::Path,
+        start: usize,
+        stop: usize,
+    ) -> Vec<Json> {
+        let request = json!({"fixture": fixture, "root": root, "start": start, "stop": stop});
+        let input = self.child.stdin.as_mut().unwrap();
+        writeln!(input, "{request}").unwrap();
+        input.flush().unwrap();
+        let mut line = String::new();
+        self.output.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+}
+
+impl Drop for Python {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
+    }
 }

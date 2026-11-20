@@ -14,7 +14,7 @@ pub use cell::{Cell, Value};
 pub use error::{Invalid, JournalError};
 pub use event::{
     Browser, Capture, Conclusion, Context, Credential, DriverFailure, Event, Kind,
-    LaunchConfiguration, MAX_EVENT_BYTES, Match, MachineIdentity, PageLoad, PageLoadParts, Record,
+    LaunchConfiguration, MAX_EVENT_BYTES, MachineIdentity, Match, PageLoad, PageLoadParts, Record,
     Request, RequestStage, Scope, Terminal,
 };
 pub use journal::{

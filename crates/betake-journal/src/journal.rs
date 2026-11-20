@@ -264,7 +264,13 @@ const USAGE_VIEWS: [UsageView; 9] = [
     UsageView {
         section: UsageSection::Refs,
         table: UsageTable::Refs,
-        keys: &["operation", "ref_origin", "ref_age", "outcome", "error_code"],
+        keys: &[
+            "operation",
+            "ref_origin",
+            "ref_age",
+            "outcome",
+            "error_code",
+        ],
         filter: "",
         order: "",
     },
@@ -322,7 +328,10 @@ impl From<Invalid> for Unreadable {
     }
 }
 
-fn read_cells(row: &rusqlite::Row<'_>, width: usize) -> rusqlite::Result<Result<Vec<Cell>, Unreadable>> {
+fn read_cells(
+    row: &rusqlite::Row<'_>,
+    width: usize,
+) -> rusqlite::Result<Result<Vec<Cell>, Unreadable>> {
     let mut cells = Vec::with_capacity(width);
     for index in 0..width {
         match Cell::read(row.get_ref(index)?) {
@@ -339,10 +348,7 @@ fn table(
     parameters: &[SqlValue],
 ) -> Result<(Vec<String>, Vec<Vec<Cell>>), Unreadable> {
     let mut statement = connection.prepare(sql)?;
-    let names: Vec<String> = statement
-        .column_names()
-        .map(str::to_owned)
-        .collect();
+    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
     let width = names.len();
     let rows = statement
         .query_map(params_from_iter(parameters), |row| read_cells(row, width))?
@@ -453,7 +459,8 @@ impl Journal {
             schema::create(connection).map_err(storage)?;
         }
         schema::validate(connection)?;
-        records(connection, "SELECT * FROM journal_events", &[]).map_err(|_| JournalError::Records)?;
+        records(connection, "SELECT * FROM journal_events", &[])
+            .map_err(|_| JournalError::Records)?;
         storage::verify_private_file(&paths.database)?;
         paths.verify_sidecars()
     }
@@ -513,7 +520,9 @@ impl Journal {
                         trace: None,
                         generation: context.generation,
                     },
-                    Kind::Retention(NonNegative::new(total, "pruned record count").map_err(Abort::Invalid)?),
+                    Kind::Retention(
+                        NonNegative::new(total, "pruned record count").map_err(Abort::Invalid)?,
+                    ),
                 )
                 .map_err(Abort::Invalid)?;
                 let summary_sequence = self.insert(&summary, stored)?;
@@ -644,10 +653,10 @@ impl Journal {
         if !in_transaction {
             self.connection.execute_batch("BEGIN IMMEDIATE")?;
         }
-        let mut removed = i64::try_from(
-            self.connection
-                .execute("DELETE FROM journal_events WHERE timestamp_us < ?", [cutoff])?,
-        )
+        let mut removed = i64::try_from(self.connection.execute(
+            "DELETE FROM journal_events WHERE timestamp_us < ?",
+            [cutoff],
+        )?)
         .unwrap_or(i64::MAX);
         let mut size: i64 = self.connection.query_row(
             "SELECT COALESCE(SUM(record_bytes), 0) FROM journal_events",
@@ -682,7 +691,11 @@ impl Journal {
         Ok(removed)
     }
 
-    pub fn query(&mut self, workspace: &WorkspaceId, query: &Query) -> Result<QueryPage, JournalError> {
+    pub fn query(
+        &mut self,
+        workspace: &WorkspaceId,
+        query: &Query,
+    ) -> Result<QueryPage, JournalError> {
         let scope = vec![SqlValue::Text(workspace.as_str().to_owned())];
         let mut clauses = vec!["workspace_id = ?"];
         let mut parameters = scope.clone();
@@ -713,7 +726,8 @@ impl Journal {
         let page = records(&self.connection, &sql, &parameters)
             .ok()
             .and_then(|records| {
-                let (range, size) = summary(&self.connection, " WHERE workspace_id = ?", &scope).ok()?;
+                let (range, size) =
+                    summary(&self.connection, " WHERE workspace_id = ?", &scope).ok()?;
                 Some((records, range, size))
             });
         let Some((records, retained_range, approximate_size_bytes)) = page else {
@@ -740,7 +754,10 @@ impl Journal {
                 .query_row(
                     "SELECT pruning_occurred FROM journal_metadata WHERE singleton = 1",
                     [],
-                    |row| row.get_ref(0).map(|value| Cell::read(value).map(|cell| cell.is_truthy())),
+                    |row| {
+                        row.get_ref(0)
+                            .map(|value| Cell::read(value).map(|cell| cell.is_truthy()))
+                    },
                 )
                 .optional()?;
             Ok((range, size, pruning))
@@ -772,7 +789,11 @@ impl Journal {
             .ok_or(JournalError::OutOfRange)
     }
 
-    pub fn usage_report(&mut self, days: ReportDays, now: Timestamp) -> Result<UsageReport, JournalError> {
+    pub fn usage_report(
+        &mut self,
+        days: ReportDays,
+        now: Timestamp,
+    ) -> Result<UsageReport, JournalError> {
         let first_day = Journal::first_day(now, days)?;
         let mut sections = Vec::with_capacity(USAGE_VIEWS.len());
         for view in &USAGE_VIEWS {
@@ -786,14 +807,24 @@ impl Journal {
                 filter = view.filter,
                 order = view.order,
             );
-            let parameters = [SqlValue::Text(first_day.clone()), SqlValue::Integer(USAGE_REPORT_ROWS)];
+            let parameters = [
+                SqlValue::Text(first_day.clone()),
+                SqlValue::Integer(USAGE_REPORT_ROWS),
+            ];
             let Ok((_, rows)) = table(&self.connection, &sql, &parameters) else {
                 self.failed = true;
                 return Err(JournalError::Report);
             };
             let rows = rows
                 .into_iter()
-                .map(|cells| view.keys.iter().copied().chain(["count"]).zip(cells).collect())
+                .map(|cells| {
+                    view.keys
+                        .iter()
+                        .copied()
+                        .chain(["count"])
+                        .zip(cells)
+                        .collect()
+                })
                 .collect();
             sections.push((view.section, rows));
         }
@@ -842,7 +873,8 @@ impl Journal {
                 self.failed = true;
                 return Err(JournalError::Report);
             };
-            let (Some(build), Some(addons), Some(digest)) = (build.text(), addons.text(), digest.text())
+            let (Some(build), Some(addons), Some(digest)) =
+                (build.text(), addons.text(), digest.text())
             else {
                 return Err(Invalid::Launch.into());
             };
@@ -865,7 +897,11 @@ impl Journal {
         let pacing = pacing
             .into_iter()
             .map(|row| match row.as_slice() {
-                [Cell::Text(site), Cell::Integer(waits), Cell::Integer(wait_ms)] => Ok(PacingRow {
+                [
+                    Cell::Text(site),
+                    Cell::Integer(waits),
+                    Cell::Integer(wait_ms),
+                ] => Ok(PacingRow {
                     site: site.clone(),
                     waits: *waits,
                     wait_ms: *wait_ms,
@@ -907,7 +943,8 @@ impl Journal {
                 table = rollup.table,
                 keys = rollup.key_names().join(", "),
             );
-            let Ok((_, rows)) = table(&self.connection, &sql, &[SqlValue::Text(day.to_string())]) else {
+            let Ok((_, rows)) = table(&self.connection, &sql, &[SqlValue::Text(day.to_string())])
+            else {
                 self.failed = true;
                 return Err(JournalError::Rollups);
             };
@@ -931,14 +968,22 @@ impl Journal {
     }
 
     pub fn breaker_states(&mut self) -> Result<Vec<SiteBreaker>, JournalError> {
-        let read = table(&self.connection, "SELECT site, level, reopens_at FROM site_breaker", &[]);
+        let read = table(
+            &self.connection,
+            "SELECT site, level, reopens_at FROM site_breaker",
+            &[],
+        );
         let Ok((_, rows)) = read else {
             self.failed = true;
             return Err(JournalError::BreakerQuery);
         };
         rows.into_iter()
             .map(|row| match row.as_slice() {
-                [Cell::Text(site), Cell::Integer(level), Cell::Integer(reopens_at)] => Ok(SiteBreaker {
+                [
+                    Cell::Text(site),
+                    Cell::Integer(level),
+                    Cell::Integer(reopens_at),
+                ] => Ok(SiteBreaker {
                     site: site.clone(),
                     level: *level,
                     reopens_at: *reopens_at,
@@ -959,7 +1004,12 @@ impl Journal {
         })
     }
 
-    pub fn record_pacing_wait(&mut self, site: &str, wait_ms: i64, now: Timestamp) -> Result<(), JournalError> {
+    pub fn record_pacing_wait(
+        &mut self,
+        site: &str,
+        wait_ms: i64,
+        now: Timestamp,
+    ) -> Result<(), JournalError> {
         let written = self.connection.execute(
             "INSERT INTO pacing_wait_daily (day, site, waits, wait_ms) VALUES (?, ?, 1, ?) \
              ON CONFLICT (day, site) DO UPDATE SET waits = waits + 1, wait_ms = wait_ms + excluded.wait_ms",
@@ -978,13 +1028,21 @@ impl Journal {
 
 type GroupKey = (String, Option<String>);
 
-fn build_rows(split_by_launch: bool, counts: Vec<Vec<Cell>>) -> Result<Vec<PageLoadRow>, JournalError> {
+fn build_rows(
+    split_by_launch: bool,
+    counts: Vec<Vec<Cell>>,
+) -> Result<Vec<PageLoadRow>, JournalError> {
     let mut order: Vec<GroupKey> = Vec::new();
     let mut classes: HashMap<GroupKey, Vec<(PageClass, i64)>> = HashMap::new();
     let mut vendors: HashMap<GroupKey, Vec<(String, i64)>> = HashMap::new();
     for row in counts {
-        let [Cell::Text(site), Cell::Text(launch), Cell::Text(page_class), Cell::Text(vendor), Cell::Integer(loads)] =
-            row.as_slice()
+        let [
+            Cell::Text(site),
+            Cell::Text(launch),
+            Cell::Text(page_class),
+            Cell::Text(vendor),
+            Cell::Integer(loads),
+        ] = row.as_slice()
         else {
             return Err(Invalid::Undeclared("page load row").into());
         };

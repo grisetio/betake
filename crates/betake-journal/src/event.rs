@@ -98,11 +98,17 @@ impl Conclusion {
         error_code: None,
     };
 
-    pub fn new(outcome: EventOutcome, error_code: Option<ErrorCode>) -> Result<Conclusion, Invalid> {
+    pub fn new(
+        outcome: EventOutcome,
+        error_code: Option<ErrorCode>,
+    ) -> Result<Conclusion, Invalid> {
         if outcome == EventOutcome::Succeeded && error_code.is_some() {
             return Err(Invalid::SucceededWithError);
         }
-        Ok(Conclusion { outcome, error_code })
+        Ok(Conclusion {
+            outcome,
+            error_code,
+        })
     }
 
     #[must_use]
@@ -128,7 +134,9 @@ pub struct Terminal {
 pub enum RequestStage {
     Accepted,
     Queued,
-    ExecutionStarted { queue_duration_us: Option<NonNegative> },
+    ExecutionStarted {
+        queue_duration_us: Option<NonNegative>,
+    },
     Terminal(Box<Terminal>),
 }
 
@@ -540,7 +548,10 @@ impl Event {
         let size = ENVELOPE_BYTES
             + event.event_type().len()
             + event.context.broker.to_string().len()
-            + event.context.trace.map_or(0, |trace| trace.to_string().len())
+            + event
+                .context
+                .trace
+                .map_or(0, |trace| trace.to_string().len())
             + event.context.scope.kind().as_str().len()
             + event.context.scope.workspace().map_or(0, str::len)
             + event.payload().iter().map(String::len).sum::<usize>();
@@ -583,38 +594,62 @@ impl Event {
     fn transition(&self) -> Option<Transition> {
         let (domain, from, to) = match &self.kind {
             Kind::Broker(phase) => match phase {
-                BrokerPhase::Started => (StateDomain::Broker, StateValue::Starting, StateValue::Running),
-                BrokerPhase::CleanStopped => {
-                    (StateDomain::Broker, StateValue::Running, StateValue::Stopped)
-                }
-                BrokerPhase::JournalFailed => {
-                    (StateDomain::Broker, StateValue::Running, StateValue::JournalFailed)
-                }
+                BrokerPhase::Started => (
+                    StateDomain::Broker,
+                    StateValue::Starting,
+                    StateValue::Running,
+                ),
+                BrokerPhase::CleanStopped => (
+                    StateDomain::Broker,
+                    StateValue::Running,
+                    StateValue::Stopped,
+                ),
+                BrokerPhase::JournalFailed => (
+                    StateDomain::Broker,
+                    StateValue::Running,
+                    StateValue::JournalFailed,
+                ),
             },
             Kind::Browser(browser) => {
                 let (domain, usual, to) = browser_transition(browser.phase);
                 (domain, browser.previous.unwrap_or(usual), to)
             }
-            Kind::Handoff(HandoffPhase::Started) => {
-                (StateDomain::Handoff, StateValue::Inactive, StateValue::Active)
-            }
+            Kind::Handoff(HandoffPhase::Started) => (
+                StateDomain::Handoff,
+                StateValue::Inactive,
+                StateValue::Active,
+            ),
             Kind::Handoff(
                 HandoffPhase::TakenBack
                 | HandoffPhase::Done
                 | HandoffPhase::Cancelled
                 | HandoffPhase::TimedOut
                 | HandoffPhase::Closed,
-            ) => (StateDomain::Handoff, StateValue::Active, StateValue::Inactive),
+            ) => (
+                StateDomain::Handoff,
+                StateValue::Active,
+                StateValue::Inactive,
+            ),
             Kind::Ownership(kind) => match kind {
-                OwnershipKind::WorkspaceCreated => {
-                    (StateDomain::Workspace, StateValue::Absent, StateValue::Active)
+                OwnershipKind::WorkspaceCreated => (
+                    StateDomain::Workspace,
+                    StateValue::Absent,
+                    StateValue::Active,
+                ),
+                OwnershipKind::WorkspaceClosed => (
+                    StateDomain::Workspace,
+                    StateValue::Active,
+                    StateValue::Closed,
+                ),
+                OwnershipKind::TabOpened => {
+                    (StateDomain::Tab, StateValue::Absent, StateValue::Owned)
                 }
-                OwnershipKind::WorkspaceClosed => {
-                    (StateDomain::Workspace, StateValue::Active, StateValue::Closed)
+                OwnershipKind::TabSelected => {
+                    (StateDomain::Tab, StateValue::Owned, StateValue::Owned)
                 }
-                OwnershipKind::TabOpened => (StateDomain::Tab, StateValue::Absent, StateValue::Owned),
-                OwnershipKind::TabSelected => (StateDomain::Tab, StateValue::Owned, StateValue::Owned),
-                OwnershipKind::TabClosed => (StateDomain::Tab, StateValue::Owned, StateValue::Closed),
+                OwnershipKind::TabClosed => {
+                    (StateDomain::Tab, StateValue::Owned, StateValue::Closed)
+                }
             },
             Kind::Capture(capture) => {
                 let (from, to) = match capture.phase {
@@ -682,7 +717,8 @@ impl Event {
                         (terminal.queue_duration_us, terminal.execution_duration_us)
                     }
                 };
-                let integer = |value: Option<NonNegative>| value.map(|value| Value::Integer(value.get()));
+                let integer =
+                    |value: Option<NonNegative>| value.map(|value| Value::Integer(value.get()));
                 encoded.set("queue_duration_us", integer(durations.0));
                 encoded.set("execution_duration_us", integer(durations.1));
             }
@@ -696,7 +732,9 @@ impl Event {
             Kind::Retention(count) => encoded.set("event_count", Some(Value::Integer(count.get()))),
             Kind::Capture(capture) => encoded.set(
                 "artifact_id",
-                capture.artifact.map(|artifact| Value::Text(artifact.to_string())),
+                capture
+                    .artifact
+                    .map(|artifact| Value::Text(artifact.to_string())),
             ),
             Kind::PageLoad(load) => {
                 encoded.text("page_class", load.page_class.as_str());
@@ -748,7 +786,12 @@ impl Event {
                         payload.push(terminal.conclusion.outcome.as_str().to_owned());
                         payload.push(error(terminal.conclusion));
                         if let Some(usage) = &terminal.usage {
-                            payload.extend(usage.columns().iter().map(|value| stringified(value.as_ref())));
+                            payload.extend(
+                                usage
+                                    .columns()
+                                    .iter()
+                                    .map(|value| stringified(value.as_ref())),
+                            );
                         }
                     }
                 }
@@ -790,7 +833,8 @@ impl Event {
                 load.matched
                     .as_ref()
                     .map_or(String::new(), |matched| matched.rule.as_str().to_owned()),
-                load.http_status.map_or(String::new(), |status| status.to_string()),
+                load.http_status
+                    .map_or(String::new(), |status| status.to_string()),
                 flags(&load.flags),
                 load.launch_config.as_str().to_owned(),
                 load.challenge_outcome
@@ -804,7 +848,10 @@ impl Event {
                 launch.identity_digest.as_str().to_owned(),
             ],
             Kind::MachineIdentity(identity) => {
-                vec![identity.old.clone().unwrap_or_default(), identity.new.clone()]
+                vec![
+                    identity.old.clone().unwrap_or_default(),
+                    identity.new.clone(),
+                ]
             }
         }
     }
@@ -816,12 +863,17 @@ impl Event {
             ("timestamp_us", Some(Value::Integer(stored))),
             ("event_type", text(&self.event_type())),
             ("broker_instance_id", text(&context.broker.to_string())),
-            ("trace_id", context.trace.and_then(|trace| text(&trace.to_string()))),
+            (
+                "trace_id",
+                context.trace.and_then(|trace| text(&trace.to_string())),
+            ),
             ("scope_kind", text(context.scope.kind().as_str())),
             ("workspace_id", context.scope.workspace().and_then(text)),
             (
                 "browser_generation",
-                context.generation.map(|generation| Value::Integer(generation.get())),
+                context
+                    .generation
+                    .map(|generation| Value::Integer(generation.get())),
             ),
             ("record_bytes", Some(Value::Integer(self.record_bytes))),
         ];
@@ -942,7 +994,10 @@ impl<'a> Row<'a> {
             broker: uuid(self.text("broker_instance_id")?)?,
             scope,
             trace: self.optional("trace_id", uuid)?,
-            generation: optional_non_negative(self.cell("browser_generation"), "browser generation")?,
+            generation: optional_non_negative(
+                self.cell("browser_generation"),
+                "browser generation",
+            )?,
         };
         let event = Event::new(context, self.kind(event_type)?)?;
         let encoded = event.encoded();
@@ -950,7 +1005,10 @@ impl<'a> Row<'a> {
             .iter()
             .zip(&encoded.0)
             .all(|(name, value)| self.cell(name).matches(value.as_ref()));
-        let sequence = self.cell("sequence").integer().filter(|sequence| *sequence > 0);
+        let sequence = self
+            .cell("sequence")
+            .integer()
+            .filter(|sequence| *sequence > 0);
         let stored = self.cell("timestamp_us").integer();
         let (Some(sequence), Some(stored), true, true) = (
             sequence,
@@ -969,9 +1027,8 @@ impl<'a> Row<'a> {
     }
 
     fn kind(&self, event_type: &str) -> Result<Kind, Invalid> {
-        let outcome = || {
-            EventOutcome::parse(self.text("outcome")?).ok_or(Invalid::Undeclared("outcome"))
-        };
+        let outcome =
+            || EventOutcome::parse(self.text("outcome")?).ok_or(Invalid::Undeclared("outcome"));
         let error_code = || self.optional("error_code", ErrorCode::new);
         let operation = || Operation::new(self.text("operation")?);
         match event_type {
@@ -983,14 +1040,22 @@ impl<'a> Row<'a> {
                 }));
             }
             "retention" => {
-                let count = self.cell("event_count").integer().ok_or(Invalid::Negative("pruned record count"))?;
-                return Ok(Kind::Retention(NonNegative::new(count, "pruned record count")?));
+                let count = self
+                    .cell("event_count")
+                    .integer()
+                    .ok_or(Invalid::Negative("pruned record count"))?;
+                return Ok(Kind::Retention(NonNegative::new(
+                    count,
+                    "pruned record count",
+                )?));
             }
             "page.load" => return self.page_load().map(Kind::PageLoad),
             "launch.configured" => return self.launch().map(Kind::Launch),
             _ => {}
         }
-        let (prefix, rest) = event_type.split_once('.').ok_or(Invalid::Undeclared("event type"))?;
+        let (prefix, rest) = event_type
+            .split_once('.')
+            .ok_or(Invalid::Undeclared("event type"))?;
         Ok(match prefix {
             "request" => {
                 let conclusion = match self.optional("outcome", |text| {
@@ -1069,7 +1134,9 @@ impl<'a> Row<'a> {
                 .into_iter()
                 .map(FlagName::new)
                 .collect::<Result<_, _>>()?,
-            launch_config: LaunchId::new(self.text("launch_config").map_err(|_| Invalid::LaunchId)?)?,
+            launch_config: LaunchId::new(
+                self.text("launch_config").map_err(|_| Invalid::LaunchId)?,
+            )?,
             challenge_outcome: self.optional("challenge_outcome", |text| {
                 ChallengeOutcome::parse(text).ok_or(Invalid::Challenge)
             })?,

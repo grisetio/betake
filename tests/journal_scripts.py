@@ -935,7 +935,9 @@ def every_event_kind() -> Script:
     script.query().query(OTHER_WORKSPACE).step("health").reports()
     script.step("exportable_rollups", day="2026-01-02")
     script.step("exportable_rollups", day="2026-01-03")
-    script.close().dump().open().query(limit=MAX_QUERY_RECORDS).close()
+    script.close().dump().open().query(limit=MAX_QUERY_RECORDS)
+    script.append(matched("example.com", "challenge"), *EVERY_COUNT)
+    script.append(launch()).close().dump()
     return script
 
 

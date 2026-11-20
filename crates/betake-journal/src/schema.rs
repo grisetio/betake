@@ -242,7 +242,9 @@ fn migrate(
 
 fn add_columns(connection: &Connection, columns: &[(&str, &str)]) -> rusqlite::Result<()> {
     columns.iter().try_for_each(|(name, kind)| {
-        connection.execute_batch(&format!("ALTER TABLE journal_events ADD COLUMN {name} {kind}"))
+        connection.execute_batch(&format!(
+            "ALTER TABLE journal_events ADD COLUMN {name} {kind}"
+        ))
     })
 }
 
@@ -338,7 +340,11 @@ fn migrate_pre_consumer(connection: &Connection) -> Result<(), JournalError> {
         .collect();
     let mut extended = base.clone();
     extended.push(UNREAD_LAUNCH_COLUMN.to_owned());
-    let columns = require_columns(connection, "launch_configurations", &[base.clone(), extended])?;
+    let columns = require_columns(
+        connection,
+        "launch_configurations",
+        &[base.clone(), extended],
+    )?;
     migrate(
         connection,
         |connection| {
@@ -396,7 +402,9 @@ const MIGRATIONS: [(i64, Migration); 7] = [
 pub(crate) fn validate(connection: &Connection) -> Result<(), JournalError> {
     let storage = |_| JournalError::Storage;
     let check = connection
-        .query_row("PRAGMA quick_check", [], |row| row.get_ref(0).map(|value| Cell::read(value).ok()))
+        .query_row("PRAGMA quick_check", [], |row| {
+            row.get_ref(0).map(|value| Cell::read(value).ok())
+        })
         .optional()
         .map_err(storage)?
         .flatten();
@@ -413,7 +421,10 @@ pub(crate) fn validate(connection: &Connection) -> Result<(), JournalError> {
         .map_err(|_| JournalError::Schema)?
         .map(|cell| cell.unwrap_or(Cell::Null));
     for (from, migration) in MIGRATIONS {
-        if version.as_ref().is_some_and(|cell| cell.equals_integer(from)) {
+        if version
+            .as_ref()
+            .is_some_and(|cell| cell.equals_integer(from))
+        {
             migration(connection)?;
             version = Some(Cell::Integer(from + 1));
         }
@@ -437,7 +448,12 @@ pub(crate) fn validate(connection: &Connection) -> Result<(), JournalError> {
             .iter()
             .any(|table| table.as_ref().and_then(Cell::text) == Some(name))
     };
-    let required = ["page_load_daily", "launch_configurations", "site_breaker", "pacing_wait_daily"];
+    let required = [
+        "page_load_daily",
+        "launch_configurations",
+        "site_breaker",
+        "pacing_wait_daily",
+    ];
     let usage_tables = ROLLUPS.iter().map(|rollup| rollup.table.as_str());
     if !required.into_iter().chain(usage_tables).all(present) {
         return Err(JournalError::Tables);

@@ -19,7 +19,8 @@ pub(crate) struct Paths {
 impl Paths {
     pub(crate) fn new(directory: &Path) -> Paths {
         let database = directory.join(DATABASE_NAME);
-        let sidecars = SIDECAR_SUFFIXES.map(|suffix| directory.join(format!("{DATABASE_NAME}{suffix}")));
+        let sidecars =
+            SIDECAR_SUFFIXES.map(|suffix| directory.join(format!("{DATABASE_NAME}{suffix}")));
         Paths { database, sidecars }
     }
 
@@ -46,7 +47,8 @@ pub(crate) fn create_directory(directory: &Path) -> Result<(), JournalError> {
 }
 
 pub(crate) fn verify_private_directory(directory: &Path) -> Result<(), JournalError> {
-    let metadata = fs::symlink_metadata(directory).map_err(|_| JournalError::DirectoryUnavailable)?;
+    let metadata =
+        fs::symlink_metadata(directory).map_err(|_| JournalError::DirectoryUnavailable)?;
     if metadata.file_type().is_dir()
         && metadata.mode() & PERMISSION_BITS == DIRECTORY_MODE
         && owned_by_us(&metadata)

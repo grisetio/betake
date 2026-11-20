@@ -125,7 +125,9 @@ checked_text!(
     |text| {
         let mut bytes = text.bytes();
         bytes.next() == Some(b't')
-            && bytes.next().is_some_and(|byte| (b'1'..=b'9').contains(&byte))
+            && bytes
+                .next()
+                .is_some_and(|byte| (b'1'..=b'9').contains(&byte))
             && text.len() <= 5
             && bytes.all(|byte| byte.is_ascii_digit())
     },
@@ -193,7 +195,8 @@ fn python_hex(text: &str) -> Option<u128> {
             }
         })
         .collect::<Option<String>>()?;
-    let spaced = |character: char| matches!(character, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r');
+    let spaced =
+        |character: char| matches!(character, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r');
     let mut body = ascii.trim_matches(spaced);
     let negative = body.starts_with('-');
     body = body.strip_prefix(['+', '-']).unwrap_or(body);
@@ -228,10 +231,17 @@ mod tests {
             "\u{3000}0x_1111111111411181111111111111",
         ] {
             let parsed = Uuid::parse(text).map(|id| id.to_string());
-            assert_eq!(text.starts_with('\u{3000}'), parsed.as_deref() != Some(canonical));
+            assert_eq!(
+                text.starts_with('\u{3000}'),
+                parsed.as_deref() != Some(canonical)
+            );
             assert!(parsed.is_some(), "{text}");
         }
-        for text in ["not-a-uuid", "1111111111114111811111111111111g", "+-11111111111141118111111111111"] {
+        for text in [
+            "not-a-uuid",
+            "1111111111114111811111111111111g",
+            "+-11111111111141118111111111111",
+        ] {
             assert_eq!(None, Uuid::parse(text), "{text}");
         }
     }

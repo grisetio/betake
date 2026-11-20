@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "betake-core"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "betake-protocol"
 version = "0.1.0"
 dependencies = [

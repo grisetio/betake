@@ -30,7 +30,7 @@ class _ReadyCallbacks(Protocol):
 
 @dataclass(order=True)
 class _Wait:
-    deadline: float
+    deadline_us: int
     order: int
     waiter: asyncio.Future[None] = field(compare=False)
 
@@ -83,26 +83,29 @@ class _TrackedExecutor(ThreadPoolExecutor):
 
 class ControllableClock:
     def __init__(self, wall: datetime | None = None) -> None:
-        self._monotonic = 0.0
+        self._monotonic_us = 0
         self._wall_base = datetime.now(UTC) if wall is None else wall
-        self._wall_since = 0.0
+        self._wall_since_us = 0
         self._waits: list[_Wait] = []
         self._order = itertools.count()
         self._waits_changed = asyncio.Event()
         self._executor = _TrackedExecutor()
 
     def time(self) -> float:
-        return self._monotonic
+        return self._monotonic_us / 1_000_000
 
     def now(self) -> datetime:
-        return self._wall_base + timedelta(seconds=self._monotonic - self._wall_since)
+        return (
+            self._wall_base + (self._monotonic_us - self._wall_since_us) * _MICROSECOND
+        )
 
     async def sleep_until(self, deadline: float) -> None:
-        if deadline <= self._monotonic:
+        deadline_us = round(deadline * 1_000_000)
+        if deadline_us <= self._monotonic_us:
             await asyncio.sleep(0)
             return
         waiter = asyncio.get_running_loop().create_future()
-        heapq.heappush(self._waits, _Wait(deadline, next(self._order), waiter))
+        heapq.heappush(self._waits, _Wait(deadline_us, next(self._order), waiter))
         self._waits_changed.set()
         await waiter
 
@@ -118,37 +121,35 @@ class ControllableClock:
                     await self._waits_changed.wait()
                     await self._settle()
             case AdvanceClock(us=us):
-                await self._advance(self._monotonic + us / 1_000_000)
+                await self._advance(self._monotonic_us + us)
             case SetWallClock(wall_us=wall_us):
                 self._wall_base = _EPOCH + wall_us * _MICROSECOND
-                self._wall_since = self._monotonic
+                self._wall_since_us = self._monotonic_us
         return ClockReading(
-            round(self._monotonic * 1_000_000),
+            self._monotonic_us,
             (self.now() - _EPOCH) // _MICROSECOND,
             self._pending_us(),
         )
 
     def _pending_us(self) -> tuple[int, ...]:
         return tuple(
-            round(wait.deadline * 1_000_000)
-            for wait in sorted(self._waits)
-            if not wait.waiter.done()
+            wait.deadline_us for wait in sorted(self._waits) if not wait.waiter.done()
         )
 
-    async def _advance(self, target: float) -> None:
+    async def _advance(self, target_us: int) -> None:
         while True:
             while self._waits and self._waits[0].waiter.done():
                 heapq.heappop(self._waits)
-            if not self._waits or self._waits[0].deadline > target:
+            if not self._waits or self._waits[0].deadline_us > target_us:
                 break
-            deadline = self._waits[0].deadline
-            self._monotonic = max(self._monotonic, deadline)
-            while self._waits and self._waits[0].deadline == deadline:
+            deadline_us = self._waits[0].deadline_us
+            self._monotonic_us = max(self._monotonic_us, deadline_us)
+            while self._waits and self._waits[0].deadline_us == deadline_us:
                 waiter = heapq.heappop(self._waits).waiter
                 if not waiter.done():
                     waiter.set_result(None)
             await self._settle()
-        self._monotonic = target
+        self._monotonic_us = target_us
 
     async def _settle(self) -> None:
         ready = cast("_ReadyCallbacks", asyncio.get_running_loop())._ready

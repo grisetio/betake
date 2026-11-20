@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from betake.broker import Broker
+from betake.controllable_clock import ControllableClock
 from betake.deadlines import Deadline
 from betake.driver import (
     DriverAccessibilityNode,
@@ -16,6 +17,7 @@ from betake.driver import (
     DriverSnapshotDocument,
     VisibleInputMarker,
 )
+from betake.protocol.clock import AdvanceClock
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -162,6 +164,25 @@ class PausableDeadlineTests(unittest.IsolatedAsyncioTestCase):
         await clock.advance_to(10.005, gate.set)
 
         await waiting
+
+
+class ControllableClockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_an_advance_wakes_every_wait_it_reaches(self) -> None:
+        clock = ControllableClock()
+        woken: list[int] = []
+
+        async def poll() -> None:
+            for _ in range(3):
+                await clock.sleep_until(clock.time() + 0.1)
+                woken.append(round(clock.time() * 1_000_000))
+
+        polling = asyncio.create_task(poll())
+        reading = await clock.answer(AdvanceClock(us=300_000))
+        polling.cancel()
+        await asyncio.gather(polling, return_exceptions=True)
+
+        self.assertEqual([100_000, 200_000, 300_000], woken)
+        self.assertEqual((300_000, ()), (reading.monotonic_us, reading.waits_us))
 
 
 class DeadlineContractTests(unittest.TestCase):

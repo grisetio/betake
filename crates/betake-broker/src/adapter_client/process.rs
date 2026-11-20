@@ -1,0 +1,223 @@
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::os::fd::AsFd;
+use std::process::Stdio;
+use std::rc::Rc;
+
+use betake_adapter_protocol::{BrokerSession, FromAdapter, MINORS, Welcome};
+use betake_core::MonotonicSource;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+use super::error::{ConnectError, LinkEnd, report_broken_protocol};
+use super::link::{EngineEvents, EngineLink, Shared};
+
+const READ_BYTES: usize = 1 << 16;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdapterCommand {
+    program: OsString,
+    arguments: Vec<OsString>,
+}
+
+impl AdapterCommand {
+    pub fn new<P, A>(program: P, arguments: impl IntoIterator<Item = A>) -> Self
+    where
+        P: Into<OsString>,
+        A: Into<OsString>,
+    {
+        Self {
+            program: program.into(),
+            arguments: arguments.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+pub struct EngineDriver {
+    shared: Rc<Shared>,
+    child: Child,
+    stdin: ChildStdin,
+    stdout: ChildStdout,
+}
+
+pub async fn connect(
+    command: &AdapterCommand,
+    clock: Rc<dyn MonotonicSource>,
+    events: Box<dyn EngineEvents>,
+) -> Result<(EngineLink, EngineDriver), ConnectError> {
+    let mut child = Command::new(&command.program)
+        .args(&command.arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(ConnectError::Spawn)?;
+    let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(ConnectError::NoWelcome);
+    };
+    let mut session = BrokerSession::new(MINORS.to_vec()).map_err(|_| ConnectError::NoWelcome)?;
+    match greet(&mut session, &mut stdin, &mut stdout).await {
+        Ok(welcome) => {
+            let shared = Rc::new(Shared::new(session, welcome, clock, events));
+            let link = EngineLink::new(Rc::clone(&shared));
+            Ok((
+                link,
+                EngineDriver {
+                    shared,
+                    child,
+                    stdin,
+                    stdout,
+                },
+            ))
+        }
+        Err(error @ ConnectError::Refused { .. }) => {
+            drop(stdin);
+            let _ = child.wait().await;
+            Err(error)
+        }
+        Err(error @ (ConnectError::Spawn(_) | ConnectError::NoWelcome)) => Err(error),
+    }
+}
+
+async fn greet(
+    session: &mut BrokerSession,
+    stdin: &mut ChildStdin,
+    stdout: &mut ChildStdout,
+) -> Result<Welcome, ConnectError> {
+    while let Some(encoded) = session.poll_transmit() {
+        for chunk in encoded.chunks() {
+            stdin
+                .write_all(chunk)
+                .await
+                .map_err(|_| ConnectError::NoWelcome)?;
+        }
+    }
+    let mut chunk = vec![0; READ_BYTES];
+    loop {
+        match session.poll_message() {
+            Ok(Some(FromAdapter::Welcomed(welcome))) => return Ok(welcome),
+            Ok(Some(FromAdapter::Refused(refused))) => {
+                return Err(ConnectError::Refused {
+                    detail: refused.error.detail,
+                });
+            }
+            Ok(Some(FromAdapter::Violation(notice))) => {
+                report_broken_protocol(&format!("{}: {}", notice.reason, notice.detail));
+                return Err(ConnectError::NoWelcome);
+            }
+            Ok(Some(FromAdapter::Event(_) | FromAdapter::Completed(_))) => {
+                report_broken_protocol("the adapter did not answer hello with welcome");
+                return Err(ConnectError::NoWelcome);
+            }
+            Err(violation) => {
+                report_broken_protocol(&format!("{}: {violation}", violation.reason()));
+                return Err(ConnectError::NoWelcome);
+            }
+            Ok(None) => match stdout.read(&mut chunk).await {
+                Ok(read) if read > 0 => session.extend(chunk.get(..read).unwrap_or_default()),
+                Ok(_) | Err(_) => return Err(ConnectError::NoWelcome),
+            },
+        }
+    }
+}
+
+enum Wake {
+    Ended(LinkEnd),
+    Exited,
+    Asked,
+}
+
+impl EngineDriver {
+    pub async fn run(self) -> LinkEnd {
+        let Self {
+            shared,
+            mut child,
+            mut stdin,
+            mut stdout,
+        } = self;
+        let mut chunk = vec![0; READ_BYTES];
+        let wake = tokio::select! {
+            biased;
+            end = read(&shared, &mut stdout, &mut chunk) => Wake::Ended(end),
+            end = write(&shared, &mut stdin) => Wake::Ended(end),
+            _ = child.wait() => Wake::Exited,
+            () = stopped(&shared) => Wake::Asked,
+        };
+        match wake {
+            Wake::Ended(end) => shared.end(end),
+            Wake::Exited => shared.end(read_what_is_left(&shared, &stdout, &mut chunk)),
+            Wake::Asked => {}
+        }
+        shared.report_lost_streams();
+        drop(stdin);
+        reap(&shared, &mut child, &mut stdout, &mut chunk).await;
+        shared.ended().unwrap_or(LinkEnd::Lost)
+    }
+}
+
+async fn read(shared: &Shared, stdout: &mut ChildStdout, chunk: &mut [u8]) -> LinkEnd {
+    loop {
+        if let Err(end) = shared.apply_received() {
+            return end;
+        }
+        match stdout.read(chunk).await {
+            Ok(read) if read > 0 => shared.extend(chunk.get(..read).unwrap_or_default()),
+            Ok(_) | Err(_) => return LinkEnd::Lost,
+        }
+    }
+}
+
+fn read_what_is_left(shared: &Shared, stdout: &ChildStdout, chunk: &mut [u8]) -> LinkEnd {
+    let Ok(pipe) = stdout.as_fd().try_clone_to_owned() else {
+        return LinkEnd::Lost;
+    };
+    let mut pipe = File::from(pipe);
+    loop {
+        if let Err(end) = shared.apply_received() {
+            return end;
+        }
+        match pipe.read(chunk) {
+            Ok(read) if read > 0 => shared.extend(chunk.get(..read).unwrap_or_default()),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Ok(_) | Err(_) => return LinkEnd::Lost,
+        }
+    }
+}
+
+async fn write(shared: &Shared, stdin: &mut ChildStdin) -> LinkEnd {
+    loop {
+        while let Some(encoded) = shared.next_to_write() {
+            for chunk in encoded.chunks() {
+                if stdin.write_all(chunk).await.is_err() {
+                    return LinkEnd::Lost;
+                }
+            }
+        }
+        shared.written().await;
+    }
+}
+
+async fn stopped(shared: &Shared) {
+    while shared.ended().is_none() {
+        shared.asked().await;
+    }
+}
+
+async fn reap(shared: &Shared, child: &mut Child, stdout: &mut ChildStdout, chunk: &mut [u8]) {
+    let mut killed = false;
+    let mut open = true;
+    loop {
+        if shared.kill_asked() && !killed {
+            killed = child.start_kill().is_ok();
+        }
+        tokio::select! {
+            _ = child.wait() => return,
+            () = shared.asked() => {}
+            read = stdout.read(chunk), if open => {
+                open = matches!(read, Ok(read) if read > 0);
+            }
+        }
+    }
+}

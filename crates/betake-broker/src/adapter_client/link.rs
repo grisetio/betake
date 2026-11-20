@@ -1,0 +1,342 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
+
+use betake_adapter_protocol::types::EngineInfo;
+use betake_adapter_protocol::{
+    BrokerSession, Call, Completion, DeadlineMs, Encoded, Event, FromAdapter, RequestId, SendError,
+    StreamId, Ticket, Welcome,
+};
+use betake_core::{Capability, CapabilitySet, Deadline, MonotonicSource};
+use tokio::sync::Notify;
+
+use super::error::{BrokeProtocol, EngineError, LinkEnd, report_broken_protocol};
+use super::mirrors::Mirrors;
+
+pub trait EngineEvents {
+    fn event(&mut self, event: Event);
+    fn stream_lost(&mut self, stream: StreamId);
+}
+
+enum Slot {
+    Awaited(Option<Waker>),
+    Abandoned,
+    Settled(Result<Completion, EngineError>),
+}
+
+struct State {
+    session: BrokerSession,
+    slots: BTreeMap<RequestId, Slot>,
+    end: Option<LinkEnd>,
+    lost_streams: Vec<StreamId>,
+    kill: bool,
+}
+
+pub(super) struct Shared {
+    state: RefCell<State>,
+    mirrors: RefCell<Mirrors>,
+    events: RefCell<Box<dyn EngineEvents>>,
+    clock: Rc<dyn MonotonicSource>,
+    engine: EngineInfo,
+    capabilities: CapabilitySet,
+    outbox: Notify,
+    control: Notify,
+}
+
+impl Shared {
+    pub(super) fn new(
+        session: BrokerSession,
+        welcome: Welcome,
+        clock: Rc<dyn MonotonicSource>,
+        events: Box<dyn EngineEvents>,
+    ) -> Self {
+        Self {
+            state: RefCell::new(State {
+                session,
+                slots: BTreeMap::new(),
+                end: None,
+                lost_streams: Vec::new(),
+                kill: false,
+            }),
+            mirrors: RefCell::new(Mirrors::default()),
+            events: RefCell::new(events),
+            clock,
+            capabilities: welcome
+                .capabilities
+                .iter()
+                .filter_map(|capability| Capability::parse(capability.as_str()))
+                .collect(),
+            engine: welcome.engine,
+            outbox: Notify::new(),
+            control: Notify::new(),
+        }
+    }
+
+    pub(super) fn apply_received(&self) -> Result<(), LinkEnd> {
+        loop {
+            let polled = {
+                let mut state = self.state.borrow_mut();
+                if let Some(end) = state.end {
+                    return Err(end);
+                }
+                state.session.poll_message()
+            };
+            match polled {
+                Ok(None) => return Ok(()),
+                Ok(Some(FromAdapter::Event(event))) => {
+                    self.mirrors.borrow_mut().apply(&event, self.clock.now());
+                    self.events.borrow_mut().event(event);
+                }
+                Ok(Some(FromAdapter::Completed(completion))) => self.settle(completion),
+                Ok(Some(FromAdapter::Violation(notice))) => {
+                    report_broken_protocol(&format!("{}: {}", notice.reason, notice.detail));
+                    return Err(LinkEnd::BrokeProtocol);
+                }
+                Ok(Some(FromAdapter::Welcomed(_) | FromAdapter::Refused(_))) => {
+                    report_broken_protocol("the adapter repeated its handshake");
+                    return Err(LinkEnd::BrokeProtocol);
+                }
+                Err(violation) => {
+                    report_broken_protocol(&format!("{}: {violation}", violation.reason()));
+                    return Err(LinkEnd::BrokeProtocol);
+                }
+            }
+        }
+    }
+
+    pub(super) fn extend(&self, data: &[u8]) {
+        self.state.borrow_mut().session.extend(data);
+    }
+
+    pub(super) fn next_to_write(&self) -> Option<Encoded> {
+        self.state.borrow_mut().session.poll_transmit()
+    }
+
+    pub(super) async fn written(&self) {
+        self.outbox.notified().await;
+    }
+
+    pub(super) async fn asked(&self) {
+        self.control.notified().await;
+    }
+
+    pub(super) fn ended(&self) -> Option<LinkEnd> {
+        self.state.borrow().end
+    }
+
+    pub(super) fn kill_asked(&self) -> bool {
+        self.state.borrow().kill
+    }
+
+    pub(super) fn end(&self, end: LinkEnd) {
+        let wakers = {
+            let mut state = self.state.borrow_mut();
+            if state.end.is_some() {
+                return;
+            }
+            state.end = Some(end);
+            state.lost_streams = state.session.connection_lost().streams;
+            while state.session.poll_transmit().is_some() {}
+            let mut wakers = Vec::new();
+            state.slots = std::mem::take(&mut state.slots)
+                .into_iter()
+                .filter_map(|(id, slot)| match slot {
+                    Slot::Awaited(waker) => {
+                        wakers.extend(waker);
+                        Some((id, Slot::Settled(Err(end.error()))))
+                    }
+                    Slot::Abandoned => None,
+                    settled @ Slot::Settled(_) => Some((id, settled)),
+                })
+                .collect();
+            wakers
+        };
+        wakers.into_iter().for_each(Waker::wake);
+        self.control.notify_one();
+    }
+
+    pub(super) fn report_lost_streams(&self) {
+        let streams = std::mem::take(&mut self.state.borrow_mut().lost_streams);
+        for stream in streams {
+            self.events.borrow_mut().stream_lost(stream);
+        }
+    }
+
+    fn settle(&self, completion: Completion) {
+        let waker = {
+            let mut state = self.state.borrow_mut();
+            let id = completion.id();
+            match state.slots.remove(&id) {
+                Some(Slot::Awaited(waker)) => {
+                    state.slots.insert(id, Slot::Settled(Ok(completion)));
+                    waker
+                }
+                Some(settled @ Slot::Settled(_)) => {
+                    state.slots.insert(id, settled);
+                    None
+                }
+                Some(Slot::Abandoned) | None => None,
+            }
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    fn abandon(&self, id: RequestId, cancel: bool) {
+        let cancelled = {
+            let mut state = self.state.borrow_mut();
+            match state.slots.remove(&id) {
+                Some(Slot::Awaited(_)) => {
+                    state.slots.insert(id, Slot::Abandoned);
+                    cancel && matches!(state.session.cancel(id), Ok(true))
+                }
+                Some(Slot::Settled(_) | Slot::Abandoned) | None => false,
+            }
+        };
+        if cancelled {
+            self.outbox.notify_one();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct EngineLink {
+    shared: Rc<Shared>,
+}
+
+impl EngineLink {
+    pub(super) fn new(shared: Rc<Shared>) -> Self {
+        Self { shared }
+    }
+
+    pub fn send<C: Call>(&self, call: C, deadline: &Deadline) -> Result<InFlight<C>, EngineError> {
+        let remaining = deadline.remaining_ms(self.shared.clock.now());
+        let deadline = DeadlineMs::new(i64::try_from(remaining).unwrap_or(i64::MAX))
+            .unwrap_or(DeadlineMs::MIN);
+        let ticket = {
+            let mut state = self.shared.state.borrow_mut();
+            if let Some(end) = state.end {
+                return Err(end.error());
+            }
+            let ticket = state
+                .session
+                .send(call, deadline)
+                .map_err(|error| match error {
+                    SendError::Unsupported(operation) => EngineError::Unsupported(operation),
+                    SendError::NotReady | SendError::Closed => EngineError::Lost,
+                    unsendable @ (SendError::RequestIdsExhausted
+                    | SendError::EventNotDeclared(_)
+                    | SendError::StreamNotOpen(_)
+                    | SendError::NotPending(_)
+                    | SendError::CancelledStreamOpen(_)
+                    | SendError::Encode(_)) => EngineError::Unsendable(unsendable),
+                })?;
+            state.slots.insert(ticket.id(), Slot::Awaited(None));
+            ticket
+        };
+        self.shared.outbox.notify_one();
+        Ok(InFlight {
+            shared: Rc::clone(&self.shared),
+            ticket,
+            settled: false,
+        })
+    }
+
+    pub fn capabilities(&self) -> CapabilitySet {
+        self.shared.capabilities
+    }
+
+    pub fn engine(&self) -> &EngineInfo {
+        &self.shared.engine
+    }
+
+    pub fn with_mirrors<R>(&self, read: impl FnOnce(&mut Mirrors) -> R) -> R {
+        read(&mut self.shared.mirrors.borrow_mut())
+    }
+
+    pub fn unanswered(&self) -> usize {
+        self.shared
+            .state
+            .borrow()
+            .slots
+            .values()
+            .filter(|slot| match slot {
+                Slot::Awaited(_) | Slot::Abandoned => true,
+                Slot::Settled(_) => false,
+            })
+            .count()
+    }
+
+    pub fn ended(&self) -> Option<LinkEnd> {
+        self.shared.ended()
+    }
+
+    pub fn close(&self) {
+        self.shared.end(LinkEnd::Closed);
+    }
+
+    pub fn kill(&self) {
+        self.shared.state.borrow_mut().kill = true;
+        self.shared.end(LinkEnd::Closed);
+        self.shared.control.notify_one();
+    }
+}
+
+#[must_use = "dropping a request in flight cancels it"]
+pub struct InFlight<C: Call> {
+    shared: Rc<Shared>,
+    ticket: Ticket<C>,
+    settled: bool,
+}
+
+impl<C: Call> InFlight<C> {
+    pub fn id(&self) -> RequestId {
+        self.ticket.id()
+    }
+
+    pub fn detach(mut self) {
+        self.settled = true;
+        self.shared.abandon(self.ticket.id(), false);
+    }
+}
+
+impl<C: Call> Future for InFlight<C> {
+    type Output = Result<C::Output, EngineError>;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        let id = this.ticket.id();
+        let settled = {
+            let mut state = this.shared.state.borrow_mut();
+            match state.slots.remove(&id) {
+                Some(Slot::Awaited(_)) => {
+                    state
+                        .slots
+                        .insert(id, Slot::Awaited(Some(context.waker().clone())));
+                    return Poll::Pending;
+                }
+                Some(Slot::Settled(result)) => result,
+                Some(Slot::Abandoned) | None => Err(EngineError::Lost),
+            }
+        };
+        this.settled = true;
+        Poll::Ready(settled.and_then(|completion| {
+            this.ticket
+                .claim(completion)
+                .map_err(|_| EngineError::Violation(BrokeProtocol))?
+                .map_err(EngineError::Adapter)
+        }))
+    }
+}
+
+impl<C: Call> Drop for InFlight<C> {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.shared.abandon(self.ticket.id(), true);
+        }
+    }
+}

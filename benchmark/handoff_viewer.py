@@ -50,6 +50,11 @@ def _read_head(connection: socket.socket) -> tuple[int, dict[str, str], bytes]:
         if not chunk:
             break
         received += chunk
+    if b"\r\n" not in received:
+        raise ConnectionError(
+            f"server closed the connection after {len(received)} bytes, "
+            "before a complete status line"
+        )
     head, _, rest = received.partition(b"\r\n\r\n")
     lines = head.decode("ascii").split("\r\n")
     status = int(lines[0].split(" ")[1])
@@ -114,8 +119,12 @@ class ScriptedViewer:
         elif origin is not None:
             lines.append(f"Origin: {origin}")
         connection = _connect(page_url)
-        connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
-        status, _, rest = _read_head(connection)
+        try:
+            connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
+            status, _, rest = _read_head(connection)
+        except OSError:
+            connection.close()
+            raise
         if status != 101:
             connection.close()
             return status

@@ -1,0 +1,82 @@
+use std::ffi::OsString;
+use std::io::Write;
+
+use betake_values::UploadError;
+
+use crate::help::{help_topic, render_help};
+use crate::parse::{UsageError, parse_command};
+
+pub const FAILURE_STATUS: u8 = 1;
+pub const USAGE_STATUS: u8 = 2;
+const NO_BROKER_CLIENT: &str =
+    "this betake parses commands but cannot send them to the broker yet; run the Python betake";
+
+fn decoded(arguments: &[OsString]) -> Result<Vec<String>, UsageError> {
+    arguments
+        .iter()
+        .enumerate()
+        .map(|(index, argument)| {
+            argument
+                .to_str()
+                .map(str::to_owned)
+                .ok_or(UsageError::UndecodableArgument(index + 1))
+        })
+        .collect()
+}
+
+pub fn print(out: &mut dyn Write, text: &str) -> u8 {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => 0,
+        Err(_) => FAILURE_STATUS,
+    }
+}
+
+fn fail(err: &mut dyn Write, line: &str, status: u8) -> u8 {
+    let _ = writeln!(err, "{line}");
+    status
+}
+
+fn refuse(err: &mut dyn Write, error: &UsageError) -> u8 {
+    match error {
+        UsageError::Upload(UploadError::Os(_)) => {
+            fail(err, &format!("betake: {error}"), FAILURE_STATUS)
+        }
+        UsageError::Upload(
+            UploadError::Unreadable(_)
+            | UploadError::NotRegular
+            | UploadError::TooLarge
+            | UploadError::Unnamable,
+        )
+        | UsageError::UndecodableArgument(_)
+        | UsageError::UnknownHelpTopic(_)
+        | UsageError::NoCommand
+        | UsageError::UnknownCommand(_)
+        | UsageError::SeveralForms
+        | UsageError::NoForm(_)
+        | UsageError::UnrecognizedOption(_)
+        | UsageError::RepeatedOption(_)
+        | UsageError::OptionWithoutValue(_)
+        | UsageError::RequiredOptionMissing(_)
+        | UsageError::Positionals
+        | UsageError::Value(_)
+        | UsageError::UndecodableValue(_)
+        | UsageError::Refused(_) => fail(err, &format!("betake: error: {error}"), USAGE_STATUS),
+    }
+}
+
+pub fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let tokens = match decoded(arguments) {
+        Ok(tokens) => tokens,
+        Err(error) => return refuse(err, &error),
+    };
+    if let Some(topic) = help_topic(&tokens) {
+        return match render_help(&topic) {
+            Ok(help) => print(out, &help),
+            Err(error) => refuse(err, &error),
+        };
+    }
+    match parse_command(&tokens) {
+        Ok(_) => fail(err, &format!("betake: {NO_BROKER_CLIENT}"), FAILURE_STATUS),
+        Err(error) => refuse(err, &error),
+    }
+}

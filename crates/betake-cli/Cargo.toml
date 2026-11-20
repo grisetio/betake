@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "betake"
+path = "src/main.rs"
+
 [dependencies]
 betake-protocol = { path = "../betake-protocol" }
 betake-registry = { path = "../betake-registry" }

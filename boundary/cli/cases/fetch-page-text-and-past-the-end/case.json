@@ -1,0 +1,110 @@
+{
+  "args": [
+    "fetch",
+    "https://a.example/",
+    "https://b.example/",
+    "https://c.example/",
+    "--from",
+    "50"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "web.fetch",
+          "arguments": {
+            "from_byte": 50,
+            "full": false,
+            "private": false,
+            "queue_timeout_ms": 120000,
+            "timeout_ms": 90000,
+            "urls": [
+              "https://a.example/",
+              "https://b.example/",
+              "https://c.example/"
+            ]
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "pages": [
+                {
+                  "url": "https://a.example/",
+                  "final_url": "https://a.example/",
+                  "title": "",
+                  "extraction": "article",
+                  "content": "",
+                  "from": 0,
+                  "returned_bytes": 0,
+                  "total_bytes": 0,
+                  "page_text": "empty"
+                },
+                {
+                  "url": "https://b.example/",
+                  "final_url": "https://b.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "Menu\nFooter",
+                  "from": 0,
+                  "returned_bytes": 11,
+                  "total_bytes": 11,
+                  "page_text": "chrome_only"
+                },
+                {
+                  "url": "https://c.example/",
+                  "final_url": "https://c.example/",
+                  "title": "T",
+                  "extraction": "article",
+                  "content": "",
+                  "from": 30,
+                  "returned_bytes": 0,
+                  "total_bytes": 30
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

@@ -1,0 +1,2 @@
+41	2026-11-20T10:00:00Z	request	page.open	succeeded	-
+42	2026-11-20T10:00:05Z	request	page.click	failed	stale_ref

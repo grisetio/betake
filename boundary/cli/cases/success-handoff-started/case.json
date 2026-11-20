@@ -1,0 +1,71 @@
+{
+  "args": [
+    "handoff",
+    "sign in to example.com"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "tab.handoff",
+          "arguments": {
+            "reason": "sign in to example.com",
+            "queue_timeout_ms": 120000,
+            "timeout_ms": 3600000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "tab_id": "tab-1",
+              "link": "https://viewer.example/abc",
+              "ends": "in 30 minutes",
+              "next": "send the person the link",
+              "viewing": false,
+              "take_back": "betake takeback"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

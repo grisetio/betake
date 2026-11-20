@@ -1,0 +1,86 @@
+{
+  "args": [
+    "logs"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "logs.list",
+          "arguments": {
+            "failed": false,
+            "queue_timeout_ms": 120000,
+            "full": false
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "records": [
+                {
+                  "sequence": 41,
+                  "timestamp": "2026-11-20T10:00:00Z",
+                  "event_type": "request",
+                  "operation": "page.open",
+                  "outcome": "succeeded",
+                  "error_code": null
+                },
+                {
+                  "sequence": 42,
+                  "timestamp": "2026-11-20T10:00:05Z",
+                  "event_type": "request",
+                  "operation": "page.click",
+                  "outcome": "failed",
+                  "error_code": "stale_ref"
+                }
+              ],
+              "next_before": 41,
+              "recovery": [
+                "betake logs --before 41"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

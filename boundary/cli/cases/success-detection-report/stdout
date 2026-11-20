@@ -1,0 +1,4 @@
+example.com	4	25.0%	challenge=1	cloudflare=1	-
+launch 1	patched	145.0	ublock-origin	abc123
+cooldown	example.org	1	2026-11-20T11:00:00Z
+pacing	example.com	2	1500

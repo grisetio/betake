@@ -1,0 +1,82 @@
+{
+  "args": [
+    "tab",
+    "list"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "tab.list",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "full": false
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "tabs": [
+                {
+                  "tab_id": "tab-1",
+                  "url": "https://example.com/",
+                  "title": "Example Domain",
+                  "current": true
+                },
+                {
+                  "tab_id": "tab-2",
+                  "url": "about:blank",
+                  "title": "",
+                  "current": false,
+                  "loaded": false,
+                  "private": true
+                }
+              ],
+              "count": 2,
+              "limit": 8
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

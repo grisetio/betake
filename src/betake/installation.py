@@ -8,7 +8,7 @@ import re
 import signal
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -47,7 +47,7 @@ from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
-from .registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
+from .registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS, SEARCH_ENGINES, SearchEngine
 from .security_hold import patched_build_hold
 from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings
 from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
@@ -81,6 +81,7 @@ MACHINE_IDENTITY_ENV: Final = "BETAKE_MACHINE_IDENTITY"
 BROWSER_OUTPUT_ENV: Final = "BETAKE_BROWSER_OUTPUT"
 PRIVATE_IDLE_STOP_ENV: Final = "BETAKE_PRIVATE_IDLE_STOP_SECONDS"
 START_BROWSER_ENV: Final = "BETAKE_START_BROWSER"
+SEARCH_ENGINES_ENV: Final = "BETAKE_SEARCH_ENGINES"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 TAILNET_CAPS: Final = BitrateCaps(150_000, 2_500_000, 8_000_000)
 
@@ -127,6 +128,39 @@ def _parse_prefs(name: str, value: str | None) -> Mapping[str, object]:
             f"{name} must hold a JSON object of boolean, integer or string prefs"
         )
     return cast("dict[str, object]", prefs)
+
+
+def _parse_search_engines(name: str, value: str | None) -> tuple[SearchEngine, ...]:
+    if not value:
+        return SEARCH_ENGINES
+    try:
+        chosen: object = json.loads(Path(value).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise RuntimeError(f"{name} must name a readable JSON file") from error
+    known = {engine.name: engine for engine in SEARCH_ENGINES}
+    if not isinstance(chosen, dict) or not chosen:
+        raise RuntimeError(f"{name} must hold a JSON object of search engines")
+    engines: list[SearchEngine] = []
+    for engine_name, place in cast("dict[str, object]", chosen).items():
+        engine = known.get(engine_name)
+        if engine is None:
+            raise RuntimeError(
+                f"{name} names {engine_name!r}; known engines are " + ", ".join(known)
+            )
+        if not (
+            isinstance(place, dict)
+            and set(place) == {"host", "url_template"}
+            and all(isinstance(part, str) and part for part in place.values())
+            and "{query}" in place["url_template"]
+        ):
+            raise RuntimeError(
+                f"{name} must give {engine_name!r} a host and a url_template "
+                "holding {query}"
+            )
+        engines.append(
+            replace(engine, host=place["host"], url_template=place["url_template"])
+        )
+    return tuple(engines)
 
 
 def _parse_identity(name: str, value: str | None) -> MachineIdentity | None:
@@ -201,6 +235,7 @@ class InstallationPaths:
     browser_output: Path | None = None
     private_idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     start_browser: bool = False
+    search_engines: tuple[SearchEngine, ...] = SEARCH_ENGINES
 
     @classmethod
     def from_environment(
@@ -249,6 +284,9 @@ class InstallationPaths:
                 PRIVATE_BROWSER_IDLE_STOP_SECONDS,
             ),
             start_browser=_optional_flag(environ, START_BROWSER_ENV),
+            search_engines=_parse_search_engines(
+                SEARCH_ENGINES_ENV, environ.get(SEARCH_ENGINES_ENV)
+            ),
         )
 
     @property
@@ -497,4 +535,5 @@ def create_production_broker(
         handoff_view=tailnet_view,
         serve_view_on_loopback=paths.serve_view_on_loopback,
         clock_control=clock_control,
+        search_engines=paths.search_engines,
     )

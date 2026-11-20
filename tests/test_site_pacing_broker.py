@@ -10,7 +10,17 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from betake.broker import Broker
-from betake.driver import DriverPageLoad, DriverTab, LoadState
+from betake.driver import (
+    DriverAccessibilityNode,
+    DriverMedia,
+    DriverMediaBody,
+    DriverPageLoad,
+    DriverPageSnapshot,
+    DriverSnapshotDocument,
+    DriverTab,
+    LoadState,
+    MediaKind,
+)
 from betake.journal import SQLiteJournal
 from betake.page_classifier import AbckState, PageSignals
 from tests.broker_test_support import (
@@ -26,6 +36,7 @@ NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
 SESSIONS = ("first", "second")
 CHALLENGED = "https://challenged.example/page"
 CLEAN = "https://clean.example/page"
+CHALLENGED_MEDIA = "https://challenged.example/photos/harbor.png"
 
 
 class WallClock:
@@ -175,6 +186,34 @@ class SitePacingBrokerTests(unittest.TestCase):
             ]
 
         self.assertEqual(["succeeded"] * 3, results)
+
+    def test_saving_media_the_page_never_loaded_follows_the_media_sites_pacing(
+        self,
+    ) -> None:
+        driver = SiteDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            url=CLEAN,
+            document=DriverSnapshotDocument(
+                (DriverAccessibilityNode("img", "Harbor", target=object()),)
+            ),
+        )
+        driver.media = DriverMedia(MediaKind.IMAGE, CHALLENGED_MEDIA)
+        driver.requested_media_by_url[CHALLENGED_MEDIA] = DriverMediaBody(
+            b"\x89PNG\r\n\x1a\n", "image/png"
+        )
+        with RunningBroker(self.broker(driver)):
+            self.challenge()
+            self.assertEqual(
+                "succeeded", self.request("page.open", {"url": CLEAN})["status"]
+            )
+            run_cli(self.root, ("snapshot",), session=SESSIONS[0])
+            saved = run_cli(self.root, ("save", "@e1", "--json"), session=SESSIONS[0])
+
+        self.assertEqual(1, saved.returncode, saved.stdout + saved.stderr)
+        self.assertEqual("site_cooling_down", json.loads(saved.stdout)["error"]["code"])
+        self.assertEqual(
+            [], [call for call in driver.media_calls if call[0] == "requested"]
+        )
 
     def test_breaker_state_survives_a_broker_restart(self) -> None:
         with RunningBroker(self.broker(SiteDriver())):

@@ -1,3 +1,4 @@
+mod clock;
 mod codes;
 mod debug;
 mod decode;
@@ -12,6 +13,10 @@ mod value;
 mod version;
 mod wire_enum;
 
+pub use clock::{
+    ClockArgument, ClockCommand, ClockError, ClockOperation, ClockReading, ClockStep, MAX_WALL_US,
+    Microseconds,
+};
 pub use codes::{
     ErrorCode, StableErrorCode, StableWarningCode, UnrecognizedCode, UnstableErrorCode, WarningCode,
 };
@@ -24,8 +29,8 @@ pub use decode::{FrameProblem, MAX_NESTING, Violation};
 pub use encode::EncodeError;
 pub use framing::{FrameDecoder, MAX_FRAME_BYTES, decode_frame, decode_payload, encode_frame};
 pub use handshake::{
-    CommandHello, ConnectionRole, HandshakeError, Hello, HelloError, MAX_SESSION_BYTES, Session,
-    SessionError, SkillHash, Welcome,
+    Admission, CommandHello, ConnectionRole, HandshakeError, Hello, HelloError, MAX_SESSION_BYTES,
+    Session, SessionError, SkillHash, Welcome, admit,
 };
 pub use message::Message;
 pub use reply::{

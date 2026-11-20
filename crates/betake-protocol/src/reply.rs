@@ -1,3 +1,4 @@
+use crate::clock::ClockError;
 use crate::codes::{ErrorCode, StableErrorCode, UnstableErrorCode};
 use crate::decode::Violation;
 use crate::handshake::{HandshakeError, HelloError, SessionError, Welcome};
@@ -14,6 +15,8 @@ pub enum InvalidMessage {
     Handshake(#[from] HandshakeError),
     #[error("invalid_request: {0}")]
     Request(#[from] RequestError),
+    #[error("invalid_request: {0}")]
+    Clock(#[from] ClockError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -61,6 +64,12 @@ impl From<HandshakeError> for Refusal {
 
 impl From<RequestError> for Refusal {
     fn from(error: RequestError) -> Self {
+        Self::Invalid(error.into())
+    }
+}
+
+impl From<ClockError> for Refusal {
+    fn from(error: ClockError) -> Self {
         Self::Invalid(error.into())
     }
 }

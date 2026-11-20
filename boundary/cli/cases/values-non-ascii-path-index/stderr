@@ -1,0 +1,1 @@
+betake: error: PATH must look like $.items[0].name or $["a key"], not '$.a[٣]'

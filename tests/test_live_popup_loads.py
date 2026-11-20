@@ -6,8 +6,11 @@ import unittest
 from typing import Final, cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
 
 POLL_SECONDS: Final = 0.05
 POP_UP_TIMEOUT_SECONDS: Final = 10.0
@@ -34,7 +37,7 @@ PAGES: Final = {
 
 
 @engine_neutral
-class PopUpPageLoadTests(LiveHarness, unittest.TestCase):
+class PopUpPageLoadTests(InProcessLiveHarness, unittest.TestCase):
     journaled = True
 
     def fixture_url(self, name: str) -> str:
@@ -66,7 +69,7 @@ class PopUpPageLoadTests(LiveHarness, unittest.TestCase):
     def test_each_pop_up_records_its_first_page_load(self) -> None:
         for name, source in PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             opener = str(

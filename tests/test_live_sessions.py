@@ -4,20 +4,20 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
     BROWSER_TIMEOUT,
-    LiveHarness,
     snapshot_ref,
 )
 
 
 @engine_neutral
-class LiveSessionTests(LiveHarness, unittest.TestCase):
+class LiveSessionTests(InProcessLiveHarness, unittest.TestCase):
     def test_two_sessions_open_and_read_their_own_pages_and_cannot_see_each_other(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             first = self.session_name("first")
             second = self.session_name("second")
@@ -70,8 +70,8 @@ class LiveSessionTests(LiveHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_a_broker_started_without_a_browser_serves_an_agent_open(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.assertEqual("stopped", self.current_broker._browser_state.value)
+        with RunningBroker(self.in_process_broker(), start_browser=False):
+            self.assertEqual("stopped", self.in_process._browser_state.value)
 
             session = self.session_name("on-demand")
             self.session_result(
@@ -81,7 +81,7 @@ class LiveSessionTests(LiveHarness, unittest.TestCase):
                 "Fixture Index", self.session_result(session, "get", "title")["title"]
             )
 
-            self.assertEqual("running", self.current_broker._browser_state.value)
+            self.assertEqual("running", self.in_process._browser_state.value)
 
             self.stop_browser()
 

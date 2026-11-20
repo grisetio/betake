@@ -11,9 +11,9 @@ from typing import cast
 from urllib.parse import parse_qs, urlparse
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
-    LiveHarness,
     QuietHandler,
     looked_refs,
     snapshot_ref,
@@ -334,7 +334,7 @@ class Delivery:
 
 
 @engine_neutral
-class LiveRealInputTests(LiveHarness, unittest.TestCase):
+class LiveRealInputTests(InProcessLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.record = EventRecord()
@@ -487,7 +487,7 @@ class LiveRealInputTests(LiveHarness, unittest.TestCase):
         return deliveries
 
     def test_pages_receive_each_command_as_real_user_input(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.started()
             session = self.session_name()
             self.opened(session, "input")
@@ -522,7 +522,7 @@ class LiveRealInputTests(LiveHarness, unittest.TestCase):
     def test_a_session_of_observation_and_actions_adds_nothing_the_page_can_see(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.started()
             baseline = self.session_name("baseline")
             baseline_load = self.opened(baseline, "baseline")

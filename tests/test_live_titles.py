@@ -3,20 +3,20 @@ from __future__ import annotations
 import unittest
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
     DEFERRED_TITLE,
     MARKUP_TITLE,
-    LiveHarness,
 )
 
 
 @engine_neutral
-class LiveTitleTests(LiveHarness, unittest.TestCase):
+class LiveTitleTests(InProcessLiveHarness, unittest.TestCase):
     def test_every_navigation_returns_the_title_its_document_loaded_with(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 

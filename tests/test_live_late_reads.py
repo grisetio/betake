@@ -8,8 +8,8 @@ from typing import Final, cast
 
 from betake.registry import FETCH_LIMITS, MAIN_TEXT_IDLE_MS, MAIN_TEXT_WAIT_MS
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, quarantined
-from tests.live_support import LiveHarness
 
 LATE_SECONDS: Final = 0.8
 LATE_SECTION: Final = "Late Section"
@@ -164,12 +164,12 @@ class LatePages:
 
 
 @engine_neutral
-class LiveLateReadTests(LiveHarness, unittest.TestCase):
+class LiveLateReadTests(InProcessLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.web = LatePages()
         self.addCleanup(self.web.close)
-        self.running = RunningBroker(self.broker(), start_browser=False)
+        self.running = RunningBroker(self.in_process_broker(), start_browser=False)
         self.running.__enter__()
         self.start_browser()
 

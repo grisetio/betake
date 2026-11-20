@@ -4,14 +4,14 @@ import json
 import unittest
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 
 @engine_neutral
-class LiveCaptureTests(LiveHarness, unittest.TestCase):
+class LiveCaptureTests(InProcessLiveHarness, unittest.TestCase):
     def test_failed_read_persists_real_accessibility_artifact(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             workspace = self.session_name()
             self.session_result(workspace, "tab", "new", self.pages.rich_url)

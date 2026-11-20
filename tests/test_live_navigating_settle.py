@@ -6,8 +6,11 @@ from typing import Final, cast
 
 from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
 
 REPLY_SECONDS: Final = CHANGE_REPORT_LIMITS.settle_ms / 1000
 SHOWN: Final = (
@@ -34,7 +37,7 @@ OTHER: Final = (
 )
 
 
-class NavigatingSettleCase(LiveHarness):
+class NavigatingSettleCase(InProcessLiveHarness):
     def setUp(self) -> None:
         super().setUp()
         docs = self.root / "fixture-pages" / "docs"
@@ -66,7 +69,7 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
     def test_a_link_to_the_same_url_reports_the_reload_before_the_settle_budget(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_docs()
 
             for attempt in range(3):
@@ -88,7 +91,7 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
     def test_a_link_to_another_document_reports_it_before_the_settle_budget(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_docs()
 
             for attempt in range(3):
@@ -109,7 +112,7 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
             self.stop_browser()
 
     def test_settling_after_clicks_adds_no_page_globals(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_docs()
             self.session_result(session, "click", self.link(session, "Home"))
             content = self.session_result(session, "snapshot", "-i")["content"]
@@ -126,7 +129,7 @@ class FirefoxCachedHistoryTests(NavigatingSettleCase, unittest.TestCase):
     def test_history_moves_into_cached_pages_keep_them_cacheable_and_reply_promptly(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_docs()
             self.session_result(session, "click", self.link(session, "Other"))
             self.session_result(session, "wait", "--text", "shown fresh")

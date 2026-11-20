@@ -6,9 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import (
-    LiveHarness,
     snapshot_ref,
 )
 
@@ -22,11 +22,11 @@ TWO_TYPED_SPANS_SECONDS = 150
 
 
 @engine_neutral
-class LiveActionTests(LiveHarness, unittest.TestCase):
+class LiveActionTests(InProcessLiveHarness, unittest.TestCase):
     @quarantined(573, Platform.LINUX)
     @quarantined(529, Platform.DARWIN)
     def test_public_input_commands_on_the_live_browser(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.actions_url)
@@ -253,7 +253,7 @@ class LiveActionTests(LiveHarness, unittest.TestCase):
             "first": ("first-" * 40)[:200],
             "second": ("second-" * 40)[:200],
         }
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             paths = {name: self.session_name(name) for name in texts}
             refs: dict[str, str] = {}

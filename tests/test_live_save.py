@@ -22,8 +22,11 @@ from benchmark.server import FixtureServer
 from benchmark.studio_fixtures import png_image
 from benchmark.tasks import KNOWN_TASKS
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
 
 HERO = png_image(30, 20, (220, 40, 40))
 POSTER = png_image(32, 18, (20, 40, 220))
@@ -228,12 +231,12 @@ def portfolio_sites(
 
 
 @engine_neutral
-class LiveSaveTests(LiveHarness, unittest.TestCase):
+class LiveSaveTests(InProcessLiveHarness, unittest.TestCase):
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:
         with (
             FixtureServer() as server,
-            RunningBroker(self.broker(), start_browser=False),
+            RunningBroker(self.in_process_broker(), start_browser=False),
         ):
             self.start_browser()
             yield server, self.session_name()

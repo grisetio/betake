@@ -6,7 +6,12 @@ from collections.abc import Mapping, Sequence
 
 from tests.addon_support import CONSENT_O_MATIC_PATH_ENV, UBLOCK_PATH_ENV
 from tests.firefox_build_support import MOZILLA_APP_ENV
-from tests.live_engines import BROWSER_DIR_ENVS, BROWSER_OUTPUT_ENV, DEFAULT_ENGINE
+from tests.live_engines import (
+    BROKER_BIN_ENV,
+    BROWSER_DIR_ENVS,
+    BROWSER_OUTPUT_ENV,
+    DEFAULT_ENGINE,
+)
 from tests.live_gate import gate_parser
 
 BETAKE_PREFIX = "BETAKE_"
@@ -25,7 +30,9 @@ def gate_environment(environ: Mapping[str, str]) -> dict[str, str]:
     return {
         name: value
         for name, value in environ.items()
-        if not name.startswith(BETAKE_PREFIX) or name in CALLER_VARIABLES
+        if not name.startswith(BETAKE_PREFIX)
+        or name in CALLER_VARIABLES
+        or name == BROKER_BIN_ENV
     }
 
 

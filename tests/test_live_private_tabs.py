@@ -16,8 +16,8 @@ from urllib.parse import parse_qs, urlparse
 from betake.browser_processes import PsProcessTable
 from betake.registry import SEARCH_ENGINES
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 ENGINE_FIXTURES: Final = (
     Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
@@ -179,7 +179,7 @@ def open_paths(pids: set[int]) -> list[str]:
 
 
 @engine_neutral
-class LivePrivateTabTests(LiveHarness, unittest.TestCase):
+class LivePrivateTabTests(InProcessLiveHarness, unittest.TestCase):
     private_idle_seconds = IDLE_SECONDS
 
     def setUp(self) -> None:
@@ -194,7 +194,7 @@ class LivePrivateTabTests(LiveHarness, unittest.TestCase):
             )
             for engine in SEARCH_ENGINES
         )
-        self.running = RunningBroker(self.broker(), start_browser=False)
+        self.running = RunningBroker(self.in_process_broker(), start_browser=False)
         self.running.__enter__()
         self.start_browser()
 

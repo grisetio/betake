@@ -14,8 +14,8 @@ from betake.protocol import ProtocolError
 from tests import test_live_popup_windows as popup_windows
 from tests.broker_test_support import RunningBroker
 from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 from tests.macos_windows import on_screen_windows
 
 SIZED: Final = "popup,width=320,height=240"
@@ -287,7 +287,7 @@ class FirefoxPopUpDriverTests(FirefoxCase):
 
 
 @engine_neutral
-class FirefoxPopUpSessionTests(LiveHarness, unittest.TestCase):
+class FirefoxPopUpSessionTests(InProcessLiveHarness, unittest.TestCase):
     firefox_prefs = POP_UPS_ALLOWED
 
     def fixture_url(self, name: str) -> str:
@@ -302,7 +302,7 @@ class FirefoxPopUpSessionTests(LiveHarness, unittest.TestCase):
     def test_a_pop_up_belongs_only_to_the_session_whose_tab_opened_it(self) -> None:
         for name, source in SESSION_PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             owner = self.session_name("owner")
             other = self.session_name("other")
@@ -352,7 +352,7 @@ class FirefoxPopUpSessionTests(LiveHarness, unittest.TestCase):
 
 @engine_neutral
 class FirefoxSizedPopUpTests(
-    popup_windows.SizedPopUpWorkflow, LiveHarness, unittest.TestCase
+    popup_windows.SizedPopUpWorkflow, InProcessLiveHarness, unittest.TestCase
 ):
     firefox_prefs = POP_UPS_ALLOWED
 

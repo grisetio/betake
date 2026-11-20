@@ -14,8 +14,8 @@ from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
 from tests.broker_test_support import RunningBroker
 from tests.handoff_viewer_support import wait_until
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, quarantined
-from tests.live_support import LiveHarness
 
 CONTENT: Final = b"when,amount\n2026-11-01,12\n"
 WITHIN_WAIT_S: Final = 0.8
@@ -92,12 +92,12 @@ class SlowDownloads:
 
 
 @engine_neutral
-class DelayedDownloadTests(LiveHarness, unittest.TestCase):
+class DelayedDownloadTests(InProcessLiveHarness, unittest.TestCase):
     @contextmanager
     def exports(self) -> Iterator[str]:
         server = SlowDownloads()
         try:
-            with RunningBroker(self.broker(), start_browser=False):
+            with RunningBroker(self.in_process_broker(), start_browser=False):
                 self.start_browser()
                 session = self.session_name()
                 self.session_result(session, "tab", "new", server.url)

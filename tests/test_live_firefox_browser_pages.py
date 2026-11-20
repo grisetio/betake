@@ -5,8 +5,8 @@ from typing import Final
 
 from betake.protocol.errors import BROWSER_PAGE
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 NEW_TAB_PAGE: Final = "about:newtab"
 PAGE_COMMANDS: Final = (
@@ -17,11 +17,11 @@ PAGE_COMMANDS: Final = (
 
 
 @engine_neutral
-class FirefoxBrowserPageTests(LiveHarness, unittest.TestCase):
+class FirefoxBrowserPageTests(InProcessLiveHarness, unittest.TestCase):
     def test_page_commands_on_the_new_tab_page_say_it_is_a_browser_page(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.index_url)

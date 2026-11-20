@@ -28,7 +28,7 @@ Each step has one action:
 | `{"closed": "a"}` | Expects the broker to close `a`. |
 | `{"hang_up": "a"}` | Closes `a` from the client side. Every connection ends with `closed` or `hang_up`. |
 | `{"journal": "events", "rows": [...]}` | Reads the journal with a fixed query from `boundary/broker/journal.py` and compares every row. A row lists its non-null columns. |
-| `{"files": {...}}` | Compares the whole tree under `data/`, `runtime/`, `run/` and `home/`, path to `"kind mode"`. |
+| `{"files": {...}}` | Compares the whole tree under `data/`, `runtime/`, `run/` and `home/`, path to `"kind mode"`, with ` placed` after an entry that is still the one `place` made, by device and inode. |
 | `{"signal": "TERM"}` | Sends that signal to the broker. |
 | `{"exit": 0}` | Waits for the broker to exit with that status, or `"signal N"`. |
 

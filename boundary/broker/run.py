@@ -43,6 +43,7 @@ READY_SECONDS: Final = 90.0
 STOP_SECONDS: Final = 30.0
 POLL_SECONDS: Final = 0.05
 LOG_TAIL_BYTES: Final = 3000
+PLACED_MARK: Final = " placed"
 STUB_RELEASE: Final = "[App]\nVersion=1.0\nBuildID=1\n"
 STUB_LAYOUTS: Final = (
     (Path("Contents/MacOS/firefox"), Path("Contents/Resources")),
@@ -94,6 +95,10 @@ class Places:
     @property
     def log(self) -> Path:
         return self.root / "broker.log"
+
+    @property
+    def placed(self) -> Path:
+        return self.root / "placed"
 
 
 def environment(places: Places) -> dict[str, str]:
@@ -185,7 +190,23 @@ def _kind(mode: int) -> str:
     return "other"
 
 
-def tree(root: Path) -> dict[str, str]:
+type Identity = tuple[int, int]
+
+
+def identity(path: Path) -> Identity:
+    found = path.lstat()
+    return found.st_dev, found.st_ino
+
+
+def keep(places: Places, number: int, path: str, placed: Placed) -> Identity:
+    target = places.root / path
+    if placed.kind != "directory":
+        places.placed.mkdir(mode=0o700, exist_ok=True)
+        os.link(target, places.placed / str(number))
+    return identity(target)
+
+
+def tree(root: Path, placed: Mapping[str, Identity]) -> dict[str, str]:
     found: dict[str, str] = {}
     for top in PLACES:
         start = root / top
@@ -193,9 +214,9 @@ def tree(root: Path) -> dict[str, str]:
             continue
         for path in [start, *sorted(start.rglob("*"))]:
             mode = path.lstat().st_mode
-            found[path.relative_to(root).as_posix()] = (
-                f"{_kind(mode)} {stat.S_IMODE(mode):04o}"
-            )
+            name = path.relative_to(root).as_posix()
+            mark = PLACED_MARK if placed.get(name) == identity(path) else ""
+            found[name] = f"{_kind(mode)} {stat.S_IMODE(mode):04o}{mark}"
     return dict(sorted(found.items()))
 
 
@@ -219,10 +240,17 @@ def _status(code: int) -> int | str:
 
 
 class _Conversation:
-    def __init__(self, case: Case, places: Places, process: subprocess.Popen[bytes]):
+    def __init__(
+        self,
+        case: Case,
+        places: Places,
+        process: subprocess.Popen[bytes],
+        placed: Mapping[str, Identity],
+    ):
         self._case = case
         self._places = places
         self._process = process
+        self._placed = placed
         self._sockets: dict[str, socket.socket] = {}
         self._readers: dict[str, FrameReader] = {}
 
@@ -288,7 +316,7 @@ class _Conversation:
                 except JournalUnreadable as error:
                     return str(error)
             case Files():
-                return tree(self._places.root)
+                return tree(self._places.root, self._placed)
             case Signal(name=name):
                 if self._process.poll() is not None:
                     return "the broker had already exited"
@@ -337,15 +365,17 @@ def run(case: Case, executable: Path) -> Outcome:
     places = Places(root)
     outcome = Outcome(root)
     held: list[socket.socket] = []
+    placed: dict[str, Identity] = {}
     process: subprocess.Popen[bytes] | None = None
     conversation: _Conversation | None = None
     try:
         places.home.mkdir(mode=0o700)
         make_stub_browser(places.browser)
-        for path, placed in case.place.items():
-            listener = place(root, path, placed)
+        for number, (path, entry) in enumerate(case.place.items()):
+            listener = place(root, path, entry)
             if listener is not None:
                 held.append(listener)
+            placed[path] = keep(places, number, path, entry)
         with places.log.open("wb") as log:
             process = subprocess.Popen(
                 arguments(case, executable),
@@ -364,7 +394,7 @@ def run(case: Case, executable: Path) -> Outcome:
                 )
                 return outcome
             time.sleep(POLL_SECONDS)
-        conversation = _Conversation(case, places, process)
+        conversation = _Conversation(case, places, process, placed)
         outcome.observations = [conversation.step(step) for step in case.steps]
         conversation.close()
         outcome.stopped = _stop(process)

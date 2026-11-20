@@ -1,0 +1,81 @@
+{
+  "args": [
+    "security",
+    "status"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "security.status",
+          "arguments": {
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "applies": true,
+              "line": "esr",
+              "running_version": "140.4.0esr",
+              "newest_version": "140.5.0esr",
+              "behind_since": "2026-11-17T08:00:00+00:00",
+              "hours_behind": 74.5,
+              "tolerance_hours_left": 0.0,
+              "paused": true,
+              "pause_reason": "tolerance_spent",
+              "exploited": [
+                "CVE-2026-0001",
+                "CVE-2026-0002"
+              ],
+              "unknown": [
+                "advisories",
+                "releases"
+              ],
+              "checked_at": null
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

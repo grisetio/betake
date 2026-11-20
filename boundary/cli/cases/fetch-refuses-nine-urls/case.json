@@ -11,5 +11,6 @@
     "https://site7.example/",
     "https://site8.example/"
   ],
-  "exit": 2
+  "exit": 2,
+  "issue": 727
 }

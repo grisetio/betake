@@ -3,5 +3,6 @@
     "data",
     "not a source"
   ],
-  "exit": 2
+  "exit": 2,
+  "issue": 724
 }

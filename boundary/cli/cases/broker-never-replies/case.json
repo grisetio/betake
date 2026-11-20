@@ -24,6 +24,6 @@
       }
     ]
   ],
-  "timeout": 1,
+  "timeout": 5,
   "exit": "timed out"
 }

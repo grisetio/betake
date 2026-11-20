@@ -321,6 +321,7 @@ tests.test_records_stay_local.OutboundTrapTests	journal	dropped	open	tests the i
 tests.test_records_stay_local.RecordsStayLocalTests	journal	driven	open	on each binary, start a scratch broker with its own BETAKE_SOCKET_PATH and data directory, run a few commands and betake logs export under a network monitor (nettop on macOS, strace -f -e trace=network on Linux), and compare: no outbound connection or DNS lookup
 tests.test_ref_lifecycle	broker-core	broker-boundary	open	
 tests.test_registry	cli	rust-unit	open	
+tests.test_registry_dump	cli	dropped	open	records what the Python registry declares in fixtures/registry/registry.json and what it refuses in fixtures/registry/checks.json, which the Rust registry replays; goes with betake.registry, and the files stay as the record
 tests.test_rendered_reads	broker-core	broker-boundary	open	
 tests.test_request_lifecycle	broker-core	broker-boundary	open	
 tests.test_response_bodies	firefox-adapter	rust-unit	open	

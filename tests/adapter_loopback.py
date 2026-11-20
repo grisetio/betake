@@ -10,6 +10,7 @@ from betake.adapter.proxy import AdapterLink, AdapterProxy, AdapterReceiver
 from betake.adapter.server import AdapterServer, EngineDescription
 from betake.broker import Broker
 from betake.driver import SemanticDriver
+from betake.observation import ObservationEngine
 
 LOOPBACK_ENGINE = EngineDescription("loopback", "0")
 
@@ -86,17 +87,30 @@ def loopback_proxy(driver: SemanticDriver, **options: Any) -> AdapterProxy:
 
 
 def broker_through_loopback() -> Callable[[], None]:
-    original = Broker.__init__
+    broker_init = Broker.__init__
+    observations_init = ObservationEngine.__init__
+    proxies: dict[int, tuple[object, AdapterProxy]] = {}
+
+    def proxied(driver: Any) -> Any:
+        if isinstance(driver, AdapterProxy) or not hasattr(driver, "start"):
+            return driver
+        if id(driver) not in proxies:
+            proxies[id(driver)] = (driver, loopback_proxy(driver))
+        return proxies[id(driver)][1]
 
     def init(self: Broker, *args: Any, driver: SemanticDriver, **kwargs: Any) -> None:
-        if not isinstance(driver, AdapterProxy):
-            driver = loopback_proxy(driver)
-        original(self, *args, driver=driver, **kwargs)
+        broker_init(self, *args, driver=proxied(driver), **kwargs)
+
+    def observe(self: ObservationEngine, adapter: Any, **kwargs: Any) -> None:
+        observations_init(self, proxied(adapter), **kwargs)
 
     Broker.__init__ = init
+    ObservationEngine.__init__ = observe
 
     def restore() -> None:
-        Broker.__init__ = original
+        Broker.__init__ = broker_init
+        ObservationEngine.__init__ = observations_init
+        proxies.clear()
 
     return restore
 

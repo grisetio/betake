@@ -17,6 +17,7 @@ from betake.journal import (
     JOURNAL_EXPORT,
     SCHEMA_VERSION,
     SELF_MANAGED_SCHEMA_VERSION,
+    SHOWN_IN_LOGS,
     USAGE_FIELDS,
     USAGE_TABLES,
     VALUE_CHECKS,
@@ -284,6 +285,14 @@ class UsageExportTests(unittest.TestCase):
             for column, consumer in columns.items():
                 with self.subTest(table=table, column=column):
                     self.assertTrue(consumer.strip())
+
+    def test_only_raw_records_may_be_kept_just_to_show_in_logs(self) -> None:
+        for table, columns in JOURNAL_CONSUMERS.items():
+            if table == "journal_events":
+                continue
+            for column, consumer in columns.items():
+                with self.subTest(table=table, column=column):
+                    self.assertNotEqual(SHOWN_IN_LOGS, consumer)
 
     def test_an_exportable_rollup_cannot_declare_a_local_only_value(self) -> None:
         self.assertNotIn(ValueKind.SITE, EXPORTABLE_KINDS)

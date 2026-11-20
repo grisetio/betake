@@ -20,28 +20,22 @@ IN_PROCESS_SUPPORT: Mapping[str, str] = {
     "in_process_broker.py": "runs the broker in the test process for IN_PROCESS_CASES",
 }
 IN_PROCESS_CASES: Mapping[str, str] = {
-    "test_live_acceptance.py": PENDING,
     "test_live_challenges.py": PENDING,
     "test_live_crafted_addresses.py": PENDING,
     "test_live_detection.py": PENDING,
     "test_live_firefox_driver.py": PENDING,
-    "test_live_firefox_popups.py": PENDING,
     "test_live_frame_changes.py": PENDING,
     "test_live_handoff.py": PENDING,
     "test_live_handoff_stream.py": PENDING,
     "test_live_handoff_touch.py": PENDING,
     "test_live_handoff_wheel.py": PENDING,
-    "test_live_popup_loads.py": PENDING,
     "test_live_private_tabs.py": PENDING,
     "test_live_public_search.py": PENDING,
-    "test_live_quiet_reads.py": PENDING,
     "test_live_recovery.py": PENDING,
-    "test_live_scroll.py": PENDING,
     "test_live_search_fetch.py": PENDING,
     "test_live_security_pause.py": PENDING,
     "test_live_sessions.py": PENDING,
     "test_live_site_lock_popups.py": PENDING,
-    "test_live_wheel_points.py": PENDING,
 }
 
 

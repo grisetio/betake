@@ -5,10 +5,9 @@ import time
 import unittest
 from typing import Final, cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
+    LiveHarness,
     snapshot_ref,
 )
 
@@ -37,9 +36,7 @@ PAGES: Final = {
 
 
 @engine_neutral
-class PopUpPageLoadTests(InProcessLiveHarness, unittest.TestCase):
-    journaled = True
-
+class PopUpPageLoadTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
@@ -69,8 +66,7 @@ class PopUpPageLoadTests(InProcessLiveHarness, unittest.TestCase):
     def test_each_pop_up_records_its_first_page_load(self) -> None:
         for name, source in PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             opener = str(
                 self.session_result(
@@ -93,7 +89,7 @@ class PopUpPageLoadTests(InProcessLiveHarness, unittest.TestCase):
                     )
                     self.wait_for_tab(session, self.fixture_url(page))
                     self.assertEqual([("ok", 200)] * count, self.page_loads(session))
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

@@ -10,18 +10,15 @@ from tests.broker_client import (
     open_command_request,
     receive_message,
 )
-from tests.broker_test_support import (
-    RunningBroker,
-)
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
+    LiveHarness,
     snapshot_ref,
 )
 
 
 @engine_neutral
-class LiveAcceptanceTests(InProcessLiveHarness, unittest.TestCase):
+class LiveAcceptanceTests(LiveHarness, unittest.TestCase):
     def wait_for_popup(self, session: str) -> dict[str, object]:
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -36,8 +33,7 @@ class LiveAcceptanceTests(InProcessLiveHarness, unittest.TestCase):
     def test_agent_navigation_popup_frame_and_bounded_observation_workflow(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
 
             opener = self.session_result(session, "tab", "new", self.pages.popup_url)
@@ -140,11 +136,10 @@ class LiveAcceptanceTests(InProcessLiveHarness, unittest.TestCase):
             )
             self.assertEqual("output_too_large", oversized_links["code"])
 
-            self.stop_browser()
+            self.stop_broker()
 
     def test_dogfood_s5_public_cli_workflow(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
 
             original = self.session_result(session, "tab", "new", self.pages.rich_url)
@@ -209,13 +204,12 @@ class LiveAcceptanceTests(InProcessLiveHarness, unittest.TestCase):
                 ),
             )
 
-            self.stop_browser()
+            self.stop_broker()
 
     def test_session_isolation_and_concurrent_input_workflow(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             first_session = self.session_name("first")
             second_session = self.session_name("second")
 
@@ -266,11 +260,10 @@ class LiveAcceptanceTests(InProcessLiveHarness, unittest.TestCase):
             self.session_result(first_session, "wait", "--text", "clicks 1")
             self.session_result(second_session, "wait", "--text", "clicks 1")
 
-            self.stop_browser()
+            self.stop_broker()
 
     def test_disconnected_action_is_completed_once_and_never_replayed(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             tab_id = str(
                 self.session_result(
@@ -327,18 +320,17 @@ class LiveAcceptanceTests(InProcessLiveHarness, unittest.TestCase):
                 ),
             )
 
-            self.stop_browser()
+            self.stop_broker()
 
 
 @engine_neutral
-class LiveDisabledAddonsTests(InProcessLiveHarness, unittest.TestCase):
+class LiveDisabledAddonsTests(LiveHarness, unittest.TestCase):
     disable_addons = True
 
     def test_disabled_addons_allow_repeated_local_navigation_and_tab_closure(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             tab_id = str(self.session_result(session, "tab", "new")["tab_id"])
 
@@ -368,7 +360,7 @@ class LiveDisabledAddonsTests(InProcessLiveHarness, unittest.TestCase):
                 "next",
                 self.session_result(session, "read")["content"],
             )
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

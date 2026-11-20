@@ -342,8 +342,9 @@ tests.test_shown_documents.DocumentFileTests	broker-core	rust-unit	open
 tests.test_shown_documents.ShownDocumentReplyTests	firefox-adapter	rust-unit	open	
 tests.test_shown_documents.ShownFileTests	broker-core	rust-unit	open	
 tests.test_shown_file_broker	broker-core	broker-boundary	open	
-tests.test_site_pacing	broker-core	rust-unit	open	
+tests.test_site_pacing	broker-core	rust-unit	open	covered: every case is a script in fixtures/core/site-pacing that crates/betake-core replays; goes with betake.site_pacing
 tests.test_site_pacing_broker	broker-core	broker-boundary	open	
+tests.test_site_pacing_vectors	broker-core	dropped	open	records what the Python pacer does in fixtures/core/site-pacing, which the Rust site pacing replays; goes with betake.site_pacing, and the files stay as the record
 tests.test_skill.GeneratedSkillTests.test_actions_go_through_refs_and_points_only_from_a_fresh_look	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_downloads_are_taken_from_reports_not_from_a_folder	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_failure_guidance_keeps_the_whole_output	cli	rust-unit	open	

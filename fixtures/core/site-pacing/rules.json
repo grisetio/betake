@@ -1,0 +1,468 @@
+{
+  "covers": {
+    "account_tier_sites": [
+      "AccountTierTests.test_registry_lists_only_registrable_names",
+      "AccountTierTests.test_registry_names_the_major_sign_in_sites"
+    ],
+    "pacing": [
+      "AccountTierTests.test_account_tier_is_stricter_than_the_default"
+    ],
+    "opens_breaker": [
+      "BreakerRuleTests.test_only_challenges_the_tool_did_not_clear_open_the_breaker",
+      "BreakerRuleTests.test_blocks_open_the_breaker_and_other_classes_do_not"
+    ]
+  },
+  "pacing": {
+    "default": {
+      "min_gap_seconds": 2.0,
+      "burst": 3
+    },
+    "account": {
+      "min_gap_seconds": 5.0,
+      "burst": 2
+    }
+  },
+  "account_tier_sites": [
+    "amazon.com",
+    "facebook.com",
+    "github.com",
+    "google.com",
+    "instagram.com",
+    "linkedin.com",
+    "live.com",
+    "microsoft.com",
+    "microsoftonline.com",
+    "reddit.com",
+    "twitter.com",
+    "x.com",
+    "youtube.com"
+  ],
+  "unpaced_sites": [
+    "<loopback>",
+    "<private>"
+  ],
+  "pacing_grace_ms": 1,
+  "breaker_initial_cooldown_seconds": 600,
+  "breaker_max_cooldown_seconds": 86400,
+  "breaker_reset_seconds": 86400,
+  "cooldown_seconds": [
+    [
+      1,
+      600
+    ],
+    [
+      2,
+      1200
+    ],
+    [
+      3,
+      2400
+    ],
+    [
+      4,
+      4800
+    ],
+    [
+      5,
+      9600
+    ],
+    [
+      6,
+      19200
+    ],
+    [
+      7,
+      38400
+    ],
+    [
+      8,
+      76800
+    ],
+    [
+      9,
+      86400
+    ],
+    [
+      10,
+      86400
+    ],
+    [
+      11,
+      86400
+    ],
+    [
+      12,
+      86400
+    ],
+    [
+      31,
+      86400
+    ],
+    [
+      32,
+      86400
+    ],
+    [
+      33,
+      86400
+    ],
+    [
+      63,
+      86400
+    ],
+    [
+      64,
+      86400
+    ],
+    [
+      65,
+      86400
+    ],
+    [
+      200,
+      86400
+    ]
+  ],
+  "opens_breaker": [
+    {
+      "page_class": "ok",
+      "challenge_outcome": null,
+      "opens": false
+    },
+    {
+      "page_class": "ok",
+      "challenge_outcome": "cleared_automatically",
+      "opens": false
+    },
+    {
+      "page_class": "ok",
+      "challenge_outcome": "cleared_by_click",
+      "opens": false
+    },
+    {
+      "page_class": "ok",
+      "challenge_outcome": "unresolved",
+      "opens": false
+    },
+    {
+      "page_class": "challenge",
+      "challenge_outcome": null,
+      "opens": true
+    },
+    {
+      "page_class": "challenge",
+      "challenge_outcome": "cleared_automatically",
+      "opens": false
+    },
+    {
+      "page_class": "challenge",
+      "challenge_outcome": "cleared_by_click",
+      "opens": false
+    },
+    {
+      "page_class": "challenge",
+      "challenge_outcome": "unresolved",
+      "opens": true
+    },
+    {
+      "page_class": "blocked",
+      "challenge_outcome": null,
+      "opens": true
+    },
+    {
+      "page_class": "blocked",
+      "challenge_outcome": "cleared_automatically",
+      "opens": true
+    },
+    {
+      "page_class": "blocked",
+      "challenge_outcome": "cleared_by_click",
+      "opens": true
+    },
+    {
+      "page_class": "blocked",
+      "challenge_outcome": "unresolved",
+      "opens": true
+    },
+    {
+      "page_class": "consent",
+      "challenge_outcome": null,
+      "opens": false
+    },
+    {
+      "page_class": "consent",
+      "challenge_outcome": "cleared_automatically",
+      "opens": false
+    },
+    {
+      "page_class": "consent",
+      "challenge_outcome": "cleared_by_click",
+      "opens": false
+    },
+    {
+      "page_class": "consent",
+      "challenge_outcome": "unresolved",
+      "opens": false
+    },
+    {
+      "page_class": "verification",
+      "challenge_outcome": null,
+      "opens": false
+    },
+    {
+      "page_class": "verification",
+      "challenge_outcome": "cleared_automatically",
+      "opens": false
+    },
+    {
+      "page_class": "verification",
+      "challenge_outcome": "cleared_by_click",
+      "opens": false
+    },
+    {
+      "page_class": "verification",
+      "challenge_outcome": "unresolved",
+      "opens": false
+    },
+    {
+      "page_class": "error",
+      "challenge_outcome": null,
+      "opens": false
+    },
+    {
+      "page_class": "error",
+      "challenge_outcome": "cleared_automatically",
+      "opens": false
+    },
+    {
+      "page_class": "error",
+      "challenge_outcome": "cleared_by_click",
+      "opens": false
+    },
+    {
+      "page_class": "error",
+      "challenge_outcome": "unresolved",
+      "opens": false
+    },
+    {
+      "page_class": "unclassified",
+      "challenge_outcome": null,
+      "opens": false
+    },
+    {
+      "page_class": "unclassified",
+      "challenge_outcome": "cleared_automatically",
+      "opens": false
+    },
+    {
+      "page_class": "unclassified",
+      "challenge_outcome": "cleared_by_click",
+      "opens": false
+    },
+    {
+      "page_class": "unclassified",
+      "challenge_outcome": "unresolved",
+      "opens": false
+    }
+  ],
+  "reopen_times": [
+    [
+      -30610224000,
+      "1000-01-01T00:00:00Z"
+    ],
+    [
+      -1,
+      "1969-12-31T23:59:59Z"
+    ],
+    [
+      0,
+      "1970-01-01T00:00:00Z"
+    ],
+    [
+      951782400,
+      "2000-02-29T00:00:00Z"
+    ],
+    [
+      951868799,
+      "2000-02-29T23:59:59Z"
+    ],
+    [
+      1709164800,
+      "2024-02-29T00:00:00Z"
+    ],
+    [
+      1800000000,
+      "2027-01-15T08:00:00Z"
+    ],
+    [
+      1800000600,
+      "2027-01-15T08:10:00Z"
+    ],
+    [
+      4107542399,
+      "2100-02-28T23:59:59Z"
+    ],
+    [
+      4107542400,
+      "2100-03-01T00:00:00Z"
+    ],
+    [
+      4107628800,
+      "2100-03-02T00:00:00Z"
+    ],
+    [
+      13574563200,
+      "2400-02-29T00:00:00Z"
+    ],
+    [
+      253402300799,
+      "9999-12-31T23:59:59Z"
+    ]
+  ],
+  "refusals": [
+    {
+      "refusal": "cooling_down",
+      "site": "example.com",
+      "reopens_at": 1800000600,
+      "code": "site_cooling_down",
+      "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "cooled_by_this_load",
+      "site": "example.com",
+      "reopens_at": 1800000600,
+      "code": "site_cooling_down",
+      "detail": "example.com blocked or challenged this load; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "blocked",
+      "site": "example.com",
+      "reopens_at": 1800000600,
+      "code": "site_blocked",
+      "detail": "example.com blocked this load and offers nothing to solve; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "cooling_down",
+      "site": "example.com",
+      "reopens_at": 253402300799,
+      "code": "site_cooling_down",
+      "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "cooled_by_this_load",
+      "site": "example.com",
+      "reopens_at": 253402300799,
+      "code": "site_cooling_down",
+      "detail": "example.com blocked or challenged this load; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "blocked",
+      "site": "example.com",
+      "reopens_at": 253402300799,
+      "code": "site_blocked",
+      "detail": "example.com blocked this load and offers nothing to solve; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "pacing_timeout",
+      "site": "example.com",
+      "code": "pacing_timeout",
+      "detail": "example.com navigation pacing would outlast the request deadline"
+    },
+    {
+      "refusal": "cooling_down",
+      "site": "<loopback>",
+      "reopens_at": 1800000600,
+      "code": "site_cooling_down",
+      "detail": "<loopback> is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "cooled_by_this_load",
+      "site": "<loopback>",
+      "reopens_at": 1800000600,
+      "code": "site_cooling_down",
+      "detail": "<loopback> blocked or challenged this load; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "blocked",
+      "site": "<loopback>",
+      "reopens_at": 1800000600,
+      "code": "site_blocked",
+      "detail": "<loopback> blocked this load and offers nothing to solve; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "cooling_down",
+      "site": "<loopback>",
+      "reopens_at": 253402300799,
+      "code": "site_cooling_down",
+      "detail": "<loopback> is cooling down after a block or challenge; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "cooled_by_this_load",
+      "site": "<loopback>",
+      "reopens_at": 253402300799,
+      "code": "site_cooling_down",
+      "detail": "<loopback> blocked or challenged this load; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "blocked",
+      "site": "<loopback>",
+      "reopens_at": 253402300799,
+      "code": "site_blocked",
+      "detail": "<loopback> blocked this load and offers nothing to solve; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "pacing_timeout",
+      "site": "<loopback>",
+      "code": "pacing_timeout",
+      "detail": "<loopback> navigation pacing would outlast the request deadline"
+    },
+    {
+      "refusal": "cooling_down",
+      "site": "bücher.example",
+      "reopens_at": 1800000600,
+      "code": "site_cooling_down",
+      "detail": "bücher.example is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "cooled_by_this_load",
+      "site": "bücher.example",
+      "reopens_at": 1800000600,
+      "code": "site_cooling_down",
+      "detail": "bücher.example blocked or challenged this load; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "blocked",
+      "site": "bücher.example",
+      "reopens_at": 1800000600,
+      "code": "site_blocked",
+      "detail": "bücher.example blocked this load and offers nothing to solve; automated navigation reopens at 2027-01-15T08:10:00Z"
+    },
+    {
+      "refusal": "cooling_down",
+      "site": "bücher.example",
+      "reopens_at": 253402300799,
+      "code": "site_cooling_down",
+      "detail": "bücher.example is cooling down after a block or challenge; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "cooled_by_this_load",
+      "site": "bücher.example",
+      "reopens_at": 253402300799,
+      "code": "site_cooling_down",
+      "detail": "bücher.example blocked or challenged this load; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "blocked",
+      "site": "bücher.example",
+      "reopens_at": 253402300799,
+      "code": "site_blocked",
+      "detail": "bücher.example blocked this load and offers nothing to solve; automated navigation reopens at 9999-12-31T23:59:59Z"
+    },
+    {
+      "refusal": "pacing_timeout",
+      "site": "bücher.example",
+      "code": "pacing_timeout",
+      "detail": "bücher.example navigation pacing would outlast the request deadline"
+    }
+  ]
+}

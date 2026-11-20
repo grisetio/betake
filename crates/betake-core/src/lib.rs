@@ -16,6 +16,7 @@ pub mod outcome;
 pub mod page;
 pub mod python_text;
 pub mod session;
+pub mod site_pacing;
 pub mod site_refusal;
 pub mod supervision;
 pub mod tab;

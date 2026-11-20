@@ -10,6 +10,7 @@ import unicodedata
 import unittest
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from typing import cast
 from urllib.parse import (
     parse_qs,
     quote_plus,
@@ -31,6 +32,7 @@ from betake.driver import (
     DriverPoint,
     DriverShownFile,
     MediaKind,
+    SemanticDriver,
 )
 from betake.page_media import (
     data_url_body,
@@ -41,6 +43,7 @@ from betake.page_media import (
 )
 from betake.protocol import encode_frame
 from betake.recent_pages import LoadedPage, RecentPages
+from betake.reference import dismissed_notice, modal_notice
 from betake.registry import SEARCH_ENGINES
 from betake.search_results import decode_result_url, parse_results, search_url
 from betake.shown_documents import document_file, is_page_type, shown_file_entry
@@ -1290,22 +1293,41 @@ def placement(values: Sequence[float] | None) -> DriverPlacement | None:
     )
 
 
+type Side = float | str
+type Sides = tuple[Side, Side, Side, Side]
+type Shape = tuple[Sequence[Sides | None], tuple[float, float] | None]
+type FloatShape = tuple[list[list[float] | None], tuple[float, float] | None]
+type ToldCase = tuple[
+    list[Json],
+    list[str] | None,
+    Sequence[str | None] | str,
+    Shape | str,
+    float | str | None,
+    tuple[float, float],
+]
+RAISES = "raise"
+
+
 class ScriptedRows:
-    def __init__(self, texts: object, geometry: object) -> None:
+    def __init__(
+        self, texts: Sequence[str | None] | None, geometry: FloatShape | None
+    ) -> None:
         self.texts = texts
         self.geometry_reply = geometry
 
-    async def row_texts(self, tab_id: str, targets: Sequence[object]) -> object:
-        if self.texts == "raise":
+    async def row_texts(
+        self, tab_id: str, targets: Sequence[object]
+    ) -> tuple[str | None, ...]:
+        if self.texts is None:
             raise RuntimeError(tab_id)
-        return tuple(self.texts)  # type: ignore[arg-type]
+        return tuple(self.texts)
 
     async def geometry(
         self, tab_id: str, targets: Sequence[object], *, shown: bool = False
     ) -> DriverGeometry:
-        if self.geometry_reply == "raise":
+        if self.geometry_reply is None:
             raise RuntimeError(tab_id)
-        placements, viewport = self.geometry_reply  # type: ignore[misc]
+        placements, viewport = self.geometry_reply
         return DriverGeometry(
             PAGE_ORIGIN, tuple(placement(item) for item in placements), point(viewport)
         )
@@ -1320,7 +1342,7 @@ def buttons(*names: Json, ref: bool = True) -> list[Json]:
     ]
 
 
-TOLD = (
+TOLD: tuple[ToldCase, ...] = (
     (
         buttons("Edit", "Edit", "Edit", "Add role"),
         None,
@@ -1463,37 +1485,38 @@ SUFFIX_ROWS = (
 )
 
 
-def number(value: object) -> float:
-    return float(value)  # type: ignore[arg-type]
+def number(value: Side) -> float:
+    return float(value)
 
 
 def told_vector(
     matches: list[Json],
     ref_keys: list[str] | None,
-    texts: object,
-    geometry: object,
-    look_scale: object,
+    texts: Sequence[str | None] | str,
+    geometry: Shape | str,
+    look_scale: float | str | None,
     origin: tuple[float, float],
 ) -> Json:
     rows = json.loads(wire(matches))["raw"]
     keys = [str(row.get("ref")) for row in rows] if ref_keys is None else ref_keys
-    shaped_geometry = (
-        geometry
-        if geometry == "raise"
-        else [
+    replies = None if isinstance(texts, str) else texts
+    shaped: FloatShape | None = (
+        None
+        if isinstance(geometry, str)
+        else (
             [
                 None if item is None else [number(side) for side in item]
                 for item in geometry[0]
-            ],  # type: ignore[index]
-            geometry[1],  # type: ignore[index]
-        ]
+            ],
+            geometry[1],
+        )
     )
     scale = None if look_scale is None else number(look_scale)
 
     def told() -> Json:
         result = asyncio.run(
             tell_apart(
-                ScriptedRows(texts, shaped_geometry),  # type: ignore[arg-type]
+                cast("SemanticDriver", ScriptedRows(replies, shaped)),
                 "tab-1",
                 rows,
                 dict.fromkeys(keys, object()),
@@ -1503,22 +1526,19 @@ def told_vector(
         )
         return payload({"rows": list(result)})
 
-    plain_geometry = (
-        geometry
-        if geometry == "raise"
-        else [
-            [
-                None if item is None else [repr(number(side)) for side in item]
-                for item in geometry[0]
-            ],  # type: ignore[index]
-            geometry[1],  # type: ignore[index]
-        ]
-    )
     return [
         wire(matches),
         keys,
-        texts,
-        plain_geometry,
+        RAISES if replies is None else list(replies),
+        RAISES
+        if shaped is None
+        else [
+            [
+                None if item is None else [repr(side) for side in item]
+                for item in shaped[0]
+            ],
+            None if shaped[1] is None else list(shaped[1]),
+        ],
         None if scale is None else repr(scale),
         list(origin),
         outcome(told),
@@ -1548,9 +1568,63 @@ def told_apart_vectors() -> dict[str, Json]:
     }
 
 
+MODALS = (
+    {"role": "dialog", "name": "Sign up", "inert": 12, "close": "@e9"},
+    {"role": "alertdialog", "name": "Saving", "inert": 1},
+    {"role": "dialog", "name": "Cookies", "inert": 3, "reject": "@e4"},
+    {"role": "dialog", "name": "Cookies", "inert": 3, "reject": "@e4", "close": "@e5"},
+    {"role": "dialog", "inert": 0, "close": "@e2"},
+    {"role": "dialog", "name": None, "inert": 2},
+    {"role": "dialog", "name": 5, "inert": 2},
+    {"role": "dialog", "name": "", "inert": 2},
+    {"role": "dialog", "name": 'say "hi"\n\\ é\x00\x7f ', "inert": 2},
+    {"role": "dialog", "name": "lone \ud83d", "inert": 2, "close": "@e\udc00"},
+    {"role": "dialog", "inert": 1.0},
+    {"role": "dialog", "inert": True},
+    {"role": "dialog", "inert": 2.5},
+    {"role": "dialog", "inert": None},
+    {"role": "dialog", "inert": "1"},
+    {"role": "dialog", "inert": -1},
+    {"role": "dialog", "inert": 1, "reject": 4, "close": "@e1"},
+    {"role": "dialog", "inert": 1, "reject": None, "close": None},
+    {"inert": 1},
+    {"role": None, "inert": 1},
+    {"role": ["x", 1], "inert": {"a": "b"}},
+)
+DISMISSED = (
+    {"role": "dialog", "name": "Cookies", "consent": "refused"},
+    {"role": "dialog", "name": "Promo"},
+    {"role": "dialog", "name": "Promo", "consent": "accepted"},
+    {"role": "dialog", "name": "Promo", "consent": None},
+    {"role": "alertdialog"},
+    {"role": "dialog", "name": 7, "consent": "refused"},
+    {"role": "dialog", "name": 'quote " and \\ and \t'},
+    {"role": "dialog", "name": "lone \udfff"},
+    {},
+    {"role": 3.0, "consent": ["refused"]},
+)
+
+
+def notice_vectors() -> dict[str, Json]:
+    return {
+        "modal_notice": [
+            [wire(row), payload({"notice": modal_notice(json.loads(wire(row))["raw"])})]
+            for row in MODALS
+        ],
+        "dismissed_notice": [
+            [
+                wire(row),
+                payload({"notice": dismissed_notice(json.loads(wire(row))["raw"])}),
+            ]
+            for row in DISMISSED
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "downloads.json": download_vectors(),
+        "modal-notices.json": notice_vectors(),
         "page-media.json": page_media_vectors(),
         "python-base64.json": base64_vectors(),
         "python-mimetypes.json": mime_vectors(),

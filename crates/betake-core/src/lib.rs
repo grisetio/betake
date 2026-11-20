@@ -14,6 +14,7 @@ pub mod handoff_refusal;
 pub mod ids;
 pub mod inputs;
 pub mod launch_failure;
+pub mod modal_notices;
 pub mod outcome;
 pub mod page;
 pub mod page_media;

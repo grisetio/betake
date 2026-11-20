@@ -1,0 +1,4655 @@
+{
+ "press_spacing": [
+  {
+   "name": "a-press-near-the-last-one-waits-out-the-double-click-interval",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 10.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.10958437550085312
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 109.584,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 109.58437550085313,
+     "pressed": {
+      "at": 10.089999624499146,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 10.2,
+     "ran_seconds": 0.6,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        104.0,
+        103.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.04234371324473342
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.16952515023271975
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 559.525,
+       "x": 104.0,
+       "y": 103.0
+      },
+      {
+       "kind": "up",
+       "at": 601.869,
+       "x": 104.0,
+       "y": 103.0
+      }
+     ],
+     "elapsed_ms": 601.8684879765993,
+     "pressed": {
+      "at": 10.799999999999999,
+      "point": [
+       104.0,
+       103.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 10.9,
+     "ran_seconds": 0.1,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        104.0,
+        103.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.10942392188210287
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.2605705813633603
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 660.571,
+       "x": 104.0,
+       "y": 103.0
+      },
+      {
+       "kind": "up",
+       "at": 769.995,
+       "x": 104.0,
+       "y": 103.0
+      }
+     ],
+     "elapsed_ms": 769.9945032454619,
+     "pressed": {
+      "at": 11.0,
+      "point": [
+       104.0,
+       103.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a-press-elsewhere-is-not-delayed",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 10.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.07132446329418335
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 71.324,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 71.32446329418335,
+     "pressed": {
+      "at": 10.089999536705816,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 10.2,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        300.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.10100950712804152
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 300.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 101.01,
+       "x": 300.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 101.00950712804152,
+     "pressed": {
+      "at": 10.29,
+      "point": [
+       300.0,
+       100.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a-press-just-outside-the-radius-is-not-delayed",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 10.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.05207562733927009
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 52.076,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 52.07562733927009,
+     "pressed": {
+      "at": 10.09,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 10.2,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        112.0,
+        100.5
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.09524692722046049
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 112.0,
+       "y": 100.5
+      },
+      {
+       "kind": "up",
+       "at": 95.247,
+       "x": 112.0,
+       "y": 100.5
+      }
+     ],
+     "elapsed_ms": 95.24692722046049,
+     "pressed": {
+      "at": 10.29,
+      "point": [
+       112.0,
+       100.5
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a-press-long-after-the-last-one-is-not-delayed",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 10.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.047448258406361035
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 47.448,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 47.448258406361035,
+     "pressed": {
+      "at": 10.089999741593639,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 12.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.09940998856797278
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.2004883595630681
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 99.41,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 99.40998856797279,
+     "pressed": {
+      "at": 12.09,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a-press-in-another-tab-at-the-same-screen-point-is-delayed",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 10.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.09208809195733168
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 92.088,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 92.08809195733168,
+     "pressed": {
+      "at": 10.089999908042667,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "other-tab",
+     "now": 10.1,
+     "ran_seconds": 0.5,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.054378621289143336
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.1949581533480998
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 684.958,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 739.337,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 739.3366826799113,
+     "pressed": {
+      "at": 10.6,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "keys-alone-neither-wait-nor-forget-the-last-press",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 10.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.05672705358444764
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 56.727,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 56.727053584447646,
+     "pressed": {
+      "at": 10.089999946415553,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 10.1,
+     "ran_seconds": 0.2,
+     "script": [
+      {
+       "op": "chord",
+       "keys": [
+        {
+         "key": "Enter",
+         "code": "Enter",
+         "key_code": 13,
+         "location": 0,
+         "shift": false
+        }
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "log_normal",
+       "median": 0.085,
+       "spread": 0.25,
+       "value": 0.08338323091521542
+      }
+     ],
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Enter",
+       "code": "Enter",
+       "keyCode": 13,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 83.383,
+       "key": "Enter",
+       "code": "Enter",
+       "keyCode": 13,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 83.38323091521542,
+     "pressed": {
+      "at": 10.089999946415553,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 10.3,
+     "ran_seconds": 0.5,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.10216516155075565
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.19355993282683487
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 483.56,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 585.725,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 585.7250407931426,
+     "pressed": {
+      "at": 10.799999959206858,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a-click-that-glides-first-is-delayed-by-what-its-glide-leaves",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 20.0,
+     "ran_seconds": 0.4,
+     "script": [
+      {
+       "op": "click",
+       "known": [
+        500.0,
+        400.0
+       ],
+       "point": [
+        300.0,
+        300.0
+       ],
+       "view": {
+        "width": 1280.0,
+        "height": 720.0,
+        "scroll": [
+         0.0,
+         0.0
+        ],
+        "screen": [
+         0.0,
+         85.0
+        ]
+       },
+       "aim_width": 30.0
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.85,
+       "high": 1.15,
+       "value": 0.9317290207991278
+      },
+      {
+       "kind": "uniform",
+       "low": -0.2,
+       "high": 0.2,
+       "value": 0.08714726872335321
+      },
+      {
+       "kind": "uniform",
+       "low": 0.08,
+       "high": 0.2,
+       "value": 0.13052385877132577
+      },
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.07552662966658502
+      }
+     ],
+     "steps": [
+      {
+       "kind": "move",
+       "at": 24.0,
+       "x": 499.59492776840335,
+       "y": 399.7010212332128
+      },
+      {
+       "kind": "move",
+       "at": 32.0,
+       "x": 499.0706718721535,
+       "y": 399.31477122482863
+      },
+      {
+       "kind": "move",
+       "at": 40.0,
+       "x": 498.2438272013364,
+       "y": 398.7071810246939
+      },
+      {
+       "kind": "move",
+       "at": 48.0,
+       "x": 497.0648415344361,
+       "y": 397.84419388425283
+      },
+      {
+       "kind": "move",
+       "at": 56.0,
+       "x": 495.49341938827456,
+       "y": 396.7000837442179
+      },
+      {
+       "kind": "move",
+       "at": 64.0,
+       "x": 493.49791475570515,
+       "y": 395.2572569083426
+      },
+      {
+       "kind": "move",
+       "at": 72.0,
+       "x": 491.0547630665149,
+       "y": 393.5059752707787
+      },
+      {
+       "kind": "move",
+       "at": 80.0,
+       "x": 488.147957690498,
+       "y": 391.4439904590888
+      },
+      {
+       "kind": "move",
+       "at": 88.0,
+       "x": 484.7685727186721,
+       "y": 389.0760854209759
+      },
+      {
+       "kind": "move",
+       "at": 96.0,
+       "x": 480.91433075426716,
+       "y": 386.41352599146575
+      },
+      {
+       "kind": "move",
+       "at": 104.0,
+       "x": 476.5892119843681,
+       "y": 383.47342989878274
+      },
+      {
+       "kind": "move",
+       "at": 112.0,
+       "x": 471.80309885085575,
+       "y": 380.27806457162956
+      },
+      {
+       "kind": "move",
+       "at": 120.0,
+       "x": 466.57144916050044,
+       "y": 376.8540880681593
+      },
+      {
+       "kind": "move",
+       "at": 128.0,
+       "x": 460.91498943365366,
+       "y": 373.23174952775446
+      },
+      {
+       "kind": "move",
+       "at": 136.0,
+       "x": 454.8594196538717,
+       "y": 369.44406682093995
+      },
+      {
+       "kind": "move",
+       "at": 144.0,
+       "x": 448.43512031193745,
+       "y": 365.52599961050004
+      },
+      {
+       "kind": "move",
+       "at": 152.0,
+       "x": 441.67685270204225,
+       "y": 361.5136359082768
+      },
+      {
+       "kind": "move",
+       "at": 160.0,
+       "x": 434.62344379027684,
+       "y": 357.4434094873477
+      },
+      {
+       "kind": "move",
+       "at": 168.0,
+       "x": 427.3174476010019,
+       "y": 353.3513642584454
+      },
+      {
+       "kind": "move",
+       "at": 176.0,
+       "x": 419.8047759200386,
+       "y": 349.2724800127392
+      },
+      {
+       "kind": "move",
+       "at": 184.0,
+       "x": 412.13429215987577,
+       "y": 345.24007184057956
+      },
+      {
+       "kind": "move",
+       "at": 192.0,
+       "x": 404.3573634361677,
+       "y": 341.2852731276647
+      },
+      {
+       "kind": "move",
+       "at": 200.0,
+       "x": 396.5273672316109,
+       "y": 337.4366093764471
+      },
+      {
+       "kind": "move",
+       "at": 208.0,
+       "x": 388.69915043778553,
+       "y": 333.7196672716127
+      },
+      {
+       "kind": "move",
+       "at": 216.0,
+       "x": 380.9284400326425,
+       "y": 330.1568604742657
+      },
+      {
+       "kind": "move",
+       "at": 224.0,
+       "x": 373.2712061359557,
+       "y": 326.76729066018714
+      },
+      {
+       "kind": "move",
+       "at": 232.0,
+       "x": 365.78297965215324,
+       "y": 323.5666993833323
+      },
+      {
+       "kind": "move",
+       "at": 240.0,
+       "x": 358.51812812443745,
+       "y": 320.56750351675004
+      },
+      {
+       "kind": "move",
+       "at": 248.0,
+       "x": 351.52909475092497,
+       "y": 317.7789043694666
+      },
+      {
+       "kind": "move",
+       "at": 256.0,
+       "x": 344.86560671760435,
+       "y": 315.20705816972975
+      },
+      {
+       "kind": "move",
+       "at": 264.0,
+       "x": 338.5738600491723,
+       "y": 312.8552935124952
+      },
+      {
+       "kind": "move",
+       "at": 272.0,
+       "x": 332.6956890321828,
+       "y": 310.7243596622931
+      },
+      {
+       "kind": "move",
+       "at": 280.0,
+       "x": 327.26772889035294,
+       "y": 308.81268835177514
+      },
+      {
+       "kind": "move",
+       "at": 288.0,
+       "x": 322.32058075426716,
+       "y": 307.11665099146575
+      },
+      {
+       "kind": "move",
+       "at": 296.0,
+       "x": 317.877988032016,
+       "y": 305.6307930776478
+      },
+      {
+       "kind": "move",
+       "at": 304.0,
+       "x": 313.95603301843016,
+       "y": 304.34802812305486
+      },
+      {
+       "kind": "move",
+       "at": 312.0,
+       "x": 310.56236194346803,
+       "y": 303.2597747092553
+      },
+      {
+       "kind": "move",
+       "at": 320.0,
+       "x": 307.69544561990267,
+       "y": 302.3560223404414
+      },
+      {
+       "kind": "move",
+       "at": 328.0,
+       "x": 305.3438813716611,
+       "y": 301.62531473591116
+      },
+      {
+       "kind": "move",
+       "at": 336.0,
+       "x": 303.4857399719361,
+       "y": 301.05464310300283
+      },
+      {
+       "kind": "move",
+       "at": 344.0,
+       "x": 302.08795885944295,
+       "y": 300.62924685374725
+      },
+      {
+       "kind": "move",
+       "at": 352.0,
+       "x": 301.10577989684504,
+       "y": 300.3323252371744
+      },
+      {
+       "kind": "move",
+       "at": 360.0,
+       "x": 300.0,
+       "y": 300.0
+      },
+      {
+       "kind": "down",
+       "at": 514.524,
+       "x": 300.0,
+       "y": 300.0
+      },
+      {
+       "kind": "up",
+       "at": 590.05,
+       "x": 300.0,
+       "y": 300.0
+      }
+     ],
+     "elapsed_ms": 590.0504884379108,
+     "pressed": {
+      "at": 20.399999511562086,
+      "point": [
+       300.0,
+       300.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 20.4,
+     "ran_seconds": 0.9,
+     "script": [
+      {
+       "op": "click",
+       "known": [
+        300.0,
+        300.0
+       ],
+       "point": [
+        302.0,
+        301.0
+       ],
+       "view": {
+        "width": 1280.0,
+        "height": 720.0,
+        "scroll": [
+         0.0,
+         0.0
+        ],
+        "screen": [
+         0.0,
+         85.0
+        ]
+       },
+       "aim_width": 30.0
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.85,
+       "high": 1.15,
+       "value": 0.90603889360779
+      },
+      {
+       "kind": "uniform",
+       "low": -0.2,
+       "high": 0.2,
+       "value": 0.10423631778518017
+      },
+      {
+       "kind": "uniform",
+       "low": 0.08,
+       "high": 0.2,
+       "value": 0.1760518914980148
+      },
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.04554304070486827
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.09955837091889601
+      }
+     ],
+     "steps": [
+      {
+       "kind": "move",
+       "at": 351.506,
+       "x": 302.0,
+       "y": 301.0
+      },
+      {
+       "kind": "down",
+       "at": 599.558,
+       "x": 302.0,
+       "y": 301.0
+      },
+      {
+       "kind": "up",
+       "at": 645.101,
+       "x": 302.0,
+       "y": 301.0
+      }
+     ],
+     "elapsed_ms": 645.1008146838668,
+     "pressed": {
+      "at": 21.299999999999997,
+      "point": [
+       302.0,
+       301.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "time-planned-after-the-release-dates-the-press-earlier",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 30.0,
+     "ran_seconds": 0.5,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        50.0,
+        50.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      },
+      {
+       "op": "wait",
+       "seconds": 0.3
+      },
+      {
+       "op": "chord",
+       "keys": [
+        {
+         "key": "Tab",
+         "code": "Tab",
+         "key_code": 9,
+         "location": 0,
+         "shift": false
+        }
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.07527136698587161
+      },
+      {
+       "kind": "log_normal",
+       "median": 0.085,
+       "spread": 0.25,
+       "value": 0.0827055548083217
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 50.0,
+       "y": 50.0
+      },
+      {
+       "kind": "up",
+       "at": 75.271,
+       "x": 50.0,
+       "y": 50.0
+      },
+      {
+       "kind": "keydown",
+       "at": 375.271,
+       "key": "Tab",
+       "code": "Tab",
+       "keyCode": 9,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 457.977,
+       "key": "Tab",
+       "code": "Tab",
+       "keyCode": 9,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 457.97692179419334,
+     "pressed": {
+      "at": 30.117294078205806,
+      "point": [
+       50.0,
+       50.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 30.5,
+     "ran_seconds": 0.6,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        50.0,
+        50.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.04180422339180237
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.21521505015972564
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 332.509,
+       "x": 50.0,
+       "y": 50.0
+      },
+      {
+       "kind": "up",
+       "at": 374.313,
+       "x": 50.0,
+       "y": 50.0
+      }
+     ],
+     "elapsed_ms": 374.31335175733204,
+     "pressed": {
+      "at": 31.09999964824267,
+      "point": [
+       50.0,
+       50.0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a-held-drag-is-spaced-but-records-no-press",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 40.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        200.0,
+        300.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.08101002783522912
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 200.0,
+       "y": 300.0
+      },
+      {
+       "kind": "up",
+       "at": 81.01,
+       "x": 200.0,
+       "y": 300.0
+      }
+     ],
+     "elapsed_ms": 81.01002783522912,
+     "pressed": {
+      "at": 40.089999972164776,
+      "point": [
+       200.0,
+       300.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 40.1,
+     "ran_seconds": 1.6,
+     "script": [
+      {
+       "op": "drag",
+       "known": [
+        200.0,
+        300.0
+       ],
+       "start": [
+        200.0,
+        300.0
+       ],
+       "end": [
+        640.0,
+        420.0
+       ],
+       "view": {
+        "width": 1280.0,
+        "height": 720.0,
+        "scroll": [
+         0.0,
+         0.0
+        ],
+        "screen": [
+         0.0,
+         85.0
+        ]
+       },
+       "hold": true
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.08,
+       "high": 0.2,
+       "value": 0.18811935738131413
+      },
+      {
+       "kind": "uniform",
+       "low": 0.55,
+       "high": 0.75,
+       "value": 0.6205254015223549
+      },
+      {
+       "kind": "uniform",
+       "low": 0.85,
+       "high": 1.15,
+       "value": 0.9162795621296917
+      },
+      {
+       "kind": "uniform",
+       "low": -0.2,
+       "high": 0.2,
+       "value": -0.08875790703281666
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.20346618540105432
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 693.466,
+       "x": 200.0,
+       "y": 300.0
+      },
+      {
+       "kind": "move",
+       "at": 1345.992,
+       "x": 201.0231764830319,
+       "y": 300.0933134261487
+      },
+      {
+       "kind": "move",
+       "at": 1353.992,
+       "x": 201.94956110884735,
+       "y": 300.1784791824888
+      },
+      {
+       "kind": "move",
+       "at": 1361.992,
+       "x": 203.28545655057485,
+       "y": 300.3024308625122
+      },
+      {
+       "kind": "move",
+       "at": 1369.992,
+       "x": 205.08633642457545,
+       "y": 300.47165551222423
+      },
+      {
+       "kind": "move",
+       "at": 1377.992,
+       "x": 207.39944262713456,
+       "y": 300.69260359633995
+      },
+      {
+       "kind": "move",
+       "at": 1385.992,
+       "x": 210.26406204043957,
+       "y": 300.97183670027243
+      },
+      {
+       "kind": "move",
+       "at": 1393.992,
+       "x": 213.71181042243575,
+       "y": 301.31614889123415
+      },
+      {
+       "kind": "move",
+       "at": 1401.992,
+       "x": 217.76692492829136,
+       "y": 301.7326564301051
+      },
+      {
+       "kind": "move",
+       "at": 1409.992,
+       "x": 222.44656619833512,
+       "y": 302.2288524062348
+      },
+      {
+       "kind": "move",
+       "at": 1417.992,
+       "x": 227.76113049118442,
+       "y": 302.8126245398789
+      },
+      {
+       "kind": "move",
+       "at": 1425.992,
+       "x": 233.7145719389451,
+       "y": 303.4922358703726
+      },
+      {
+       "kind": "move",
+       "at": 1433.992,
+       "x": 240.30473465142157,
+       "y": 304.27626933126777
+      },
+      {
+       "kind": "move",
+       "at": 1441.992,
+       "x": 247.5236940958136,
+       "y": 305.17353831535013
+      },
+      {
+       "kind": "move",
+       "at": 1449.992,
+       "x": 255.35810692498313,
+       "y": 306.19296626156734
+      },
+      {
+       "kind": "move",
+       "at": 1457.992,
+       "x": 263.78956821863324,
+       "y": 307.34343906128015
+      },
+      {
+       "kind": "move",
+       "at": 1465.992,
+       "x": 272.79497493523974,
+       "y": 308.6336346917525
+      },
+      {
+       "kind": "move",
+       "at": 1473.992,
+       "x": 282.3468942459018,
+       "y": 310.07183494927136
+      },
+      {
+       "kind": "move",
+       "at": 1481.992,
+       "x": 292.4139353320168,
+       "y": 311.6657244815815
+      },
+      {
+       "kind": "move",
+       "at": 1489.992,
+       "x": 302.96112317441725,
+       "y": 313.42218251828683
+      },
+      {
+       "kind": "move",
+       "at": 1497.992,
+       "x": 313.95027283993386,
+       "y": 315.34707277735987
+      },
+      {
+       "kind": "move",
+       "at": 1505.992,
+       "x": 325.3403627798381,
+       "y": 317.44503699476036
+      },
+      {
+       "kind": "move",
+       "at": 1513.992,
+       "x": 337.08790569086824,
+       "y": 319.71929739124414
+      },
+      {
+       "kind": "move",
+       "at": 1521.992,
+       "x": 349.1473155511386,
+       "y": 322.17147316460375
+      },
+      {
+       "kind": "move",
+       "at": 1529.992,
+       "x": 361.47126952775454,
+       "y": 324.801415785652
+      },
+      {
+       "kind": "move",
+       "at": 1537.992,
+       "x": 374.01106355799766,
+       "y": 327.6070674911181
+      },
+      {
+       "kind": "move",
+       "at": 1545.992,
+       "x": 386.7169605290875,
+       "y": 330.5843469150914
+      },
+      {
+       "kind": "move",
+       "at": 1553.992,
+       "x": 399.5385301203622,
+       "y": 333.7270652916024
+      },
+      {
+       "kind": "move",
+       "at": 1561.992,
+       "x": 412.42497952382394,
+       "y": 337.0268761031931
+      },
+      {
+       "kind": "move",
+       "at": 1569.992,
+       "x": 425.32547442196903,
+       "y": 340.4732604527803
+      },
+      {
+       "kind": "move",
+       "at": 1577.992,
+       "x": 438.1894497732384,
+       "y": 344.05354980757886
+      },
+      {
+       "kind": "move",
+       "at": 1585.992,
+       "x": 450.96691013287443,
+       "y": 347.75298711319664
+      },
+      {
+       "kind": "move",
+       "at": 1593.992,
+       "x": 463.6087194180474,
+       "y": 351.5548266120805
+      },
+      {
+       "kind": "move",
+       "at": 1601.992,
+       "x": 476.0668802083883,
+       "y": 355.4404720321337
+      },
+      {
+       "kind": "move",
+       "at": 1609.992,
+       "x": 488.294802854142,
+       "y": 359.38965214739403
+      },
+      {
+       "kind": "move",
+       "at": 1617.992,
+       "x": 500.2475648416049,
+       "y": 363.3806320620036
+      },
+      {
+       "kind": "move",
+       "at": 1625.992,
+       "x": 511.88216103692804,
+       "y": 367.39045794016954
+      },
+      {
+       "kind": "move",
+       "at": 1633.992,
+       "x": 523.1577455923381,
+       "y": 371.39523230726036
+      },
+      {
+       "kind": "move",
+       "at": 1641.992,
+       "x": 534.0358664509358,
+       "y": 375.3704164894514
+      },
+      {
+       "kind": "move",
+       "at": 1649.992,
+       "x": 544.4806935250642,
+       "y": 379.2911562502814
+      },
+      {
+       "kind": "move",
+       "at": 1657.992,
+       "x": 554.4592417463825,
+       "y": 383.132626230954
+      },
+      {
+       "kind": "move",
+       "at": 1665.992,
+       "x": 563.9415902908237,
+       "y": 386.87038841606824
+      },
+      {
+       "kind": "move",
+       "at": 1673.992,
+       "x": 572.9010993661345,
+       "y": 390.480759536542
+      },
+      {
+       "kind": "move",
+       "at": 1681.992,
+       "x": 581.3146260112968,
+       "y": 393.94118209564294
+      },
+      {
+       "kind": "move",
+       "at": 1689.992,
+       "x": 589.1627403933726,
+       "y": 397.2305935711281
+      },
+      {
+       "kind": "move",
+       "at": 1697.992,
+       "x": 596.4299440958137,
+       "y": 400.32978831535013
+      },
+      {
+       "kind": "move",
+       "at": 1705.992,
+       "x": 603.1048918705931,
+       "y": 403.2217667546782
+      },
+      {
+       "kind": "move",
+       "at": 1713.992,
+       "x": 609.1806182722581,
+       "y": 405.8920666885489
+      },
+      {
+       "kind": "move",
+       "at": 1721.992,
+       "x": 614.6547705027334,
+       "y": 408.3290718157559
+      },
+      {
+       "kind": "move",
+       "at": 1729.992,
+       "x": 619.5298486690382,
+       "y": 410.52429308006293
+      },
+      {
+       "kind": "move",
+       "at": 1737.992,
+       "x": 623.8134544895726,
+       "y": 412.4726190377272
+      },
+      {
+       "kind": "move",
+       "at": 1745.992,
+       "x": 627.5185492758903,
+       "y": 414.1725322149036
+      },
+      {
+       "kind": "move",
+       "at": 1753.992,
+       "x": 630.663721763483,
+       "y": 415.62628935201155
+      },
+      {
+       "kind": "move",
+       "at": 1761.992,
+       "x": 633.2734660646346,
+       "y": 416.84006453383995
+      },
+      {
+       "kind": "move",
+       "at": 1769.992,
+       "x": 635.3784696664674,
+       "y": 417.82405548728565
+      },
+      {
+       "kind": "move",
+       "at": 1777.992,
+       "x": 637.0159109954601,
+       "y": 418.59255480202637
+      },
+      {
+       "kind": "move",
+       "at": 1785.992,
+       "x": 638.2297656135756,
+       "y": 419.16398950196015
+      },
+      {
+       "kind": "move",
+       "at": 1793.992,
+       "x": 639.0711195982663,
+       "y": 419.5609342757581
+      },
+      {
+       "kind": "move",
+       "at": 1801.992,
+       "x": 640.0,
+       "y": 420.0
+      },
+      {
+       "kind": "move",
+       "at": 1833.992,
+       "x": 641.0,
+       "y": 420.0
+      },
+      {
+       "kind": "move",
+       "at": 1841.992,
+       "x": 640.0,
+       "y": 420.0
+      }
+     ],
+     "elapsed_ms": 1841.9919164694984,
+     "pressed": {
+      "at": 40.089999972164776,
+      "point": [
+       200.0,
+       300.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 41.8,
+     "ran_seconds": 0.2,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        203.0,
+        300.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.06493573501719531
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.06494785915108521
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 203.0,
+       "y": 300.0
+      },
+      {
+       "kind": "up",
+       "at": 64.936,
+       "x": 203.0,
+       "y": 300.0
+      }
+     ],
+     "elapsed_ms": 64.93573501719531,
+     "pressed": {
+      "at": 42.0,
+      "point": [
+       203.0,
+       300.0
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "ready_grace": [
+  {
+   "name": "a-target-that-stays-disabled-fails-after-the-grace-with-the-reason",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 1.0,
+     "now": 51.0,
+     "remaining_ms": 19000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 51.0,
+     "remaining_ms": 19000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 1.95,
+     "now": 52.95,
+     "remaining_ms": 17050,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 52.95,
+     "remaining_ms": 17050,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 0.05,
+     "now": 53.0,
+     "remaining_ms": 17000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 53.0,
+     "remaining_ms": 17000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 0.05,
+     "now": 53.05,
+     "remaining_ms": 16951,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 53.05,
+     "remaining_ms": 16951,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    }
+   ]
+  },
+  {
+   "name": "a-new-unready-state-gets-a-new-grace",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "visible",
+     "reason": "the ref is hidden",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "advance",
+     "seconds": 2.4,
+     "now": 52.4,
+     "remaining_ms": 17600,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "note",
+     "kind": "visible",
+     "reason": "the ref is hidden",
+     "now": 52.4,
+     "remaining_ms": 17600,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 52.4,
+     "remaining_ms": 17600,
+     "ends_at": 55.4,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 2.4,
+     "now": 54.8,
+     "remaining_ms": 15201,
+     "ends_at": 55.4,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 54.8,
+     "remaining_ms": 15201,
+     "ends_at": 55.4,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 0.7,
+     "now": 55.5,
+     "remaining_ms": 14500,
+     "ends_at": 55.4,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "note",
+     "kind": "stable",
+     "reason": "the ref is still moving",
+     "now": 55.5,
+     "remaining_ms": 14500,
+     "ends_at": 58.5,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is still moving"
+    },
+    {
+     "event": "advance",
+     "seconds": 2.9,
+     "now": 58.4,
+     "remaining_ms": 11601,
+     "ends_at": 58.5,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is still moving"
+    },
+    {
+     "event": "advance",
+     "seconds": 0.2,
+     "now": 58.6,
+     "remaining_ms": 11400,
+     "ends_at": 58.5,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is still moving"
+    }
+   ]
+  },
+  {
+   "name": "a-state-seen-before-does-not-renew-the-grace",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "visible",
+     "reason": "the ref is hidden",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "advance",
+     "seconds": 1.0,
+     "now": 51.0,
+     "remaining_ms": 19000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 51.0,
+     "remaining_ms": 19000,
+     "ends_at": 54.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 1.0,
+     "now": 52.0,
+     "remaining_ms": 18000,
+     "ends_at": 54.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "note",
+     "kind": "visible",
+     "reason": "the ref is hidden",
+     "now": 52.0,
+     "remaining_ms": 18000,
+     "ends_at": 54.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "advance",
+     "seconds": 1.0,
+     "now": 53.0,
+     "remaining_ms": 17000,
+     "ends_at": 54.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 53.0,
+     "remaining_ms": 17000,
+     "ends_at": 54.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 1.5,
+     "now": 54.5,
+     "remaining_ms": 15500,
+     "ends_at": 54.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    }
+   ]
+  },
+  {
+   "name": "a-target-that-turned-ready-keeps-no-reason",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "stable",
+     "reason": "the ref is still moving",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is still moving"
+    },
+    {
+     "event": "advance",
+     "seconds": 1.0,
+     "now": 51.0,
+     "remaining_ms": 19000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is still moving"
+    },
+    {
+     "event": "note",
+     "kind": null,
+     "reason": null,
+     "now": 51.0,
+     "remaining_ms": 19000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "advance",
+     "seconds": 2.5,
+     "now": 53.5,
+     "remaining_ms": 16500,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": null
+    }
+   ]
+  },
+  {
+   "name": "a-covered-target-names-what-covers-it",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "uncovered",
+     "reason": "the ref is covered by another element: div",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is covered by another element: div"
+    },
+    {
+     "event": "advance",
+     "seconds": 3.0,
+     "now": 53.0,
+     "remaining_ms": 17000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is covered by another element: div"
+    }
+   ]
+  },
+  {
+   "name": "a-request-deadline-inside-the-grace-is-a-deadline",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 1500,
+     "ends_at": 51.5,
+     "short": true,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 50.0,
+     "remaining_ms": 1500,
+     "ends_at": 51.5,
+     "short": true,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "advance",
+     "seconds": 1.0,
+     "now": 51.0,
+     "remaining_ms": 500,
+     "ends_at": 51.5,
+     "short": true,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 51.0,
+     "remaining_ms": 500,
+     "ends_at": 51.5,
+     "short": true,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "advance",
+     "seconds": 0.6,
+     "now": 51.6,
+     "remaining_ms": 1,
+     "ends_at": 51.5,
+     "short": true,
+     "expired": true,
+     "failure": null
+    }
+   ]
+  },
+  {
+   "name": "a-deadline-that-shortens-a-later-grace-is-a-deadline",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 4000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "visible",
+     "reason": "the ref is hidden",
+     "now": 50.0,
+     "remaining_ms": 4000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "advance",
+     "seconds": 2.0,
+     "now": 52.0,
+     "remaining_ms": 2000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is hidden"
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 52.0,
+     "remaining_ms": 2000,
+     "ends_at": 54.0,
+     "short": true,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "advance",
+     "seconds": 2.5,
+     "now": 54.5,
+     "remaining_ms": 1,
+     "ends_at": 54.0,
+     "short": true,
+     "expired": true,
+     "failure": null
+    }
+   ]
+  },
+  {
+   "name": "nothing-noted-expires-as-a-deadline",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 20000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "advance",
+     "seconds": 3.0,
+     "now": 53.0,
+     "remaining_ms": 17000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": null
+    }
+   ]
+  },
+  {
+   "name": "a-request-without-a-deadline-gets-the-whole-grace",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 30000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 50.0,
+     "remaining_ms": 30000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 2.9,
+     "now": 52.9,
+     "remaining_ms": 30000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 0.1,
+     "now": 53.0,
+     "remaining_ms": 30000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    }
+   ]
+  }
+ ],
+ "paced_plans": [
+  {
+   "name": "every-character-is-typed-once-across-the-plans",
+   "prefix": [],
+   "strokes": [
+    {
+     "character": "h"
+    },
+    {
+     "character": "e"
+    },
+    {
+     "character": "l"
+    },
+    {
+     "character": "l"
+    },
+    {
+     "character": "o"
+    },
+    {
+     "character": " "
+    },
+    {
+     "character": "w"
+    },
+    {
+     "character": "o"
+    },
+    {
+     "character": "r"
+    },
+    {
+     "character": "l"
+    },
+    {
+     "character": "d"
+    }
+   ],
+   "budget_ms": 400.0,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07831587048382085
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.040114395177036875
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06837540333071172
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0958296196351421
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.0641233134409309
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06425343267901622
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0689959604748031
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.04904830755039001
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0971651895809737
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.09818485902787226
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.15398422056255767
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.14174574571947632
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0569862331184028
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.14076818448087042
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10101012231678734
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06934604544115985
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "h",
+       "code": "KeyH",
+       "keyCode": 72,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 78.316,
+       "key": "h",
+       "code": "KeyH",
+       "keyCode": 72,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 118.43,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 186.806,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 186.80566899156946,
+     "pointer": null,
+     "admitted_ms": 455.48623589072645
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 95.83,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 159.953,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 224.206,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 224.20636575508922,
+     "pointer": null,
+     "admitted_ms": 496.6270023305982
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 68.996,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 118.044,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 215.209,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 215.2094576061668,
+     "pointer": null,
+     "admitted_ms": 486.73040336678355
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "w",
+       "code": "KeyW",
+       "keyCode": 87,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 98.185,
+       "key": "w",
+       "code": "KeyW",
+       "keyCode": 87,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 252.169,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 393.915,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 393.9148253099063,
+     "pointer": null,
+     "admitted_ms": 683.306307840897
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "r",
+       "code": "KeyR",
+       "keyCode": 82,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 56.986,
+       "key": "r",
+       "code": "KeyR",
+       "keyCode": 82,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 197.754,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 298.765,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 298.7645399160606,
+     "pointer": null,
+     "admitted_ms": 578.6409939076666
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "d",
+       "code": "KeyD",
+       "keyCode": 68,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 69.346,
+       "key": "d",
+       "code": "KeyD",
+       "keyCode": 68,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 69.34604544115986,
+     "pointer": null,
+     "admitted_ms": 326.2806499852759
+    }
+   ]
+  },
+  {
+   "name": "text-that-fits-the-budget-is-one-plan",
+   "prefix": [],
+   "strokes": [
+    {
+     "character": "H"
+    },
+    {
+     "character": "e"
+    },
+    {
+     "character": "l"
+    },
+    {
+     "character": "l"
+    },
+    {
+     "character": "o"
+    },
+    {
+     "character": ","
+    },
+    {
+     "character": " "
+    },
+    {
+     "character": "W"
+    },
+    {
+     "character": "o"
+    },
+    {
+     "character": "r"
+    },
+    {
+     "character": "l"
+    },
+    {
+     "character": "d"
+    },
+    {
+     "character": "!"
+    }
+   ],
+   "budget_ms": 15000.0,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.05021550138932962
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.12332114472706655
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.05034635392038281
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.012692426979350201
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06119069032125137
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.044617059172769584
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0879219096727442
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.08664714664941374
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07052366508293166
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.05691304030148906
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08266340323107947
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.1807375424627023
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07868793517918915
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.08997026128643759
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10315994712728167
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.10429193326309169
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.03736272541400725
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0961988959525627
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.03880326783937968
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.1330308127685577
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.13959521517093534
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.025512168468149486
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08509308412925239
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.03356567205239096
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.1255371298075343
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.03361031457185301
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10234586074951553
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.04293348211170152
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.035819126043420024
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08151352794284472
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.06462758865987235
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      },
+      {
+       "kind": "keydown",
+       "at": 50.216,
+       "key": "H",
+       "code": "KeyH",
+       "keyCode": 72,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 173.537,
+       "key": "H",
+       "code": "KeyH",
+       "keyCode": 72,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 223.883,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      },
+      {
+       "kind": "keydown",
+       "at": 243.883,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 305.074,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 349.691,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 437.613,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 524.26,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 594.783,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 651.697,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 734.36,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 915.097,
+       "key": ",",
+       "code": "Comma",
+       "keyCode": 188,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 993.785,
+       "key": ",",
+       "code": "Comma",
+       "keyCode": 188,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 1083.756,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 1186.916,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 1291.208,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      },
+      {
+       "kind": "keydown",
+       "at": 1328.57,
+       "key": "W",
+       "code": "KeyW",
+       "keyCode": 87,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 1424.769,
+       "key": "W",
+       "code": "KeyW",
+       "keyCode": 87,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 1463.572,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      },
+      {
+       "kind": "keydown",
+       "at": 1596.603,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 1736.198,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 1761.711,
+       "key": "r",
+       "code": "KeyR",
+       "keyCode": 82,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 1846.804,
+       "key": "r",
+       "code": "KeyR",
+       "keyCode": 82,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 1880.369,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 2005.907,
+       "key": "l",
+       "code": "KeyL",
+       "keyCode": 76,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 2039.517,
+       "key": "d",
+       "code": "KeyD",
+       "keyCode": 68,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 2141.863,
+       "key": "d",
+       "code": "KeyD",
+       "keyCode": 68,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 2184.796,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      },
+      {
+       "kind": "keydown",
+       "at": 2220.615,
+       "key": "!",
+       "code": "Digit1",
+       "keyCode": 49,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 2302.129,
+       "key": "!",
+       "code": "Digit1",
+       "keyCode": 49,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 2366.756,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      }
+     ],
+     "elapsed_ms": 2366.756405469137,
+     "pointer": null,
+     "admitted_ms": 2853.432046016051
+    }
+   ]
+  },
+  {
+   "name": "a-budget-nothing-fits-gives-each-stroke-its-own-plan",
+   "prefix": [],
+   "strokes": [
+    {
+     "character": "a"
+    },
+    {
+     "character": "B"
+    },
+    {
+     "character": " "
+    },
+    {
+     "character": "é"
+    }
+   ],
+   "budget_ms": 0.0,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10049444488912132
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.05622533385085551
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07505533851377875
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.061580773376592964
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08702607529407505
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "a",
+       "code": "KeyA",
+       "keyCode": 65,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 100.494,
+       "key": "a",
+       "code": "KeyA",
+       "keyCode": 65,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 100.49444488912133,
+     "pointer": null,
+     "admitted_ms": 360.54388937803344
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      },
+      {
+       "kind": "keydown",
+       "at": 56.225,
+       "key": "B",
+       "code": "KeyB",
+       "keyCode": 66,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 131.281,
+       "key": "B",
+       "code": "KeyB",
+       "keyCode": 66,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 192.861,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      }
+     ],
+     "elapsed_ms": 192.86144574122721,
+     "pointer": null,
+     "admitted_ms": 462.14759031534993
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 87.026,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 87.02607529407506,
+     "pointer": null,
+     "admitted_ms": 345.7286828234826
+    },
+    {
+     "steps": [
+      {
+       "kind": "compose",
+       "at": 0.0,
+       "text": "é"
+      }
+     ],
+     "elapsed_ms": 0.0,
+     "pointer": null,
+     "admitted_ms": 250.0
+    }
+   ]
+  },
+  {
+   "name": "no-text-is-no-plan",
+   "prefix": [],
+   "strokes": [],
+   "budget_ms": 400.0,
+   "draws": [],
+   "plans": []
+  },
+  {
+   "name": "released-modifiers-lead-the-first-plan",
+   "prefix": [
+    {
+     "op": "key",
+     "kind": "keyup",
+     "key": {
+      "key": "Shift",
+      "code": "ShiftLeft",
+      "key_code": 16,
+      "location": 1,
+      "shift": false
+     }
+    },
+    {
+     "op": "key",
+     "kind": "keyup",
+     "key": {
+      "key": "Meta",
+      "code": "MetaLeft",
+      "key_code": 224,
+      "location": 1,
+      "shift": false
+     }
+    }
+   ],
+   "strokes": [
+    {
+     "character": "o"
+    },
+    {
+     "character": "k"
+    },
+    {
+     "character": " "
+    },
+    {
+     "character": "t"
+    },
+    {
+     "character": "h"
+    },
+    {
+     "character": "e"
+    },
+    {
+     "character": "n"
+    }
+   ],
+   "budget_ms": 700.0,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.04908212338128371
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07554546519561237
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.08260744436941635
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10529153324511419
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.0439921760961316
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07634203316127842
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10563196435917889
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.0821435428383149
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08363149616481032
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.06588745552750282
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06875210057566393
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.0918376662451021
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06016593963972758
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keyup",
+       "at": 0.0,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      },
+      {
+       "kind": "keyup",
+       "at": 0.0,
+       "key": "Meta",
+       "code": "MetaLeft",
+       "keyCode": 224,
+       "location": 1
+      },
+      {
+       "kind": "keydown",
+       "at": 49.082,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 124.628,
+       "key": "o",
+       "code": "KeyO",
+       "keyCode": 79,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 207.235,
+       "key": "k",
+       "code": "KeyK",
+       "keyCode": 75,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 312.527,
+       "key": "k",
+       "code": "KeyK",
+       "keyCode": 75,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 356.519,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 432.861,
+       "key": " ",
+       "code": "Space",
+       "keyCode": 32,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 432.8607754488366,
+     "pointer": null,
+     "admitted_ms": 726.1468529937204
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "t",
+       "code": "KeyT",
+       "keyCode": 84,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 105.632,
+       "key": "t",
+       "code": "KeyT",
+       "keyCode": 84,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 187.776,
+       "key": "h",
+       "code": "KeyH",
+       "keyCode": 72,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 271.407,
+       "key": "h",
+       "code": "KeyH",
+       "keyCode": 72,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 337.294,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 406.047,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 497.884,
+       "key": "n",
+       "code": "KeyN",
+       "keyCode": 78,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 558.05,
+       "key": "n",
+       "code": "KeyN",
+       "keyCode": 78,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 558.0501653503005,
+     "pointer": null,
+     "admitted_ms": 863.8551818853306
+    }
+   ]
+  },
+  {
+   "name": "released-modifiers-alone-are-still-sent",
+   "prefix": [
+    {
+     "op": "key",
+     "kind": "keyup",
+     "key": {
+      "key": "Shift",
+      "code": "ShiftLeft",
+      "key_code": 16,
+      "location": 1,
+      "shift": false
+     }
+    }
+   ],
+   "strokes": [],
+   "budget_ms": 700.0,
+   "draws": [],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keyup",
+       "at": 0.0,
+       "key": "Shift",
+       "code": "ShiftLeft",
+       "keyCode": 16,
+       "location": 1
+      }
+     ],
+     "elapsed_ms": 0.0,
+     "pointer": null,
+     "admitted_ms": 250.0
+    }
+   ]
+  },
+  {
+   "name": "a-key-stroke-repeats-its-key",
+   "prefix": [],
+   "strokes": [
+    {
+     "chord": [
+      {
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "key_code": 40,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "key_code": 40,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "key_code": 40,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "key_code": 40,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "key_code": 40,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "key_code": 40,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "key_code": 40,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    }
+   ],
+   "budget_ms": 600.0,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.09509775288722475
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.05564777722459931
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.09712620565681698
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.04155964427500442
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08823243691622489
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07470118492474352
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.06323094815936928
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.09055008340655976
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.06880461791980612
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10405389882866285
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06714176267424703
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 95.098,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 150.746,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 247.872,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 289.431,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 377.664,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 377.66381695987036,
+     "pointer": null,
+     "admitted_ms": 665.4301986558575
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 74.701,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 137.932,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 228.482,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 297.287,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 401.341,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 401.3407332391415,
+     "pointer": null,
+     "admitted_ms": 691.4748065630557
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 67.142,
+       "key": "ArrowDown",
+       "code": "ArrowDown",
+       "keyCode": 40,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 67.14176267424703,
+     "pointer": null,
+     "admitted_ms": 323.85593894167175
+    }
+   ]
+  },
+  {
+   "name": "a-backspace-run-is-split-like-text",
+   "prefix": [],
+   "strokes": [
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    },
+    {
+     "chord": [
+      {
+       "key": "Backspace",
+       "code": "Backspace",
+       "key_code": 8,
+       "location": 0,
+       "shift": false
+      }
+     ]
+    }
+   ],
+   "budget_ms": 450.0,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06135649970682945
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.06717643894609537
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07787051810827754
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0812117989999515
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.040292772671901886
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.15439052090696326
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07197683175810755
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.07238451292012012
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08413891235170745
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.10502846384229082
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.039769970160386824
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.09544711004205203
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07973604342191479
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.045244618405267376
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06532373387546382
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.1039363762958532
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.04873344995433695
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07190044325517712
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 61.356,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 128.533,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 206.403,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 206.40345676120236,
+     "pointer": null,
+     "admitted_ms": 477.0438024373226
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 81.212,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 121.505,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 275.895,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 275.8950925788166,
+     "pointer": null,
+     "admitted_ms": 553.4846018366983
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 71.977,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 144.361,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 228.5,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 228.50025702993514,
+     "pointer": null,
+     "admitted_ms": 501.3502827329287
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 105.028,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 144.798,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 240.246,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 240.24554404472968,
+     "pointer": null,
+     "admitted_ms": 514.2700984492027
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 79.736,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 124.981,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 190.304,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 190.304395702646,
+     "pointer": null,
+     "admitted_ms": 459.3348352729106
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 103.936,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 152.67,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 224.57,
+       "key": "Backspace",
+       "code": "Backspace",
+       "keyCode": 8,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 224.57026950536726,
+     "pointer": null,
+     "admitted_ms": 497.027296455904
+    }
+   ]
+  },
+  {
+   "name": "composed-characters-cost-no-time",
+   "prefix": [],
+   "strokes": [
+    {
+     "character": "é"
+    },
+    {
+     "character": "中"
+    },
+    {
+     "character": "😀"
+    },
+    {
+     "character": "a"
+    }
+   ],
+   "budget_ms": 300.0,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.08049473485952141
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.0569450197306771
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07397211993841829
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "compose",
+       "at": 0.0,
+       "text": "é"
+      },
+      {
+       "kind": "compose",
+       "at": 80.495,
+       "text": "中"
+      }
+     ],
+     "elapsed_ms": 80.49473485952142,
+     "pointer": null,
+     "admitted_ms": 338.5442083454736
+    },
+    {
+     "steps": [
+      {
+       "kind": "compose",
+       "at": 0.0,
+       "text": "😀"
+      },
+      {
+       "kind": "keydown",
+       "at": 56.945,
+       "key": "a",
+       "code": "KeyA",
+       "keyCode": 65,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 130.917,
+       "key": "a",
+       "code": "KeyA",
+       "keyCode": 65,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 130.91713966909538,
+     "pointer": null,
+     "admitted_ms": 394.0088536360049
+    }
+   ]
+  }
+ ]
+}

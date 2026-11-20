@@ -98,6 +98,7 @@ tests.test_firefox_media_plugins	firefox-adapter	rust-unit	open
 tests.test_firefox_opened_tabs	firefox-adapter	rust-unit	open	
 tests.test_firefox_page	firefox-adapter	rust-unit	open	
 tests.test_firefox_patchset	stays-python	stays	open	tests the engine/ patch series and build scripts; needs the patch manifest name the Firefox adapter reads and the platform names; loses betake.firefox_driver, betake.firefox_install
+tests.test_firefox_plan_vectors	firefox-adapter	dropped	open	records what the Python input planner does in fixtures/firefox/input/plans, which the Rust plan module replays draw for draw; goes with betake.firefox_input, and the files stay as the record
 tests.test_firefox_release_lines	stays-python	stays	open	tests engine/firefox/release_lines.py, which itself imports betake.firefox_releases and betake.security_advisories; needs the release line and advisory parsing outside src/betake/; loses betake.firefox_releases, betake.security_advisories
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals	firefox-adapter	rust-unit	open	

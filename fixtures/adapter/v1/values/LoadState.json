@@ -1,0 +1,9 @@
+{
+  "type": "LoadState",
+  "cases": [
+    {
+      "value": "domcontentloaded",
+      "attachments_hex": []
+    }
+  ]
+}

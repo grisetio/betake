@@ -1,0 +1,29 @@
+{
+  "type": "CropChange",
+  "cases": [
+    {
+      "value": {
+        "kind": "keep"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "clear"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "set",
+        "crop": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      "attachments_hex": []
+    }
+  ]
+}

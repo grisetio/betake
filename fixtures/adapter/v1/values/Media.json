@@ -1,0 +1,60 @@
+{
+  "type": "Media",
+  "cases": [
+    {
+      "value": {
+        "kind": "image",
+        "url": null,
+        "body": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "svg",
+        "url": "text",
+        "body": {
+          "content": 0,
+          "declared_type": null
+        }
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "kind": "background",
+        "url": "é ✓",
+        "body": {
+          "content": 0,
+          "declared_type": "text"
+        }
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    },
+    {
+      "value": {
+        "kind": "poster",
+        "url": null,
+        "body": {
+          "content": 0,
+          "declared_type": "é ✓"
+        }
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "kind": "canvas",
+        "url": "text",
+        "body": null
+      },
+      "attachments_hex": []
+    }
+  ]
+}

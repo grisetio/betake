@@ -1,0 +1,13 @@
+{
+  "type": "EncodedProfile",
+  "cases": [
+    {
+      "value": "constrained-baseline",
+      "attachments_hex": []
+    },
+    {
+      "value": "constrained-high",
+      "attachments_hex": []
+    }
+  ]
+}

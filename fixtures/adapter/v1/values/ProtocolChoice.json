@@ -1,0 +1,21 @@
+{
+  "type": "ProtocolChoice",
+  "cases": [
+    {
+      "value": {
+        "name": "text",
+        "major": 0,
+        "minor": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "name": "é ✓",
+        "major": 7,
+        "minor": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

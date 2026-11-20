@@ -1,0 +1,19 @@
+{
+  "type": "MetaTag",
+  "cases": [
+    {
+      "value": {
+        "name": "text",
+        "content": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "name": "é ✓",
+        "content": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

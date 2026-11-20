@@ -1,0 +1,38 @@
+{
+  "type": "PointerTap",
+  "cases": [
+    {
+      "value": {
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "button": "left",
+        "clicks": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "point": {
+          "x": -12.25,
+          "y": -12.25
+        },
+        "button": "middle",
+        "clicks": 7
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "button": "right",
+        "clicks": 0
+      },
+      "attachments_hex": []
+    }
+  ]
+}

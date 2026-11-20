@@ -1,0 +1,19 @@
+{
+  "type": "ModalCover",
+  "cases": [
+    {
+      "value": {
+        "inert_controls": 0,
+        "escapable": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "inert_controls": 7,
+        "escapable": false
+      },
+      "attachments_hex": []
+    }
+  ]
+}

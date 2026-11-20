@@ -1,0 +1,41 @@
+{
+  "type": "SnapshotNode",
+  "cases": [
+    {
+      "value": {
+        "depth": 0,
+        "role": "text",
+        "name": null,
+        "states": [],
+        "target": null,
+        "interactive": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "depth": 7,
+        "role": "é ✓",
+        "name": "text",
+        "states": [
+          "text",
+          "é ✓"
+        ],
+        "target": "e1",
+        "interactive": false
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "depth": 0,
+        "role": "text",
+        "name": "é ✓",
+        "states": [],
+        "target": "e2",
+        "interactive": true
+      },
+      "attachments_hex": []
+    }
+  ]
+}

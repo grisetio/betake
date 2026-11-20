@@ -1,0 +1,33 @@
+{
+  "type": "RenderedText",
+  "cases": [
+    {
+      "value": {
+        "parts": []
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "parts": [
+          {
+            "kind": "text",
+            "text": "text"
+          },
+          {
+            "kind": "control",
+            "target": "e1",
+            "value": null,
+            "placeholder": null,
+            "shown_text": null
+          },
+          {
+            "kind": "frame",
+            "document": null
+          }
+        ]
+      },
+      "attachments_hex": []
+    }
+  ]
+}

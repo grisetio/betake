@@ -1,0 +1,45 @@
+{
+  "type": "DiagnosticStage",
+  "cases": [
+    {
+      "value": "snapshot_capture",
+      "attachments_hex": []
+    },
+    {
+      "value": "parsing",
+      "attachments_hex": []
+    },
+    {
+      "value": "frame_resolution",
+      "attachments_hex": []
+    },
+    {
+      "value": "element_ref_resolution",
+      "attachments_hex": []
+    },
+    {
+      "value": "transport",
+      "attachments_hex": []
+    },
+    {
+      "value": "request_output_bounding",
+      "attachments_hex": []
+    },
+    {
+      "value": "browser_recovery",
+      "attachments_hex": []
+    },
+    {
+      "value": "navigation",
+      "attachments_hex": []
+    },
+    {
+      "value": "target_validation",
+      "attachments_hex": []
+    },
+    {
+      "value": "deadline",
+      "attachments_hex": []
+    }
+  ]
+}

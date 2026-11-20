@@ -1,0 +1,13 @@
+{
+  "type": "HistoryDirection",
+  "cases": [
+    {
+      "value": "back",
+      "attachments_hex": []
+    },
+    {
+      "value": "forward",
+      "attachments_hex": []
+    }
+  ]
+}

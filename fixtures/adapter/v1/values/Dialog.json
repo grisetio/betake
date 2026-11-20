@@ -1,0 +1,29 @@
+{
+  "type": "Dialog",
+  "cases": [
+    {
+      "value": {
+        "kind": "alert",
+        "message": "text",
+        "default_value": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "confirm",
+        "message": "é ✓",
+        "default_value": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "prompt",
+        "message": "text",
+        "default_value": "text"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

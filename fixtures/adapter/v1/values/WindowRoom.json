@@ -1,0 +1,33 @@
+{
+  "type": "WindowRoom",
+  "cases": [
+    {
+      "value": {
+        "normal": {
+          "width": 0,
+          "height": 0
+        },
+        "chrome": {
+          "width": 0,
+          "height": 0
+        },
+        "available_height": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "normal": {
+          "width": 7,
+          "height": 7
+        },
+        "chrome": {
+          "width": 7,
+          "height": 7
+        },
+        "available_height": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

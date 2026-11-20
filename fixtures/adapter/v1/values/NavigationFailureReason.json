@@ -1,0 +1,49 @@
+{
+  "type": "NavigationFailureReason",
+  "cases": [
+    {
+      "value": "name_not_resolved",
+      "attachments_hex": []
+    },
+    {
+      "value": "connection_refused",
+      "attachments_hex": []
+    },
+    {
+      "value": "connection_reset",
+      "attachments_hex": []
+    },
+    {
+      "value": "connection_timed_out",
+      "attachments_hex": []
+    },
+    {
+      "value": "connection_failed",
+      "attachments_hex": []
+    },
+    {
+      "value": "tls_failed",
+      "attachments_hex": []
+    },
+    {
+      "value": "aborted",
+      "attachments_hex": []
+    },
+    {
+      "value": "redirect_loop",
+      "attachments_hex": []
+    },
+    {
+      "value": "blocked",
+      "attachments_hex": []
+    },
+    {
+      "value": "download_started",
+      "attachments_hex": []
+    },
+    {
+      "value": "failed",
+      "attachments_hex": []
+    }
+  ]
+}

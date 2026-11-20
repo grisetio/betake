@@ -1,0 +1,17 @@
+{
+  "type": "EmbeddedDataKind",
+  "cases": [
+    {
+      "value": "json-ld",
+      "attachments_hex": []
+    },
+    {
+      "value": "json",
+      "attachments_hex": []
+    },
+    {
+      "value": "state",
+      "attachments_hex": []
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "type": "Frame",
+  "cases": [
+    {
+      "value": {
+        "jpeg": 0,
+        "width": 0,
+        "height": 0
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "jpeg": 0,
+        "width": 7,
+        "height": 7
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    }
+  ]
+}

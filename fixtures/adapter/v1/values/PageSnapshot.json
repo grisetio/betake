@@ -1,0 +1,85 @@
+{
+  "type": "PageSnapshot",
+  "cases": [
+    {
+      "value": {
+        "url": "text",
+        "document": {
+          "entries": []
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "document": {
+          "entries": [
+            {
+              "kind": "node",
+              "depth": 0,
+              "role": "button",
+              "name": "Go",
+              "states": [
+                "focused"
+              ],
+              "target": "e1",
+              "interactive": true
+            },
+            {
+              "kind": "node",
+              "depth": 1,
+              "role": "text",
+              "name": "é ✓",
+              "states": [],
+              "target": null,
+              "interactive": false
+            },
+            {
+              "kind": "frame",
+              "depth": 0,
+              "loaded": true,
+              "target": "e2",
+              "url": "https://frame.example/"
+            },
+            {
+              "kind": "node",
+              "depth": 1,
+              "role": "link",
+              "name": "a",
+              "states": [],
+              "target": "e3",
+              "interactive": false
+            },
+            {
+              "kind": "node",
+              "depth": 2,
+              "role": "text",
+              "name": null,
+              "states": [],
+              "target": null,
+              "interactive": false
+            },
+            {
+              "kind": "frame",
+              "depth": 1,
+              "loaded": false,
+              "target": null,
+              "url": null
+            },
+            {
+              "kind": "node",
+              "depth": 0,
+              "role": "heading",
+              "name": "End",
+              "states": [],
+              "target": null,
+              "interactive": false
+            }
+          ]
+        }
+      },
+      "attachments_hex": []
+    }
+  ]
+}

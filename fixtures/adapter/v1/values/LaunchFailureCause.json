@@ -1,0 +1,93 @@
+{
+  "type": "LaunchFailureCause",
+  "cases": [
+    {
+      "value": "read_only_filesystem",
+      "attachments_hex": []
+    },
+    {
+      "value": "permission_denied",
+      "attachments_hex": []
+    },
+    {
+      "value": "file_missing",
+      "attachments_hex": []
+    },
+    {
+      "value": "no_space",
+      "attachments_hex": []
+    },
+    {
+      "value": "resources_exhausted",
+      "attachments_hex": []
+    },
+    {
+      "value": "address_in_use",
+      "attachments_hex": []
+    },
+    {
+      "value": "profile_in_use",
+      "attachments_hex": []
+    },
+    {
+      "value": "identity_incompatible",
+      "attachments_hex": []
+    },
+    {
+      "value": "security_update_pending",
+      "attachments_hex": []
+    },
+    {
+      "value": "timeout",
+      "attachments_hex": []
+    },
+    {
+      "value": "experiment_unavailable",
+      "attachments_hex": []
+    },
+    {
+      "value": "experiments_disabled",
+      "attachments_hex": []
+    },
+    {
+      "value": "updater_enabled",
+      "attachments_hex": []
+    },
+    {
+      "value": "remote_protocol_active",
+      "attachments_hex": []
+    },
+    {
+      "value": "automation_flagged",
+      "attachments_hex": []
+    },
+    {
+      "value": "not_headless",
+      "attachments_hex": []
+    },
+    {
+      "value": "patch_manifest_mismatch",
+      "attachments_hex": []
+    },
+    {
+      "value": "browser_version_mismatch",
+      "attachments_hex": []
+    },
+    {
+      "value": "channel_refused",
+      "attachments_hex": []
+    },
+    {
+      "value": "driver_protocol_incompatible",
+      "attachments_hex": []
+    },
+    {
+      "value": "os_error",
+      "attachments_hex": []
+    },
+    {
+      "value": "unclassified",
+      "attachments_hex": []
+    }
+  ]
+}

@@ -1544,7 +1544,7 @@ JOURNAL_CONSUMERS: Final[Mapping[str, Mapping[str, str]]] = {
     "journal_events": {
         "sequence": "betake logs paging, and size pruning oldest first",
         "timestamp_us": "Age pruning, betake logs --since, and the benchmark timeline",
-        "event_type": "Benchmark trace request and fault counts, and betake logs",
+        "event_type": "Benchmark trace request and fault counts",
         "broker_instance_id": _LOGS,
         "trace_id": "betake logs: grouping one request's records",
         "scope_kind": "betake logs: scoping records to a session",

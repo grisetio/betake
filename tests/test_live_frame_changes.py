@@ -13,8 +13,8 @@ from unittest import mock
 from urllib.parse import quote, unquote
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 CHALLENGE = (
     "<html><body><p id=prompt>Pick every tile</p><div id=tiles>"
@@ -191,7 +191,7 @@ def marker_ref(content: str, label: str) -> str:
 
 
 @engine_neutral
-class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
+class LiveFrameChangeTests(InProcessLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
@@ -215,7 +215,7 @@ class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
 
     @contextmanager
     def timed_settles(self) -> Iterator[list[tuple[float, float]]]:
-        driver = self.current_broker._driver
+        driver = self.in_process._driver
         settle = driver.settle
         timings: list[tuple[float, float]] = []
 
@@ -236,7 +236,7 @@ class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
         navigations = EndingNavigations()
         self.addCleanup(navigations.close)
         outcomes: dict[str, tuple[dict[str, object], str]] = {}
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             opening = ("tab", "new")
@@ -268,7 +268,7 @@ class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
 
     def test_a_control_a_navigated_frame_shows_keeps_its_ref(self) -> None:
         self.fixture_url("frame-done.html", DONE)
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_gate(CHALLENGE, "Pick every tile")
             content = str(self.session_result(session, "read")["content"])
 
@@ -289,7 +289,7 @@ class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
     def test_a_point_drag_on_a_slider_in_a_frame_is_not_called_ineffective(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_gate(RANGE, "volume 0")
             looked = self.session_result(session, "look")
             slider = next(
@@ -307,7 +307,7 @@ class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
             self.assertNotIn("volume 0", str(self.session_result(session, "read")))
 
     def test_a_drag_of_a_frame_slider_without_a_role_reports_it_moved(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_gate(KNOB, "slide to verify")
             looked = self.session_result(session, "look")
             knob = next(
@@ -333,7 +333,7 @@ class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
 
     def test_a_click_that_replaces_a_frames_controls_reports_it(self) -> None:
         replaced = {"changed": True, "replaced": [{"frame": 1, "controls": 6}]}
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_gate(CHALLENGE, "Pick every tile")
             content = str(self.session_result(session, "read")["content"])
 
@@ -408,7 +408,7 @@ class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
             self.assertNotIn(f"Frame {label} ready", read)
 
     def test_the_page_cannot_see_the_navigation_watch(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_gate(WATCHED, "waiting")
             content = str(self.session_result(session, "read")["content"])
 

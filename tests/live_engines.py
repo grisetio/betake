@@ -39,6 +39,7 @@ LIVE_PATTERN = "test_live_*.py"
 LIVE_SUITE_ENV = "BETAKE_LIVE_SUITE"
 ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
+BROKER_BIN_ENV = "BETAKE_BROKER_BIN"
 
 
 class Engine(StrEnum):
@@ -118,22 +119,25 @@ def loopback_only_prefs() -> dict[str, object]:
     }
 
 
+def launch_prefs(settings: BrowsingSettings) -> dict[str, object]:
+    return {
+        **QUIET_SERVICE_PREFS,
+        **({} if settings.outside_network else loopback_only_prefs()),
+        **settings.firefox_prefs,
+    }
+
+
 def firefox_config(
     build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
 ) -> FirefoxDriverConfig:
-    loopback_only = not settings.outside_network
     return FirefoxDriverConfig(
         profile_dir=settings.profile_dir,
         browser_dir=browser_dir,
         build=build,
         release=read_release(find_app(browser_dir)),
         profile_authority_path=settings.profile_authority_path,
-        extra_prefs={
-            **QUIET_SERVICE_PREFS,
-            **(loopback_only_prefs() if loopback_only else {}),
-            **settings.firefox_prefs,
-        },
-        refuse_nonlocal_connections=loopback_only,
+        extra_prefs=launch_prefs(settings),
+        refuse_nonlocal_connections=not settings.outside_network,
         addon_paths=settings.addon_paths,
         disable_addons=settings.disable_addons,
         phishing_list=settings.phishing_list,

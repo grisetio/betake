@@ -5,8 +5,8 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 SHEET = (
     "<html><head><title>Sheet</title></head><body>"
@@ -32,7 +32,7 @@ def read_refs(content: str) -> list[str]:
 
 
 @engine_neutral
-class LiveKeptRefTests(LiveHarness, unittest.TestCase):
+class LiveKeptRefTests(InProcessLiveHarness, unittest.TestCase):
     def open_sheet(self) -> str:
         (self.root / "fixture-pages" / "sheet.html").write_text(SHEET, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/sheet.html"
@@ -45,7 +45,7 @@ class LiveKeptRefTests(LiveHarness, unittest.TestCase):
     def test_a_save_ref_still_clicks_after_a_find_that_lists_other_elements(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_sheet()
             saves = self.session_result(
                 session, "find", "role", "button", "--name", "Save"
@@ -70,7 +70,7 @@ class LiveKeptRefTests(LiveHarness, unittest.TestCase):
         )
 
     def test_reading_the_same_open_form_twice_keeps_each_field_ref(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             session = self.open_sheet()
             first = self.session_result(session, "read")
             second = self.session_result(session, "read")

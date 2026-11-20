@@ -28,7 +28,10 @@ from tests.handoff_viewer_support import (
     StreamedFrame,
     wait_until,
 )
-from tests.live_support import BROWSER_TIMEOUT_SECONDS, LiveHarness
+from tests.in_process_broker import InProcessLiveHarness
+from tests.live_support import (
+    BROWSER_TIMEOUT_SECONDS,
+)
 
 EVENT_TIMEOUT: Final = 10.0
 INPUT_LANDING_POLL_SECONDS: Final = 0.05
@@ -223,7 +226,7 @@ class ViewerBrowser:
         self.close()
 
 
-class HandoffLiveHarness(LiveHarness):
+class HandoffLiveHarness(InProcessLiveHarness):
     frames: list[DriverFrame]
     running: Broker
 
@@ -233,7 +236,7 @@ class HandoffLiveHarness(LiveHarness):
         self.requests = itertools.count(1)
 
     def counted_broker(self) -> Broker:
-        broker = self.broker()
+        broker = self.in_process_broker()
         broker._person_active_seconds = 0.0
         stream_tab = broker._driver.stream_tab
 

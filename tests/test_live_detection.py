@@ -7,15 +7,15 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
-    LiveHarness,
     snapshot_ref,
 )
 
 
 @engine_neutral
-class LiveDetectionTests(LiveHarness, unittest.TestCase):
+class LiveDetectionTests(InProcessLiveHarness, unittest.TestCase):
     journaled = True
     challenge_wait_seconds = 2.0
     tab_flags: tuple[str, ...] = ()
@@ -57,7 +57,7 @@ class LiveDetectionTests(LiveHarness, unittest.TestCase):
     def test_loopback_fixtures_are_classified_once_per_committed_document(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -110,7 +110,7 @@ class LiveDetectionTests(LiveHarness, unittest.TestCase):
     def test_a_challenge_fixture_opens_the_breaker_and_the_next_navigation_fails_fast(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             if self.tab_flags:

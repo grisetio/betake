@@ -11,9 +11,9 @@ from typing import Final, cast
 
 from betake.browser_processes import PsProcessTable
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
-    LiveHarness,
     snapshot_ref,
 )
 from tests.macos_windows import OnScreenWindow, on_screen_windows
@@ -70,12 +70,12 @@ def browser_processes() -> frozenset[int]:
 
 
 @engine_neutral
-class LiveNativeWindowTests(LiveHarness, unittest.TestCase):
+class LiveNativeWindowTests(InProcessLiveHarness, unittest.TestCase):
     @contextmanager
     def pickers(self) -> Iterator[tuple[str, str]]:
         pages = self.root / "fixture-pages"
         (pages / "native.html").write_text(NATIVE_PAGE, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             tab = self.open_pickers(session)

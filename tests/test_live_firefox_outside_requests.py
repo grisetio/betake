@@ -11,8 +11,11 @@ from typing import Final, cast
 
 from betake.browser_processes import PsProcessTable
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_live_native_windows import (
     OPEN_AND_SAVE_PANEL_OWNER,
@@ -79,13 +82,13 @@ def application_processes() -> dict[int, str]:
 
 
 @engine_neutral
-class FirefoxOutsideRequestTests(LiveHarness, unittest.TestCase):
+class FirefoxOutsideRequestTests(InProcessLiveHarness, unittest.TestCase):
     @contextmanager
     def outside(self, *private: str) -> Iterator[tuple[str, str]]:
         pages = self.root / "fixture-pages"
         (pages / "outside.html").write_text(OUTSIDE_PAGE, encoding="utf-8")
         (pages / RECEIPT_NAME).write_text(RECEIPT, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             url = self.pages.index_url.rsplit("/", 1)[0] + "/outside.html"

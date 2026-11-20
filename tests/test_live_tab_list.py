@@ -5,8 +5,11 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
 
 PAGES = {
     "home.html": (
@@ -33,7 +36,7 @@ PAGES = {
 
 
 @engine_neutral
-class LiveTabListTests(LiveHarness, unittest.TestCase):
+class LiveTabListTests(InProcessLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
@@ -52,7 +55,7 @@ class LiveTabListTests(LiveHarness, unittest.TestCase):
     ) -> None:
         for name, source in PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             opener = self.session_result(

@@ -12,8 +12,8 @@ from tests.broker_client import (
 from tests.broker_test_support import (
     RunningBroker,
 )
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, quarantined
-from tests.live_support import LiveHarness
 
 DATES_PAGE = "dates.html"
 DEADLINE_MS = 10_000
@@ -82,7 +82,7 @@ ENTRIES = (
 
 
 @engine_neutral
-class DateInputTests(LiveHarness, unittest.TestCase):
+class DateInputTests(InProcessLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         (self.root / "fixture-pages" / DATES_PAGE).write_text(
@@ -91,7 +91,7 @@ class DateInputTests(LiveHarness, unittest.TestCase):
 
     @quarantined(521, Platform.DARWIN)
     def test_type_and_fill_key_each_segment_and_report_the_value(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             url = self.pages.actions_url.removesuffix("actions.html") + DATES_PAGE

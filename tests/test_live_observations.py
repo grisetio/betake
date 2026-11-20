@@ -6,17 +6,17 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
-    LiveHarness,
     snapshot_ref,
 )
 
 
 @engine_neutral
-class LiveObservationEdgeCaseTests(LiveHarness, unittest.TestCase):
+class LiveObservationEdgeCaseTests(InProcessLiveHarness, unittest.TestCase):
     def test_observation_edge_cases_on_the_live_browser(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 
@@ -210,7 +210,7 @@ class LiveObservationEdgeCaseTests(LiveHarness, unittest.TestCase):
             self.stop_browser()
 
     def test_repeated_observation_without_dom_mutation_is_stable(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.rich_url)

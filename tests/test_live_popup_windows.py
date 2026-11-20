@@ -5,11 +5,14 @@ import unittest
 from typing import TYPE_CHECKING, Final, cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
 
 if TYPE_CHECKING:
-    _WorkflowBase = LiveHarness
+    _WorkflowBase = InProcessLiveHarness
 else:
     _WorkflowBase = object
 
@@ -82,7 +85,7 @@ class SizedPopUpWorkflow(_WorkflowBase):
     ) -> None:
         for name, source in SIZED_POP_UP_PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             owner = self.session_name("owner")
             other = self.session_name("other")
@@ -125,7 +128,9 @@ class SizedPopUpWorkflow(_WorkflowBase):
 
 
 @engine_neutral
-class ClickedSizedPopUpTests(SizedPopUpWorkflow, LiveHarness, unittest.TestCase):
+class ClickedSizedPopUpTests(
+    SizedPopUpWorkflow, InProcessLiveHarness, unittest.TestCase
+):
     def open_sized_pop_up(self, session: str) -> str:
         opener = str(
             self.session_result(session, "tab", "new", self.fixture_url(OPENER_PAGE))[

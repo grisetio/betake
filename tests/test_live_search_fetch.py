@@ -12,8 +12,8 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
 SLOW_SECONDS = 1.0
@@ -243,7 +243,7 @@ class SearchFetchPages:
 
 
 @engine_neutral
-class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
+class LiveSearchFetchTests(InProcessLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.web = SearchFetchPages()
@@ -256,7 +256,7 @@ class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
             )
             for engine in SEARCH_ENGINES
         )
-        self.running = RunningBroker(self.broker(), start_browser=False)
+        self.running = RunningBroker(self.in_process_broker(), start_browser=False)
         self.running.__enter__()
         self.start_browser()
 

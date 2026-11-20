@@ -10,9 +10,9 @@ from typing import cast
 
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import (
-    LiveHarness,
     snapshot_ref,
 )
 
@@ -25,7 +25,7 @@ def refused_loopback_url() -> str:
 
 
 @engine_neutral
-class LiveRecoveryTests(LiveHarness, unittest.TestCase):
+class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
     def tab_ids(self, session: str) -> list[str]:
         tabs = self.session_result(session, "tab", "list")["tabs"]
         return [
@@ -33,7 +33,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
         ]
 
     def browser_state(self) -> str:
-        return self.current_broker._browser_state.value
+        return self.in_process._browser_state.value
 
     def test_navigation_failures_are_typed_and_leave_the_browser_in_place(
         self,
@@ -42,7 +42,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
             "connection_refused": refused_loopback_url(),
             "name_not_resolved": "http://betake-unresolvable.invalid/",
         }
-        with RunningBroker(self.broker(), start_browser=False) as running:
+        with RunningBroker(self.in_process_broker(), start_browser=False) as running:
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.index_url)
@@ -70,7 +70,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
 
     @quarantined(573, Platform.LINUX)
     def test_select_and_check_reject_wrong_targets_without_recovery(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False) as running:
+        with RunningBroker(self.in_process_broker(), start_browser=False) as running:
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.recovery_url)
@@ -136,7 +136,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
         }
 
     def test_a_killed_browser_comes_back_with_each_tab_at_its_last_url(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False) as running:
+        with RunningBroker(self.in_process_broker(), start_browser=False) as running:
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "open", self.pages.index_url)
@@ -179,7 +179,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
     def test_closing_the_broker_without_a_stop_removes_the_browser_and_frees_the_profile(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             tree = self.profile_browser_tree()
             self.assertTrue(tree)
@@ -190,7 +190,7 @@ class LiveRecoveryTests(LiveHarness, unittest.TestCase):
         self.assertFalse((self.root / "profile-authority.json").exists())
 
         session = None
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "open", self.pages.index_url)

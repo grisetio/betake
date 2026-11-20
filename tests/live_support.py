@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import signal
+import socket
+import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
-from datetime import datetime
+from collections.abc import Mapping
+from contextlib import closing
 from functools import partial
 from http.server import (
     BaseHTTPRequestHandler,
@@ -16,36 +21,37 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
-from typing import TypedDict, cast
+from types import TracebackType
+from typing import Self, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
-from betake.broker import Broker
-from betake.journal import SQLiteJournal
-from betake.registry import (
-    CHALLENGE_WAIT_SECONDS,
-    PRIVATE_BROWSER_IDLE_STOP_SECONDS,
-    SEARCH_ENGINES,
-    SearchEngine,
-)
-from betake.security_hold import SecurityHold
+from betake.protected_fs import ensure_private_directory, replace_private_file
+from betake.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
 from tests.broker_client import (
-    run_cli,
-)
-from tests.broker_test_support import (
-    RunningBroker,
+    project_cli,
 )
 from tests.live_engines import (
+    BROKER_BIN_ENV,
     BrowsingSettings,
+    Engine,
     LiveEngineCase,
+    LiveEngineSetupError,
     PublicTarget,
     browser_output_dir,
     declaration_of,
+    launch_prefs,
     release_tree_acls,
 )
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
 PROCESS_TIMEOUT = 180.0
+BROKER_ENGINES = frozenset({Engine.FIREFOX_PATCHED})
+BROKER_READY_SECONDS = 30.0
+BROKER_STOP_SECONDS = 60.0
+BROKER_LOG_TAIL_BYTES = 4000
+JOURNAL_NAME = Path("journal") / "operational-journal.sqlite3"
 TURNSTILE_FRAME_PATH = (
     "/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv0/0/fixture/"
     "3x00000000000000000000FF/light/fbE/normal/auto/"
@@ -1120,13 +1126,126 @@ class FixturePages:
         self._thread.join(5)
 
 
+def broker_bin(environ: Mapping[str, str] = os.environ) -> Path:
+    value = environ.get(BROKER_BIN_ENV)
+    return Path(value) if value else Path(sys.executable).parent / "betake-broker"
+
+
+def isolated_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    return {
+        name: value for name, value in environ.items() if not name.startswith("BETAKE_")
+    }
+
+
+def client_environment(socket_path: Path, session: str | None) -> dict[str, str]:
+    return {
+        **isolated_environment(os.environ),
+        "BETAKE_SOCKET_PATH": str(socket_path),
+        **({} if session is None else {"BETAKE_SESSION": session}),
+    }
+
+
+def write_private_json(path: Path, record: object) -> Path:
+    ensure_private_directory(path.parent)
+    replace_private_file(path, json.dumps(record).encode())
+    return path
+
+
+class BrokerExitError(AssertionError):
+    pass
+
+
+class BrokerProcess:
+    def __init__(
+        self, socket_path: Path, log_path: Path, environ: Mapping[str, str]
+    ) -> None:
+        self.socket_path = socket_path
+        self.log_path = log_path
+        self.environ = dict(environ)
+        self.process: subprocess.Popen[bytes] | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.process is not None
+
+    def log_tail(self) -> str:
+        try:
+            data = self.log_path.read_bytes()
+        except OSError:
+            return ""
+        return data[-BROKER_LOG_TAIL_BYTES:].decode("utf-8", "replace")
+
+    def start(self) -> None:
+        if self.process is not None:
+            return
+        with self.log_path.open("ab") as log:
+            self.process = subprocess.Popen(
+                [str(broker_bin())],
+                env=self.environ,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+            )
+        deadline = time.monotonic() + BROKER_READY_SECONDS
+        while not self._listening():
+            code = self.process.poll()
+            if code is not None:
+                self.process = None
+                raise BrokerExitError(
+                    f"{broker_bin()} exited {code} before listening:\n{self.log_tail()}"
+                )
+            if time.monotonic() > deadline:
+                self.stop()
+                raise BrokerExitError(f"{broker_bin()} did not listen in time")
+            time.sleep(0.05)
+
+    def _listening(self) -> bool:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            try:
+                probe.connect(str(self.socket_path))
+            except OSError:
+                return False
+            return True
+
+    def stop(self) -> None:
+        process, self.process = self.process, None
+        if process is None:
+            return
+        if process.poll() is None:
+            process.send_signal(signal.SIGTERM)
+        try:
+            code = process.wait(BROKER_STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise BrokerExitError(
+                f"{broker_bin()} did not stop in time:\n{self.log_tail()}"
+            ) from None
+        if code != 0:
+            raise BrokerExitError(f"{broker_bin()} exited {code}:\n{self.log_tail()}")
+
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if error is None:
+            self.stop()
+            return
+        try:
+            self.stop()
+        except BrokerExitError:
+            pass
+
+
 class LiveHarness(LiveEngineCase):
     disable_addons = False
     ignore_https_errors = False
-    journaled = False
-    wall_clock: Callable[[], datetime] | None = None
-    challenge_wait_seconds: float | None = None
-    search_engines: tuple[SearchEngine, ...] | None = None
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     firefox_prefs: Mapping[str, object] = {}
 
@@ -1134,32 +1253,49 @@ class LiveHarness(LiveEngineCase):
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.pages = FixturePages(self.root)
-        self.profile_dir = self.root / "profile"
+        self.data_dir = self.root / "broker-data"
+        self.runtime_dir = self.root / "broker-runtime"
+        self.profile_dir = self.data_dir / "firefox-profile"
+        self.journal_path = self.data_dir / JOURNAL_NAME
         self.browser_output = self.root / "browser-output.log"
         self.kept_output_dir = browser_output_dir()
+        self.current_broker: BrokerProcess | None = None
 
     def tearDown(self) -> None:
         self.pages.close()
-        if self.kept_output_dir is not None and self.browser_output.is_file():
+        if self.kept_output_dir is not None:
             stamp = time.strftime("%Y%m%dT%H%M%S")
-            shutil.copyfile(
-                self.browser_output,
-                self.kept_output_dir / f"{self.id()}-{stamp}.log",
-            )
+            for kept, suffix in (
+                (self.browser_output, ""),
+                (self.broker_log, "-broker"),
+            ):
+                if kept.is_file():
+                    shutil.copyfile(
+                        kept, self.kept_output_dir / f"{self.id()}{suffix}-{stamp}.log"
+                    )
         self.assert_no_browser_left(self.root)
         release_tree_acls(self.root)
         self._temporary.cleanup()
 
+    @property
+    def socket_path(self) -> Path:
+        return self.root / "broker.sock"
+
+    @property
+    def broker_log(self) -> Path:
+        return self.root / "broker.log"
+
     def cli(
         self, session: str | None, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
-        return run_cli(self.root, arguments, session=session, timeout=PROCESS_TIMEOUT)
-
-    def start_browser(self) -> None:
-        RunningBroker.of(self.current_broker).launch_browser(BROWSER_TIMEOUT_SECONDS)
-
-    def stop_browser(self) -> None:
-        RunningBroker.of(self.current_broker).stop_browser(BROWSER_TIMEOUT_SECONDS)
+        return subprocess.run(
+            [project_cli(), *arguments],
+            text=True,
+            capture_output=True,
+            env=client_environment(self.socket_path, session),
+            check=False,
+            timeout=PROCESS_TIMEOUT,
+        )
 
     def session_result(self, session: str, *arguments: str) -> dict[str, object]:
         if "--json" not in arguments:
@@ -1193,32 +1329,80 @@ class LiveHarness(LiveEngineCase):
             ),
         )
 
-    def broker(self) -> Broker:
-        driver = self.engine.browsing(self.browsing_settings())
-        self.current_broker = Broker(
-            self.root / "broker.sock",
-            driver=driver,
-            journal_factory=(
-                (lambda: SQLiteJournal.open(self.root / "journal"))
-                if self.journaled
-                else None
+    def launch_environment(self) -> dict[str, str]:
+        engine = self.engine.name
+        if engine not in BROKER_ENGINES:
+            served = ", ".join(sorted(BROKER_ENGINES))
+            raise LiveEngineSetupError(
+                f"{broker_bin()} serves {served}, not {engine}; "
+                f"run the live suite on {served}"
+            )
+        settings = self.browsing_settings()
+        prefs = write_private_json(
+            self.root / "launch" / "firefox-prefs.json", launch_prefs(settings)
+        )
+        identity = write_private_json(
+            self.root / "launch" / "machine-identity.json", SYNTHETIC_IDENTITY.record()
+        )
+        return {
+            **isolated_environment(os.environ),
+            "BETAKE_DATA_DIR": str(self.data_dir),
+            "BETAKE_RUNTIME_DIR": str(self.runtime_dir),
+            "BETAKE_SOCKET_PATH": str(self.socket_path),
+            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(self.engine.browser_dir),
+            "BETAKE_SERVE_VIEW_ON_LOOPBACK": "1",
+            "BETAKE_DISABLE_ADDONS": "1" if settings.disable_addons else "0",
+            "BETAKE_FIREFOX_PREFS": str(prefs),
+            "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": (
+                "0" if settings.outside_network else "1"
             ),
-            wall_clock=self.wall_clock,
-            challenge_wait_seconds=(
-                CHALLENGE_WAIT_SECONDS
-                if self.challenge_wait_seconds is None
-                else self.challenge_wait_seconds
+            "BETAKE_MACHINE_IDENTITY": str(identity),
+            "BETAKE_PRIVATE_IDLE_STOP_SECONDS": str(settings.idle_stop_seconds),
+            **(
+                {}
+                if settings.browser_output is None
+                else {"BETAKE_BROWSER_OUTPUT": str(settings.browser_output)}
             ),
-            search_engines=(
-                SEARCH_ENGINES if self.search_engines is None else self.search_engines
-            ),
-            security_hold=self.security_hold(),
-            serve_view_on_loopback=True,
+        }
+
+    def broker(self) -> BrokerProcess:
+        self.current_broker = BrokerProcess(
+            self.socket_path, self.broker_log, self.launch_environment()
         )
         return self.current_broker
 
-    def security_hold(self) -> SecurityHold | None:
-        return None
+    def running_broker(self) -> BrokerProcess:
+        broker = self.current_broker
+        if broker is None:
+            raise AssertionError("the test started no broker")
+        return broker
+
+    def start_broker(self) -> None:
+        self.running_broker().start()
+
+    def stop_broker(self) -> None:
+        self.running_broker().stop()
+
+    def browser_event(self) -> tuple[str, int] | None:
+        if not self.journal_path.is_file():
+            return None
+        with closing(
+            sqlite3.connect(f"{self.journal_path.as_uri()}?mode=ro", uri=True)
+        ) as journal:
+            row = journal.execute(
+                "SELECT state_to, browser_generation FROM journal_events "
+                "WHERE state_domain = 'browser' AND workspace_id IS NULL "
+                "ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+        return None if row is None else (str(row[0]), int(row[1]))
+
+    def browser_state(self) -> str:
+        event = self.browser_event()
+        return "stopped" if event is None else event[0]
+
+    def browser_generation(self) -> int:
+        event = self.browser_event()
+        return 0 if event is None else event[1]
 
     def session_name(self, label: str = "agent") -> str:
         return f"live-{label}"

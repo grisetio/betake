@@ -7,8 +7,11 @@ from typing import cast
 from betake.driver import UNREADY_DETAILS, UNREADY_GUIDANCE
 from betake.registry import TARGET_READY_GRACE_MS
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    snapshot_ref,
+)
 
 CLICK_TIMEOUT_SECONDS = 10.0
 LATE_ENABLE_MS = 1_500
@@ -30,13 +33,13 @@ FORM = (
 
 
 @engine_neutral
-class LiveUnreadyTargetTests(LiveHarness, unittest.TestCase):
+class LiveUnreadyTargetTests(InProcessLiveHarness, unittest.TestCase):
     def test_a_disabled_control_is_read_as_disabled_and_fails_fast_when_clicked(
         self,
     ) -> None:
         (self.root / "fixture-pages" / "form.html").write_text(FORM, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/form.html"
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)

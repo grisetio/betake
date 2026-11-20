@@ -36,8 +36,8 @@ from betake.private_browsing import firefox_browsing
 from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.firefox_live_support import FirefoxCase, FixtureServer
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, platform_specific
-from tests.live_support import LiveHarness
 
 PRIVATE_JAR = "fresh-tab"
 KEPT_SIZE_PROBE = """async () => {
@@ -540,7 +540,7 @@ class FirefoxFreshTabTests(FirefoxCase):
 
 
 @engine_neutral
-class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
+class FirefoxSupervisionLiveTests(InProcessLiveHarness, unittest.TestCase):
     def browser_tree(self) -> dict[int, str]:
         records = [
             record for record in PsProcessTable().snapshot() if not record.defunct
@@ -581,7 +581,7 @@ class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
         return set(pids) & live
 
     def test_only_a_failed_liveness_probe_restarts_the_browser(self) -> None:
-        broker = self.broker()
+        broker = self.in_process_broker()
         broker._supervision = SupervisionPolicy(watchdog_interval=WATCHDOG_SECONDS)
         with RunningBroker(broker, start_browser=False) as running:
             self.start_browser()

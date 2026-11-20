@@ -4,8 +4,8 @@ import time
 import unittest
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 from tests.outside_requests import outside_requests
 
 OUTSIDE_HOST = "outside.test"
@@ -14,9 +14,9 @@ IDLE_NAVIGATIONS = 5
 
 
 @engine_neutral
-class LoopbackOnlyTests(LiveHarness, unittest.TestCase):
+class LoopbackOnlyTests(InProcessLiveHarness, unittest.TestCase):
     def test_a_page_off_loopback_reaches_only_the_recording_proxy(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.index_url)
@@ -37,7 +37,7 @@ class LoopbackOnlyTests(LiveHarness, unittest.TestCase):
     def test_background_services_stay_on_loopback_while_pages_load(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.index_url)

@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 HOPS = 12
 HOP_DELAY_MS = 40
@@ -31,7 +31,7 @@ PAGES = {
 
 
 @engine_neutral
-class LiveWaitTextTests(LiveHarness, unittest.TestCase):
+class LiveWaitTextTests(InProcessLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
@@ -40,7 +40,7 @@ class LiveWaitTextTests(LiveHarness, unittest.TestCase):
     ) -> None:
         for name, source in PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             for _ in range(ROUNDS):

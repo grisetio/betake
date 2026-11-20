@@ -5,15 +5,15 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
+from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
-from tests.live_support import LiveHarness
 
 
 @engine_neutral
-class LiveSmokeTests(LiveHarness, unittest.TestCase):
+class LiveSmokeTests(InProcessLiveHarness, unittest.TestCase):
     def test_public_command_surface_on_the_live_browser(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.assertEqual("stopped", self.current_broker._browser_state.value)
+        with RunningBroker(self.in_process_broker(), start_browser=False):
+            self.assertEqual("stopped", self.in_process._browser_state.value)
 
             self.start_browser()
             session = self.session_name()
@@ -58,10 +58,10 @@ class LiveSmokeTests(LiveHarness, unittest.TestCase):
             self.session_result(session, "open", self.pages.profile_state_url)
             self.session_result(session, "wait", "--text", "profile state seeded")
 
-            self.assertEqual("running", self.current_broker._browser_state.value)
+            self.assertEqual("running", self.in_process._browser_state.value)
 
             self.stop_browser()
-            self.assertEqual("stopped", self.current_broker._browser_state.value)
+            self.assertEqual("stopped", self.in_process._browser_state.value)
 
             self.start_browser()
             self.session_result(session, "open", self.pages.profile_state_url)
@@ -71,7 +71,7 @@ class LiveSmokeTests(LiveHarness, unittest.TestCase):
 
     def test_public_observations_on_the_live_browser(self) -> None:
 
-        with RunningBroker(self.broker(), start_browser=False):
+        with RunningBroker(self.in_process_broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
 

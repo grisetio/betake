@@ -100,6 +100,7 @@ STEPS = (
     Step("rust-test", ("ci/tier1", "rust-test")),
     Step("unit", UNIT_COMMAND),
     Step("boundary", ("ci/tier1", "boundary")),
+    Step("broker-boundary", ("ci/tier1", "broker-boundary")),
 )
 
 

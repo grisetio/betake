@@ -1,0 +1,165 @@
+{
+  "args": [
+    "match",
+    "10,10,20,20",
+    "40,10,20,20",
+    "--in",
+    "0,100,400,300",
+    "--loose",
+    "--tab",
+    "tab-1"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.match",
+          "arguments": {
+            "boxes": [
+              [
+                10,
+                10,
+                20,
+                20
+              ],
+              [
+                40,
+                10,
+                20,
+                20
+              ]
+            ],
+            "loose": true,
+            "queue_timeout_ms": 120000,
+            "tab_id": "tab-1",
+            "within": [
+              0,
+              100,
+              400,
+              300
+            ]
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "templates": [
+                {
+                  "box": [
+                    10,
+                    10,
+                    20,
+                    20
+                  ],
+                  "matches": [
+                    {
+                      "box": [
+                        110,
+                        150,
+                        24,
+                        24
+                      ],
+                      "score": 0.91,
+                      "standout": 2.4,
+                      "turned": -30,
+                      "scale": 1.2
+                    },
+                    {
+                      "box": [
+                        300,
+                        200,
+                        20,
+                        20
+                      ],
+                      "score": 0.88,
+                      "standout": 1.1,
+                      "turned": 90,
+                      "scale": 1.0
+                    }
+                  ]
+                },
+                {
+                  "box": [
+                    40,
+                    10,
+                    20,
+                    20
+                  ],
+                  "matches": [
+                    {
+                      "box": [
+                        110,
+                        150,
+                        24,
+                        24
+                      ],
+                      "score": 0.8,
+                      "standout": 1.5,
+                      "turned": 0,
+                      "scale": 0.85
+                    },
+                    {
+                      "box": [
+                        200,
+                        120,
+                        18,
+                        18
+                      ],
+                      "score": 0.79,
+                      "standout": 1.4,
+                      "turned": 15,
+                      "scale": 0.9
+                    }
+                  ]
+                }
+              ],
+              "picks": [
+                0,
+                1
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

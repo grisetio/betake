@@ -2,7 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use betake_cli::parse_command;
+use betake_cli::{parse_command, render_skill};
 use betake_protocol::{Object, Value, decode_payload};
 
 const FEWEST_RECORDED_REQUESTS: usize = 30;
@@ -77,6 +77,14 @@ fn in_declared_order(sent: &[String], declared: &[&str]) -> bool {
     let mut declared = declared.iter();
     sent.iter()
         .all(|name| declared.any(|candidate| candidate == name))
+}
+
+#[test]
+fn the_generated_skill_is_the_checked_in_skill() {
+    assert_eq!(
+        fs::read_to_string(boundary().join("skill.md")).unwrap(),
+        render_skill()
+    );
 }
 
 #[test]

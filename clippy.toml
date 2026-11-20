@@ -1,0 +1,8 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "read the time through the clock module" },
+    { path = "std::time::SystemTime::now", reason = "read the time through the clock module" },
+    { path = "std::thread::sleep", reason = "wait through the clock module" },
+]

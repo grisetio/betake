@@ -13,6 +13,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-observation"
+version = "0.1.0"
+dependencies = [
+ "betake-protocol",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "betake-protocol"
 version = "0.1.0"
 dependencies = [

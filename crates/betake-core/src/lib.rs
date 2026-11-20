@@ -1,3 +1,4 @@
+mod date_step;
 mod hex;
 
 pub mod admission;
@@ -5,6 +6,7 @@ pub mod browser_gate;
 pub mod capability;
 pub mod capability_set;
 pub mod challenge_kind;
+pub mod date_keys;
 pub mod deadline;
 pub mod error_code;
 pub mod handoff_refusal;
@@ -24,6 +26,7 @@ pub use browser_gate::{GateError, PauseReason};
 pub use capability::Capability;
 pub use capability_set::CapabilitySet;
 pub use challenge_kind::ChallengeKind;
+pub use date_keys::{DateKeyError, Segment, SegmentFacts, SegmentedKind, segment_keys};
 pub use deadline::{Deadline, DeadlineExpired, DeadlinePause, MonotonicSource};
 pub use error_code::ErrorCode;
 pub use handoff_refusal::HandoffError;

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from typing import ClassVar, Final
 from unittest import mock
@@ -18,6 +19,7 @@ from .cases import (
     canonical,
     case_names,
     load,
+    local_today,
     relative,
 )
 from .run import (
@@ -37,16 +39,18 @@ HELP_CASE: Final = "help"
 RECORD_COMMAND: Final = "devenv shell -- uv run python -m boundary.cli.record"
 
 
-def _outcome(name: str, executable: Path) -> Outcome | CaseError:
+def _outcome(name: str, executable: Path) -> Outcome | CaseError | date:
     try:
-        return run(load(name), executable)
+        case = load(name)
+        waiting = case.waits_until(local_today())
+        return run(case, executable) if waiting is None else waiting
     except CaseError as error:
         return error
 
 
 class CliCases(unittest.TestCase):
     executable: ClassVar[Path]
-    outcomes: ClassVar[dict[str, Outcome | CaseError]]
+    outcomes: ClassVar[dict[str, Outcome | CaseError | date]]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -65,6 +69,8 @@ class CliCases(unittest.TestCase):
         outcome = self.outcomes[name]
         if isinstance(outcome, CaseError):
             self.fail(str(outcome))
+        if isinstance(outcome, date):
+            self.skipTest(f"case {name} runs from {outcome.isoformat()}")
         problem = failure(load(name), outcome, self.executable)
         if problem is not None:
             self.fail(problem)
@@ -137,6 +143,11 @@ class PlaceholderTests(unittest.TestCase):
 
 
 class CaseFileTests(unittest.TestCase):
+    def test_a_case_waits_for_the_day_it_runs_from(self) -> None:
+        case = load("name-live-web-after-cutoff")
+        self.assertEqual(date(2026, 11, 26), case.waits_until(date(2026, 11, 25)))
+        self.assertIsNone(case.waits_until(date(2026, 11, 26)))
+
     def test_every_case_file_is_in_canonical_form(self) -> None:
         drifted = [
             relative(path)

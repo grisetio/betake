@@ -1,0 +1,4119 @@
+{
+  "facts": [
+    {
+      "reply": null,
+      "outcome": {
+        "none": true
+      }
+    },
+    {
+      "reply": [
+        "date"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": "date",
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": 5,
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "date",
+        "value": "",
+        "minutes": [
+          "month"
+        ],
+        "seconds": [
+          "month"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "month",
+        "value": "",
+        "minutes": [],
+        "seconds": []
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": 5,
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": null,
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "Time",
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": 5,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": 5,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "step": 1,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "defaultValue": [],
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": "hour",
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": [
+          "hour",
+          5,
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": null
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": [
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": [
+          "Hour",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": [
+          "minute",
+          "hour",
+          "hour"
+        ],
+        "seconds": []
+      },
+      "outcome": {
+        "segments": [
+          "minute",
+          "hour",
+          "hour"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "step": "1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "minute"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "step": "1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "minute"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "datetime-local",
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "datetime-local",
+        "value": "",
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "dayPeriod"
+        ],
+        "seconds": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second",
+          "literal",
+          "dayPeriod"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year",
+          "hour",
+          "minute",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "date",
+        "value": "",
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year"
+        ],
+        "seconds": []
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "date",
+        "value": "",
+        "minutes": [
+          "year",
+          "literal",
+          "month",
+          "literal",
+          "day",
+          "hour",
+          "dayPeriod"
+        ],
+        "seconds": []
+      },
+      "outcome": {
+        "segments": [
+          "year",
+          "month",
+          "day",
+          "hour",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute",
+          "year"
+        ],
+        "seconds": []
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "year"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "minutes": [
+          "dayPeriod",
+          "literal",
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "dayPeriod",
+          "literal",
+          "hour",
+          "literal",
+          "minute"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "dayPeriod",
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "step": "0.25",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "dayPeriod"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second",
+          "literal",
+          "dayPeriod"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "60",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "120",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "any",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": " ANY\n",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "-0",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "-5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "bogus",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "inf",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "-Infinity",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "nan",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "sNaN",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "90",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.25",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.001",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.0005",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1.5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "6e1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "6E+1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.06e3",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1.e3",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": ".5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "+30",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1_0",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "_6_0_",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e1_0",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e_5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": " _1_ ",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "_ 1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1 _",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "\u0661\u0662",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "\uff11.\uff15",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "6e\u0661",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "\u001c5\u001f",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "\u00a01\u3000",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "\u0661\u066b5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1\u200b",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "\uff11\uff45\uff15",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "e5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": ".e5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e+",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "+-1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1.2.3",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.0000000000000000000000000000000000001",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1.0000000000000000000000000001",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "60.0000000000000000000000000001",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "59.99999999999999999999999999995",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "59.99999999999999999999999999985",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.99999999999999999999999999995",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e-999999",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e-1000023",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e-1000030",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "123e999999999999999999",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e9223372036854775808",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e-9223372036854775809",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "6e28",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e30",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "InvalidOperation",
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "6e29",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "InvalidOperation",
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "123456787e25",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "InvalidOperation",
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e999998",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "Overflow",
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "6e999996",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "InvalidOperation",
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "1e999999999999999996",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "Overflow",
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": null,
+        "step": "0.001e1000000000000000000",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "Overflow",
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": "10:00:30",
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": "10:00:30",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": "10:00",
+        "defaultValue": "10:00:30",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": "bogus",
+        "defaultValue": "10:00:30",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": "10:00:00",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": "10:00:00.000",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": "10:00:00.5",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": " 10:00:07 ",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": "\u0661\u0660:00:\u0660\u0667",
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": null,
+        "defaultValue": "10:00",
+        "step": "1",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "min": "10:00:00",
+        "defaultValue": null,
+        "step": "0.5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "datetime-local",
+        "value": "",
+        "min": "2026-11-02T10:00:30",
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "dayPeriod"
+        ],
+        "seconds": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second",
+          "literal",
+          "dayPeriod"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year",
+          "hour",
+          "minute",
+          "second",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "datetime-local",
+        "value": "",
+        "min": "10:00:30",
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "dayPeriod"
+        ],
+        "seconds": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second",
+          "literal",
+          "dayPeriod"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year",
+          "hour",
+          "minute",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "datetime-local",
+        "value": "",
+        "min": null,
+        "defaultValue": "2026-11-02 10:00:00.250",
+        "step": null,
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "dayPeriod"
+        ],
+        "seconds": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second",
+          "literal",
+          "dayPeriod"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year",
+          "hour",
+          "minute",
+          "second",
+          "millisecond",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "date",
+        "value": "",
+        "min": "2026-11-02",
+        "defaultValue": null,
+        "step": "0.5",
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year"
+        ],
+        "seconds": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "10:00:00",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "10:00:00.5",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second",
+          "millisecond"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "10:00",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": " 10:00:00\t",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute",
+          "second"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "10:00:0",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "hour",
+          "minute"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "datetime-local",
+        "value": "2026-11-02T10:00:00",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "dayPeriod"
+        ],
+        "seconds": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second",
+          "literal",
+          "dayPeriod"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year",
+          "hour",
+          "minute",
+          "second",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": "datetime-local",
+        "value": "2026-11-02T10:00",
+        "min": null,
+        "defaultValue": null,
+        "step": null,
+        "minutes": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "dayPeriod"
+        ],
+        "seconds": [
+          "month",
+          "literal",
+          "day",
+          "literal",
+          "year",
+          "literal",
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second",
+          "literal",
+          "dayPeriod"
+        ]
+      },
+      "outcome": {
+        "segments": [
+          "month",
+          "day",
+          "year",
+          "hour",
+          "minute",
+          "dayPeriod"
+        ]
+      }
+    },
+    {
+      "reply": {
+        "type": [
+          "time"
+        ],
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "TypeError",
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": {
+          "time": 1
+        },
+        "value": "",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute",
+          "literal",
+          "second"
+        ]
+      },
+      "python_raises": "TypeError",
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    },
+    {
+      "reply": {
+        "type": "time",
+        "value": "",
+        "step": "0.5",
+        "minutes": [
+          "hour",
+          "literal",
+          "minute"
+        ],
+        "seconds": [
+          "hour",
+          "literal",
+          "minute"
+        ]
+      },
+      "python_raises": "ValueError",
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the browser did not lay out the input's date and time fields"
+      }
+    }
+  ],
+  "keys": [
+    {
+      "kind": "date",
+      "text": "2026-11-02",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "keys": "11022026"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02",
+      "segments": [
+        "year",
+        "month",
+        "day"
+      ],
+      "outcome": {
+        "keys": "20261102"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "0005-03-04",
+      "segments": [
+        "year",
+        "month",
+        "day"
+      ],
+      "outcome": {
+        "keys": "00050304"
+      }
+    },
+    {
+      "kind": "date",
+      "text": " 2026-11-02\n",
+      "segments": [
+        "year",
+        "month",
+        "day"
+      ],
+      "outcome": {
+        "keys": "20261102"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "\uff12\uff10\uff12\uff16-11-02",
+      "segments": [
+        "year",
+        "month",
+        "day"
+      ],
+      "outcome": {
+        "keys": "20261102"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "\u0662\u0660\u0662\u0666-\u0661\u0661-\u0660\u0662",
+      "segments": [
+        "day",
+        "month",
+        "year"
+      ],
+      "outcome": {
+        "keys": "02112026"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "11/02/2026",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a date input takes its value as 2026-11-02"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-13-02",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the month 13 is outside 1 to 12"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-32",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the day 32 is outside 1 to 31"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-00-00",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the month 0 is outside 1 to 12"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "0000-01-01",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the year 0 is outside 1 to 9999"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "9999-12-31",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "keys": "12319999"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a date input takes its value as 2026-11-02"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-1-02",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a date input takes its value as 2026-11-02"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "02026-11-02",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a date input takes its value as 2026-11-02"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02T10:00",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a date input takes its value as 2026-11-02"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02\u200b",
+      "segments": [
+        "month",
+        "day",
+        "year"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a date input takes its value as 2026-11-02"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02",
+      "segments": [
+        "month",
+        "year"
+      ],
+      "outcome": {
+        "keys": "112026"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02",
+      "segments": [
+        "year",
+        "month",
+        "day",
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "keys": "20261102000000"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30",
+      "segments": [
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "0230p"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "09:05",
+      "segments": [
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "0905a"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "12:00",
+      "segments": [
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "1200p"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "00:15",
+      "segments": [
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "1215a"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "23:59",
+      "segments": [
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "1159p"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "00:15",
+      "segments": [
+        "dayPeriod",
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "keys": "a0015"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30",
+      "segments": [
+        "dayPeriod",
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "keys": "p0230"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "00:15",
+      "segments": [
+        "hour",
+        "dayPeriod",
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "keys": "12a1215"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30",
+      "segments": [
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "keys": "143000"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:07",
+      "segments": [
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "keys": "143007"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:00",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "keys": "1430"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:07",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the time input has no second field; leave seconds out"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:00.000",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "keys": "1430"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:00.1",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the time input has no millisecond field; leave milliseconds out"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:00.1",
+      "segments": [
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the time input has no millisecond field; leave milliseconds out"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:07.5",
+      "segments": [
+        "hour",
+        "minute",
+        "second",
+        "millisecond"
+      ],
+      "outcome": {
+        "keys": "143007500"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:07.05",
+      "segments": [
+        "hour",
+        "minute",
+        "second",
+        "millisecond"
+      ],
+      "outcome": {
+        "keys": "143007050"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:07.123",
+      "segments": [
+        "hour",
+        "minute",
+        "second",
+        "millisecond",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "023007123p"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:07.1234",
+      "segments": [
+        "hour",
+        "minute",
+        "second",
+        "millisecond"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a time input takes its value as 14:30"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:07.",
+      "segments": [
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a time input takes its value as 14:30"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30",
+      "segments": [
+        "hour",
+        "minute",
+        "second",
+        "millisecond"
+      ],
+      "outcome": {
+        "keys": "143000000"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30",
+      "segments": [
+        "minute",
+        "minute",
+        "hour"
+      ],
+      "outcome": {
+        "keys": "303014"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30",
+      "segments": [
+        "year",
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "keys": "00001430"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30",
+      "segments": [],
+      "outcome": {
+        "keys": ""
+      }
+    },
+    {
+      "kind": "time",
+      "text": "24:00",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the hour 24 is outside 0 to 23"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:60",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the minute 60 is outside 0 to 59"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:60",
+      "segments": [
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the second 60 is outside 0 to 59"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "99:99:99",
+      "segments": [
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the hour 99 is outside 0 to 23"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "1:30",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a time input takes its value as 14:30"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "14:30:7",
+      "segments": [
+        "hour",
+        "minute",
+        "second"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a time input takes its value as 14:30"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "\u0661\u0664:\u0663\u0660",
+      "segments": [
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "0230p"
+      }
+    },
+    {
+      "kind": "time",
+      "text": "2026-11-02T14:30",
+      "segments": [
+        "hour",
+        "minute"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a time input takes its value as 14:30"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-11-02T09:05",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "110220260905a"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-11-02 09:05",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "110220260905a"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-11-02t09:05",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a datetime-local input takes its value as 2026-11-02T14:30"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-11-02  09:05",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a datetime-local input takes its value as 2026-11-02T14:30"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-11-02T21:05:09.9",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "second",
+        "millisecond",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "keys": "11022026090509900p"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-13-02T25:05",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the month 13 is outside 1 to 12"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-11-02T25:05:07",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "the hour 25 is outside 0 to 23"
+      }
+    },
+    {
+      "kind": "datetime-local",
+      "text": "2026-11-02",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "minute",
+        "dayPeriod"
+      ],
+      "outcome": {
+        "code": "invalid_target",
+        "detail": "a datetime-local input takes its value as 2026-11-02T14:30"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "dayPeriod"
+      ],
+      "python_raises": "KeyError",
+      "outcome": {
+        "keys": "11022026a"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02",
+      "segments": [
+        "month",
+        "day",
+        "year",
+        "hour",
+        "dayPeriod"
+      ],
+      "python_raises": "KeyError",
+      "outcome": {
+        "keys": "1102202612a"
+      }
+    },
+    {
+      "kind": "date",
+      "text": "2026-11-02",
+      "segments": [
+        "dayPeriod",
+        "hour",
+        "year",
+        "month",
+        "day"
+      ],
+      "python_raises": "KeyError",
+      "outcome": {
+        "keys": "a0020261102"
+      }
+    }
+  ]
+}

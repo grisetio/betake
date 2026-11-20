@@ -1,6 +1,19 @@
 {
   "vectors": [
     {
+      "name": "deadline_paused",
+      "message": {
+        "type": "event",
+        "event": "deadline_paused",
+        "data": {
+          "request_id": 7,
+          "paused": false
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000517b2274797065223a226576656e74222c226576656e74223a22646561646c696e655f706175736564222c2264617461223a7b22726571756573745f6964223a372c22706175736564223a66616c73657d7d"
+    },
+    {
       "name": "dialog_closed",
       "message": {
         "type": "event",
@@ -29,6 +42,18 @@
       },
       "attachments_hex": [],
       "bytes_hex": "000000907b2274797065223a226576656e74222c226576656e74223a226469616c6f675f6f70656e6564222c2264617461223a7b227461625f6964223a2274657874222c226469616c6f67223a7b226b696e64223a2270726f6d7074222c226d657373616765223a2274657874222c2264656661756c745f76616c7565223a2274657874227d2c2268656c64223a747275657d7d"
+    },
+    {
+      "name": "document_changed",
+      "message": {
+        "type": "event",
+        "event": "document_changed",
+        "data": {
+          "tab_id": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000004d7b2274797065223a226576656e74222c226576656e74223a22646f63756d656e745f6368616e676564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133227d7d"
     },
     {
       "name": "download_started",

@@ -295,6 +295,18 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
                 {index: name},
             )
         )
+    requests.append(
+        _vector(
+            "sync_without_deadline",
+            {
+                "type": "request",
+                "request_id": len(requests) + 1,
+                "operation": "sync",
+                "deadline_ms": None,
+                "arguments": {},
+            },
+        )
+    )
     files["messages/requests.json"] = {"vectors": requests}
     files["messages/results.json"] = {"vectors": results}
     error_union = schema.types["AdapterError"]

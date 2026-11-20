@@ -66,7 +66,7 @@ class Refused:
 class Request:
     request_id: int
     operation: str
-    deadline_ms: int
+    deadline_ms: int | None
     arguments: Mapping[str, object]
 
 
@@ -204,11 +204,10 @@ class AdapterCodec:
         binding = self._bindings.get(name)
         if isinstance(definition, TokenDef):
             if isinstance(binding, TokenBinding):
-                if not isinstance(value, binding.python_type):
-                    raise EncodeError(
-                        f"{where} must be a {binding.python_type.__name__}"
-                    )
-                value = value.token
+                try:
+                    value = binding.to_token(value)
+                except (TypeError, ValueError) as error:
+                    raise EncodeError(f"{where}: {error}") from None
             if not isinstance(value, str) or not value:
                 raise EncodeError(f"{where} must be a non-empty token")
             return value
@@ -329,11 +328,12 @@ class AdapterCodec:
         if isinstance(definition, TokenDef):
             if not isinstance(value, str) or not value:
                 raise _invalid(f"{where} must be a non-empty token")
-            return (
-                binding.python_type(value)
-                if isinstance(binding, TokenBinding)
-                else value
-            )
+            if not isinstance(binding, TokenBinding):
+                return value
+            try:
+                return binding.from_token(value)
+            except (TypeError, ValueError) as error:
+                raise _invalid(f"{where}: {error}") from None
         if isinstance(definition, EnumDef):
             if value not in definition.values:
                 raise _invalid(f"{where} is not a {name}")
@@ -477,7 +477,8 @@ class AdapterCodec:
             if request is None:
                 raise EncodeError(f"unknown operation {message.operation}")
             _check_id(message.request_id)
-            _check_id(message.deadline_ms)
+            if message.deadline_ms is not None:
+                _check_id(message.deadline_ms)
             body = {
                 "type": "request",
                 "request_id": message.request_id,
@@ -575,7 +576,9 @@ class AdapterCodec:
             return Request(
                 _id(body["request_id"], "request_id"),
                 request.name,
-                _id(body["deadline_ms"], "deadline_ms"),
+                None
+                if body["deadline_ms"] is None
+                else _id(body["deadline_ms"], "deadline_ms"),
                 MappingProxyType(
                     self._decode_fields(
                         request.arguments, body["arguments"], reader, request.name

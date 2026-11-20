@@ -126,7 +126,8 @@ class EnumBinding:
 
 @dataclass(frozen=True)
 class TokenBinding:
-    python_type: type[ElementTarget]
+    to_token: Callable[[object], str]
+    from_token: Callable[[str], object]
 
 
 @dataclass(frozen=True)
@@ -243,6 +244,12 @@ def _snapshot_document(fields: Mapping[str, object]) -> object:
     return ObservationDocument(
         tuple(cast("ObservationNode | ObservationFrame", part.value) for part in top)
     )
+
+
+def _element_token(value: object) -> str:
+    if not isinstance(value, ElementTarget):
+        raise TypeError(f"expected ElementTarget, got {type(value).__name__}")
+    return value.token
 
 
 def _split_crop(value: object) -> tuple[str, object]:
@@ -446,7 +453,7 @@ PYTHON_BINDINGS: Final[Mapping[str, Binding]] = MappingProxyType(
         "SnapshotDocument": StructBinding(
             ObservationDocument, _snapshot_entries, _snapshot_document
         ),
-        "ElementTarget": TokenBinding(ElementTarget),
+        "ElementTarget": TokenBinding(_element_token, ElementTarget),
         "CropChange": UnionBinding(_split_crop, _join_crop),
         "AdapterError": UnionBinding(_split_error, _join_error),
     }

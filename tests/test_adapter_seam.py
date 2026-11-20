@@ -38,7 +38,7 @@ NARROWED: Final[Mapping[tuple[str, str], tuple[object, TypeExpr]]] = {
     ("EncodedMessage", "header"): (Mapping[str, object], Ref("EncodedHeader")),
 }
 UNSERVED_REQUESTS: Final = frozenset({"sync"})
-UNSERVED_EVENTS: Final = frozenset({"stream_ended"})
+UNSERVED_EVENTS: Final = frozenset({"stream_ended", "deadline_paused"})
 WIRE_ONLY_TYPES: Final = frozenset(
     {
         "ProtocolOffer",

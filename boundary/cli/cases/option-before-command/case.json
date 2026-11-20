@@ -1,0 +1,8 @@
+{
+  "args": [
+    "--json",
+    "get",
+    "title"
+  ],
+  "exit": 2
+}

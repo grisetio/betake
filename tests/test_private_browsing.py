@@ -311,6 +311,33 @@ class PrivateTabStateTests(unittest.IsolatedAsyncioTestCase):
         (snapshot,) = await self.tabs.snapshots()
         self.assertTrue(snapshot.private)
 
+    async def test_a_private_tab_reopens_at_its_last_url_after_reclaim_or_restart(
+        self,
+    ) -> None:
+        tab = await self.tabs.create("session-1", private=True)
+        await self.tabs.record_navigation(
+            "session-1", DriverTab(tab.tab_id, "https://a.test/page", "")
+        )
+
+        await self.tabs.reclaim("session-1")
+        reclaimed = await self.tabs.resolve(
+            "session-1", tab.tab_id, load=TabLoad.RESTORED
+        )
+        await self.tabs.suspend()
+        await self.routing.router.recover()
+        await self.tabs.open()
+        await self.tabs.resolve("session-1", tab.tab_id, load=TabLoad.RESTORED)
+
+        self.assertEqual(["session-1"] * 3, self.routing.private.create_tab_jars)
+        self.assertEqual(
+            [
+                (tab.tab_id, "https://a.test/page", LoadState.DOM_CONTENT_LOADED),
+                (tab.tab_id, reclaimed.url, LoadState.DOM_CONTENT_LOADED),
+            ],
+            self.routing.private.navigation_calls,
+        )
+        self.assertEqual([], self.routing.main.navigation_calls)
+
     async def test_temporary_private_tabs_open_in_the_session_jar(self) -> None:
         async with self.tabs.temporary("session-1", private=True) as tab:
             self.assertTrue(self.routing.router.is_private(tab.tab_id))

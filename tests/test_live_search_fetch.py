@@ -4,16 +4,14 @@ import shlex
 import threading
 import time
 import unittest
-from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Final, TypedDict, cast
 from urllib.parse import parse_qs, quote, urlparse
 
 from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
 SLOW_SECONDS = 1.0
@@ -243,25 +241,22 @@ class SearchFetchPages:
 
 
 @engine_neutral
-class LiveSearchFetchTests(InProcessLiveHarness, unittest.TestCase):
+class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.web = SearchFetchPages()
         self.addCleanup(self.web.close)
-        self.search_engines = tuple(
-            replace(
-                engine,
-                host="127.0.0.1",
-                url_template=f"{self.web.origin}/engine/{engine.name}?q={{query}}",
-            )
+        self.search_engines = {
+            engine.name: {
+                "host": "127.0.0.1",
+                "url_template": f"{self.web.origin}/engine/{engine.name}?q={{query}}",
+            }
             for engine in SEARCH_ENGINES
-        )
-        self.running = RunningBroker(self.in_process_broker(), start_browser=False)
-        self.running.__enter__()
-        self.start_browser()
+        }
+        self.broker().start()
 
     def tearDown(self) -> None:
-        self.running.__exit__(None, None, None)
+        self.stop_broker()
         super().tearDown()
 
     def test_each_engine_is_parsed_with_redirects_decoded(self) -> None:

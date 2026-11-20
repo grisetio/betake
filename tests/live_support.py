@@ -1286,6 +1286,7 @@ class LiveHarness(LiveEngineCase):
     ignore_https_errors = False
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     firefox_prefs: Mapping[str, object] = {}
+    search_engines: Mapping[str, Mapping[str, str]] | None = None
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -1400,6 +1401,18 @@ class LiveHarness(LiveEngineCase):
                 {}
                 if settings.browser_output is None
                 else {"BETAKE_BROWSER_OUTPUT": str(settings.browser_output)}
+            ),
+            **(
+                {}
+                if self.search_engines is None
+                else {
+                    "BETAKE_SEARCH_ENGINES": str(
+                        write_private_json(
+                            self.root / "launch" / "search-engines.json",
+                            self.search_engines,
+                        )
+                    )
+                }
             ),
         }
 

@@ -1,8 +1,11 @@
 use std::path::PathBuf;
 
 use betake_core::downloads::{self, DownloadName};
+use betake_core::inputs::{ByteCount, ShownFile};
 use betake_core::python::base64::{self, Alphabet, Base64Error};
 use betake_core::python::{mimetypes, text, url};
+use betake_core::shown_documents;
+use betake_protocol::{Object, encode_frame};
 use serde_json::Value;
 
 fn vectors(name: &str) -> Option<Value> {
@@ -242,5 +245,53 @@ fn download_names_and_types_match_python() {
     for entry in entries(&vectors, "artifact_name").unwrap() {
         let valid = DownloadName::new(string(&entry[0])).is_some();
         assert_eq!(entry[1].as_bool(), Some(valid), "{entry}");
+    }
+}
+
+fn payload(object: &Object) -> String {
+    let frame = encode_frame(object).unwrap_or_default();
+    String::from_utf8(frame.get(4..).unwrap_or_default().to_vec()).unwrap_or_default()
+}
+
+#[test]
+fn shown_documents_match_python() {
+    let vectors = vectors("shown-documents.json").unwrap();
+    for entry in entries(&vectors, "document_file").unwrap() {
+        let file =
+            shown_documents::document_file(string(&entry[0]), string(&entry[1]), entry[2].as_str());
+        match outcome(&entry[3]) {
+            Some(expected) => {
+                let (name, media_type) = file.unwrap();
+                assert_eq!(
+                    expected,
+                    &serde_json::json!([name.as_str(), media_type]),
+                    "{entry}"
+                );
+            }
+            None => assert!(file.is_err(), "{entry}"),
+        }
+    }
+    for entry in entries(&vectors, "is_page_type").unwrap() {
+        let page = shown_documents::is_page_type(entry[0].as_str());
+        assert_eq!(entry[1].as_bool(), Some(page), "{entry}");
+    }
+    for entry in entries(&vectors, "shown_file_entry").unwrap() {
+        let shown = ShownFile {
+            url: string(&entry[0]).to_owned(),
+            media_type: string(&entry[1]).to_owned(),
+            file_name: string(&entry[2]).to_owned(),
+            size: entry[3].as_i64().map(|size| ByteCount::new(size).unwrap()),
+        };
+        let described = shown_documents::shown_file_entry(&shown);
+        match outcome(&entry[4]) {
+            Some(expected) => {
+                assert_eq!(
+                    string(expected),
+                    payload(&described.unwrap().to_object()),
+                    "{entry}"
+                );
+            }
+            None => assert!(described.is_err(), "{entry}"),
+        }
     }
 }

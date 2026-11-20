@@ -65,7 +65,7 @@ Rejected: a new process for each browser start.
 
 ## Parity with the Firefox extension is on the parsed value (2026-11-20, orchestrator under #552)
 
-The Rust adapter keeps the framing, the handshake and every name of the channel to the extension, and the extension's files do not change. The JSON text is not byte-equal to Python's. Python escapes every non-ASCII character and prints floats its own way, and the extension parses both spellings to the same value, so byte-equal text would buy nothing a page or an agent can observe. For the same reason the extension archive is stored uncompressed: Firefox reads it the same way, and no compression dependency is needed.
+The Rust adapter keeps the framing, the handshake and every name of the channel to the extension, and the extension's files do not change. The JSON text is not byte-equal to Python's. Python escapes every non-ASCII character and prints floats its own way, and the extension parses both spellings to the same value, so byte-equal text would buy nothing a page or an agent can observe. For the same reason the extension archive is compared member by member and stored uncompressed: Firefox reads it the same way, and no compression dependency is needed.
 
 The decoder for the extension's frames has no nesting limit, unlike the client codec, because a frame it refused would cost the whole browser.
 
@@ -135,8 +135,10 @@ The security watch, the CLI, the broker and the Firefox adapter each switch behi
 - The security watch switches first, because it is the least risky and proves the mechanism before anything an agent touches depends on it.
 - Each stage happens on the Linux server first, because the live gate already runs there and no person browses on it. The Mac follows after three days without a step back.
 
-## While a component's Python exists, Rust writes every file as Python writes it (2026-11-20, orchestrator under #552)
+## While a component's Python exists, Rust writes files as Python writes them, except the extension archive (2026-11-20, orchestrator under #552)
 
 This covers the journal schema, the machine identity, the security hold file, the profile authority record, the layout of the launch copy and the tailnet state. A change of format waits until the Python that reads it is deleted, because the way back is running the Python again on the same data directory.
+
+The extension archive in the profile is the one exception. Its members are equal to Python's in name, order, bytes and metadata, but its compression is not: Python deflates them, and the Rust adapter stores them uncompressed, for the reason given under [parity with the extension](#parity-with-the-firefox-extension-is-on-the-parsed-value-2026-11-20-orchestrator-under-552). Each adapter writes the archive when its bytes differ, so a profile that alternates between the two has its archive rewritten at each switch, and the way back still holds.
 
 The authority record is the sharp case. It stores its owner's start time as text. If the two implementations wrote it differently, each would judge the other's live record dead and take the profile. Python's text depends on the locale on macOS, so that is fixed in Python first, and Rust then matches it.

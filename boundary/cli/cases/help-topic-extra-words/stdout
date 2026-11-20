@@ -1,0 +1,16 @@
+Usage:
+  betake click COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake click [@REF] [--at X,Y] [--tab TAB_ID]
+      Click a ref, or --at X,Y in pixels of the latest look of that ref or else the page.
+      --at X,Y counts pixels of the latest look of the ref, or without a ref of the page; after look --region it counts pixels of the region image. The pointer lands on whole page pixels, so an enlarged image picks finer spots than the plain look. When a click adds no control, the report says whether the page's pixels around the point changed.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

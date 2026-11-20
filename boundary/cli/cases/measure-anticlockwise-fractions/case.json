@@ -50,9 +50,9 @@
               20,
               20
             ],
-            "queue_timeout_ms": 120000,
             "tab_id": "tab-2",
-            "timeout_ms": 3000
+            "timeout_ms": 3000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

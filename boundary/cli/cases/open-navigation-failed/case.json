@@ -40,9 +40,9 @@
           "request_id": "<request-id>",
           "operation": "page.open",
           "arguments": {
-            "queue_timeout_ms": 120000,
+            "url": "http://localhost:1/",
             "timeout_ms": 30000,
-            "url": "http://localhost:1/"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

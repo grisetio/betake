@@ -47,10 +47,10 @@
           "request_id": "<request-id>",
           "operation": "page.uncheck",
           "arguments": {
-            "queue_timeout_ms": 5000,
             "ref": "@e3",
             "tab_id": "tab-2",
-            "timeout_ms": 2500
+            "timeout_ms": 2500,
+            "queue_timeout_ms": 5000
           }
         },
         "send": [

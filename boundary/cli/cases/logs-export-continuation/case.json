@@ -44,8 +44,8 @@
           "request_id": "<request-id>",
           "operation": "logs.export",
           "arguments": {
-            "before_sequence": 42,
             "failed": true,
+            "before_sequence": 42,
             "full": true,
             "queue_timeout_ms": 120000
           }

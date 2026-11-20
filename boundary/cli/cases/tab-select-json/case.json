@@ -44,9 +44,9 @@
           "request_id": "<request-id>",
           "operation": "tab.select",
           "arguments": {
-            "queue_timeout_ms": 5000,
             "tab_id": "tab-2",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 5000
           }
         },
         "send": [

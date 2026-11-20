@@ -41,9 +41,9 @@
           "request_id": "<request-id>",
           "operation": "page.wait_text",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "text": "Done",
-            "timeout_ms": 30000
+            "timeout_ms": 30000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

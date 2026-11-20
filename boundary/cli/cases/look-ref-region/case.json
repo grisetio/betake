@@ -42,14 +42,14 @@
           "request_id": "<request-id>",
           "operation": "page.look",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e3",
             "region": [
               0,
               0,
               64,
               30
-            ]
+            ],
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

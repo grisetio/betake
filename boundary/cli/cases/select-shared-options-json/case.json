@@ -46,11 +46,11 @@
           "request_id": "<request-id>",
           "operation": "page.select",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e1",
+            "value": "v",
             "tab_id": "tab-2",
             "timeout_ms": 120000,
-            "value": "v"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -40,9 +40,9 @@
           "request_id": "<request-id>",
           "operation": "page.data",
           "arguments": {
+            "source": "r9",
             "full": false,
-            "queue_timeout_ms": 120000,
-            "source": "r9"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

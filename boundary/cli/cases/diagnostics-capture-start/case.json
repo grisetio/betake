@@ -46,11 +46,11 @@
           "request_id": "<request-id>",
           "operation": "diagnostics.capture.start",
           "arguments": {
+            "operation": "page.read",
             "duration_ms": 3600000,
             "next_failure": true,
-            "operation": "page.read",
-            "queue_timeout_ms": 120000,
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

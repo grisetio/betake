@@ -42,13 +42,13 @@
           "request_id": "<request-id>",
           "operation": "page.click",
           "arguments": {
+            "ref": "@e2",
             "at": [
               10,
               5
             ],
-            "queue_timeout_ms": 120000,
-            "ref": "@e2",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

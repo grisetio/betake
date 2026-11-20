@@ -50,14 +50,14 @@
                 20
               ]
             ],
-            "loose": false,
-            "queue_timeout_ms": 120000,
             "within": [
               0,
               0,
               5,
               5
-            ]
+            ],
+            "loose": false,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

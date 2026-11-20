@@ -47,14 +47,14 @@
               10,
               10
             ],
-            "hold": false,
-            "queue_timeout_ms": 120000,
-            "release": false,
-            "timeout_ms": 10000,
             "to_point": [
               50,
               10
-            ]
+            ],
+            "hold": false,
+            "release": false,
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -46,10 +46,10 @@
           "request_id": "<request-id>",
           "operation": "page.open",
           "arguments": {
-            "queue_timeout_ms": 500,
+            "url": "https://example.com/",
             "tab_id": "tab-2",
             "timeout_ms": 5000,
-            "url": "https://example.com/"
+            "queue_timeout_ms": 500
           }
         },
         "send": [

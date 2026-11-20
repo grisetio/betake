@@ -49,11 +49,11 @@
           "request_id": "<request-id>",
           "operation": "diagnostics.capture.start",
           "arguments": {
+            "operation": "page.click",
             "duration_ms": 90000,
             "next_failure": true,
-            "operation": "page.click",
-            "queue_timeout_ms": 120000,
-            "timeout_ms": 2000
+            "timeout_ms": 2000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

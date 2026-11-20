@@ -45,10 +45,10 @@
           "request_id": "<request-id>",
           "operation": "page.check",
           "arguments": {
-            "queue_timeout_ms": 10000,
             "ref": "@e5",
             "tab_id": "tab-2",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 10000
           }
         },
         "send": [

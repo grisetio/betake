@@ -40,11 +40,11 @@
           "request_id": "<request-id>",
           "operation": "web.search",
           "arguments": {
+            "query": "q",
             "limit": 8,
             "private": false,
-            "query": "q",
-            "queue_timeout_ms": 120000,
-            "timeout_ms": 60000
+            "timeout_ms": 60000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

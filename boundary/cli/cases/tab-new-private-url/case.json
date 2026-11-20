@@ -42,10 +42,10 @@
           "request_id": "<request-id>",
           "operation": "tab.new",
           "arguments": {
+            "url": "https://example.com/",
             "private": true,
-            "queue_timeout_ms": 120000,
             "timeout_ms": 10000,
-            "url": "https://example.com/"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

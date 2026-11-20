@@ -44,11 +44,11 @@
           "request_id": "<request-id>",
           "operation": "page.snapshot",
           "arguments": {
-            "full": true,
             "interactive": true,
-            "queue_timeout_ms": 120000,
             "ref": "@e2",
-            "tab_id": "tab-1"
+            "full": true,
+            "tab_id": "tab-1",
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

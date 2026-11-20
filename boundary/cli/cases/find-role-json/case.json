@@ -43,11 +43,11 @@
           "request_id": "<request-id>",
           "operation": "page.find_role",
           "arguments": {
-            "full": false,
-            "limit": 100,
-            "queue_timeout_ms": 120000,
             "role": "link",
-            "with_url": true
+            "limit": 100,
+            "with_url": true,
+            "full": false,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

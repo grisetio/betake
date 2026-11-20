@@ -45,10 +45,10 @@
           "request_id": "<request-id>",
           "operation": "page.wait_url",
           "arguments": {
-            "queue_timeout_ms": 120000,
+            "url_glob": "*/done",
             "tab_id": "tab-2",
             "timeout_ms": 90000,
-            "url_glob": "*/done"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

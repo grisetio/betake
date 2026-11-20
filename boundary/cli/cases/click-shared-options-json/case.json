@@ -47,10 +47,10 @@
           "request_id": "<request-id>",
           "operation": "page.click",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e9",
             "tab_id": "tab-7",
-            "timeout_ms": 1500
+            "timeout_ms": 1500,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

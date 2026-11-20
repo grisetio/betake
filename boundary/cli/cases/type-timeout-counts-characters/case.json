@@ -41,10 +41,10 @@
           "request_id": "<request-id>",
           "operation": "page.type",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e3",
             "text": "é👍",
-            "timeout_ms": 10600
+            "timeout_ms": 10600,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

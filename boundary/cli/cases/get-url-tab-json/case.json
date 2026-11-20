@@ -43,8 +43,8 @@
           "request_id": "<request-id>",
           "operation": "page.get_url",
           "arguments": {
-            "queue_timeout_ms": 120000,
-            "tab_id": "tab-2"
+            "tab_id": "tab-2",
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

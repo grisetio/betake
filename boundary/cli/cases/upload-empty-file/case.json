@@ -46,14 +46,14 @@
           "request_id": "<request-id>",
           "operation": "page.upload",
           "arguments": {
+            "ref": "@e2",
             "file": {
               "name": "empty.txt",
               "path": "<files>/empty.txt",
               "content": ""
             },
-            "queue_timeout_ms": 120000,
-            "ref": "@e2",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

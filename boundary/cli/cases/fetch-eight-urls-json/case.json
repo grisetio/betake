@@ -48,10 +48,6 @@
           "request_id": "<request-id>",
           "operation": "web.fetch",
           "arguments": {
-            "full": false,
-            "private": false,
-            "queue_timeout_ms": 120000,
-            "timeout_ms": 90000,
             "urls": [
               "https://site0.example/",
               "https://site1.example/",
@@ -61,7 +57,11 @@
               "https://site5.example/",
               "https://site6.example/",
               "https://site7.example/"
-            ]
+            ],
+            "private": false,
+            "full": false,
+            "timeout_ms": 90000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

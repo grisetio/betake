@@ -41,10 +41,10 @@
           "request_id": "<request-id>",
           "operation": "page.press",
           "arguments": {
-            "key": "Control+Enter",
-            "queue_timeout_ms": 120000,
             "ref": "@e3",
-            "timeout_ms": 10000
+            "key": "Control+Enter",
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

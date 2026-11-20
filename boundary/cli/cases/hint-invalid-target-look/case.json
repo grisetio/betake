@@ -41,13 +41,13 @@
           "request_id": "<request-id>",
           "operation": "page.look",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "region": [
               0,
               0,
               100,
               100
-            ]
+            ],
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

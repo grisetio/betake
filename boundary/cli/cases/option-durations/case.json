@@ -44,8 +44,8 @@
           "request_id": "<request-id>",
           "operation": "page.get_title",
           "arguments": {
-            "queue_timeout_ms": 7200000,
-            "timeout_ms": 1500
+            "timeout_ms": 1500,
+            "queue_timeout_ms": 7200000
           }
         },
         "send": [

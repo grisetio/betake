@@ -45,11 +45,11 @@
           "request_id": "<request-id>",
           "operation": "page.get_text",
           "arguments": {
-            "full": false,
-            "queue_timeout_ms": 120000,
             "ref": "@e1",
+            "full": false,
             "tab_id": "tab-2",
-            "timeout_ms": 3000
+            "timeout_ms": 3000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

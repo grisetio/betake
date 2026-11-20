@@ -48,11 +48,11 @@
           "request_id": "<request-id>",
           "operation": "page.get_attribute",
           "arguments": {
-            "name": "href",
-            "queue_timeout_ms": 30000,
             "ref": "@e4",
+            "name": "href",
             "tab_id": "tab-2",
-            "timeout_ms": 2000
+            "timeout_ms": 2000,
+            "queue_timeout_ms": 30000
           }
         },
         "send": [

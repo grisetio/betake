@@ -44,21 +44,21 @@
           "request_id": "<request-id>",
           "operation": "page.drag",
           "arguments": {
+            "ref": "@e1",
             "by": [
               40,
               0
             ],
             "hold": false,
+            "release": false,
             "measure": [
               10,
               20,
               100,
               50
             ],
-            "queue_timeout_ms": 120000,
-            "ref": "@e1",
-            "release": false,
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

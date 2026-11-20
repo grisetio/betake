@@ -43,10 +43,10 @@
           "request_id": "<request-id>",
           "operation": "tab.new",
           "arguments": {
+            "url": "https://a.test/report.pdf",
             "private": false,
-            "queue_timeout_ms": 120000,
             "timeout_ms": 30000,
-            "url": "https://a.test/report.pdf"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

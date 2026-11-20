@@ -42,14 +42,14 @@
           "request_id": "<request-id>",
           "operation": "page.drag",
           "arguments": {
-            "hold": true,
-            "queue_timeout_ms": 120000,
-            "release": false,
-            "timeout_ms": 10000,
             "to_point": [
               300,
               40
-            ]
+            ],
+            "hold": true,
+            "release": false,
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

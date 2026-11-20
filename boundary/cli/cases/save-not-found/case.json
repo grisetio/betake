@@ -40,9 +40,9 @@
           "request_id": "<request-id>",
           "operation": "page.save",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e5",
-            "timeout_ms": 30000
+            "timeout_ms": 30000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

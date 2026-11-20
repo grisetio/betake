@@ -44,14 +44,14 @@
           "request_id": "<request-id>",
           "operation": "page.upload",
           "arguments": {
+            "ref": "@e2",
             "file": {
               "name": "note.txt",
               "path": "<files>/note.txt",
               "content": "aGVsbG8K"
             },
-            "queue_timeout_ms": 120000,
-            "ref": "@e2",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

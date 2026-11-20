@@ -47,9 +47,9 @@
               0
             ],
             "hold": true,
-            "queue_timeout_ms": 120000,
             "release": false,
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

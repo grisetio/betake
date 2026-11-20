@@ -42,10 +42,10 @@
           "request_id": "<request-id>",
           "operation": "page.find_role",
           "arguments": {
-            "full": true,
-            "queue_timeout_ms": 120000,
             "role": "link",
-            "with_url": false
+            "with_url": false,
+            "full": true,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

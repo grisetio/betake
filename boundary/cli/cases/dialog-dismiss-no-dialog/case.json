@@ -42,9 +42,9 @@
           "request_id": "<request-id>",
           "operation": "dialog.dismiss",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "tab_id": "tab-3",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

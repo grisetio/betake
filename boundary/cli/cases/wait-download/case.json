@@ -41,8 +41,8 @@
           "operation": "page.wait_download",
           "arguments": {
             "download": true,
-            "queue_timeout_ms": 120000,
-            "timeout_ms": 30000
+            "timeout_ms": 30000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

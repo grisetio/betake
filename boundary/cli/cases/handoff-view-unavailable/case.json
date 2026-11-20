@@ -44,10 +44,10 @@
           "request_id": "<request-id>",
           "operation": "tab.handoff",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "reason": "choose a password and sign in",
             "tab_id": "tab-2",
-            "timeout_ms": 1800000
+            "timeout_ms": 1800000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

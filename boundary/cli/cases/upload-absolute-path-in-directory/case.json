@@ -47,14 +47,14 @@
           "request_id": "<request-id>",
           "operation": "page.upload",
           "arguments": {
+            "ref": "@e2",
             "file": {
               "name": "cv.pdf",
               "path": "<files>/docs/cv.pdf",
               "content": "JVBERgD/gA=="
             },
-            "queue_timeout_ms": 120000,
-            "ref": "@e2",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

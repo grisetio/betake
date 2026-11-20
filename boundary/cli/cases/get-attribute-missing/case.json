@@ -42,9 +42,9 @@
           "request_id": "<request-id>",
           "operation": "page.get_attribute",
           "arguments": {
+            "ref": "@e4",
             "name": "data-x",
-            "queue_timeout_ms": 120000,
-            "ref": "@e4"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

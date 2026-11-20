@@ -47,14 +47,14 @@
           "request_id": "<request-id>",
           "operation": "page.upload",
           "arguments": {
+            "ref": "@e2",
             "file": {
               "name": "link.png",
               "path": "<files>/photo.png",
               "content": "cG5nIGJ5dGVz"
             },
-            "queue_timeout_ms": 120000,
-            "ref": "@e2",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -44,16 +44,16 @@
           "request_id": "<request-id>",
           "operation": "web.fetch",
           "arguments": {
-            "from_byte": 50,
-            "full": false,
-            "private": false,
-            "queue_timeout_ms": 120000,
-            "timeout_ms": 90000,
             "urls": [
               "https://a.example/",
               "https://b.example/",
               "https://c.example/"
-            ]
+            ],
+            "from_byte": 50,
+            "private": false,
+            "full": false,
+            "timeout_ms": 90000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -41,9 +41,9 @@
           "request_id": "<request-id>",
           "operation": "page.wait_url",
           "arguments": {
-            "queue_timeout_ms": 120000,
+            "url_glob": "https://example.com/*",
             "timeout_ms": 30000,
-            "url_glob": "https://example.com/*"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -41,8 +41,8 @@
           "request_id": "<request-id>",
           "operation": "request.status",
           "arguments": {
-            "queue_timeout_ms": 120000,
-            "request_id": "550e8400-e29b-41d4-a716-446655440000"
+            "request_id": "550e8400-e29b-41d4-a716-446655440000",
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -48,11 +48,11 @@
           "request_id": "<request-id>",
           "operation": "page.fill",
           "arguments": {
-            "queue_timeout_ms": 30000,
             "ref": "@e1",
-            "tab_id": "tab-2",
             "text": "x",
-            "timeout_ms": 1500
+            "tab_id": "tab-2",
+            "timeout_ms": 1500,
+            "queue_timeout_ms": 30000
           },
           "debug": true
         },

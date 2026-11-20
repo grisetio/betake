@@ -45,8 +45,8 @@
           "request_id": "<request-id>",
           "operation": "dialog.dismiss",
           "arguments": {
-            "queue_timeout_ms": 3000,
-            "timeout_ms": 2000
+            "timeout_ms": 2000,
+            "queue_timeout_ms": 3000
           }
         },
         "send": [

@@ -42,8 +42,8 @@
           "operation": "logs.list",
           "arguments": {
             "failed": false,
-            "full": false,
             "operation": "page.nope",
+            "full": false,
             "queue_timeout_ms": 120000
           }
         },

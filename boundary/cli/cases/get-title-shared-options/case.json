@@ -46,9 +46,9 @@
           "request_id": "<request-id>",
           "operation": "page.get_title",
           "arguments": {
-            "queue_timeout_ms": 2000,
             "tab_id": "tab-2",
-            "timeout_ms": 1000
+            "timeout_ms": 1000,
+            "queue_timeout_ms": 2000
           }
         },
         "send": [

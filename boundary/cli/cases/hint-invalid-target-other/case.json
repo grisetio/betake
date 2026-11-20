@@ -41,10 +41,10 @@
           "request_id": "<request-id>",
           "operation": "page.select",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e2",
+            "value": "Red",
             "timeout_ms": 10000,
-            "value": "Red"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

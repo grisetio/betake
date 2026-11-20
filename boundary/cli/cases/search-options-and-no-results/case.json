@@ -47,11 +47,11 @@
           "request_id": "<request-id>",
           "operation": "web.search",
           "arguments": {
+            "query": "two words",
             "limit": 20,
             "private": true,
-            "query": "two words",
-            "queue_timeout_ms": 30000,
-            "timeout_ms": 5000
+            "timeout_ms": 5000,
+            "queue_timeout_ms": 30000
           }
         },
         "send": [

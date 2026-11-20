@@ -42,10 +42,10 @@
           "request_id": "<request-id>",
           "operation": "page.fill",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e1",
             "text": "-h",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

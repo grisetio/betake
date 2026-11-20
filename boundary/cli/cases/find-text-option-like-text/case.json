@@ -42,10 +42,10 @@
           "request_id": "<request-id>",
           "operation": "page.find_text",
           "arguments": {
-            "full": false,
+            "text": "--not-an-option",
             "limit": 100,
-            "queue_timeout_ms": 120000,
-            "text": "--not-an-option"
+            "full": false,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

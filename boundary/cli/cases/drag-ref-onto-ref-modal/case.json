@@ -41,12 +41,12 @@
           "request_id": "<request-id>",
           "operation": "page.drag",
           "arguments": {
-            "hold": false,
-            "queue_timeout_ms": 120000,
             "ref": "@e5",
+            "to_ref": "@e2",
+            "hold": false,
             "release": false,
             "timeout_ms": 10000,
-            "to_ref": "@e2"
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -44,9 +44,9 @@
           "request_id": "<request-id>",
           "operation": "tab.close",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "tab_id": "tab-2",
-            "timeout_ms": 2000
+            "timeout_ms": 2000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

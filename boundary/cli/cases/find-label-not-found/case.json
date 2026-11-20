@@ -41,9 +41,9 @@
           "request_id": "<request-id>",
           "operation": "page.find_label",
           "arguments": {
-            "full": false,
             "label": "Email",
             "limit": 100,
+            "full": false,
             "queue_timeout_ms": 120000
           }
         },

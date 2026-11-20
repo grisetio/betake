@@ -40,8 +40,8 @@
           "request_id": "<request-id>",
           "operation": "page.snapshot",
           "arguments": {
-            "full": true,
             "interactive": false,
+            "full": true,
             "queue_timeout_ms": 120000
           }
         },

@@ -41,8 +41,8 @@
           "request_id": "<request-id>",
           "operation": "page.reload",
           "arguments": {
-            "queue_timeout_ms": 2000,
-            "timeout_ms": 30000
+            "timeout_ms": 30000,
+            "queue_timeout_ms": 2000
           }
         },
         "send": [

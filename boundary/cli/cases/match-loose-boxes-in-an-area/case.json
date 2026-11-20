@@ -60,15 +60,15 @@
                 20
               ]
             ],
-            "loose": true,
-            "queue_timeout_ms": 120000,
-            "tab_id": "tab-1",
             "within": [
               0,
               100,
               400,
               300
-            ]
+            ],
+            "loose": true,
+            "tab_id": "tab-1",
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

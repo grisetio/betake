@@ -41,10 +41,10 @@
           "request_id": "<request-id>",
           "operation": "page.find_text",
           "arguments": {
-            "full": false,
+            "text": "Sign in",
             "limit": 100,
-            "queue_timeout_ms": 120000,
-            "text": "Sign in"
+            "full": false,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

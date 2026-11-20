@@ -42,9 +42,9 @@
           "request_id": "<request-id>",
           "operation": "page.save",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e7",
-            "timeout_ms": 60000
+            "timeout_ms": 60000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

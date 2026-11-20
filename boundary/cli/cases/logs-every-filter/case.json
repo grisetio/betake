@@ -47,12 +47,12 @@
           "request_id": "<request-id>",
           "operation": "logs.list",
           "arguments": {
-            "before_sequence": 42,
             "failed": true,
-            "full": true,
+            "since_ms": 7200000,
             "operation": "page.open",
-            "queue_timeout_ms": 120000,
-            "since_ms": 7200000
+            "before_sequence": 42,
+            "full": true,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

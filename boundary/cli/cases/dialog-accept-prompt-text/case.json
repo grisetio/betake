@@ -41,9 +41,9 @@
           "request_id": "<request-id>",
           "operation": "dialog.accept",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "text": "New name",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

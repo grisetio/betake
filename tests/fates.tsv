@@ -24,6 +24,7 @@ tests.test_action_changes.ReporterTests	broker-core	broker-boundary	open
 tests.test_action_report_rendering	cli	cli-boundary	open	
 tests.test_action_reports	broker-core	broker-boundary	open	
 tests.test_addon_support	stays-python	stays	open	tests the offline uBlock Origin copy in tests.addon_support; needs nothing from the binaries; loses betake.ublock_policy
+tests.test_artifact_store_languages	broker-core	dropped	open	runs Python and Rust stores on one directory, each reading what the other wrote (#646); goes with betake.capture_store, whose cases crates/betake-artifacts/tests/store.rs keeps
 tests.test_benchmark_broker_main	benchmarks	stays	open	moves to the boundary with #621; needs the site lock, load file, handoff notice and pinned identity as launch configuration of BETAKE_BROKER_BIN; loses betake.broker, betake.firefox_driver, betake.firefox_signals, betake.handoff, betake.installation, betake.journal, betake.machine_identity, betake.machine_measure, betake.page_classifier, betake.protocol
 tests.test_benchmark_efficiency	benchmarks	stays	open	moves to the boundary with #621; needs nothing from the binaries; loses betake.browser_processes
 tests.test_benchmark_engine	benchmarks	stays	open	moves to the boundary with #621; needs the patch manifest location in the app and the stream frame format from the adapter protocol (#612); loses betake.driver, betake.firefox_driver
@@ -47,7 +48,7 @@ tests.test_browser_supervision.JournalAccuracyTests	journal	broker-boundary	open
 tests.test_browser_supervision.StoppedBrowserTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.SupervisionPolicyTests	install-supervision	rust-unit	open	
 tests.test_capture_broker	broker-core	broker-boundary	open	
-tests.test_capture_store	broker-core	rust-unit	open	
+tests.test_capture_store	broker-core	rust-unit	open	ported to crates/betake-artifacts/tests/store.rs (#646); goes when the Rust broker serves the stores
 tests.test_challenge_input	firefox-adapter	rust-unit	open	
 tests.test_challenges.AutomaticChallengeTests	broker-core	broker-boundary	open	
 tests.test_challenges.BlockedLandingTests	broker-core	dropped	open	duplicates the blocked landing and landing status cases of tests.test_challenges_broker

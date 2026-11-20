@@ -9,6 +9,7 @@ import unittest
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
+from typing import cast
 
 from betake.device_identity import (
     SCREEN_HEIGHT,
@@ -34,6 +35,7 @@ from betake.driver import (
     PointerPath,
     PointerPress,
     PointerTap,
+    SemanticDriver,
     TextEntry,
     WheelTurn,
     WindowRoom,
@@ -544,7 +546,7 @@ async def forwarded_steps(payloads: list[str]) -> list[object]:
             steps.append({"paste_missed": sent["reason"]})
 
     await forward_viewer_input(
-        RecordingDriver(steps),  # type: ignore[arg-type]
+        cast("SemanticDriver", RecordingDriver(steps)),
         Handoff("tab-1", "example.com", "sign in"),
         pending,
         report,

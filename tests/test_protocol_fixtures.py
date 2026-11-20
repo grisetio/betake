@@ -39,6 +39,7 @@ from betake.protocol.clock import (
     parse_clock_request,
 )
 from betake.protocol.errors import INVALID_HANDSHAKE
+from tests.protocol_vectors import REGENERATE, RESERIALIZED, render, vectors
 
 FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "protocol" / "v1"
 MANIFEST_PATH = FIXTURE_ROOT / "manifest.json"
@@ -70,6 +71,13 @@ class ProtocolFixtureTests(unittest.TestCase):
 
         indexed = {FIXTURE_ROOT / relative for relative in manifest["fixtures"]}
         self.assertEqual(indexed, set(fixture_files()))
+
+    def test_reserialized_vectors_are_what_the_python_messages_write(self) -> None:
+        self.assertEqual(
+            render(vectors()),
+            RESERIALIZED.read_text(encoding="utf-8"),
+            f"run {REGENERATE}",
+        )
 
     def test_handshake_fixtures_replay_byte_for_byte(self) -> None:
         for path in fixture_files():

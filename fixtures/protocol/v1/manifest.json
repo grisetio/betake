@@ -125,6 +125,7 @@
     "v1.0/requests/request-with-debug.json",
     "v1.0/requests/request.json",
     "v1.0/requests/succeeded.json",
+    "v1.0/reserialized/messages.json",
     "v1.0/warnings/browser_restarted.json",
     "v1.0/warnings/handoff_view_fell_back.json",
     "v1.0/warnings/machine_identity_changed.json",

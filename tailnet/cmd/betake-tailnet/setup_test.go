@@ -154,3 +154,21 @@ func TestChooseNameOffersTheStoredName(t *testing.T) {
 		t.Fatalf("nodeName = %q", name)
 	}
 }
+
+func TestChooseNameOffersANeutralNameByDefault(t *testing.T) {
+	dir, err := statedir.Prepare(filepath.Join(t.TempDir(), "tailnet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	name, err := chooseName(terminal{in: bufio.NewReader(strings.NewReader("\n")), out: &out}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Node name [view]: ") {
+		t.Fatalf("offered %q", out.String())
+	}
+	if name != "view" {
+		t.Fatalf("took %q", name)
+	}
+}

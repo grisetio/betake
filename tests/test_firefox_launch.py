@@ -45,6 +45,7 @@ from betake.firefox_identity import (
 )
 from betake.firefox_install import LINUX, MACOS
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.machine_measure import MeasuredMachine
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 RELEASE = FirefoxRelease("153.6.0", "20261022211647")
@@ -581,6 +582,47 @@ class LinuxLaunchPlanTests(unittest.TestCase):
         ).prefs
 
         self.assertEqual(SYNTHETIC_IDENTITY.refresh_rate, prefs["layout.frame_rate"])
+
+    def test_a_machine_without_a_display_presents_the_built_in_display_and_nothing_else(
+        self,
+    ) -> None:
+        server = MeasuredMachine(
+            display=None,
+            fonts=("DejaVu Sans",),
+            logical_cores=4,
+            time_zone="Pacific/Chatham",
+            languages=("en-NZ",),
+        )
+        plain = plan_launch(self.config(), self.root / "c", {})
+        presenting = plan_launch(
+            dataclasses.replace(self.config(), machine_identity=server.identity(None)),
+            self.root / "c",
+            {},
+        )
+
+        self.assertEqual(
+            {
+                **plain.environment,
+                "MOZ_HEADLESS_WIDTH": "1920",
+                "MOZ_HEADLESS_HEIGHT": "1080",
+                "MOZ_HEADLESS_COLOR_DEPTH": "24",
+                "MOZ_HEADLESS_HDR": "0",
+                "MOZ_HEADLESS_REFRESH_RATE": "60",
+                TIME_ZONE_ENV: "Pacific/Chatham",
+                WINDOW_ENV: "0,0,1920,1080",
+            },
+            presenting.environment,
+        )
+        self.assertEqual(
+            {
+                **plain.prefs,
+                "termsofuse.acceptedDate": ANY_DATE,
+                "layout.css.devPixelsPerPx": "1.0",
+                "intl.accept_languages": "en-NZ",
+                "layout.frame_rate": 60,
+            },
+            {**presenting.prefs, "termsofuse.acceptedDate": ANY_DATE},
+        )
 
 
 class DrmContentPrefTests(unittest.TestCase):

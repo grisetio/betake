@@ -13,7 +13,13 @@ from typing import Any
 
 from betake.firefox_driver import PATCH_MANIFEST
 from betake.firefox_install import LINUX, MACOS
-from tests.firefox_build_support import ENGINE_DIR, REPOSITORY, load_patchset
+from tests.firefox_build_support import (
+    BEHAVIOURS,
+    ENGINE_DIR,
+    REPOSITORY,
+    SERIAL_BLOCKED_PATCH,
+    load_patchset,
+)
 
 patchset = load_patchset()
 
@@ -377,6 +383,20 @@ class RepositorySeriesTests(unittest.TestCase):
         self.assertRegex(tag, r"^FIREFOX_\d+_\d+(_\d+)?(esr)?_RELEASE$")
         self.assertRegex(revision, r"^[0-9a-f]{40}$")
 
+    def test_the_pin_follows_the_rapid_release_line(self) -> None:
+        tag, _ = patchset.PatchSet.load().pinned()
+
+        self.assertNotIn("esr", tag.lower())
+
+    def test_every_patch_has_a_behaviour_test(self) -> None:
+        tested = {behaviour.patch_number for behaviour in BEHAVIOURS}
+        tested.add(SERIAL_BLOCKED_PATCH)
+        numbers = {
+            patch.name.partition("-")[0] for patch in patchset.PatchSet.load().patches
+        }
+
+        self.assertEqual(set(), numbers - tested)
+
     def test_every_patch_is_format_patch_output_with_a_zero_commit(self) -> None:
         for patch in patchset.PatchSet.load().patches:
             with self.subTest(patch=patch.name):
@@ -483,6 +503,13 @@ class BuildScriptTests(unittest.TestCase):
             self.assertFalse(unpacked.exists())
             self.assertFalse((work / "mozilla-add-on-devel").exists())
             self.assertFalse((work / "dl" / "mozilla").exists())
+
+    def test_no_build_configuration_supplies_a_safe_browsing_key(self) -> None:
+        for name in ("mozconfig", "mozconfig.shippable", "build.sh"):
+            with self.subTest(name):
+                self.assertNotIn(
+                    "safebrowsing", (ENGINE_DIR / name).read_text().lower()
+                )
 
     def test_the_build_writes_the_manifest_after_packaging(self) -> None:
         script = (ENGINE_DIR / "build.sh").read_text()

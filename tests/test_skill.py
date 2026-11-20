@@ -1,14 +1,22 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import unittest
 
 from betake.cli import render_help
-from betake.registry import HANDOFF_REASON_CHARS
-from betake.skill import SKILL_NAME, render_skill
+from betake.registry import (
+    COMMON_ARGUMENTS,
+    HANDOFF_REASON_CHARS,
+    REGISTRY,
+    Audience,
+)
+from betake.skill import GUIDANCE, SKILL_NAME, render_skill
 
 MAX_SKILL_BYTES = 10031
+BARE_OPTION_LEADS = frozenset({"Use", "another"})
+ARGUMENT_VALUE = r"[A-Z][A-Z0-9_,]*|@\w+|[0-9][0-9,.]*"
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -158,6 +166,47 @@ class GeneratedSkillTests(unittest.TestCase):
             "changed",
             precise,
         )
+
+    def test_the_guidance_names_only_commands_and_options_the_model_help_has(
+        self,
+    ) -> None:
+        flags_by_command: dict[str, set[str]] = {}
+        for command in REGISTRY:
+            if command.audience is Audience.MODEL:
+                flags_by_command.setdefault(command.path[0], set()).update(
+                    flag
+                    for argument in (
+                        *command.arguments,
+                        *(
+                            COMMON_ARGUMENTS[option]
+                            for option in command.accepted_common_options
+                        ),
+                    )
+                    for flag in argument.flags
+                )
+        any_flag = set().union(*flags_by_command.values())
+
+        for word in re.findall(r"(?<!to )\b[Rr]un ([a-z]+)", GUIDANCE):
+            with self.subTest(run=word):
+                self.assertIn(word, flags_by_command)
+        named: str | None = None
+        previous = ""
+        for raw in GUIDANCE.split():
+            token = raw.strip(".,;:()")
+            if token.startswith("--"):
+                with self.subTest(command=named or previous, flag=token):
+                    if named is None:
+                        self.assertIn(previous, BARE_OPTION_LEADS)
+                        self.assertIn(token, any_flag)
+                    else:
+                        self.assertIn(token, flags_by_command[named])
+            elif token in flags_by_command:
+                named = token
+            elif not re.fullmatch(ARGUMENT_VALUE, token):
+                named = None
+            if raw.rstrip(".,;:)") != raw:
+                named = None
+            previous = token
 
     def test_the_skill_stays_small(self) -> None:
         self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)

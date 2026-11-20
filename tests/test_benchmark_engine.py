@@ -3,10 +3,12 @@ from __future__ import annotations
 import copy
 import dataclasses
 import io
+import itertools
 import json
 import math
 import sys
 import tempfile
+import time
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -836,11 +838,25 @@ class TabLaunchTests(unittest.TestCase):
         app = Path(directory.name) / "Fake.app"
         executable = app / "Contents" / "MacOS" / "firefox"
         executable.parent.mkdir(parents=True)
-        executable.write_text("#!/bin/sh\necho fake browser started\nexec sleep 30\n")
+        printed = Path(directory.name) / "printed"
+        executable.write_text(
+            f"#!/bin/sh\necho fake browser started\n: > '{printed}'\nexec sleep 30\n"
+        )
         executable.chmod(0o755)
         site = SimpleNamespace(base_url="http://127.0.0.1:1", served=[])
+        launched = time.monotonic()
+        readings = itertools.count()
+
+        def clock() -> float:
+            if next(readings) and printed.exists():
+                return math.inf
+            return time.monotonic() - launched
+
         with (
-            mock.patch("benchmark.engine.live.LAUNCH_TIMEOUT_SECONDS", 0.3),
+            mock.patch(
+                "benchmark.engine.live.time",
+                SimpleNamespace(monotonic=clock, sleep=time.sleep),
+            ),
             self.assertRaisesRegex(
                 BenchmarkError, "2 of 2 tabs never loaded"
             ) as raised,

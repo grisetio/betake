@@ -6,7 +6,12 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from ..protocol.errors import FRAME_TOO_LARGE, ProtocolViolation
-from ..protocol.framing import MAX_FRAME_BYTES, decode_payload, encode_frame
+from ..protocol.framing import (
+    MAX_FRAME_BYTES,
+    FrameTooLargeError,
+    decode_payload,
+    encode_frame,
+)
 
 ATTACHMENTS_KEY: Final = "attachments"
 INVALID_ATTACHMENTS: Final = "invalid_attachments"
@@ -22,7 +27,7 @@ class RawMessage:
 
 def _raw_frame(payload: bytes) -> bytes:
     if len(payload) > MAX_FRAME_BYTES:
-        raise ValueError(
+        raise FrameTooLargeError(
             f"attachment of {len(payload)} bytes exceeds the {MAX_FRAME_BYTES}-byte limit"
         )
     return _LENGTH_PREFIX.pack(len(payload)) + payload

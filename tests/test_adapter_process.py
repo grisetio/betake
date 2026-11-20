@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import stat
 import sys
@@ -20,12 +21,18 @@ from betake.broker import Broker
 from betake.driver import DriverTab, LoadState
 from betake.firefox_channel import channel_lost
 from betake.installation import InstallationPaths, firefox_adapter_proxy
+from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from betake.machine_setup import MachineSetup
 from betake.protocol import ProtocolError
-from betake.protocol.errors import BROWSER_CRASHED
+from betake.protocol.errors import (
+    BROWSER_CRASHED,
+    OUTPUT_TOO_LARGE,
+    UNEXPECTED_FAILURE_DETAIL,
+)
+from betake.protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL, MAX_FRAME_BYTES
 from tests import test_read_refs
-from tests.adapter_loopback import broker_through_loopback
-from tests.broker_test_support import RunningBroker, run_cli
+from tests.adapter_loopback import broker_through_loopback, loopback_proxy
+from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
 
 FAKE_ADAPTER = Path(__file__).resolve().parents[1] / "boundary" / "fake_adapter.py"
@@ -169,6 +176,74 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
         for refused in ("[]", '"betake-adapter"', "[1]", "not json"):
             with self.subTest(value=refused), self.assertRaises(RuntimeError):
                 adapter_command_from_environment({ADAPTER_COMMAND_ENV: refused})
+
+
+class _FailingDriver(FakeDriver):
+    def __init__(self, launch_failure: Exception | None = None) -> None:
+        super().__init__("https://example.test/")
+        self.launch_failure = launch_failure
+
+    async def start(self) -> None:
+        if self.launch_failure is not None:
+            raise self.launch_failure
+        await super().start()
+
+    async def get_url(self, tab_id: str) -> str:
+        return "x" * MAX_FRAME_BYTES
+
+
+def _read_only() -> OSError:
+    return OSError(errno.EROFS, "Read-only file system", "/private/profile")
+
+
+def _wrapped_read_only() -> ProtocolError:
+    try:
+        raise _read_only()
+    except OSError as error:
+        try:
+            raise ProtocolError(
+                BROWSER_CRASHED, "the browser failed to start"
+            ) from error
+        except ProtocolError as wrapped:
+            return wrapped
+
+
+class AdapterFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_launch_failure_keeps_its_cause_across_the_adapter(self) -> None:
+        for failure, detail in (
+            (_wrapped_read_only(), "the browser failed to start"),
+            (_read_only(), UNEXPECTED_FAILURE_DETAIL),
+        ):
+            proxy = loopback_proxy(_FailingDriver(failure))
+            self.addAsyncCleanup(proxy.aclose)
+            with (
+                self.subTest(detail=detail),
+                self.assertRaises(LaunchCheckError) as failed,
+            ):
+                await proxy.start()
+            self.assertEqual(
+                (
+                    failed.exception.cause,
+                    failed.exception.code,
+                    failed.exception.detail,
+                ),
+                (LaunchFailureCause.READ_ONLY_FILESYSTEM, BROWSER_CRASHED, detail),
+            )
+
+    async def test_a_result_above_the_frame_limit_fails_as_too_large(self) -> None:
+        proxy = loopback_proxy(_FailingDriver())
+        self.addAsyncCleanup(proxy.aclose)
+        await proxy.start()
+        tab = await proxy.create_tab()
+
+        with self.assertRaises(ProtocolError) as failed:
+            await proxy.get_url(tab.tab_id)
+        await proxy.check_health()
+
+        self.assertEqual(
+            (failed.exception.code, failed.exception.detail),
+            (OUTPUT_TOO_LARGE, FRAME_OUTPUT_TOO_LARGE_DETAIL),
+        )
 
 
 class ReadRefsThroughAnAdapterTests(test_read_refs.ReadRefContractTests):

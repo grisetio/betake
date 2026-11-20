@@ -181,7 +181,6 @@ from .page_loads import PageLoadRecorder
 from .page_media import MEDIA_FETCHED_SCHEMES, is_storable, media_file
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
-    MAX_FRAME_BYTES,
     Acceptance,
     ConnectionRole,
     FrameDecoder,
@@ -216,11 +215,12 @@ from .protocol.errors import (
     SENSITIVE_INPUT,
     STALE_REF,
     TAB_HANDED_OVER,
+    UNEXPECTED_FAILURE_DETAIL,
     UNKNOWN_OUTCOME,
     UNSUPPORTED_OPERATION,
     WAIT_TIMEOUT,
 )
-from .protocol.framing import FrameTooLargeError
+from .protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL, FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
 from .protocol.warning_codes import (
     BROWSER_RESTARTED,
@@ -360,11 +360,6 @@ _PAGE_CHANGED_DURING_OBSERVATION_DETAIL = (
 _BROWSER_TRANSITION_CONFLICT_DETAIL = (
     "browser lifecycle transition conflicts with its current state"
 )
-_FRAME_OUTPUT_TOO_LARGE_DETAIL = (
-    f"result exceeds the {MAX_FRAME_BYTES // (1024 * 1024)} MiB protocol frame "
-    "limit; narrow the request"
-)
-_UNEXPECTED_REQUEST_FAILURE_DETAIL = "request failed unexpectedly"
 _BROWSER_STOPPED_DETAIL = "the browser is stopped; retry the request"
 _JOURNAL_FAILED_DETAIL = (
     "the operational journal failed; repair storage and restart the broker"
@@ -3385,7 +3380,7 @@ class Broker:
                 self._requeue_warnings(caller.workspace_id, terminal.warnings)
             terminal = TerminalResult(
                 terminal.request_id,
-                error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
+                error=ProtocolError(OUTPUT_TOO_LARGE, FRAME_OUTPUT_TOO_LARGE_DETAIL),
                 debug=terminal.debug,
             )
             frame = encode_frame(terminal.to_message())
@@ -3461,7 +3456,7 @@ class Broker:
 
         output_error = TerminalResult(
             terminal.request_id,
-            error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
+            error=ProtocolError(OUTPUT_TOO_LARGE, FRAME_OUTPUT_TOO_LARGE_DETAIL),
             warnings=terminal.warnings,
         )
         output_debug = self._minimal_debug_trace(debug.trace_id, output_error)
@@ -3737,7 +3732,7 @@ class Broker:
                 and _action_may_have_started(command, visible_input)
                 else BROWSER_CRASHED
             )
-            operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
+            operation_error = ProtocolError(code, UNEXPECTED_FAILURE_DETAIL)
         if (
             operation_error is not None
             and operation_error.code == WAIT_TIMEOUT
@@ -4412,7 +4407,7 @@ class Broker:
             detail = (
                 "full output exceeds the 16 MiB ceiling; narrow the request"
                 if "full-output" in error.detail
-                else _FRAME_OUTPUT_TOO_LARGE_DETAIL
+                else FRAME_OUTPUT_TOO_LARGE_DETAIL
             )
             return ProtocolError(error.code.value, detail)
         if error.code is ObservationErrorCode.BROWSER_PAGE:

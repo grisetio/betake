@@ -24,12 +24,30 @@ from ..driver import (
     LaunchConfiguration,
     SemanticDriver,
 )
+from ..launch_failures import (
+    LaunchCheckError,
+    LaunchFailureCause,
+    classify_launch_failure,
+)
 from ..machine_setup import SetupReport
-from ..protocol.errors import ProtocolViolation
-from .bindings import PYTHON_BINDINGS, TokenBinding, UnionBinding
+from ..protocol import ProtocolError
+from ..protocol.errors import (
+    BROWSER_CRASHED,
+    OUTPUT_TOO_LARGE,
+    UNEXPECTED_FAILURE_DETAIL,
+    ProtocolViolation,
+)
+from ..protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL, FrameTooLargeError
+from .bindings import (
+    PYTHON_BINDINGS,
+    AdapterUnexpectedError,
+    TokenBinding,
+    UnionBinding,
+)
 from .codec import (
     AdapterCodec,
     Cancel,
+    EncodeError,
     Event,
     Hello,
     Refused,
@@ -88,6 +106,20 @@ def machine_report_fields(report: SetupReport) -> dict[str, object]:
         "identity": _record(report.identity.record()),
         "built_in_display": report.built_in_display,
     }
+
+
+def _classified_launch_failure(error: Exception) -> Exception:
+    if isinstance(error, LaunchCheckError):
+        return error
+    if isinstance(error, ProtocolError) and error.code != BROWSER_CRASHED:
+        return error
+    cause = classify_launch_failure(error)
+    if cause is LaunchFailureCause.UNCLASSIFIED:
+        return error
+    detail = (
+        error.detail if isinstance(error, ProtocolError) else UNEXPECTED_FAILURE_DETAIL
+    )
+    return LaunchCheckError(cause, detail)
 
 
 def _record(record: Mapping[str, object]) -> object:
@@ -314,7 +346,32 @@ class AdapterServer:
         self, request: Request, value: object = None, error: BaseException | None = None
     ) -> None:
         self.drain()
-        self._send(Result(request.request_id, request.operation, value, error))
+        if self._closed:
+            return
+        try:
+            frame = self._codec.encode(
+                Result(request.request_id, request.operation, value, error)
+            )
+        except FrameTooLargeError:
+            frame = self._codec.encode(
+                Result(
+                    request.request_id,
+                    request.operation,
+                    error=ProtocolError(
+                        OUTPUT_TOO_LARGE, FRAME_OUTPUT_TOO_LARGE_DETAIL
+                    ),
+                )
+            )
+        except EncodeError as failure:
+            traceback.print_exception(failure, file=sys.stderr)
+            frame = self._codec.encode(
+                Result(
+                    request.request_id,
+                    request.operation,
+                    error=AdapterUnexpectedError(type(failure).__name__),
+                )
+            )
+        self._write(frame)
 
     def _hold(self, request: Request) -> None:
         try:
@@ -404,12 +461,18 @@ class AdapterServer:
 
     async def _launch_engine(self, operation: str) -> None:
         self._tabs.clear()
-        if self._launch is not None:
-            await asyncio.to_thread(self._launch.prepare)
-        if operation == "start":
-            await self._driver.start()
-        else:
-            await self._driver.recover()
+        try:
+            if self._launch is not None:
+                await asyncio.to_thread(self._launch.prepare)
+            if operation == "start":
+                await self._driver.start()
+            else:
+                await self._driver.recover()
+        except Exception as error:
+            failure = _classified_launch_failure(error)
+            if failure is error:
+                raise
+            raise failure from error
         self._started = True
         if self._launch is not None:
             for report in self._launch.take_reports():

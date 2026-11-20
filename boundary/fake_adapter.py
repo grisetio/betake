@@ -150,6 +150,8 @@ class FakeAdapter:
             ),
             None,
         )
+        if reply is None and operation == "sync":
+            reply = {"operation": "sync", "result": None}
         if reply is None:
             self.send(
                 {
@@ -163,7 +165,7 @@ class FakeAdapter:
                 }
             )
             return None
-        if not reply.get("repeat", False):
+        if reply in self.replies and not reply.get("repeat", False):
             self.replies.remove(reply)
         self.send_events(reply.get("send", []), request_id)
         if "exit" in reply:
@@ -235,6 +237,7 @@ def main(arguments: list[str] | None = None) -> int:
     )
     parser.add_argument("script", type=Path)
     parser.add_argument("--record", type=Path)
+    parser.add_argument("--config", type=Path)
     options = parser.parse_args(arguments)
     script = json.loads(options.script.read_text(encoding="utf-8"))
     record = (

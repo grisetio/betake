@@ -12,13 +12,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
+from betake.adapter.firefox import firefox_adapter
+from betake.adapter.proxy import AdapterProxy
 from betake.broker import Broker
 from betake.firefox_driver import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,
     FirefoxBuild,
-    FirefoxDriver,
     FirefoxDriverConfig,
 )
 from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
@@ -34,15 +35,16 @@ from betake.installation import (
     BrokerEngine,
     InstallationPaths,
     _serve_broker,
+    adapter_config,
     create_production_broker,
     firefox_driver_config,
+    paths_from_adapter_config,
     serve_installation_from_environment,
     setup_firefox_installation,
 )
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from betake.machine_identity import IdentityField, load_machine_identity
 from betake.machine_setup import MachineSetup
-from betake.private_browsing import PrivateBrowsing
 from betake.protocol import ProtocolError
 from betake.protocol.clock import (
     CLOCK_ROLE_REFUSED_DETAIL,
@@ -60,6 +62,7 @@ from betake.tailnet_node import (
 )
 from betake.tailnet_view import TailnetNotSetUp, TailnetView
 from tests import live_engines
+from tests.adapter_loopback import Loopback
 from tests.broker_test_support import (
     ClockRefused,
     FakeDriver,
@@ -504,11 +507,13 @@ class FirefoxInstallationTests(unittest.TestCase):
         self,
     ) -> None:
         broker = self.broker()
+        adapter = firefox_adapter(
+            paths_from_adapter_config(adapter_config(self.paths).decode()),
+            self.machine,
+        )
 
-        driving = broker._driver
-        assert isinstance(driving, PrivateBrowsing)
-        main = driving._main
-        assert isinstance(main, FirefoxDriver)
+        self.assertIsInstance(broker._driver, AdapterProxy)
+        main = adapter.main
         config: FirefoxDriverConfig = main._config
         self.assertIs(FirefoxBuild.PATCHED, config.build)
         self.assertEqual(PATCHED_VERSION, config.release.version)
@@ -701,7 +706,15 @@ class FirefoxInstallationTests(unittest.TestCase):
         self.assertIn("betake machine identity", str(refused.exception))
 
     def test_a_launch_on_an_incomplete_build_fails_before_spawning(self) -> None:
-        broker = self.broker()
+        adapter = firefox_adapter(self.paths, self.machine)
+        broker = create_production_broker(
+            self.root / "broker.sock",
+            self.paths,
+            machine_setup=self.machine,
+            driver=AdapterProxy(
+                Loopback(adapter.serve), on_machine_report=self.machine.adopt
+            ),
+        )
         (self.paths.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).unlink()
 
         with (

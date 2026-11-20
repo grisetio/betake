@@ -14,6 +14,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
+from .adapter.process import ProcessLauncher, adapter_command_from_environment
+from .adapter.proxy import AdapterProxy
 from .broker import Broker
 from .controllable_clock import ControllableClock
 from .firefox_addons import enabled_addons
@@ -37,8 +39,11 @@ from .machine_identity import identity_path
 from .machine_measure import measure_machine
 from .machine_setup import MachineSetup, MachineSetupError
 from .page_classifier import registrable_site
-from .private_browsing import firefox_browsing
-from .protected_fs import ProtectedPathError, ensure_private_directory
+from .protected_fs import (
+    ProtectedPathError,
+    ensure_private_directory,
+    replace_private_file,
+)
 from .protocol import ProtocolError
 from .protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
@@ -62,6 +67,7 @@ _REQUIRED_ENVIRONMENT = (
 )
 FIREFOX_PROFILE_NAME: Final = "firefox-profile"
 FIREFOX_PROFILE_AUTHORITY_NAME: Final = "firefox-profile-authority.json"
+ADAPTER_CONFIG_NAME: Final = "adapter-firefox.json"
 RELEASE_TAG: Final = re.compile(
     r"FIREFOX_(?P<numbers>\d+(?:_\d+)*)(?P<esr>esr)?_RELEASE"
 )
@@ -325,6 +331,61 @@ def _open_journal(
     return SQLiteJournal.open(paths.journal_dir, clock=clock)
 
 
+def adapter_config(paths: InstallationPaths) -> bytes:
+    return (
+        json.dumps(
+            {
+                "data_dir": str(paths.data_dir),
+                "runtime_dir": str(paths.runtime_dir),
+                "browser_dir": str(paths.browser_dir),
+                "addon_paths": [str(path) for path in paths.addon_paths],
+                "disable_addons": paths.disable_addons,
+                "phishing_list": None
+                if paths.phishing_list is None
+                else str(paths.phishing_list),
+                "engine": paths.engine.value,
+                "release_line": paths.release_line.value,
+            },
+            indent=2,
+        )
+        + "\n"
+    ).encode()
+
+
+def paths_from_adapter_config(text: str) -> InstallationPaths:
+    fields = json.loads(text)
+    phishing_list = fields["phishing_list"]
+    return InstallationPaths(
+        data_dir=Path(fields["data_dir"]),
+        runtime_dir=Path(fields["runtime_dir"]),
+        browser_dir=Path(fields["browser_dir"]),
+        addon_paths=tuple(Path(path) for path in fields["addon_paths"]),
+        disable_addons=bool(fields["disable_addons"]),
+        phishing_list=None if phishing_list is None else Path(phishing_list),
+        engine=BrokerEngine(fields["engine"]),
+        release_line=ReleaseLine(fields["release_line"]),
+    )
+
+
+def write_adapter_config(paths: InstallationPaths) -> Path:
+    path = paths.runtime_dir / ADAPTER_CONFIG_NAME
+    try:
+        ensure_private_directory(paths.runtime_dir)
+        replace_private_file(path, adapter_config(paths))
+    except ProtectedPathError as error:
+        raise PermissionError(str(error)) from error
+    return path
+
+
+def firefox_adapter_proxy(
+    paths: InstallationPaths, machine: MachineSetup, command: Sequence[str]
+) -> AdapterProxy:
+    return AdapterProxy(
+        ProcessLauncher(command, functools.partial(write_adapter_config, paths)),
+        on_machine_report=machine.adopt,
+    )
+
+
 async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) -> int:
     stop_event = asyncio.Event() if stop is None else stop
     loop = asyncio.get_running_loop()
@@ -342,6 +403,13 @@ async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) ->
     return 0
 
 
+async def _serve_with_adapter(broker: Broker, adapter: AdapterProxy) -> int:
+    try:
+        return await _serve_broker(broker)
+    finally:
+        await adapter.aclose()
+
+
 def serve_installation_from_environment(argv: Sequence[str] | None = None) -> int:
     socket_value = os.environ.get("BETAKE_SOCKET_PATH")
     if not socket_value:
@@ -349,15 +417,19 @@ def serve_installation_from_environment(argv: Sequence[str] | None = None) -> in
     paths = InstallationPaths.from_environment()
     remove_leftover_credentials(paths.data_dir)
     arguments = sys.argv[1:] if argv is None else argv
+    machine = MachineSetup(paths.data_dir, measure=measure_machine)
+    driver = firefox_adapter_proxy(paths, machine, adapter_command_from_environment())
     broker = create_production_broker(
         Path(socket_value),
         paths,
+        machine_setup=machine,
+        driver=driver,
         clock_control=(
             ControllableClock() if CONTROLLABLE_CLOCK_FLAG in arguments else None
         ),
     )
     try:
-        return asyncio.run(_serve_broker(broker))
+        return asyncio.run(_serve_with_adapter(broker, driver))
     except KeyboardInterrupt:
         return 0
 
@@ -367,6 +439,7 @@ def create_production_broker(
     paths: InstallationPaths,
     *,
     machine_setup: MachineSetup | None = None,
+    driver: AdapterProxy | None = None,
     clock_control: ControllableClock | None = None,
 ) -> Broker:
     machine = (
@@ -375,7 +448,10 @@ def create_production_broker(
         else machine_setup
     )
     config = firefox_driver_config(paths)
-    driver = firefox_browsing(config, machine=machine, clock=clock_control)
+    if driver is None:
+        driver = firefox_adapter_proxy(
+            paths, machine, adapter_command_from_environment()
+        )
     tailnet = paths.tailnet
     tailnet_view = (
         TailnetView(
@@ -394,9 +470,6 @@ def create_production_broker(
     return Broker(
         socket_path,
         driver=driver,
-        prepare_launch=functools.partial(
-            setup_firefox_installation, paths, config, machine
-        ),
         journal_factory=lambda: _open_journal(
             paths, None if clock_control is None else clock_control.now
         ),

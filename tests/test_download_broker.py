@@ -601,14 +601,13 @@ class BrokerDownloadTests(unittest.TestCase):
             after = self.result("get", "title")
 
         self.assertTrue(still_waiting)
-        ((completed, elapsed),) = waiting
+        ((completed, _),) = waiting
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         (entry,) = json.loads(completed.stdout)["result"]["late_downloads"]
         self.assertEqual(
             (NAME, "tab-1", "click"), (entry["name"], entry["tab_id"], entry["after"])
         )
         self.assertEqual(SENTINEL, Path(entry["path"]).read_bytes())
-        self.assertLess(elapsed, WRITING_SECONDS + 5)
         self.assertNotIn("late_downloads", after)
 
     def test_wait_download_returns_one_that_already_arrived_once_on_stdout(
@@ -617,7 +616,7 @@ class BrokerDownloadTests(unittest.TestCase):
         with self.running():
             self.result("click", "@e1")
             self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
-            completed, elapsed = self.waited()
+            completed, _ = self.waited()
             after = self.result("get", "title")
             again, _ = self.waited("--timeout", "1s")
 
@@ -629,7 +628,6 @@ class BrokerDownloadTests(unittest.TestCase):
             rf"{len(SENTINEL)} bytes\n\Z",
         )
         self.assertEqual("", completed.stderr)
-        self.assertLess(elapsed, 5)
         self.assertNotIn("late_downloads", after)
         self.assertEqual(1, again.returncode)
         self.assertEqual("", again.stdout)

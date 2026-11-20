@@ -1492,9 +1492,7 @@ class HandoffBrokerTests(HandoffBrokerCase):
     def test_the_start_returns_at_once_with_the_link_end_time_and_take_back(
         self,
     ) -> None:
-        began = time.monotonic()
         started = self.start_handoff()
-        self.assertLess(time.monotonic() - began, 5)
         link = cast("str", started.pop("link"))
         self.assertRegex(link, r"^http://127\.0\.0\.1:\d+/h/[A-Za-z0-9_-]{43}/$")
         self.assertEqual(

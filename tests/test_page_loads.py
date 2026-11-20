@@ -124,15 +124,20 @@ class PageLoadRecorderTests(RecorderHarness):
         )
 
     async def test_a_read_that_exceeds_the_budget_records_unclassified(self) -> None:
+        abandoned = asyncio.Event()
+
         async def slow(load: DriverPageLoad) -> PageSignals:
-            await asyncio.sleep(30)
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                abandoned.set()
+                raise
             raise AssertionError("the read should have been abandoned")
 
         self.driver.page_signals = slow
         self.driver.queue_page_load("tab-1", SECRET_URL, 403)
-        started = asyncio.get_running_loop().time()
         await self.recorder.record_pending(CONTEXT, "workspace-1")
-        self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
+        self.assertTrue(abandoned.is_set())
         (event,) = self.recorded()
         self.assertIs(PageClass.UNCLASSIFIED, event.page_class)
         self.assertEqual(403, event.http_status)
@@ -148,17 +153,19 @@ class PageLoadRecorderTests(RecorderHarness):
         self.assertIs(PageClass.UNCLASSIFIED, event.page_class)
 
     async def test_the_remaining_budget_is_shared_across_loads(self) -> None:
+        reads: list[str] = []
+
         async def slow(load: DriverPageLoad) -> PageSignals:
-            await asyncio.sleep(30)
+            reads.append(load.url)
+            await asyncio.Event().wait()
             raise AssertionError("the read should have been abandoned")
 
         self.driver.page_signals = slow
         for index in range(5):
             self.owners[f"tab-{index}"] = "workspace-1"
             self.driver.queue_page_load(f"tab-{index}", f"{SECRET_URL}/{index}", 200)
-        started = asyncio.get_running_loop().time()
         await self.recorder.record_pending(CONTEXT, "workspace-1")
-        self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
+        self.assertEqual(1, len(reads))
         self.assertEqual(5, len(self.recorded()))
         self.assertTrue(
             all(event.page_class is PageClass.UNCLASSIFIED for event in self.recorded())

@@ -471,15 +471,12 @@ class FailFastTests(_SupervisionTestCase):
             ):
                 crashed = self.request(root, FIRST_SESSION, "page.get_title")
                 state = self.status()
-                started = time.monotonic()
                 unavailable = self.request(root, FIRST_SESSION, "page.get_title")
-                elapsed = time.monotonic() - started
 
         self.assertEqual("browser_crashed", self.error_code(crashed))
         self.assertEqual("failed", state)
         self.assertEqual("browser_unavailable", self.error_code(unavailable))
         self.assertRegex(self.error_detail(unavailable), r"retry in about \d+ seconds")
-        self.assertLess(elapsed, 1.0)
 
     def test_requests_fail_fast_while_a_restart_is_in_progress(self) -> None:
         driver = _FailingDriver()

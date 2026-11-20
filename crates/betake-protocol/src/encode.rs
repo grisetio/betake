@@ -92,10 +92,7 @@ fn write_float(out: &mut Vec<u8>, float: FiniteF64) {
         out.extend_from_slice(b"0.0");
         return;
     }
-    let scientific = format!("{:e}", value.abs());
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let digits: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
-    let exponent = decimal_exponent(exponent);
+    let (digits, exponent) = shortest_digits(value.abs());
     let point = exponent + 1;
     let digit_count = i32::try_from(digits.len()).unwrap_or(i32::MAX);
     if point <= SMALLEST_FIXED_EXPONENT || point > FIXED_NOTATION_DIGITS {
@@ -127,6 +124,55 @@ fn write_float(out: &mut Vec<u8>, float: FiniteF64) {
         out.push(b'.');
         out.extend_from_slice(fraction);
     }
+}
+
+fn shortest_digits(value: f64) -> (Vec<u8>, i32) {
+    let scientific = format!("{value:e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let digits: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    let exponent = decimal_exponent(exponent);
+    let last_place = exponent + 1 - i32::try_from(digits.len()).unwrap_or(i32::MAX);
+    let digits = even_digits_at_tie(value, &digits, last_place).unwrap_or(digits);
+    (digits, exponent)
+}
+
+fn even_digits_at_tie(value: f64, digits: &[u8], last_place: i32) -> Option<Vec<u8>> {
+    let rounded_up = digits
+        .iter()
+        .fold(0_u128, |total, digit| total * 10 + u128::from(digit - b'0'));
+    let below = rounded_up.checked_sub(1)?;
+    (below % 2 == 0
+        && equals_decimal(value, rounded_up * 10 - 5, last_place - 1)
+        && format!("{below}e{last_place}").parse() == Ok(value))
+    .then(|| below.to_string().into_bytes())
+}
+
+const FRACTION_BITS: u32 = f64::MANTISSA_DIGITS - 1;
+const EXPONENT_MASK: u64 = 0x7ff;
+const LEAST_BINARY_EXPONENT: i32 = f64::MIN_EXP - 1 - FRACTION_BITS as i32;
+
+fn equals_decimal(value: f64, significand: u128, power: i32) -> bool {
+    let bits = value.to_bits();
+    let fraction = bits & ((1 << FRACTION_BITS) - 1);
+    let (mantissa, binary) = match (bits >> FRACTION_BITS) & EXPONENT_MASK {
+        0 => (fraction, LEAST_BINARY_EXPONENT),
+        biased => (
+            fraction | 1 << FRACTION_BITS,
+            LEAST_BINARY_EXPONENT - 1 + biased as i32,
+        ),
+    };
+    let (odd, binary) = (
+        mantissa >> mantissa.trailing_zeros(),
+        binary + mantissa.trailing_zeros() as i32,
+    );
+    let odd_significand = significand >> significand.trailing_zeros();
+    let fives = 5_u128.checked_pow(power.unsigned_abs());
+    binary == power + significand.trailing_zeros() as i32
+        && if power >= 0 {
+            fives.and_then(|fives| fives.checked_mul(odd_significand)) == Some(u128::from(odd))
+        } else {
+            fives.and_then(|fives| fives.checked_mul(u128::from(odd))) == Some(odd_significand)
+        }
 }
 
 fn decimal_exponent(text: &str) -> i32 {
@@ -167,6 +213,10 @@ mod tests {
             (123.456, "123.456"),
             (0.1 + 0.2, "0.30000000000000004"),
             (5e-324, "5e-324"),
+            (1.0 + 2.0_f64.powi(-17), "1.0000076293945312"),
+            (1e15 + 0.25, "1000000000000000.2"),
+            (116_495.0 * 2.0_f64.powi(-17), "0.8887863159179688"),
+            (2.0_f64.powi(-24), "5.960464477539063e-08"),
         ] {
             assert_eq!(text, float_text(value), "{value:e}");
         }

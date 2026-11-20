@@ -61,6 +61,24 @@ fn decoding_and_reencoding_agrees_with_python() {
 }
 
 #[test]
+fn floats_print_as_python_repr_does() {
+    let vectors = vectors().unwrap();
+    let floats = entries(&vectors, "float_repr");
+    assert!(!floats.is_empty());
+    for text in floats {
+        let text = text.as_str().unwrap();
+        let payload = format!("{{\"a\":{text}}}");
+        let length = u32::try_from(payload.len()).unwrap().to_be_bytes();
+        let frame = [&length, payload.as_bytes()].concat();
+        let encoded = encode_frame(&decode_frame(&frame).unwrap()).unwrap();
+        assert_eq!(
+            Ok(payload.as_str()),
+            std::str::from_utf8(&encoded[length.len()..])
+        );
+    }
+}
+
+#[test]
 fn streaming_agrees_with_python() {
     let vectors = vectors().unwrap();
     let streams = entries(&vectors, "stream");

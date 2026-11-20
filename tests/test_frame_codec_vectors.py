@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+import random
 import struct
 import unittest
 from collections.abc import Sequence
@@ -21,6 +23,9 @@ VECTORS_PATH = (
 WRITE_VARIABLE = "BETAKE_WRITE_FRAME_VECTORS"
 DEEP_NESTING = 1000
 INTEGER_DIGIT_LIMIT = 4300
+FLOAT_SEED = 20261120
+SEEDED_FLOATS_PER_KIND = 1000
+FLOAT_KEY = b'{"a":'
 
 
 def framed(payload: bytes) -> bytes:
@@ -67,6 +72,33 @@ DECODED_PAYLOADS: tuple[tuple[str, bytes], ...] = (
     (
         "float-rounding",
         b'{"a":1.00000000000000011102230246251565404236316680908203125}',
+    ),
+    (
+        "float-halfway-keeps-even-digit",
+        (
+            b'{"a":1.00000762939453125,"b":1.0000076293945312,"c":1.0000076293945313,'
+            b'"d":-0.070743560791015625,"e":1000000000000000.25,"f":999999999999998.25,'
+            b'"g":2.98023223876953125e-8}'
+        ),
+    ),
+    (
+        "float-halfway-rounds-odd-digit-up",
+        b'{"a":0.88878631591796875,"b":64.956390380859375,"c":1.78813934326171875e-7}',
+    ),
+    ("float-halfway-even-digit-does-not-round-trip", b'{"a":5.9604644775390625e-8}'),
+    (
+        "float-subnormals",
+        (
+            b'{"a":1e-323,"b":-1.5e-323,"c":2.225073858507201e-308,'
+            b'"d":4.9406564584124654e-320,"e":2.4703282292062328e-324}'
+        ),
+    ),
+    (
+        "float-exponent-switch-neighbours",
+        (
+            b'{"a":9999999999999999.0,"b":10000000000000002.0,"c":-1e16,'
+            b'"d":0.00010000000000000002,"e":0.0000999999999999999912,"f":-0.0001}'
+        ),
     ),
     ("deep-nesting", nested(DEEP_NESTING)),
     ("duplicate-key-in-sibling-objects", b'{"a":{"k":1},"b":{"k":2}}'),
@@ -150,6 +182,29 @@ STREAMS: tuple[tuple[str, int, tuple[bytes, ...]], ...] = (
 )
 
 
+def seeded_floats() -> list[float]:
+    rng = random.Random(FLOAT_SEED)
+    floats: list[float] = []
+    while len(floats) < SEEDED_FLOATS_PER_KIND:
+        drawn = struct.unpack(">d", rng.getrandbits(64).to_bytes(8))[0]
+        if math.isfinite(drawn):
+            floats.append(drawn)
+    floats.extend(
+        rng.getrandbits(50) / 2 ** rng.randint(1, 20)
+        for _ in range(SEEDED_FLOATS_PER_KIND)
+    )
+    return floats
+
+
+def float_text(value: float) -> str:
+    payload = encode_frame({"a": value})[len(framed(b"")) :]
+    return payload.removeprefix(FLOAT_KEY).removesuffix(b"}").decode()
+
+
+def float_frame(text: str) -> bytes:
+    return framed(FLOAT_KEY + text.encode() + b"}")
+
+
 def decoded(frame: bytes) -> dict[str, str]:
     try:
         return {"encoded_hex": encode_frame(decode_frame(frame)).hex()}
@@ -192,6 +247,7 @@ def vectors() -> dict[str, object]:
             }
             for name, limit, chunks in STREAMS
         ],
+        "float_repr": [float_text(value) for value in seeded_floats()],
     }
 
 
@@ -218,6 +274,14 @@ class FrameCodecVectorTests(unittest.TestCase):
             names = [entry["name"] for entry in entries]
             with self.subTest(section=section):
                 self.assertEqual(len(names), len(set(names)))
+
+    def test_each_float_text_survives_decoding_and_encoding(self) -> None:
+        recorded = vectors()["float_repr"]
+        assert isinstance(recorded, list)
+        for text in recorded:
+            with self.subTest(text=text):
+                frame = float_frame(text)
+                self.assertEqual(frame, encode_frame(decode_frame(frame)))
 
     def test_every_violation_reason_is_covered(self) -> None:
         recorded = vectors()["decode"]

@@ -13,6 +13,10 @@ dependencies = [
 [[package]]
 name = "betake-registry"
 version = "0.1.0"
+dependencies = [
+ "betake-protocol",
+ "thiserror",
+]
 
 [[package]]
 name = "itoa"

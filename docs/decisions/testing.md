@@ -16,3 +16,7 @@ Rejected:
 
 - A minor protocol version for the role, because a version promises the role to every client that negotiates it, while the role exists only in a test launch.
 - Sleeping in tests with short real timeouts, because timing failures such as #478 and #528 come from real waits under load.
+
+## The live suite judges the broker binary through launch settings the shipped broker reads (2026-11-20, #614)
+
+A live case reaches the broker as an agent or operator does, so the same cases can judge any binary `BETAKE_BROKER_BIN` names. What a case used to set on the broker object in the test process, such as Firefox prefs, the machine identity, refusing nonlocal connections, starting the browser at once, and where search engines point, is now launch environment the shipped broker reads, and a second binary has to honour it too. A launcher that only the Python broker understands was rejected: it would let the Python broker pass in ways no other binary could be held to. The accepted risk is that whoever sets the broker's environment can change its prefs or send its searches to another host. That person already chooses the binary and its data directory.

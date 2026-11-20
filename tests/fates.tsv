@@ -380,6 +380,7 @@ tests.test_web_addresses_whatwg	broker-core	rust-unit	open	keeps node's WHATWG U
 tests.test_web_reader_broker	broker-core	broker-boundary	open	
 tests.test_windowed_diff	stays-python	stays	open	tests the windowed and headless comparison in tests.windowed_diff; needs the Firefox adapter to report its launch plan (arguments, prefs, environment, install) for a configuration; loses betake.firefox_driver, betake.firefox_identity, betake.firefox_install, betake.machine_identity
 tests.test_wording_evidence	broker-core	rust-unit	open	
+tests.test_wording_vectors	broker-core	dropped	open	records what the Python wording helpers, and the parts of the Python standard library they rely on, produce in fixtures/core/wording/, which betake-core replays; goes with the last module it records, and the files stay as the record
 tests.usage_replay	journal	rust-unit	open	its replay moves with tests.test_usage_journal
 tests.usage_uniqueness	journal	rust-unit	open	its measure moves with tests.test_usage_uniqueness
 tests.windowed_diff	stays-python	stays	open	compares windowed and headless Firefox; needs the Firefox adapter to report its launch plan for a configuration; loses betake.firefox_driver, betake.firefox_identity, betake.firefox_install, betake.machine_identity, betake.machine_measure, betake.protocol

@@ -1,19 +1,6 @@
 {
   "vectors": [
     {
-      "name": "deadline_paused",
-      "message": {
-        "type": "event",
-        "event": "deadline_paused",
-        "data": {
-          "request_id": 7,
-          "paused": false
-        }
-      },
-      "attachments_hex": [],
-      "bytes_hex": "000000517b2274797065223a226576656e74222c226576656e74223a22646561646c696e655f706175736564222c2264617461223a7b22726571756573745f6964223a372c22706175736564223a66616c73657d7d"
-    },
-    {
       "name": "dialog_closed",
       "message": {
         "type": "event",
@@ -123,6 +110,29 @@
       },
       "attachments_hex": [],
       "bytes_hex": "000000c87b2274797065223a226576656e74222c226576656e74223a226c61756e63685f636f6e66696775726174696f6e222c2264617461223a7b22636f6e66696775726174696f6e223a7b2262726f777365725f6d6f6465223a22686561646c657373222c2262726f777365725f6275696c64223a225c7530306539205c7532373133222c226164646f6e73223a5b2274657874222c225c7530306539205c7532373133225d2c226964656e746974795f646967657374223a225c7530306539205c7532373133227d7d7d"
+    },
+    {
+      "name": "machine_report",
+      "message": {
+        "type": "event",
+        "event": "machine_report",
+        "data": {
+          "report": {
+            "previous": {
+              "a": [
+                1,
+                "b",
+                true,
+                2.5
+              ]
+            },
+            "identity": null,
+            "built_in_display": true
+          }
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000877b2274797065223a226576656e74222c226576656e74223a226d616368696e655f7265706f7274222c2264617461223a7b227265706f7274223a7b2270726576696f7573223a7b2261223a5b312c2262222c747275652c322e355d7d2c226964656e74697479223a6e756c6c2c226275696c745f696e5f646973706c6179223a747275657d7d7d"
     },
     {
       "name": "network_request_ended",

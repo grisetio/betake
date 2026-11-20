@@ -65,6 +65,8 @@
     "values/LoadState.json",
     "values/LoginRole.json",
     "values/LookupKind.json",
+    "values/MachineReport.json",
+    "values/MachineSetupFailed.json",
     "values/Media.json",
     "values/MediaBody.json",
     "values/MediaKind.json",

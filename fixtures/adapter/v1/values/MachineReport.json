@@ -1,0 +1,43 @@
+{
+  "type": "MachineReport",
+  "cases": [
+    {
+      "value": {
+        "previous": null,
+        "identity": null,
+        "built_in_display": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "previous": null,
+        "identity": {
+          "a": [
+            1,
+            "b",
+            true,
+            2.5
+          ]
+        },
+        "built_in_display": false
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "previous": {
+          "a": [
+            1,
+            "b",
+            true,
+            2.5
+          ]
+        },
+        "identity": null,
+        "built_in_display": true
+      },
+      "attachments_hex": []
+    }
+  ]
+}

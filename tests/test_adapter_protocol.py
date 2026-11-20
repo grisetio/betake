@@ -33,6 +33,7 @@ from betake.driver import (
 )
 from betake.firefox_channel import channel_lost
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.machine_setup import MachineSetupError
 from betake.observation import ObservationAdapterError, ObservationAdapterFailure
 from betake.protocol import (
     MAX_FRAME_BYTES,
@@ -40,7 +41,7 @@ from betake.protocol import (
     ProtocolError,
     ProtocolViolation,
 )
-from betake.protocol.errors import STALE_REF
+from betake.protocol.errors import IDENTITY_INCOMPATIBLE, STALE_REF
 from betake.shown_documents import ViewerShown
 from tests.adapter_vectors import FIXTURE_ROOT, REGENERATE, fixtures, render
 
@@ -164,6 +165,11 @@ class AdapterProtocolTests(unittest.TestCase):
             asyncio.CancelledError(),
             AdapterUnexpectedError("KeyError"),
         ]
+        machine_failure = ProtocolError(
+            IDENTITY_INCOMPATIBLE, "the identity cannot be stored safely"
+        )
+        machine_failure.__cause__ = MachineSetupError(machine_failure.detail)
+        failures.append(machine_failure)
         for failure in failures:
             with self.subTest(failure=repr(failure)):
                 result = decode_one(
@@ -173,6 +179,7 @@ class AdapterProtocolTests(unittest.TestCase):
 
                 self.assertIs(type(result.error), type(failure))
                 self.assertEqual(vars(result.error), vars(failure))
+                self.assertIs(type(result.error.__cause__), type(failure.__cause__))
 
         result = decode_one(
             CODEC.encode(Result(5, "navigate", error=RuntimeError("page text"))),

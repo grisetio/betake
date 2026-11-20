@@ -74,6 +74,23 @@
       "bytes_hex": "000000827b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a226c61756e63685f6661696c6564222c226361757365223a22726561645f6f6e6c795f66696c6573797374656d222c2264657461696c223a2274657874227d7d"
     },
     {
+      "name": "machine_setup_failed",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "machine_setup_failed",
+          "detail": "text"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000006a7b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a226d616368696e655f73657475705f6661696c6564222c2264657461696c223a2274657874227d7d"
+    },
+    {
       "name": "observation_failed",
       "operations": {
         "4": "navigate"

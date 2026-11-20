@@ -30,10 +30,11 @@ The Python driver reads its deadline from a context variable the broker sets. An
 
 Integers are signed 64-bit, floats finite doubles, and strings Unicode scalar values, everywhere in a message, json values and object keys included, and a decoder refuses a message outside them. Python's JSON holds unbounded integers and lone surrogates, Rust's standard JSON and string types hold neither, and leaving the domains open would make Python's behaviour the contract. Pages can hold lone surrogates, and a page must not be able to make a command fail, so the sending side replaces each with U+FFFD rather than refusing to encode.
 
-## A request may carry no deadline, and an adapter can pause one (2026-11-20, #543)
+## A request may carry no deadline (2026-11-20, #543)
 
-The broker calls the driver outside any agent command, to start the browser, probe it and stream to a person, and the driver then gives each engine call its own limit rather than one budget for the whole call. A null `deadline_ms` keeps that: a launch that takes most of a minute still leaves its startup report a full limit. Sending the unbound limit as a number was rejected because the adapter would spend it across every engine call of the request. The Firefox driver pauses a command's deadline while it waits for another input to release the pointer, so a click queued behind a person's input does not expire; `deadline_paused` carries that pause to the broker, which owns the deadline.
+The broker calls the driver outside any agent command, to start the browser, probe it and stream to a person, and the driver then gives each engine call its own limit rather than one budget for the whole call. A null `deadline_ms` keeps that: a launch that takes most of a minute still leaves its startup report a full limit. Sending the unbound limit as a number was rejected because the adapter would spend it across every engine call of the request.
 
 ## Navigation and document change are two events (2026-11-20, #543)
 
 The driver calls the navigation and document-changed handlers separately: it repeats a navigation alone for a page it opened while the broker was still handling that page's opening. One event for both would make the broker either drop that repeat or invalidate the tab's targets a second time.
+

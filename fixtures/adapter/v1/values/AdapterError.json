@@ -36,6 +36,13 @@
     },
     {
       "value": {
+        "kind": "machine_setup_failed",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
         "kind": "observation_failed",
         "failure": "transport"
       },

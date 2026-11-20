@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import unittest
 from typing import cast
+from unittest import mock
 
 from betake.device_identity import (
     SCREEN_HEIGHT,
@@ -145,7 +147,25 @@ async def settled() -> None:
         await asyncio.sleep(0)
 
 
+class LoopClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def advance(self, seconds: float) -> None:
+        self.now += seconds
+        await settled()
+
+
 class WindowFitTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.clock = LoopClock()
+        loop = asyncio.get_running_loop()
+        self.enterContext(mock.patch.object(loop, "time", self.clock.time))
+        self.enterContext(mock.patch.object(loop, "slow_callback_duration", math.inf))
+
     def fit(self, driver: RecordingDriver) -> WindowFit:
         return WindowFit(cast("SemanticDriver", driver), TAB, GRACE)
 
@@ -162,7 +182,7 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([WindowSize(600, 840), None], driver.sizes)
         fit.report(UNFOLDED)
         fit.viewer_gone()
-        await asyncio.sleep(GRACE * 2)
+        await self.clock.advance(GRACE * 2)
         self.assertEqual([WindowSize(600, 840), None], driver.sizes)
 
     async def test_a_wide_desktop_viewer_never_resizes(self) -> None:
@@ -208,13 +228,13 @@ class WindowFitTests(unittest.IsolatedAsyncioTestCase):
         fit.report(FOLDED)
         await settled()
         fit.viewer_gone()
-        await asyncio.sleep(GRACE / 2)
+        await self.clock.advance(GRACE / 2)
         fit.viewer_present()
-        await asyncio.sleep(GRACE * 2)
+        await self.clock.advance(GRACE * 2)
         self.assertEqual([WindowSize(600, 840)], driver.sizes)
 
         fit.viewer_gone()
-        await asyncio.sleep(GRACE * 2)
+        await self.clock.advance(GRACE * 2)
         self.assertEqual([WindowSize(600, 840), None], driver.sizes)
         fit.viewer_present()
         await settled()

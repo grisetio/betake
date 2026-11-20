@@ -1,0 +1,11 @@
+{
+  "args": [
+    "find",
+    "label",
+    "Email",
+    "--limit",
+    "2",
+    "--full"
+  ],
+  "exit": 2
+}

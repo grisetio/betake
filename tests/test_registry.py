@@ -7,6 +7,7 @@ from betake.cli import parse_command
 from betake.driver import ScrollDirection
 from betake.protocol import STABLE_WARNING_CODES
 from betake.registry import (
+    COMMON_ARGUMENTS,
     HANDOFF_DEFAULT_TIMEOUT_MS,
     REGISTRY,
     AfterHandoff,
@@ -136,6 +137,23 @@ class RegistryContractTests(unittest.TestCase):
             self.assertTrue(all(isinstance(gate, Gate) for gate in command.gates))
             self.assertNotIn(command.operation, operations)
             operations.add(command.operation)
+
+    def test_no_model_command_takes_a_session_from_the_agent(self) -> None:
+        for command in REGISTRY:
+            if command.audience is not Audience.MODEL:
+                continue
+            arguments = (
+                *command.arguments,
+                *(COMMON_ARGUMENTS[o] for o in command.accepted_common_options),
+            )
+            words = [
+                *command.path,
+                *(argument.name for argument in arguments),
+                *(argument.metavar or "" for argument in arguments),
+                *(flag for argument in arguments for flag in argument.flags),
+            ]
+            with self.subTest(command=command.syntax):
+                self.assertEqual([], [w for w in words if "session" in w.lower()])
 
     def test_maintenance_commands_are_never_model_commands(self) -> None:
         self.assertEqual(

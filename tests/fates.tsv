@@ -91,6 +91,7 @@ tests.test_firefox_eme	stays-python	stays	open	tests the EME comparison in tests
 tests.test_firefox_handoff	firefox-adapter	rust-unit	open	
 tests.test_firefox_input	firefox-adapter	rust-unit	open	
 tests.test_firefox_install	firefox-adapter	rust-unit	open	
+tests.test_firefox_key_vectors	firefox-adapter	dropped	open	records what the Python key functions do in fixtures/firefox/input/keys, which the Rust key planning in crates/betake-firefox replays; goes with betake.firefox_input, betake.firefox_handoff and betake.date_keys, and the files stay as the record
 tests.test_firefox_launch	firefox-adapter	rust-unit	open	
 tests.test_firefox_lines	stays-python	stays	open	tests the release line comparison in tests.firefox_lines; needs nothing from the binaries; loses betake.browser_processes
 tests.test_firefox_machine	firefox-adapter	rust-unit	open	

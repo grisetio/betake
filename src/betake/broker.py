@@ -1982,6 +1982,9 @@ class Broker:
                 cancelled = True
         return task.result(), cancelled
 
+    async def start_browser(self) -> None:
+        await self._start_browser_on_demand()
+
     async def close(self) -> None:
         if self._server is None:
             return

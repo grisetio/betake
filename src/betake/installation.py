@@ -80,6 +80,7 @@ REFUSE_NONLOCAL_CONNECTIONS_ENV: Final = "BETAKE_REFUSE_NONLOCAL_CONNECTIONS"
 MACHINE_IDENTITY_ENV: Final = "BETAKE_MACHINE_IDENTITY"
 BROWSER_OUTPUT_ENV: Final = "BETAKE_BROWSER_OUTPUT"
 PRIVATE_IDLE_STOP_ENV: Final = "BETAKE_PRIVATE_IDLE_STOP_SECONDS"
+START_BROWSER_ENV: Final = "BETAKE_START_BROWSER"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 TAILNET_CAPS: Final = BitrateCaps(150_000, 2_500_000, 8_000_000)
 
@@ -199,6 +200,7 @@ class InstallationPaths:
     machine_identity: MachineIdentity | None = None
     browser_output: Path | None = None
     private_idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
+    start_browser: bool = False
 
     @classmethod
     def from_environment(
@@ -246,6 +248,7 @@ class InstallationPaths:
                 environ.get(PRIVATE_IDLE_STOP_ENV),
                 PRIVATE_BROWSER_IDLE_STOP_SECONDS,
             ),
+            start_browser=_optional_flag(environ, START_BROWSER_ENV),
         )
 
     @property
@@ -393,7 +396,9 @@ def _open_journal(
     return SQLiteJournal.open(paths.journal_dir, clock=clock)
 
 
-async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) -> int:
+async def _serve_broker(
+    broker: Broker, *, stop: asyncio.Event | None = None, start_browser: bool = False
+) -> int:
     stop_event = asyncio.Event() if stop is None else stop
     loop = asyncio.get_running_loop()
     if stop is None:
@@ -403,9 +408,16 @@ async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) ->
             except NotImplementedError:
                 pass
     await broker.start()
+    starting = (
+        asyncio.create_task(broker.start_browser(), name="browser-launch-start")
+        if start_browser
+        else None
+    )
     try:
         await stop_event.wait()
     finally:
+        if starting is not None:
+            await asyncio.gather(starting, return_exceptions=True)
         await broker.close()
     return 0
 
@@ -425,7 +437,7 @@ def serve_installation_from_environment(argv: Sequence[str] | None = None) -> in
         ),
     )
     try:
-        return asyncio.run(_serve_broker(broker))
+        return asyncio.run(_serve_broker(broker, start_browser=paths.start_browser))
     except KeyboardInterrupt:
         return 0
 

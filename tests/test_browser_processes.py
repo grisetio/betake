@@ -25,6 +25,7 @@ from tests.browser_process_fakes import (
     FAST,
     LEFTOVER_TREE,
     OWNER,
+    PATIENT,
     PINNED_EXECUTABLE,
     PROFILE,
     FakeProcessTable,
@@ -57,7 +58,7 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         table = browser_tree()
-        processes = fake_processes(table)
+        processes = fake_processes(table, policy=PATIENT)
         await processes.adopt()
 
         async def shutdown() -> None:

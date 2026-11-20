@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import cast
 
 from betake.broker import Broker
+from betake.browser_processes import ShutdownPolicy
 from betake.firefox_channel import FirefoxChannel
 from betake.firefox_driver import (
     FirefoxBuild,
@@ -24,7 +25,9 @@ from betake.protocol.errors import BROWSER_CRASHED, PROFILE_IN_USE
 from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.browser_process_fakes import (
+    FAST,
     LEFTOVER_TREE,
+    PATIENT,
     FakeProcessTable,
     browser_pids,
     browser_records,
@@ -103,8 +106,15 @@ class FakeChannel:
 
 
 class SpawningDriver(FirefoxDriver):
-    def __init__(self, config: FirefoxDriverConfig, table: FakeProcessTable) -> None:
-        super().__init__(config, processes=fake_processes(table, config.profile_dir))
+    def __init__(
+        self,
+        config: FirefoxDriverConfig,
+        table: FakeProcessTable,
+        policy: ShutdownPolicy = FAST,
+    ) -> None:
+        super().__init__(
+            config, processes=fake_processes(table, config.profile_dir, policy)
+        )
         self.table = table
         self.launches: list[FakeBrowser] = []
         self.launch_failure: BaseException | None = None
@@ -135,7 +145,7 @@ class SpawningDriver(FirefoxDriver):
 
 
 class DriverFixture:
-    def make(self, root: Path) -> SpawningDriver:
+    def make(self, root: Path, policy: ShutdownPolicy = FAST) -> SpawningDriver:
         app = root / "browser" / "Firefox.app"
         (app / MACOS.executable).parent.mkdir(parents=True)
         (app / MACOS.executable).touch()
@@ -153,7 +163,7 @@ class DriverFixture:
         )
         self.table = FakeProcessTable()
         self.authority = config.profile_authority_path
-        return SpawningDriver(config, self.table)
+        return SpawningDriver(config, self.table, policy)
 
     def survivors(self, generation: int = 1) -> set[int]:
         return set(browser_pids(300 * generation)) & set(self.table.records)
@@ -175,7 +185,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver = self.make(Path(directory))
+            driver = self.make(Path(directory), PATIENT)
             driver.exit_delay_snapshots = 6
             await driver.start()
             lock_held_while_alive: list[bool] = []
@@ -263,7 +273,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_recover_launches_only_after_the_old_tree_is_gone(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            driver = self.make(Path(directory))
+            driver = self.make(Path(directory), PATIENT)
             driver.exit_delay_snapshots = 5
             await driver.start()
             survivors_at_launch: list[set[int]] = []

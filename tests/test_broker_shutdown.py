@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from betake.broker import Broker
+from betake.browser_processes import ShutdownPolicy
 from betake.driver import SemanticDriver
 from betake.installation import _serve_broker
 from betake.protocol import ProtocolError
@@ -17,6 +18,7 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
 )
+from tests.browser_process_fakes import FAST, PATIENT
 from tests.test_driver_exit_confirmation import DriverFixture, SpawningDriver
 
 
@@ -141,8 +143,10 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
-    def broker_over(self, root: Path) -> tuple[RunningBroker, SpawningDriver]:
-        driver = self.make(root)
+    def broker_over(
+        self, root: Path, policy: ShutdownPolicy = FAST
+    ) -> tuple[RunningBroker, SpawningDriver]:
+        driver = self.make(root, policy)
         running = RunningBroker(make_broker(root, driver))
         return running, driver
 
@@ -152,7 +156,7 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
     def test_close_confirms_the_browser_tree_is_gone_before_returning(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            running, driver = self.broker_over(root)
+            running, driver = self.broker_over(root, PATIENT)
             driver.exit_delay_snapshots = 6
             with running:
                 self.assertTrue(self.survivors())

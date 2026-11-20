@@ -115,6 +115,14 @@ def _gone(url: str) -> bool:
         return True
 
 
+def _broker_serves(url: str) -> bool:
+    try:
+        http_request(url)
+    except OSError:
+        return False
+    return True
+
+
 class _Kept(logging.Handler):
     def __init__(self, level: int) -> None:
         super().__init__(level)
@@ -1525,7 +1533,7 @@ class HandoffBrokerTests(HandoffBrokerCase):
         self,
     ) -> None:
         url = self.begin_handoff({"timeout_ms": 500})
-        wait_until(lambda: not self.broker_serves(url))
+        wait_until(lambda: not _broker_serves(url))
         wait_until(lambda: bool(self.broker._ended_handoffs))
         self.assertTrue(self.refused_after_handoff("page.press", {"key": "a"}))
         self.assertEqual(
@@ -1656,13 +1664,6 @@ class HandoffBrokerTests(HandoffBrokerCase):
         viewer.send(FOLDED)
         self.assertEqual("taken_back", self.take_back()["outcome"])
         self.assertEqual([], self.driver.window_sizes)
-
-    def broker_serves(self, url: str) -> bool:
-        try:
-            http_request(url)
-        except OSError:
-            return False
-        return True
 
     def test_tab_handed_over_names_the_end_time_and_the_take_back(self) -> None:
         self.start_handoff({"timeout_ms": 30 * 60_000})

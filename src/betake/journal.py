@@ -1529,13 +1529,13 @@ JOURNAL_EXPORT: Final[Mapping[str, Mapping[str, Export]]] = {
     },
 }
 
-_LOGS = "betake logs"
+SHOWN_IN_LOGS: Final = "betake logs: shown to diagnose a failure"
 _DETECTION = "betake detection report"
 JOURNAL_CONSUMERS: Final[Mapping[str, Mapping[str, str]]] = {
     "journal_metadata": {
         "singleton": "Journal open: the one metadata row",
         "schema_version": "Journal open: migrating an older schema in place",
-        "pruning_occurred": "betake logs: telling the reader older records are gone",
+        "pruning_occurred": "betake logs: saying older records were pruned",
     },
     "sqlite_sequence": {
         "name": "SQLite AUTOINCREMENT: never reusing a pruned sequence",
@@ -1544,37 +1544,33 @@ JOURNAL_CONSUMERS: Final[Mapping[str, Mapping[str, str]]] = {
     "journal_events": {
         "sequence": "betake logs paging, and size pruning oldest first",
         "timestamp_us": "Age pruning, betake logs --since, and the benchmark timeline",
-        "event_type": "Benchmark trace request and fault counts",
-        "broker_instance_id": _LOGS,
-        "trace_id": "betake logs: grouping one request's records",
-        "scope_kind": "betake logs: scoping records to a session",
-        "workspace_id": "betake logs: scoping records to a session",
+        "event_type": "Benchmark trace request and fault counts, "
+        "and betake logs decoding each record by its type",
+        "broker_instance_id": SHOWN_IN_LOGS,
+        "trace_id": SHOWN_IN_LOGS,
+        "scope_kind": SHOWN_IN_LOGS,
+        "workspace_id": "betake logs: showing a session only its own records",
         "operation": "Benchmark trace operation counts, and betake logs --operation",
-        "browser_generation": _LOGS,
+        "browser_generation": SHOWN_IN_LOGS,
         "outcome": "betake logs --failed",
         "error_code": "Benchmark trace tool faults and timeline",
         "queue_duration_us": "Benchmark trace tool time and timeline",
         "execution_duration_us": "Benchmark trace tool time and timeline",
-        "state_domain": _LOGS,
-        "state_from": _LOGS,
-        "state_to": _LOGS,
+        "state_domain": SHOWN_IN_LOGS,
+        "state_from": SHOWN_IN_LOGS,
+        "state_to": SHOWN_IN_LOGS,
         "diagnostic_stage": "Benchmark trace refusal faults",
-        "sanitized_cause": _LOGS,
-        "event_count": "betake logs: how many records a pruning removed",
-        "record_bytes": "Size pruning and the journal's reported size",
-        "artifact_id": "betake logs: naming a diagnostics capture",
-        "page_class": _LOGS,
-        "vendor": _LOGS,
-        "rule": _LOGS,
-        "http_status": _LOGS,
-        "page_flags": _LOGS,
-        "launch_config": _LOGS,
-        "browser_mode": _LOGS,
-        "browser_build": _LOGS,
-        "addons": _LOGS,
-        "identity_digest": _LOGS,
-        "challenge_outcome": _LOGS,
-        **{field.column: field.consumer for field in USAGE_FIELDS},
+        "sanitized_cause": SHOWN_IN_LOGS,
+        "event_count": SHOWN_IN_LOGS,
+        "record_bytes": "Size pruning oldest first",
+        "artifact_id": SHOWN_IN_LOGS,
+        **{
+            name: SHOWN_IN_LOGS
+            for name, _ in (*_DETECTION_COLUMNS, *_CHALLENGE_COLUMNS, *_USAGE_COLUMNS)
+            if name not in _UNEXPORTED_FIELDS
+        },
+        "site": "None: betake logs omits it, and reports count the site "
+        "from the event, not from this column",
     },
     "launch_configurations": {
         "config_id": f"{_DETECTION} --by-launch",

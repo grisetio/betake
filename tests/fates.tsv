@@ -246,6 +246,7 @@ tests.test_observation_engine.ObservationEngineTests.test_targetless_find_matche
 tests.test_observation_engine.ObservationEngineTests.test_targetless_nodes_and_unavailable_frames_follow_mode_rules	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_text_find_rows_carry_an_excerpt_around_the_first_match	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_untyped_adapter_failures_are_sanitized	broker-core	broker-boundary	open	
+tests.test_observation_vectors	broker-core	dropped	open	records what the Python observation engine does in fixtures/observation, which the Rust observation crate replays; goes with betake.observation, and the files stay as the record
 tests.test_outside_requests	stays-python	stays	open	tests the off-loopback recorder in tests.outside_requests; needs the app layout of a Firefox build the adapter reads; loses betake.firefox_driver
 tests.test_page_classifier	broker-core	rust-unit	open	
 tests.test_page_content	broker-core	rust-unit	open	

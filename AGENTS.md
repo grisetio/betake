@@ -25,6 +25,7 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `tests/` | Browser-free suites, live browser suite, support modules | [AGENTS.md](tests/AGENTS.md) |
 | `benchmark/` | Benchmarks and their harnesses | [AGENTS.md](benchmark/AGENTS.md) |
 | `engine/` | Firefox patch series and build, Playwright bundle rebuild | [AGENTS.md](engine/AGENTS.md) |
+| `crates/` | Rust workspace that replaces the Python broker and CLI one component at a time, starting with `betake-protocol` | |
 | `tailnet/` | Go helper that serves the handoff view on the tailnet | [AGENTS.md](tailnet/AGENTS.md) |
 | `fixtures/` | Recorded inputs for tests | |
 | `licenses/` | License texts for the code `UPSTREAM.md` records | |
@@ -49,6 +50,18 @@ Measure a change by the turns and output an agent spends to finish its task.
 - Record copied or adapted code in `UPSTREAM.md` with its license, pinned source, and local changes.
 - Treat authenticated page data as sensitive. Never track profiles, cookies, tokens, screenshots, downloads, journals, captures, or other runtime data.
 
+### Rust
+
+- Errors are `thiserror` enums, and one exhaustive match maps each variant to its protocol error code.
+- The CLI is synchronous. The broker runs on tokio's current_thread runtime.
+- Tab kinds and capabilities are enums. A value with rules, such as an id, a ref or a limit, is a newtype whose constructor checks them.
+- Unit tests stay in their crate. Behaviour is tested at the CLI and protocol boundary, where the Python suites run the same cases.
+- Port with Python's semantics, not Rust's defaults:
+  - Python's len counts characters; Rust's counts bytes.
+  - JSON output keeps Python's key order and float format; `crates/betake-protocol/src/encode.rs` shows both.
+  - Python's round rounds halves to even; Rust's rounds them away from zero.
+  - Rust's regex has no lookaround or backreferences, its $ does not match before a final newline, and re.match anchors only the start.
+
 ## Workflow
 
 Run commands from the repository root, in this order.
@@ -56,7 +69,7 @@ Run commands from the repository root, in this order.
 1. Take the task from its open issue, as Issues describes.
 2. Work on a branch or worktree started from the remote main branch.
 3. Keep scratch files under `.work/<task>/` and remove them when the task ends.
-4. Make the change with focused browser-free tests, run by module: `devenv shell -- uv run python -m unittest tests.test_registry`. Run other Python project commands with `devenv shell -- uv run <command>`.
+4. Make the change with focused browser-free tests, run by module: `devenv shell -- uv run python -m unittest tests.test_registry`. Run the Rust tests with `devenv shell -- cargo nextest run --locked`. Run other Python project commands with `devenv shell -- uv run <command>`.
 5. Run `devenv shell -- ci/done` until it passes. Each problem it reports names the command to run next. After changing project or Devenv metadata, also run `devenv test`.
 6. Observation, ref, find, bounds, or browser-driver changes also need the live gate, `ci/live`, on each engine they reach. `ci/done` names its command for those changes but cannot run it or tell whether it ran. Keep public-target checks explicit and opt-in.
 7. Open a pull request. It merges once its required `tier1` check passes.

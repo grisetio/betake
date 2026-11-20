@@ -5,7 +5,7 @@ from datetime import datetime
 
 from betake.broker import Broker
 from betake.journal import SQLiteJournal
-from betake.registry import CHALLENGE_WAIT_SECONDS, SEARCH_ENGINES, SearchEngine
+from betake.registry import CHALLENGE_WAIT_SECONDS
 from tests.broker_test_support import RunningBroker
 from tests.live_support import BROWSER_TIMEOUT_SECONDS, LiveHarness
 
@@ -14,7 +14,6 @@ class InProcessLiveHarness(LiveHarness):
     journaled = False
     wall_clock: Callable[[], datetime] | None = None
     challenge_wait_seconds: float | None = None
-    search_engines: tuple[SearchEngine, ...] | None = None
 
     def setUp(self) -> None:
         super().setUp()
@@ -41,9 +40,6 @@ class InProcessLiveHarness(LiveHarness):
                 CHALLENGE_WAIT_SECONDS
                 if self.challenge_wait_seconds is None
                 else self.challenge_wait_seconds
-            ),
-            search_engines=(
-                SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
             serve_view_on_loopback=True,
         )

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from typing import Final
 
-from betake.cli import render_help
+from betake.cli import parse_command, render_help
 from betake.registry import REGISTRY
 from betake.skill import render_skill
 
@@ -36,6 +36,27 @@ def help_cases() -> dict[tuple[str, ...], Path]:
     return found
 
 
+def operations_with_cases() -> set[str]:
+    operations: set[str] = set()
+    for path in sorted(CASES.glob("*/case.json")):
+        case = json.loads(path.read_text(encoding="utf-8"))
+        args = case.get("args", [])
+        if args[:1] == ["help"]:
+            continue
+        operations.update(
+            step["receive"]["operation"]
+            for connection in case.get("connections", [])
+            for step in connection
+            if isinstance(step.get("receive"), dict)
+            and step["receive"].get("type") == "request"
+        )
+        try:
+            operations.add(parse_command(args).operation)
+        except ValueError:
+            continue
+    return operations
+
+
 class BoundaryExpectationTests(unittest.TestCase):
     def test_the_checked_in_skill_is_the_generated_skill(self) -> None:
         self.assertEqual(
@@ -55,6 +76,20 @@ class BoundaryExpectationTests(unittest.TestCase):
         ]
         self.assertEqual(
             [], missing, f"add these cases, then record them with {RECORD} CASE..."
+        )
+
+    def test_every_registry_command_has_a_case_it_accepts(self) -> None:
+        covered = operations_with_cases()
+        missing = [
+            f"betake {' '.join(command.path)} ({command.operation})"
+            for command in REGISTRY
+            if command.operation not in covered
+        ]
+        self.assertEqual(
+            [],
+            missing,
+            "add a case under boundary/cli/cases/ that runs each of these commands, "
+            f"then record it with {RECORD} CASE...",
         )
 
     def test_every_help_case_shows_the_generated_help(self) -> None:

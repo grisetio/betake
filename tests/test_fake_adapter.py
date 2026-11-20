@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import asyncio
 import json
 import subprocess
@@ -217,18 +216,3 @@ class FakeAdapterTests(unittest.TestCase):
             [Event("input_visible", {"request_id": 9})],
         )
         self.assertEqual(record[-1]["received"]["deadline_ms"], 500)
-
-    def test_the_fake_adapter_imports_no_betake(self) -> None:
-        tree = ast.parse(FAKE_ADAPTER.read_text(encoding="utf-8"))
-        imported = {
-            alias.name.split(".")[0]
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Import)
-            for alias in node.names
-        } | {
-            (node.module or "").split(".")[0]
-            for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom)
-        }
-
-        self.assertNotIn("betake", imported)

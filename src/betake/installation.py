@@ -452,6 +452,8 @@ def create_production_broker(
         driver = firefox_adapter_proxy(
             paths, machine, adapter_command_from_environment()
         )
+    if clock_control is not None:
+        clock_control.watch_adapter(driver)
     tailnet = paths.tailnet
     tailnet_view = (
         TailnetView(

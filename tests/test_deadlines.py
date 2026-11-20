@@ -17,7 +17,7 @@ from betake.driver import (
     DriverSnapshotDocument,
     VisibleInputMarker,
 )
-from betake.protocol.clock import AdvanceClock
+from betake.protocol.clock import AdvanceClock, ReadClock
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -198,6 +198,26 @@ class ControllableClockTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual((60_011_768, ()), (reading.monotonic_us, reading.waits_us))
         self.assertTrue(await waiting)
+
+    async def test_an_answer_waits_for_each_watched_adapter_to_sync(self) -> None:
+        clock = ControllableClock()
+        replies: list[str] = []
+
+        class Adapter:
+            synced = False
+
+            async def sync(self) -> None:
+                await asyncio.sleep(0.01)
+                replies.append("reply")
+                self.synced = True
+
+        unwatched = await clock.answer(ReadClock())
+        replies_before_watching = list(replies)
+        clock.watch_adapter(Adapter())
+        watched = await clock.answer(ReadClock())
+
+        self.assertEqual(([], ["reply"]), (replies_before_watching, replies))
+        self.assertEqual(unwatched, watched)
 
 
 class RunWithinTests(unittest.IsolatedAsyncioTestCase):

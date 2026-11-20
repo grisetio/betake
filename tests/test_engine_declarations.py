@@ -3,13 +3,16 @@ from __future__ import annotations
 import contextlib
 import inspect
 import io
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
+from typing import Final
 from unittest import mock
 
 from tests.live_engines import (
@@ -19,6 +22,7 @@ from tests.live_engines import (
     ENGINE_DRIVERS,
     ENGINE_ENV,
     LIVE_ALTERNATIVES,
+    LIVE_DISPLAY_AWAKE,
     LIVE_PATTERN,
     LIVE_PLATFORMS,
     LIVE_QUARANTINES,
@@ -35,6 +39,7 @@ from tests.live_engines import (
     alternative_to,
     browser_output_dir,
     declaration_of,
+    display_awake_only,
     live_engine,
     live_modules,
     platform_skip_reason,
@@ -47,11 +52,13 @@ from tests.live_gate import (
     EngineResult,
     GateOutcome,
     GateResult,
+    QuarantineCheck,
     check_quarantines,
     declared_quarantines,
     gate_engine,
     print_result,
     read_issue_state,
+    verdict,
 )
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
@@ -640,6 +647,173 @@ class AlternativeSkipTests(unittest.TestCase):
                     self.assertEqual(passed, gate.passed_gate)
                     self.assertEqual(
                         0 if passed else 2, len(gate.undeclared_skips), gate.outcomes
+                    )
+
+    def test_the_gate_lists_each_skip_whose_alternative_ran(self) -> None:
+        result = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [
+                GateOutcome("awake", "passed"),
+                GateOutcome("asleep", "skipped", alternative="awake"),
+            ],
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            print_result(result)
+        self.assertEqual(
+            [
+                (
+                    "firefox-patched: 1 passed, 0 failed, 1 skipped (1 declared, "
+                    "0 undeclared), 0 quarantined"
+                ),
+                "  skipped while awake ran: asleep",
+            ],
+            output.getvalue().splitlines(),
+        )
+
+
+ASLEEP: Final = "the display is asleep"
+
+
+class DisplayAwakeSkipTests(unittest.TestCase):
+    def test_every_display_declaration_is_on_a_live_test_with_a_reason(
+        self,
+    ) -> None:
+        live = {
+            f"{case.__qualname__}.{name}" for case, name in live_test_methods().values()
+        }
+        declared = {
+            getattr(method, "__qualname__", repr(method)): reason
+            for method, reason in LIVE_DISPLAY_AWAKE.items()
+        }
+        self.assertTrue(declared.keys() & live)
+        for test, reason in declared.items():
+            with self.subTest(test=test):
+                self.assertIn(test, live)
+                self.assertTrue(reason)
+
+    def test_a_skip_while_the_display_sleeps_is_declared_but_any_other_is_not(
+        self,
+    ) -> None:
+        with mock.patch.dict(LIVE_DISPLAY_AWAKE):
+
+            class Drawing(unittest.TestCase):
+                reason = ""
+
+                @display_awake_only(ASLEEP)
+                def test_rate(self) -> None:
+                    if self.reason:
+                        self.skipTest(self.reason)
+
+                def test_steady(self) -> None:
+                    pass
+
+            for reason, passed in (("", True), (ASLEEP, True), ("no ioreg", False)):
+                with self.subTest(reason=reason):
+                    Drawing.reason = reason
+                    gate = gate_of(Drawing("test_rate"), Drawing("test_steady"))
+                    self.assertEqual(passed, gate.passed_gate, gate.outcomes)
+                    self.assertEqual(
+                        [Drawing("test_rate").id()] if reason == ASLEEP else [],
+                        [entry.test for entry in gate.display_skips],
+                    )
+                    self.assertEqual(
+                        [] if passed else [Drawing("test_rate").id()],
+                        [entry.test for entry in gate.undeclared_skips],
+                    )
+            Drawing.reason = ASLEEP
+            self.assertFalse(gate_of(Drawing("test_rate")).passed_gate)
+
+    def test_an_undeclared_skip_without_a_reason_fails_the_gate(self) -> None:
+        class Undeclared(unittest.TestCase):
+            @unittest.skip(None)  # pyright: ignore[reportArgumentType]
+            def test_rate(self) -> None:
+                pass
+
+            def test_steady(self) -> None:
+                pass
+
+        gate = gate_of(Undeclared("test_rate"), Undeclared("test_steady"))
+        self.assertFalse(gate.passed_gate, gate.outcomes)
+        self.assertEqual(
+            [Undeclared("test_rate").id()],
+            [entry.test for entry in gate.undeclared_skips],
+        )
+
+    def test_a_whole_run_passes_with_the_display_awake_and_asleep(self) -> None:
+        with (
+            mock.patch.dict(LIVE_DISPLAY_AWAKE),
+            mock.patch.dict(LIVE_ALTERNATIVES),
+        ):
+
+            class Display(unittest.TestCase):
+                asleep = False
+
+                @alternative_to("test_awake")
+                def test_asleep(self) -> None:
+                    if not self.asleep:
+                        self.skipTest("awake")
+
+                @alternative_to("test_asleep")
+                def test_awake(self) -> None:
+                    if self.asleep:
+                        self.skipTest("asleep")
+
+                @display_awake_only(ASLEEP)
+                def test_streamed_rate(self) -> None:
+                    if self.asleep:
+                        self.skipTest(ASLEEP)
+
+                def test_steady(self) -> None:
+                    pass
+
+            tests = [
+                Display(name)
+                for name in (
+                    "test_asleep",
+                    "test_awake",
+                    "test_streamed_rate",
+                    "test_steady",
+                )
+            ]
+            quarantines = QuarantineCheck({}, [])
+            for asleep in (False, True):
+                with self.subTest(asleep=asleep):
+                    Display.asleep = asleep
+                    ran = gate_of(*tests)
+                    result = EngineResult(
+                        Engine.FIREFOX_PATCHED,
+                        [
+                            GateOutcome(**json.loads(json.dumps(asdict(entry))))
+                            for entry in ran.outcomes
+                        ],
+                    )
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        print_result(result)
+                    asleep_id, awake_id, streamed_id, _ = (test.id() for test in tests)
+                    skipped = (
+                        [
+                            f"  skipped while {asleep_id} ran: {awake_id}",
+                            f"  skipped while the display sleeps: {streamed_id}",
+                        ]
+                        if asleep
+                        else [f"  skipped while {awake_id} ran: {asleep_id}"]
+                    )
+                    self.assertEqual(
+                        [
+                            (
+                                f"firefox-patched: {3 - asleep} passed, 0 failed, "
+                                f"{1 + asleep} skipped ({1 + asleep} declared, "
+                                "0 undeclared), 0 quarantined"
+                            ),
+                            *skipped,
+                        ],
+                        output.getvalue().splitlines(),
+                    )
+                    self.assertEqual(
+                        "live gate passed: firefox-patched",
+                        verdict([result], quarantines),
                     )
 
 

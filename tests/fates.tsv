@@ -207,6 +207,7 @@ tests.test_machine_identity	install-supervision	rust-unit	open
 tests.test_machine_measure	install-supervision	rust-unit	open	
 tests.test_machine_notices	install-supervision	broker-boundary	open	
 tests.test_machine_setup	install-supervision	rust-unit	open	
+tests.test_machine_vectors	install-supervision	dropped	open	records what betake.machine_identity and betake.machine_setup do in fixtures/machine, which crates/betake-machine replays; goes with those modules, and the files stay as the record
 tests.test_modal_broker	broker-core	broker-boundary	open	
 tests.test_modals.ModalGuardTests	broker-core	broker-boundary	open	
 tests.test_modals.ModalNoticeTests	broker-core	rust-unit	open	

@@ -1,0 +1,1145 @@
+{
+ "version": 4,
+ "stored": [
+  {
+   "name": "written-by-python",
+   "file": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "written-by-python-non-ascii",
+   "file": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Emoji \\ud83d\\ude00\",\n    \"Noto Sans CJK \\u65e5\\u672c\\u8a9e\",\n    \"Tilde ~\",\n    \"\\u00c6rial \\u00f6\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Renderer \\u2013 \\u65e5\\u672c\\u8a9e\",\n    \"vendor\": \"Gr\\u00f6\\u00dfe \\\"quoted\\\" \\\\ back/slash\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Emoji \\ud83d\\ude00\",\n    \"Noto Sans CJK \\u65e5\\u672c\\u8a9e\",\n    \"Tilde ~\",\n    \"\\u00c6rial \\u00f6\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Renderer \\u2013 \\u65e5\\u672c\\u8a9e\",\n    \"vendor\": \"Gr\\u00f6\\u00dfe \\\"quoted\\\" \\\\ back/slash\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "written-by-python-without-graphics-or-fonts",
+   "file": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "compact-with-unsorted-fonts",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Zeta\", \"Alpha\", \"\\u00e9t\\u00e9\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Alpha\",\n    \"Zeta\",\n    \"\\u00e9t\\u00e9\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "fractional-pixel-ratio-and-colour-depth",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30.0, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2.0, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30.0,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2.0,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "fractional-version",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4.0}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "repeated-key-keeps-the-last",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4, \"logical_cores\": 12}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 12,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "another-version",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 3}",
+   "outcome": {
+    "error": "the stored identity has another version"
+   }
+  },
+  {
+   "name": "version-as-text",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": \"4\"}",
+   "outcome": {
+    "error": "the stored identity has another version"
+   }
+  },
+  {
+   "name": "no-version",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\"}",
+   "outcome": {
+    "error": "the stored identity has another version"
+   }
+  },
+  {
+   "name": "another-field",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4, \"userAgent\": \"SYNTHETIC\"}",
+   "outcome": {
+    "error": "the stored identity has other fields"
+   }
+  },
+  {
+   "name": "missing-field",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity has other fields"
+   }
+  },
+  {
+   "name": "not-an-object",
+   "file": "[]",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "not-json",
+   "file": "{",
+   "outcome": {
+    "error": "the stored identity cannot be read safely"
+   }
+  },
+  {
+   "name": "not-utf-8",
+   "file_hex": "7b2276657273696f6e223a2022ff227d",
+   "outcome": {
+    "error": "the stored identity cannot be read safely"
+   }
+  },
+  {
+   "name": "empty-file",
+   "file": "",
+   "outcome": {
+    "error": "the stored identity cannot be read safely"
+   }
+  },
+  {
+   "name": "screen-is-a-list",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": [1440, 900], \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "screen-with-another-key",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440, \"depth\": 1}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "screen-without-height",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "fractional-screen-width",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440.0}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the screen width is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "screen-width-as-a-truth-value",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": true}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the screen width is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "screen-height-of-zero",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 0, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the screen height is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "screen-wider-than-any-display",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 16384}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the screen width is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "available-is-null",
+   "file": "{\"available\": null, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "available-left-below-zero",
+   "file": "{\"available\": {\"height\": 824, \"left\": -1, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the available screen left is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "available-outside-the-screen",
+   "file": "{\"available\": {\"height\": 900, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the available screen lies outside the screen"
+   }
+  },
+  {
+   "name": "pixel-ratio-of-three",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 3, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
+   }
+  },
+  {
+   "name": "pixel-ratio-between-whole-numbers",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 1.5, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
+   }
+  },
+  {
+   "name": "pixel-ratio-as-a-truth-value",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": true, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
+   }
+  },
+  {
+   "name": "pixel-ratio-as-text",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": \"2\", \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
+   }
+  },
+  {
+   "name": "pixel-ratio-as-a-list",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": [2], \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "colour-depth-of-48",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 48, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the colour depth is not one a display presents"
+   }
+  },
+  {
+   "name": "colour-depth-as-an-object",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": {}, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "hdr-at-the-standard-depth",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 24, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "HDR needs a colour depth above 24, and both come from one display"
+   }
+  },
+  {
+   "name": "standard-depth-without-hdr",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 24, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": false, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": false,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "hdr-as-a-number",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": 1, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "HDR needs a colour depth above 24, and both come from one display"
+   }
+  },
+  {
+   "name": "refresh-rate-too-low",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 23, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the refresh rate is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "refresh-rate-too-high",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 501, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the refresh rate is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "fractional-refresh-rate",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 59.94, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the refresh rate is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "no-logical-cores",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 0, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the logical core count is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "too-many-logical-cores",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 257, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the logical core count is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "logical-cores-beyond-64-bits",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 1000000000000000000000000000000, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the logical core count is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "graphics-is-a-list",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": [\"a\", \"b\"], \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "graphics-with-another-key",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\", \"version\": \"1\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the stored identity is malformed"
+   }
+  },
+  {
+   "name": "graphics-vendor-is-empty",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the graphics renderer is not plain text"
+   }
+  },
+  {
+   "name": "graphics-vendor-is-a-number",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": 7}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the graphics renderer is not plain text"
+   }
+  },
+  {
+   "name": "graphics-renderer-with-a-line-break",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"a\\nb\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the graphics renderer is not plain text"
+   }
+  },
+  {
+   "name": "graphics-renderer-too-long",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the graphics renderer is not plain text"
+   }
+  },
+  {
+   "name": "graphics-renderer-at-the-limit",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "fonts-is-text",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": \"Synthetic Sans\", \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not a list of names"
+   }
+  },
+  {
+   "name": "fonts-hold-a-number",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Sans\", 7], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not a list of names"
+   }
+  },
+  {
+   "name": "fonts-repeat",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Sans\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not distinct font names"
+   }
+  },
+  {
+   "name": "font-with-a-quote",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic \\\"Sans\\\"\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not distinct font names"
+   }
+  },
+  {
+   "name": "font-name-is-empty",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not distinct font names"
+   }
+  },
+  {
+   "name": "font-name-too-long",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not distinct font names"
+   }
+  },
+  {
+   "name": "font-name-at-the-limit",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "too-many-fonts",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Font 0\", \"Font 1\", \"Font 2\", \"Font 3\", \"Font 4\", \"Font 5\", \"Font 6\", \"Font 7\", \"Font 8\", \"Font 9\", \"Font 10\", \"Font 11\", \"Font 12\", \"Font 13\", \"Font 14\", \"Font 15\", \"Font 16\", \"Font 17\", \"Font 18\", \"Font 19\", \"Font 20\", \"Font 21\", \"Font 22\", \"Font 23\", \"Font 24\", \"Font 25\", \"Font 26\", \"Font 27\", \"Font 28\", \"Font 29\", \"Font 30\", \"Font 31\", \"Font 32\", \"Font 33\", \"Font 34\", \"Font 35\", \"Font 36\", \"Font 37\", \"Font 38\", \"Font 39\", \"Font 40\", \"Font 41\", \"Font 42\", \"Font 43\", \"Font 44\", \"Font 45\", \"Font 46\", \"Font 47\", \"Font 48\", \"Font 49\", \"Font 50\", \"Font 51\", \"Font 52\", \"Font 53\", \"Font 54\", \"Font 55\", \"Font 56\", \"Font 57\", \"Font 58\", \"Font 59\", \"Font 60\", \"Font 61\", \"Font 62\", \"Font 63\", \"Font 64\", \"Font 65\", \"Font 66\", \"Font 67\", \"Font 68\", \"Font 69\", \"Font 70\", \"Font 71\", \"Font 72\", \"Font 73\", \"Font 74\", \"Font 75\", \"Font 76\", \"Font 77\", \"Font 78\", \"Font 79\", \"Font 80\", \"Font 81\", \"Font 82\", \"Font 83\", \"Font 84\", \"Font 85\", \"Font 86\", \"Font 87\", \"Font 88\", \"Font 89\", \"Font 90\", \"Font 91\", \"Font 92\", \"Font 93\", \"Font 94\", \"Font 95\", \"Font 96\", \"Font 97\", \"Font 98\", \"Font 99\", \"Font 100\", \"Font 101\", \"Font 102\", \"Font 103\", \"Font 104\", \"Font 105\", \"Font 106\", \"Font 107\", \"Font 108\", \"Font 109\", \"Font 110\", \"Font 111\", \"Font 112\", \"Font 113\", \"Font 114\", \"Font 115\", \"Font 116\", \"Font 117\", \"Font 118\", \"Font 119\", \"Font 120\", \"Font 121\", \"Font 122\", \"Font 123\", \"Font 124\", \"Font 125\", \"Font 126\", \"Font 127\", \"Font 128\", \"Font 129\", \"Font 130\", \"Font 131\", \"Font 132\", \"Font 133\", \"Font 134\", \"Font 135\", \"Font 136\", \"Font 137\", \"Font 138\", \"Font 139\", \"Font 140\", \"Font 141\", \"Font 142\", \"Font 143\", \"Font 144\", \"Font 145\", \"Font 146\", \"Font 147\", \"Font 148\", \"Font 149\", \"Font 150\", \"Font 151\", \"Font 152\", \"Font 153\", \"Font 154\", \"Font 155\", \"Font 156\", \"Font 157\", \"Font 158\", \"Font 159\", \"Font 160\", \"Font 161\", \"Font 162\", \"Font 163\", \"Font 164\", \"Font 165\", \"Font 166\", \"Font 167\", \"Font 168\", \"Font 169\", \"Font 170\", \"Font 171\", \"Font 172\", \"Font 173\", \"Font 174\", \"Font 175\", \"Font 176\", \"Font 177\", \"Font 178\", \"Font 179\", \"Font 180\", \"Font 181\", \"Font 182\", \"Font 183\", \"Font 184\", \"Font 185\", \"Font 186\", \"Font 187\", \"Font 188\", \"Font 189\", \"Font 190\", \"Font 191\", \"Font 192\", \"Font 193\", \"Font 194\", \"Font 195\", \"Font 196\", \"Font 197\", \"Font 198\", \"Font 199\", \"Font 200\", \"Font 201\", \"Font 202\", \"Font 203\", \"Font 204\", \"Font 205\", \"Font 206\", \"Font 207\", \"Font 208\", \"Font 209\", \"Font 210\", \"Font 211\", \"Font 212\", \"Font 213\", \"Font 214\", \"Font 215\", \"Font 216\", \"Font 217\", \"Font 218\", \"Font 219\", \"Font 220\", \"Font 221\", \"Font 222\", \"Font 223\", \"Font 224\", \"Font 225\", \"Font 226\", \"Font 227\", \"Font 228\", \"Font 229\", \"Font 230\", \"Font 231\", \"Font 232\", \"Font 233\", \"Font 234\", \"Font 235\", \"Font 236\", \"Font 237\", \"Font 238\", \"Font 239\", \"Font 240\", \"Font 241\", \"Font 242\", \"Font 243\", \"Font 244\", \"Font 245\", \"Font 246\", \"Font 247\", \"Font 248\", \"Font 249\", \"Font 250\", \"Font 251\", \"Font 252\", \"Font 253\", \"Font 254\", \"Font 255\", \"Font 256\", \"Font 257\", \"Font 258\", \"Font 259\", \"Font 260\", \"Font 261\", \"Font 262\", \"Font 263\", \"Font 264\", \"Font 265\", \"Font 266\", \"Font 267\", \"Font 268\", \"Font 269\", \"Font 270\", \"Font 271\", \"Font 272\", \"Font 273\", \"Font 274\", \"Font 275\", \"Font 276\", \"Font 277\", \"Font 278\", \"Font 279\", \"Font 280\", \"Font 281\", \"Font 282\", \"Font 283\", \"Font 284\", \"Font 285\", \"Font 286\", \"Font 287\", \"Font 288\", \"Font 289\", \"Font 290\", \"Font 291\", \"Font 292\", \"Font 293\", \"Font 294\", \"Font 295\", \"Font 296\", \"Font 297\", \"Font 298\", \"Font 299\", \"Font 300\", \"Font 301\", \"Font 302\", \"Font 303\", \"Font 304\", \"Font 305\", \"Font 306\", \"Font 307\", \"Font 308\", \"Font 309\", \"Font 310\", \"Font 311\", \"Font 312\", \"Font 313\", \"Font 314\", \"Font 315\", \"Font 316\", \"Font 317\", \"Font 318\", \"Font 319\", \"Font 320\", \"Font 321\", \"Font 322\", \"Font 323\", \"Font 324\", \"Font 325\", \"Font 326\", \"Font 327\", \"Font 328\", \"Font 329\", \"Font 330\", \"Font 331\", \"Font 332\", \"Font 333\", \"Font 334\", \"Font 335\", \"Font 336\", \"Font 337\", \"Font 338\", \"Font 339\", \"Font 340\", \"Font 341\", \"Font 342\", \"Font 343\", \"Font 344\", \"Font 345\", \"Font 346\", \"Font 347\", \"Font 348\", \"Font 349\", \"Font 350\", \"Font 351\", \"Font 352\", \"Font 353\", \"Font 354\", \"Font 355\", \"Font 356\", \"Font 357\", \"Font 358\", \"Font 359\", \"Font 360\", \"Font 361\", \"Font 362\", \"Font 363\", \"Font 364\", \"Font 365\", \"Font 366\", \"Font 367\", \"Font 368\", \"Font 369\", \"Font 370\", \"Font 371\", \"Font 372\", \"Font 373\", \"Font 374\", \"Font 375\", \"Font 376\", \"Font 377\", \"Font 378\", \"Font 379\", \"Font 380\", \"Font 381\", \"Font 382\", \"Font 383\", \"Font 384\", \"Font 385\", \"Font 386\", \"Font 387\", \"Font 388\", \"Font 389\", \"Font 390\", \"Font 391\", \"Font 392\", \"Font 393\", \"Font 394\", \"Font 395\", \"Font 396\", \"Font 397\", \"Font 398\", \"Font 399\", \"Font 400\", \"Font 401\", \"Font 402\", \"Font 403\", \"Font 404\", \"Font 405\", \"Font 406\", \"Font 407\", \"Font 408\", \"Font 409\", \"Font 410\", \"Font 411\", \"Font 412\", \"Font 413\", \"Font 414\", \"Font 415\", \"Font 416\", \"Font 417\", \"Font 418\", \"Font 419\", \"Font 420\", \"Font 421\", \"Font 422\", \"Font 423\", \"Font 424\", \"Font 425\", \"Font 426\", \"Font 427\", \"Font 428\", \"Font 429\", \"Font 430\", \"Font 431\", \"Font 432\", \"Font 433\", \"Font 434\", \"Font 435\", \"Font 436\", \"Font 437\", \"Font 438\", \"Font 439\", \"Font 440\", \"Font 441\", \"Font 442\", \"Font 443\", \"Font 444\", \"Font 445\", \"Font 446\", \"Font 447\", \"Font 448\", \"Font 449\", \"Font 450\", \"Font 451\", \"Font 452\", \"Font 453\", \"Font 454\", \"Font 455\", \"Font 456\", \"Font 457\", \"Font 458\", \"Font 459\", \"Font 460\", \"Font 461\", \"Font 462\", \"Font 463\", \"Font 464\", \"Font 465\", \"Font 466\", \"Font 467\", \"Font 468\", \"Font 469\", \"Font 470\", \"Font 471\", \"Font 472\", \"Font 473\", \"Font 474\", \"Font 475\", \"Font 476\", \"Font 477\", \"Font 478\", \"Font 479\", \"Font 480\", \"Font 481\", \"Font 482\", \"Font 483\", \"Font 484\", \"Font 485\", \"Font 486\", \"Font 487\", \"Font 488\", \"Font 489\", \"Font 490\", \"Font 491\", \"Font 492\", \"Font 493\", \"Font 494\", \"Font 495\", \"Font 496\", \"Font 497\", \"Font 498\", \"Font 499\", \"Font 500\", \"Font 501\", \"Font 502\", \"Font 503\", \"Font 504\", \"Font 505\", \"Font 506\", \"Font 507\", \"Font 508\", \"Font 509\", \"Font 510\", \"Font 511\", \"Font 512\", \"Font 513\", \"Font 514\", \"Font 515\", \"Font 516\", \"Font 517\", \"Font 518\", \"Font 519\", \"Font 520\", \"Font 521\", \"Font 522\", \"Font 523\", \"Font 524\", \"Font 525\", \"Font 526\", \"Font 527\", \"Font 528\", \"Font 529\", \"Font 530\", \"Font 531\", \"Font 532\", \"Font 533\", \"Font 534\", \"Font 535\", \"Font 536\", \"Font 537\", \"Font 538\", \"Font 539\", \"Font 540\", \"Font 541\", \"Font 542\", \"Font 543\", \"Font 544\", \"Font 545\", \"Font 546\", \"Font 547\", \"Font 548\", \"Font 549\", \"Font 550\", \"Font 551\", \"Font 552\", \"Font 553\", \"Font 554\", \"Font 555\", \"Font 556\", \"Font 557\", \"Font 558\", \"Font 559\", \"Font 560\", \"Font 561\", \"Font 562\", \"Font 563\", \"Font 564\", \"Font 565\", \"Font 566\", \"Font 567\", \"Font 568\", \"Font 569\", \"Font 570\", \"Font 571\", \"Font 572\", \"Font 573\", \"Font 574\", \"Font 575\", \"Font 576\", \"Font 577\", \"Font 578\", \"Font 579\", \"Font 580\", \"Font 581\", \"Font 582\", \"Font 583\", \"Font 584\", \"Font 585\", \"Font 586\", \"Font 587\", \"Font 588\", \"Font 589\", \"Font 590\", \"Font 591\", \"Font 592\", \"Font 593\", \"Font 594\", \"Font 595\", \"Font 596\", \"Font 597\", \"Font 598\", \"Font 599\", \"Font 600\", \"Font 601\", \"Font 602\", \"Font 603\", \"Font 604\", \"Font 605\", \"Font 606\", \"Font 607\", \"Font 608\", \"Font 609\", \"Font 610\", \"Font 611\", \"Font 612\", \"Font 613\", \"Font 614\", \"Font 615\", \"Font 616\", \"Font 617\", \"Font 618\", \"Font 619\", \"Font 620\", \"Font 621\", \"Font 622\", \"Font 623\", \"Font 624\", \"Font 625\", \"Font 626\", \"Font 627\", \"Font 628\", \"Font 629\", \"Font 630\", \"Font 631\", \"Font 632\", \"Font 633\", \"Font 634\", \"Font 635\", \"Font 636\", \"Font 637\", \"Font 638\", \"Font 639\", \"Font 640\", \"Font 641\", \"Font 642\", \"Font 643\", \"Font 644\", \"Font 645\", \"Font 646\", \"Font 647\", \"Font 648\", \"Font 649\", \"Font 650\", \"Font 651\", \"Font 652\", \"Font 653\", \"Font 654\", \"Font 655\", \"Font 656\", \"Font 657\", \"Font 658\", \"Font 659\", \"Font 660\", \"Font 661\", \"Font 662\", \"Font 663\", \"Font 664\", \"Font 665\", \"Font 666\", \"Font 667\", \"Font 668\", \"Font 669\", \"Font 670\", \"Font 671\", \"Font 672\", \"Font 673\", \"Font 674\", \"Font 675\", \"Font 676\", \"Font 677\", \"Font 678\", \"Font 679\", \"Font 680\", \"Font 681\", \"Font 682\", \"Font 683\", \"Font 684\", \"Font 685\", \"Font 686\", \"Font 687\", \"Font 688\", \"Font 689\", \"Font 690\", \"Font 691\", \"Font 692\", \"Font 693\", \"Font 694\", \"Font 695\", \"Font 696\", \"Font 697\", \"Font 698\", \"Font 699\", \"Font 700\", \"Font 701\", \"Font 702\", \"Font 703\", \"Font 704\", \"Font 705\", \"Font 706\", \"Font 707\", \"Font 708\", \"Font 709\", \"Font 710\", \"Font 711\", \"Font 712\", \"Font 713\", \"Font 714\", \"Font 715\", \"Font 716\", \"Font 717\", \"Font 718\", \"Font 719\", \"Font 720\", \"Font 721\", \"Font 722\", \"Font 723\", \"Font 724\", \"Font 725\", \"Font 726\", \"Font 727\", \"Font 728\", \"Font 729\", \"Font 730\", \"Font 731\", \"Font 732\", \"Font 733\", \"Font 734\", \"Font 735\", \"Font 736\", \"Font 737\", \"Font 738\", \"Font 739\", \"Font 740\", \"Font 741\", \"Font 742\", \"Font 743\", \"Font 744\", \"Font 745\", \"Font 746\", \"Font 747\", \"Font 748\", \"Font 749\", \"Font 750\", \"Font 751\", \"Font 752\", \"Font 753\", \"Font 754\", \"Font 755\", \"Font 756\", \"Font 757\", \"Font 758\", \"Font 759\", \"Font 760\", \"Font 761\", \"Font 762\", \"Font 763\", \"Font 764\", \"Font 765\", \"Font 766\", \"Font 767\", \"Font 768\", \"Font 769\", \"Font 770\", \"Font 771\", \"Font 772\", \"Font 773\", \"Font 774\", \"Font 775\", \"Font 776\", \"Font 777\", \"Font 778\", \"Font 779\", \"Font 780\", \"Font 781\", \"Font 782\", \"Font 783\", \"Font 784\", \"Font 785\", \"Font 786\", \"Font 787\", \"Font 788\", \"Font 789\", \"Font 790\", \"Font 791\", \"Font 792\", \"Font 793\", \"Font 794\", \"Font 795\", \"Font 796\", \"Font 797\", \"Font 798\", \"Font 799\", \"Font 800\", \"Font 801\", \"Font 802\", \"Font 803\", \"Font 804\", \"Font 805\", \"Font 806\", \"Font 807\", \"Font 808\", \"Font 809\", \"Font 810\", \"Font 811\", \"Font 812\", \"Font 813\", \"Font 814\", \"Font 815\", \"Font 816\", \"Font 817\", \"Font 818\", \"Font 819\", \"Font 820\", \"Font 821\", \"Font 822\", \"Font 823\", \"Font 824\", \"Font 825\", \"Font 826\", \"Font 827\", \"Font 828\", \"Font 829\", \"Font 830\", \"Font 831\", \"Font 832\", \"Font 833\", \"Font 834\", \"Font 835\", \"Font 836\", \"Font 837\", \"Font 838\", \"Font 839\", \"Font 840\", \"Font 841\", \"Font 842\", \"Font 843\", \"Font 844\", \"Font 845\", \"Font 846\", \"Font 847\", \"Font 848\", \"Font 849\", \"Font 850\", \"Font 851\", \"Font 852\", \"Font 853\", \"Font 854\", \"Font 855\", \"Font 856\", \"Font 857\", \"Font 858\", \"Font 859\", \"Font 860\", \"Font 861\", \"Font 862\", \"Font 863\", \"Font 864\", \"Font 865\", \"Font 866\", \"Font 867\", \"Font 868\", \"Font 869\", \"Font 870\", \"Font 871\", \"Font 872\", \"Font 873\", \"Font 874\", \"Font 875\", \"Font 876\", \"Font 877\", \"Font 878\", \"Font 879\", \"Font 880\", \"Font 881\", \"Font 882\", \"Font 883\", \"Font 884\", \"Font 885\", \"Font 886\", \"Font 887\", \"Font 888\", \"Font 889\", \"Font 890\", \"Font 891\", \"Font 892\", \"Font 893\", \"Font 894\", \"Font 895\", \"Font 896\", \"Font 897\", \"Font 898\", \"Font 899\", \"Font 900\", \"Font 901\", \"Font 902\", \"Font 903\", \"Font 904\", \"Font 905\", \"Font 906\", \"Font 907\", \"Font 908\", \"Font 909\", \"Font 910\", \"Font 911\", \"Font 912\", \"Font 913\", \"Font 914\", \"Font 915\", \"Font 916\", \"Font 917\", \"Font 918\", \"Font 919\", \"Font 920\", \"Font 921\", \"Font 922\", \"Font 923\", \"Font 924\", \"Font 925\", \"Font 926\", \"Font 927\", \"Font 928\", \"Font 929\", \"Font 930\", \"Font 931\", \"Font 932\", \"Font 933\", \"Font 934\", \"Font 935\", \"Font 936\", \"Font 937\", \"Font 938\", \"Font 939\", \"Font 940\", \"Font 941\", \"Font 942\", \"Font 943\", \"Font 944\", \"Font 945\", \"Font 946\", \"Font 947\", \"Font 948\", \"Font 949\", \"Font 950\", \"Font 951\", \"Font 952\", \"Font 953\", \"Font 954\", \"Font 955\", \"Font 956\", \"Font 957\", \"Font 958\", \"Font 959\", \"Font 960\", \"Font 961\", \"Font 962\", \"Font 963\", \"Font 964\", \"Font 965\", \"Font 966\", \"Font 967\", \"Font 968\", \"Font 969\", \"Font 970\", \"Font 971\", \"Font 972\", \"Font 973\", \"Font 974\", \"Font 975\", \"Font 976\", \"Font 977\", \"Font 978\", \"Font 979\", \"Font 980\", \"Font 981\", \"Font 982\", \"Font 983\", \"Font 984\", \"Font 985\", \"Font 986\", \"Font 987\", \"Font 988\", \"Font 989\", \"Font 990\", \"Font 991\", \"Font 992\", \"Font 993\", \"Font 994\", \"Font 995\", \"Font 996\", \"Font 997\", \"Font 998\", \"Font 999\", \"Font 1000\", \"Font 1001\", \"Font 1002\", \"Font 1003\", \"Font 1004\", \"Font 1005\", \"Font 1006\", \"Font 1007\", \"Font 1008\", \"Font 1009\", \"Font 1010\", \"Font 1011\", \"Font 1012\", \"Font 1013\", \"Font 1014\", \"Font 1015\", \"Font 1016\", \"Font 1017\", \"Font 1018\", \"Font 1019\", \"Font 1020\", \"Font 1021\", \"Font 1022\", \"Font 1023\", \"Font 1024\", \"Font 1025\", \"Font 1026\", \"Font 1027\", \"Font 1028\", \"Font 1029\", \"Font 1030\", \"Font 1031\", \"Font 1032\", \"Font 1033\", \"Font 1034\", \"Font 1035\", \"Font 1036\", \"Font 1037\", \"Font 1038\", \"Font 1039\", \"Font 1040\", \"Font 1041\", \"Font 1042\", \"Font 1043\", \"Font 1044\", \"Font 1045\", \"Font 1046\", \"Font 1047\", \"Font 1048\", \"Font 1049\", \"Font 1050\", \"Font 1051\", \"Font 1052\", \"Font 1053\", \"Font 1054\", \"Font 1055\", \"Font 1056\", \"Font 1057\", \"Font 1058\", \"Font 1059\", \"Font 1060\", \"Font 1061\", \"Font 1062\", \"Font 1063\", \"Font 1064\", \"Font 1065\", \"Font 1066\", \"Font 1067\", \"Font 1068\", \"Font 1069\", \"Font 1070\", \"Font 1071\", \"Font 1072\", \"Font 1073\", \"Font 1074\", \"Font 1075\", \"Font 1076\", \"Font 1077\", \"Font 1078\", \"Font 1079\", \"Font 1080\", \"Font 1081\", \"Font 1082\", \"Font 1083\", \"Font 1084\", \"Font 1085\", \"Font 1086\", \"Font 1087\", \"Font 1088\", \"Font 1089\", \"Font 1090\", \"Font 1091\", \"Font 1092\", \"Font 1093\", \"Font 1094\", \"Font 1095\", \"Font 1096\", \"Font 1097\", \"Font 1098\", \"Font 1099\", \"Font 1100\", \"Font 1101\", \"Font 1102\", \"Font 1103\", \"Font 1104\", \"Font 1105\", \"Font 1106\", \"Font 1107\", \"Font 1108\", \"Font 1109\", \"Font 1110\", \"Font 1111\", \"Font 1112\", \"Font 1113\", \"Font 1114\", \"Font 1115\", \"Font 1116\", \"Font 1117\", \"Font 1118\", \"Font 1119\", \"Font 1120\", \"Font 1121\", \"Font 1122\", \"Font 1123\", \"Font 1124\", \"Font 1125\", \"Font 1126\", \"Font 1127\", \"Font 1128\", \"Font 1129\", \"Font 1130\", \"Font 1131\", \"Font 1132\", \"Font 1133\", \"Font 1134\", \"Font 1135\", \"Font 1136\", \"Font 1137\", \"Font 1138\", \"Font 1139\", \"Font 1140\", \"Font 1141\", \"Font 1142\", \"Font 1143\", \"Font 1144\", \"Font 1145\", \"Font 1146\", \"Font 1147\", \"Font 1148\", \"Font 1149\", \"Font 1150\", \"Font 1151\", \"Font 1152\", \"Font 1153\", \"Font 1154\", \"Font 1155\", \"Font 1156\", \"Font 1157\", \"Font 1158\", \"Font 1159\", \"Font 1160\", \"Font 1161\", \"Font 1162\", \"Font 1163\", \"Font 1164\", \"Font 1165\", \"Font 1166\", \"Font 1167\", \"Font 1168\", \"Font 1169\", \"Font 1170\", \"Font 1171\", \"Font 1172\", \"Font 1173\", \"Font 1174\", \"Font 1175\", \"Font 1176\", \"Font 1177\", \"Font 1178\", \"Font 1179\", \"Font 1180\", \"Font 1181\", \"Font 1182\", \"Font 1183\", \"Font 1184\", \"Font 1185\", \"Font 1186\", \"Font 1187\", \"Font 1188\", \"Font 1189\", \"Font 1190\", \"Font 1191\", \"Font 1192\", \"Font 1193\", \"Font 1194\", \"Font 1195\", \"Font 1196\", \"Font 1197\", \"Font 1198\", \"Font 1199\", \"Font 1200\", \"Font 1201\", \"Font 1202\", \"Font 1203\", \"Font 1204\", \"Font 1205\", \"Font 1206\", \"Font 1207\", \"Font 1208\", \"Font 1209\", \"Font 1210\", \"Font 1211\", \"Font 1212\", \"Font 1213\", \"Font 1214\", \"Font 1215\", \"Font 1216\", \"Font 1217\", \"Font 1218\", \"Font 1219\", \"Font 1220\", \"Font 1221\", \"Font 1222\", \"Font 1223\", \"Font 1224\", \"Font 1225\", \"Font 1226\", \"Font 1227\", \"Font 1228\", \"Font 1229\", \"Font 1230\", \"Font 1231\", \"Font 1232\", \"Font 1233\", \"Font 1234\", \"Font 1235\", \"Font 1236\", \"Font 1237\", \"Font 1238\", \"Font 1239\", \"Font 1240\", \"Font 1241\", \"Font 1242\", \"Font 1243\", \"Font 1244\", \"Font 1245\", \"Font 1246\", \"Font 1247\", \"Font 1248\", \"Font 1249\", \"Font 1250\", \"Font 1251\", \"Font 1252\", \"Font 1253\", \"Font 1254\", \"Font 1255\", \"Font 1256\", \"Font 1257\", \"Font 1258\", \"Font 1259\", \"Font 1260\", \"Font 1261\", \"Font 1262\", \"Font 1263\", \"Font 1264\", \"Font 1265\", \"Font 1266\", \"Font 1267\", \"Font 1268\", \"Font 1269\", \"Font 1270\", \"Font 1271\", \"Font 1272\", \"Font 1273\", \"Font 1274\", \"Font 1275\", \"Font 1276\", \"Font 1277\", \"Font 1278\", \"Font 1279\", \"Font 1280\", \"Font 1281\", \"Font 1282\", \"Font 1283\", \"Font 1284\", \"Font 1285\", \"Font 1286\", \"Font 1287\", \"Font 1288\", \"Font 1289\", \"Font 1290\", \"Font 1291\", \"Font 1292\", \"Font 1293\", \"Font 1294\", \"Font 1295\", \"Font 1296\", \"Font 1297\", \"Font 1298\", \"Font 1299\", \"Font 1300\", \"Font 1301\", \"Font 1302\", \"Font 1303\", \"Font 1304\", \"Font 1305\", \"Font 1306\", \"Font 1307\", \"Font 1308\", \"Font 1309\", \"Font 1310\", \"Font 1311\", \"Font 1312\", \"Font 1313\", \"Font 1314\", \"Font 1315\", \"Font 1316\", \"Font 1317\", \"Font 1318\", \"Font 1319\", \"Font 1320\", \"Font 1321\", \"Font 1322\", \"Font 1323\", \"Font 1324\", \"Font 1325\", \"Font 1326\", \"Font 1327\", \"Font 1328\", \"Font 1329\", \"Font 1330\", \"Font 1331\", \"Font 1332\", \"Font 1333\", \"Font 1334\", \"Font 1335\", \"Font 1336\", \"Font 1337\", \"Font 1338\", \"Font 1339\", \"Font 1340\", \"Font 1341\", \"Font 1342\", \"Font 1343\", \"Font 1344\", \"Font 1345\", \"Font 1346\", \"Font 1347\", \"Font 1348\", \"Font 1349\", \"Font 1350\", \"Font 1351\", \"Font 1352\", \"Font 1353\", \"Font 1354\", \"Font 1355\", \"Font 1356\", \"Font 1357\", \"Font 1358\", \"Font 1359\", \"Font 1360\", \"Font 1361\", \"Font 1362\", \"Font 1363\", \"Font 1364\", \"Font 1365\", \"Font 1366\", \"Font 1367\", \"Font 1368\", \"Font 1369\", \"Font 1370\", \"Font 1371\", \"Font 1372\", \"Font 1373\", \"Font 1374\", \"Font 1375\", \"Font 1376\", \"Font 1377\", \"Font 1378\", \"Font 1379\", \"Font 1380\", \"Font 1381\", \"Font 1382\", \"Font 1383\", \"Font 1384\", \"Font 1385\", \"Font 1386\", \"Font 1387\", \"Font 1388\", \"Font 1389\", \"Font 1390\", \"Font 1391\", \"Font 1392\", \"Font 1393\", \"Font 1394\", \"Font 1395\", \"Font 1396\", \"Font 1397\", \"Font 1398\", \"Font 1399\", \"Font 1400\", \"Font 1401\", \"Font 1402\", \"Font 1403\", \"Font 1404\", \"Font 1405\", \"Font 1406\", \"Font 1407\", \"Font 1408\", \"Font 1409\", \"Font 1410\", \"Font 1411\", \"Font 1412\", \"Font 1413\", \"Font 1414\", \"Font 1415\", \"Font 1416\", \"Font 1417\", \"Font 1418\", \"Font 1419\", \"Font 1420\", \"Font 1421\", \"Font 1422\", \"Font 1423\", \"Font 1424\", \"Font 1425\", \"Font 1426\", \"Font 1427\", \"Font 1428\", \"Font 1429\", \"Font 1430\", \"Font 1431\", \"Font 1432\", \"Font 1433\", \"Font 1434\", \"Font 1435\", \"Font 1436\", \"Font 1437\", \"Font 1438\", \"Font 1439\", \"Font 1440\", \"Font 1441\", \"Font 1442\", \"Font 1443\", \"Font 1444\", \"Font 1445\", \"Font 1446\", \"Font 1447\", \"Font 1448\", \"Font 1449\", \"Font 1450\", \"Font 1451\", \"Font 1452\", \"Font 1453\", \"Font 1454\", \"Font 1455\", \"Font 1456\", \"Font 1457\", \"Font 1458\", \"Font 1459\", \"Font 1460\", \"Font 1461\", \"Font 1462\", \"Font 1463\", \"Font 1464\", \"Font 1465\", \"Font 1466\", \"Font 1467\", \"Font 1468\", \"Font 1469\", \"Font 1470\", \"Font 1471\", \"Font 1472\", \"Font 1473\", \"Font 1474\", \"Font 1475\", \"Font 1476\", \"Font 1477\", \"Font 1478\", \"Font 1479\", \"Font 1480\", \"Font 1481\", \"Font 1482\", \"Font 1483\", \"Font 1484\", \"Font 1485\", \"Font 1486\", \"Font 1487\", \"Font 1488\", \"Font 1489\", \"Font 1490\", \"Font 1491\", \"Font 1492\", \"Font 1493\", \"Font 1494\", \"Font 1495\", \"Font 1496\", \"Font 1497\", \"Font 1498\", \"Font 1499\", \"Font 1500\", \"Font 1501\", \"Font 1502\", \"Font 1503\", \"Font 1504\", \"Font 1505\", \"Font 1506\", \"Font 1507\", \"Font 1508\", \"Font 1509\", \"Font 1510\", \"Font 1511\", \"Font 1512\", \"Font 1513\", \"Font 1514\", \"Font 1515\", \"Font 1516\", \"Font 1517\", \"Font 1518\", \"Font 1519\", \"Font 1520\", \"Font 1521\", \"Font 1522\", \"Font 1523\", \"Font 1524\", \"Font 1525\", \"Font 1526\", \"Font 1527\", \"Font 1528\", \"Font 1529\", \"Font 1530\", \"Font 1531\", \"Font 1532\", \"Font 1533\", \"Font 1534\", \"Font 1535\", \"Font 1536\", \"Font 1537\", \"Font 1538\", \"Font 1539\", \"Font 1540\", \"Font 1541\", \"Font 1542\", \"Font 1543\", \"Font 1544\", \"Font 1545\", \"Font 1546\", \"Font 1547\", \"Font 1548\", \"Font 1549\", \"Font 1550\", \"Font 1551\", \"Font 1552\", \"Font 1553\", \"Font 1554\", \"Font 1555\", \"Font 1556\", \"Font 1557\", \"Font 1558\", \"Font 1559\", \"Font 1560\", \"Font 1561\", \"Font 1562\", \"Font 1563\", \"Font 1564\", \"Font 1565\", \"Font 1566\", \"Font 1567\", \"Font 1568\", \"Font 1569\", \"Font 1570\", \"Font 1571\", \"Font 1572\", \"Font 1573\", \"Font 1574\", \"Font 1575\", \"Font 1576\", \"Font 1577\", \"Font 1578\", \"Font 1579\", \"Font 1580\", \"Font 1581\", \"Font 1582\", \"Font 1583\", \"Font 1584\", \"Font 1585\", \"Font 1586\", \"Font 1587\", \"Font 1588\", \"Font 1589\", \"Font 1590\", \"Font 1591\", \"Font 1592\", \"Font 1593\", \"Font 1594\", \"Font 1595\", \"Font 1596\", \"Font 1597\", \"Font 1598\", \"Font 1599\", \"Font 1600\", \"Font 1601\", \"Font 1602\", \"Font 1603\", \"Font 1604\", \"Font 1605\", \"Font 1606\", \"Font 1607\", \"Font 1608\", \"Font 1609\", \"Font 1610\", \"Font 1611\", \"Font 1612\", \"Font 1613\", \"Font 1614\", \"Font 1615\", \"Font 1616\", \"Font 1617\", \"Font 1618\", \"Font 1619\", \"Font 1620\", \"Font 1621\", \"Font 1622\", \"Font 1623\", \"Font 1624\", \"Font 1625\", \"Font 1626\", \"Font 1627\", \"Font 1628\", \"Font 1629\", \"Font 1630\", \"Font 1631\", \"Font 1632\", \"Font 1633\", \"Font 1634\", \"Font 1635\", \"Font 1636\", \"Font 1637\", \"Font 1638\", \"Font 1639\", \"Font 1640\", \"Font 1641\", \"Font 1642\", \"Font 1643\", \"Font 1644\", \"Font 1645\", \"Font 1646\", \"Font 1647\", \"Font 1648\", \"Font 1649\", \"Font 1650\", \"Font 1651\", \"Font 1652\", \"Font 1653\", \"Font 1654\", \"Font 1655\", \"Font 1656\", \"Font 1657\", \"Font 1658\", \"Font 1659\", \"Font 1660\", \"Font 1661\", \"Font 1662\", \"Font 1663\", \"Font 1664\", \"Font 1665\", \"Font 1666\", \"Font 1667\", \"Font 1668\", \"Font 1669\", \"Font 1670\", \"Font 1671\", \"Font 1672\", \"Font 1673\", \"Font 1674\", \"Font 1675\", \"Font 1676\", \"Font 1677\", \"Font 1678\", \"Font 1679\", \"Font 1680\", \"Font 1681\", \"Font 1682\", \"Font 1683\", \"Font 1684\", \"Font 1685\", \"Font 1686\", \"Font 1687\", \"Font 1688\", \"Font 1689\", \"Font 1690\", \"Font 1691\", \"Font 1692\", \"Font 1693\", \"Font 1694\", \"Font 1695\", \"Font 1696\", \"Font 1697\", \"Font 1698\", \"Font 1699\", \"Font 1700\", \"Font 1701\", \"Font 1702\", \"Font 1703\", \"Font 1704\", \"Font 1705\", \"Font 1706\", \"Font 1707\", \"Font 1708\", \"Font 1709\", \"Font 1710\", \"Font 1711\", \"Font 1712\", \"Font 1713\", \"Font 1714\", \"Font 1715\", \"Font 1716\", \"Font 1717\", \"Font 1718\", \"Font 1719\", \"Font 1720\", \"Font 1721\", \"Font 1722\", \"Font 1723\", \"Font 1724\", \"Font 1725\", \"Font 1726\", \"Font 1727\", \"Font 1728\", \"Font 1729\", \"Font 1730\", \"Font 1731\", \"Font 1732\", \"Font 1733\", \"Font 1734\", \"Font 1735\", \"Font 1736\", \"Font 1737\", \"Font 1738\", \"Font 1739\", \"Font 1740\", \"Font 1741\", \"Font 1742\", \"Font 1743\", \"Font 1744\", \"Font 1745\", \"Font 1746\", \"Font 1747\", \"Font 1748\", \"Font 1749\", \"Font 1750\", \"Font 1751\", \"Font 1752\", \"Font 1753\", \"Font 1754\", \"Font 1755\", \"Font 1756\", \"Font 1757\", \"Font 1758\", \"Font 1759\", \"Font 1760\", \"Font 1761\", \"Font 1762\", \"Font 1763\", \"Font 1764\", \"Font 1765\", \"Font 1766\", \"Font 1767\", \"Font 1768\", \"Font 1769\", \"Font 1770\", \"Font 1771\", \"Font 1772\", \"Font 1773\", \"Font 1774\", \"Font 1775\", \"Font 1776\", \"Font 1777\", \"Font 1778\", \"Font 1779\", \"Font 1780\", \"Font 1781\", \"Font 1782\", \"Font 1783\", \"Font 1784\", \"Font 1785\", \"Font 1786\", \"Font 1787\", \"Font 1788\", \"Font 1789\", \"Font 1790\", \"Font 1791\", \"Font 1792\", \"Font 1793\", \"Font 1794\", \"Font 1795\", \"Font 1796\", \"Font 1797\", \"Font 1798\", \"Font 1799\", \"Font 1800\", \"Font 1801\", \"Font 1802\", \"Font 1803\", \"Font 1804\", \"Font 1805\", \"Font 1806\", \"Font 1807\", \"Font 1808\", \"Font 1809\", \"Font 1810\", \"Font 1811\", \"Font 1812\", \"Font 1813\", \"Font 1814\", \"Font 1815\", \"Font 1816\", \"Font 1817\", \"Font 1818\", \"Font 1819\", \"Font 1820\", \"Font 1821\", \"Font 1822\", \"Font 1823\", \"Font 1824\", \"Font 1825\", \"Font 1826\", \"Font 1827\", \"Font 1828\", \"Font 1829\", \"Font 1830\", \"Font 1831\", \"Font 1832\", \"Font 1833\", \"Font 1834\", \"Font 1835\", \"Font 1836\", \"Font 1837\", \"Font 1838\", \"Font 1839\", \"Font 1840\", \"Font 1841\", \"Font 1842\", \"Font 1843\", \"Font 1844\", \"Font 1845\", \"Font 1846\", \"Font 1847\", \"Font 1848\", \"Font 1849\", \"Font 1850\", \"Font 1851\", \"Font 1852\", \"Font 1853\", \"Font 1854\", \"Font 1855\", \"Font 1856\", \"Font 1857\", \"Font 1858\", \"Font 1859\", \"Font 1860\", \"Font 1861\", \"Font 1862\", \"Font 1863\", \"Font 1864\", \"Font 1865\", \"Font 1866\", \"Font 1867\", \"Font 1868\", \"Font 1869\", \"Font 1870\", \"Font 1871\", \"Font 1872\", \"Font 1873\", \"Font 1874\", \"Font 1875\", \"Font 1876\", \"Font 1877\", \"Font 1878\", \"Font 1879\", \"Font 1880\", \"Font 1881\", \"Font 1882\", \"Font 1883\", \"Font 1884\", \"Font 1885\", \"Font 1886\", \"Font 1887\", \"Font 1888\", \"Font 1889\", \"Font 1890\", \"Font 1891\", \"Font 1892\", \"Font 1893\", \"Font 1894\", \"Font 1895\", \"Font 1896\", \"Font 1897\", \"Font 1898\", \"Font 1899\", \"Font 1900\", \"Font 1901\", \"Font 1902\", \"Font 1903\", \"Font 1904\", \"Font 1905\", \"Font 1906\", \"Font 1907\", \"Font 1908\", \"Font 1909\", \"Font 1910\", \"Font 1911\", \"Font 1912\", \"Font 1913\", \"Font 1914\", \"Font 1915\", \"Font 1916\", \"Font 1917\", \"Font 1918\", \"Font 1919\", \"Font 1920\", \"Font 1921\", \"Font 1922\", \"Font 1923\", \"Font 1924\", \"Font 1925\", \"Font 1926\", \"Font 1927\", \"Font 1928\", \"Font 1929\", \"Font 1930\", \"Font 1931\", \"Font 1932\", \"Font 1933\", \"Font 1934\", \"Font 1935\", \"Font 1936\", \"Font 1937\", \"Font 1938\", \"Font 1939\", \"Font 1940\", \"Font 1941\", \"Font 1942\", \"Font 1943\", \"Font 1944\", \"Font 1945\", \"Font 1946\", \"Font 1947\", \"Font 1948\", \"Font 1949\", \"Font 1950\", \"Font 1951\", \"Font 1952\", \"Font 1953\", \"Font 1954\", \"Font 1955\", \"Font 1956\", \"Font 1957\", \"Font 1958\", \"Font 1959\", \"Font 1960\", \"Font 1961\", \"Font 1962\", \"Font 1963\", \"Font 1964\", \"Font 1965\", \"Font 1966\", \"Font 1967\", \"Font 1968\", \"Font 1969\", \"Font 1970\", \"Font 1971\", \"Font 1972\", \"Font 1973\", \"Font 1974\", \"Font 1975\", \"Font 1976\", \"Font 1977\", \"Font 1978\", \"Font 1979\", \"Font 1980\", \"Font 1981\", \"Font 1982\", \"Font 1983\", \"Font 1984\", \"Font 1985\", \"Font 1986\", \"Font 1987\", \"Font 1988\", \"Font 1989\", \"Font 1990\", \"Font 1991\", \"Font 1992\", \"Font 1993\", \"Font 1994\", \"Font 1995\", \"Font 1996\", \"Font 1997\", \"Font 1998\", \"Font 1999\", \"Font 2000\", \"Font 2001\", \"Font 2002\", \"Font 2003\", \"Font 2004\", \"Font 2005\", \"Font 2006\", \"Font 2007\", \"Font 2008\", \"Font 2009\", \"Font 2010\", \"Font 2011\", \"Font 2012\", \"Font 2013\", \"Font 2014\", \"Font 2015\", \"Font 2016\", \"Font 2017\", \"Font 2018\", \"Font 2019\", \"Font 2020\", \"Font 2021\", \"Font 2022\", \"Font 2023\", \"Font 2024\", \"Font 2025\", \"Font 2026\", \"Font 2027\", \"Font 2028\", \"Font 2029\", \"Font 2030\", \"Font 2031\", \"Font 2032\", \"Font 2033\", \"Font 2034\", \"Font 2035\", \"Font 2036\", \"Font 2037\", \"Font 2038\", \"Font 2039\", \"Font 2040\", \"Font 2041\", \"Font 2042\", \"Font 2043\", \"Font 2044\", \"Font 2045\", \"Font 2046\", \"Font 2047\", \"Font 2048\", \"Font 2049\", \"Font 2050\", \"Font 2051\", \"Font 2052\", \"Font 2053\", \"Font 2054\", \"Font 2055\", \"Font 2056\", \"Font 2057\", \"Font 2058\", \"Font 2059\", \"Font 2060\", \"Font 2061\", \"Font 2062\", \"Font 2063\", \"Font 2064\", \"Font 2065\", \"Font 2066\", \"Font 2067\", \"Font 2068\", \"Font 2069\", \"Font 2070\", \"Font 2071\", \"Font 2072\", \"Font 2073\", \"Font 2074\", \"Font 2075\", \"Font 2076\", \"Font 2077\", \"Font 2078\", \"Font 2079\", \"Font 2080\", \"Font 2081\", \"Font 2082\", \"Font 2083\", \"Font 2084\", \"Font 2085\", \"Font 2086\", \"Font 2087\", \"Font 2088\", \"Font 2089\", \"Font 2090\", \"Font 2091\", \"Font 2092\", \"Font 2093\", \"Font 2094\", \"Font 2095\", \"Font 2096\", \"Font 2097\", \"Font 2098\", \"Font 2099\", \"Font 2100\", \"Font 2101\", \"Font 2102\", \"Font 2103\", \"Font 2104\", \"Font 2105\", \"Font 2106\", \"Font 2107\", \"Font 2108\", \"Font 2109\", \"Font 2110\", \"Font 2111\", \"Font 2112\", \"Font 2113\", \"Font 2114\", \"Font 2115\", \"Font 2116\", \"Font 2117\", \"Font 2118\", \"Font 2119\", \"Font 2120\", \"Font 2121\", \"Font 2122\", \"Font 2123\", \"Font 2124\", \"Font 2125\", \"Font 2126\", \"Font 2127\", \"Font 2128\", \"Font 2129\", \"Font 2130\", \"Font 2131\", \"Font 2132\", \"Font 2133\", \"Font 2134\", \"Font 2135\", \"Font 2136\", \"Font 2137\", \"Font 2138\", \"Font 2139\", \"Font 2140\", \"Font 2141\", \"Font 2142\", \"Font 2143\", \"Font 2144\", \"Font 2145\", \"Font 2146\", \"Font 2147\", \"Font 2148\", \"Font 2149\", \"Font 2150\", \"Font 2151\", \"Font 2152\", \"Font 2153\", \"Font 2154\", \"Font 2155\", \"Font 2156\", \"Font 2157\", \"Font 2158\", \"Font 2159\", \"Font 2160\", \"Font 2161\", \"Font 2162\", \"Font 2163\", \"Font 2164\", \"Font 2165\", \"Font 2166\", \"Font 2167\", \"Font 2168\", \"Font 2169\", \"Font 2170\", \"Font 2171\", \"Font 2172\", \"Font 2173\", \"Font 2174\", \"Font 2175\", \"Font 2176\", \"Font 2177\", \"Font 2178\", \"Font 2179\", \"Font 2180\", \"Font 2181\", \"Font 2182\", \"Font 2183\", \"Font 2184\", \"Font 2185\", \"Font 2186\", \"Font 2187\", \"Font 2188\", \"Font 2189\", \"Font 2190\", \"Font 2191\", \"Font 2192\", \"Font 2193\", \"Font 2194\", \"Font 2195\", \"Font 2196\", \"Font 2197\", \"Font 2198\", \"Font 2199\", \"Font 2200\", \"Font 2201\", \"Font 2202\", \"Font 2203\", \"Font 2204\", \"Font 2205\", \"Font 2206\", \"Font 2207\", \"Font 2208\", \"Font 2209\", \"Font 2210\", \"Font 2211\", \"Font 2212\", \"Font 2213\", \"Font 2214\", \"Font 2215\", \"Font 2216\", \"Font 2217\", \"Font 2218\", \"Font 2219\", \"Font 2220\", \"Font 2221\", \"Font 2222\", \"Font 2223\", \"Font 2224\", \"Font 2225\", \"Font 2226\", \"Font 2227\", \"Font 2228\", \"Font 2229\", \"Font 2230\", \"Font 2231\", \"Font 2232\", \"Font 2233\", \"Font 2234\", \"Font 2235\", \"Font 2236\", \"Font 2237\", \"Font 2238\", \"Font 2239\", \"Font 2240\", \"Font 2241\", \"Font 2242\", \"Font 2243\", \"Font 2244\", \"Font 2245\", \"Font 2246\", \"Font 2247\", \"Font 2248\", \"Font 2249\", \"Font 2250\", \"Font 2251\", \"Font 2252\", \"Font 2253\", \"Font 2254\", \"Font 2255\", \"Font 2256\", \"Font 2257\", \"Font 2258\", \"Font 2259\", \"Font 2260\", \"Font 2261\", \"Font 2262\", \"Font 2263\", \"Font 2264\", \"Font 2265\", \"Font 2266\", \"Font 2267\", \"Font 2268\", \"Font 2269\", \"Font 2270\", \"Font 2271\", \"Font 2272\", \"Font 2273\", \"Font 2274\", \"Font 2275\", \"Font 2276\", \"Font 2277\", \"Font 2278\", \"Font 2279\", \"Font 2280\", \"Font 2281\", \"Font 2282\", \"Font 2283\", \"Font 2284\", \"Font 2285\", \"Font 2286\", \"Font 2287\", \"Font 2288\", \"Font 2289\", \"Font 2290\", \"Font 2291\", \"Font 2292\", \"Font 2293\", \"Font 2294\", \"Font 2295\", \"Font 2296\", \"Font 2297\", \"Font 2298\", \"Font 2299\", \"Font 2300\", \"Font 2301\", \"Font 2302\", \"Font 2303\", \"Font 2304\", \"Font 2305\", \"Font 2306\", \"Font 2307\", \"Font 2308\", \"Font 2309\", \"Font 2310\", \"Font 2311\", \"Font 2312\", \"Font 2313\", \"Font 2314\", \"Font 2315\", \"Font 2316\", \"Font 2317\", \"Font 2318\", \"Font 2319\", \"Font 2320\", \"Font 2321\", \"Font 2322\", \"Font 2323\", \"Font 2324\", \"Font 2325\", \"Font 2326\", \"Font 2327\", \"Font 2328\", \"Font 2329\", \"Font 2330\", \"Font 2331\", \"Font 2332\", \"Font 2333\", \"Font 2334\", \"Font 2335\", \"Font 2336\", \"Font 2337\", \"Font 2338\", \"Font 2339\", \"Font 2340\", \"Font 2341\", \"Font 2342\", \"Font 2343\", \"Font 2344\", \"Font 2345\", \"Font 2346\", \"Font 2347\", \"Font 2348\", \"Font 2349\", \"Font 2350\", \"Font 2351\", \"Font 2352\", \"Font 2353\", \"Font 2354\", \"Font 2355\", \"Font 2356\", \"Font 2357\", \"Font 2358\", \"Font 2359\", \"Font 2360\", \"Font 2361\", \"Font 2362\", \"Font 2363\", \"Font 2364\", \"Font 2365\", \"Font 2366\", \"Font 2367\", \"Font 2368\", \"Font 2369\", \"Font 2370\", \"Font 2371\", \"Font 2372\", \"Font 2373\", \"Font 2374\", \"Font 2375\", \"Font 2376\", \"Font 2377\", \"Font 2378\", \"Font 2379\", \"Font 2380\", \"Font 2381\", \"Font 2382\", \"Font 2383\", \"Font 2384\", \"Font 2385\", \"Font 2386\", \"Font 2387\", \"Font 2388\", \"Font 2389\", \"Font 2390\", \"Font 2391\", \"Font 2392\", \"Font 2393\", \"Font 2394\", \"Font 2395\", \"Font 2396\", \"Font 2397\", \"Font 2398\", \"Font 2399\", \"Font 2400\", \"Font 2401\", \"Font 2402\", \"Font 2403\", \"Font 2404\", \"Font 2405\", \"Font 2406\", \"Font 2407\", \"Font 2408\", \"Font 2409\", \"Font 2410\", \"Font 2411\", \"Font 2412\", \"Font 2413\", \"Font 2414\", \"Font 2415\", \"Font 2416\", \"Font 2417\", \"Font 2418\", \"Font 2419\", \"Font 2420\", \"Font 2421\", \"Font 2422\", \"Font 2423\", \"Font 2424\", \"Font 2425\", \"Font 2426\", \"Font 2427\", \"Font 2428\", \"Font 2429\", \"Font 2430\", \"Font 2431\", \"Font 2432\", \"Font 2433\", \"Font 2434\", \"Font 2435\", \"Font 2436\", \"Font 2437\", \"Font 2438\", \"Font 2439\", \"Font 2440\", \"Font 2441\", \"Font 2442\", \"Font 2443\", \"Font 2444\", \"Font 2445\", \"Font 2446\", \"Font 2447\", \"Font 2448\", \"Font 2449\", \"Font 2450\", \"Font 2451\", \"Font 2452\", \"Font 2453\", \"Font 2454\", \"Font 2455\", \"Font 2456\", \"Font 2457\", \"Font 2458\", \"Font 2459\", \"Font 2460\", \"Font 2461\", \"Font 2462\", \"Font 2463\", \"Font 2464\", \"Font 2465\", \"Font 2466\", \"Font 2467\", \"Font 2468\", \"Font 2469\", \"Font 2470\", \"Font 2471\", \"Font 2472\", \"Font 2473\", \"Font 2474\", \"Font 2475\", \"Font 2476\", \"Font 2477\", \"Font 2478\", \"Font 2479\", \"Font 2480\", \"Font 2481\", \"Font 2482\", \"Font 2483\", \"Font 2484\", \"Font 2485\", \"Font 2486\", \"Font 2487\", \"Font 2488\", \"Font 2489\", \"Font 2490\", \"Font 2491\", \"Font 2492\", \"Font 2493\", \"Font 2494\", \"Font 2495\", \"Font 2496\", \"Font 2497\", \"Font 2498\", \"Font 2499\", \"Font 2500\", \"Font 2501\", \"Font 2502\", \"Font 2503\", \"Font 2504\", \"Font 2505\", \"Font 2506\", \"Font 2507\", \"Font 2508\", \"Font 2509\", \"Font 2510\", \"Font 2511\", \"Font 2512\", \"Font 2513\", \"Font 2514\", \"Font 2515\", \"Font 2516\", \"Font 2517\", \"Font 2518\", \"Font 2519\", \"Font 2520\", \"Font 2521\", \"Font 2522\", \"Font 2523\", \"Font 2524\", \"Font 2525\", \"Font 2526\", \"Font 2527\", \"Font 2528\", \"Font 2529\", \"Font 2530\", \"Font 2531\", \"Font 2532\", \"Font 2533\", \"Font 2534\", \"Font 2535\", \"Font 2536\", \"Font 2537\", \"Font 2538\", \"Font 2539\", \"Font 2540\", \"Font 2541\", \"Font 2542\", \"Font 2543\", \"Font 2544\", \"Font 2545\", \"Font 2546\", \"Font 2547\", \"Font 2548\", \"Font 2549\", \"Font 2550\", \"Font 2551\", \"Font 2552\", \"Font 2553\", \"Font 2554\", \"Font 2555\", \"Font 2556\", \"Font 2557\", \"Font 2558\", \"Font 2559\", \"Font 2560\", \"Font 2561\", \"Font 2562\", \"Font 2563\", \"Font 2564\", \"Font 2565\", \"Font 2566\", \"Font 2567\", \"Font 2568\", \"Font 2569\", \"Font 2570\", \"Font 2571\", \"Font 2572\", \"Font 2573\", \"Font 2574\", \"Font 2575\", \"Font 2576\", \"Font 2577\", \"Font 2578\", \"Font 2579\", \"Font 2580\", \"Font 2581\", \"Font 2582\", \"Font 2583\", \"Font 2584\", \"Font 2585\", \"Font 2586\", \"Font 2587\", \"Font 2588\", \"Font 2589\", \"Font 2590\", \"Font 2591\", \"Font 2592\", \"Font 2593\", \"Font 2594\", \"Font 2595\", \"Font 2596\", \"Font 2597\", \"Font 2598\", \"Font 2599\", \"Font 2600\", \"Font 2601\", \"Font 2602\", \"Font 2603\", \"Font 2604\", \"Font 2605\", \"Font 2606\", \"Font 2607\", \"Font 2608\", \"Font 2609\", \"Font 2610\", \"Font 2611\", \"Font 2612\", \"Font 2613\", \"Font 2614\", \"Font 2615\", \"Font 2616\", \"Font 2617\", \"Font 2618\", \"Font 2619\", \"Font 2620\", \"Font 2621\", \"Font 2622\", \"Font 2623\", \"Font 2624\", \"Font 2625\", \"Font 2626\", \"Font 2627\", \"Font 2628\", \"Font 2629\", \"Font 2630\", \"Font 2631\", \"Font 2632\", \"Font 2633\", \"Font 2634\", \"Font 2635\", \"Font 2636\", \"Font 2637\", \"Font 2638\", \"Font 2639\", \"Font 2640\", \"Font 2641\", \"Font 2642\", \"Font 2643\", \"Font 2644\", \"Font 2645\", \"Font 2646\", \"Font 2647\", \"Font 2648\", \"Font 2649\", \"Font 2650\", \"Font 2651\", \"Font 2652\", \"Font 2653\", \"Font 2654\", \"Font 2655\", \"Font 2656\", \"Font 2657\", \"Font 2658\", \"Font 2659\", \"Font 2660\", \"Font 2661\", \"Font 2662\", \"Font 2663\", \"Font 2664\", \"Font 2665\", \"Font 2666\", \"Font 2667\", \"Font 2668\", \"Font 2669\", \"Font 2670\", \"Font 2671\", \"Font 2672\", \"Font 2673\", \"Font 2674\", \"Font 2675\", \"Font 2676\", \"Font 2677\", \"Font 2678\", \"Font 2679\", \"Font 2680\", \"Font 2681\", \"Font 2682\", \"Font 2683\", \"Font 2684\", \"Font 2685\", \"Font 2686\", \"Font 2687\", \"Font 2688\", \"Font 2689\", \"Font 2690\", \"Font 2691\", \"Font 2692\", \"Font 2693\", \"Font 2694\", \"Font 2695\", \"Font 2696\", \"Font 2697\", \"Font 2698\", \"Font 2699\", \"Font 2700\", \"Font 2701\", \"Font 2702\", \"Font 2703\", \"Font 2704\", \"Font 2705\", \"Font 2706\", \"Font 2707\", \"Font 2708\", \"Font 2709\", \"Font 2710\", \"Font 2711\", \"Font 2712\", \"Font 2713\", \"Font 2714\", \"Font 2715\", \"Font 2716\", \"Font 2717\", \"Font 2718\", \"Font 2719\", \"Font 2720\", \"Font 2721\", \"Font 2722\", \"Font 2723\", \"Font 2724\", \"Font 2725\", \"Font 2726\", \"Font 2727\", \"Font 2728\", \"Font 2729\", \"Font 2730\", \"Font 2731\", \"Font 2732\", \"Font 2733\", \"Font 2734\", \"Font 2735\", \"Font 2736\", \"Font 2737\", \"Font 2738\", \"Font 2739\", \"Font 2740\", \"Font 2741\", \"Font 2742\", \"Font 2743\", \"Font 2744\", \"Font 2745\", \"Font 2746\", \"Font 2747\", \"Font 2748\", \"Font 2749\", \"Font 2750\", \"Font 2751\", \"Font 2752\", \"Font 2753\", \"Font 2754\", \"Font 2755\", \"Font 2756\", \"Font 2757\", \"Font 2758\", \"Font 2759\", \"Font 2760\", \"Font 2761\", \"Font 2762\", \"Font 2763\", \"Font 2764\", \"Font 2765\", \"Font 2766\", \"Font 2767\", \"Font 2768\", \"Font 2769\", \"Font 2770\", \"Font 2771\", \"Font 2772\", \"Font 2773\", \"Font 2774\", \"Font 2775\", \"Font 2776\", \"Font 2777\", \"Font 2778\", \"Font 2779\", \"Font 2780\", \"Font 2781\", \"Font 2782\", \"Font 2783\", \"Font 2784\", \"Font 2785\", \"Font 2786\", \"Font 2787\", \"Font 2788\", \"Font 2789\", \"Font 2790\", \"Font 2791\", \"Font 2792\", \"Font 2793\", \"Font 2794\", \"Font 2795\", \"Font 2796\", \"Font 2797\", \"Font 2798\", \"Font 2799\", \"Font 2800\", \"Font 2801\", \"Font 2802\", \"Font 2803\", \"Font 2804\", \"Font 2805\", \"Font 2806\", \"Font 2807\", \"Font 2808\", \"Font 2809\", \"Font 2810\", \"Font 2811\", \"Font 2812\", \"Font 2813\", \"Font 2814\", \"Font 2815\", \"Font 2816\", \"Font 2817\", \"Font 2818\", \"Font 2819\", \"Font 2820\", \"Font 2821\", \"Font 2822\", \"Font 2823\", \"Font 2824\", \"Font 2825\", \"Font 2826\", \"Font 2827\", \"Font 2828\", \"Font 2829\", \"Font 2830\", \"Font 2831\", \"Font 2832\", \"Font 2833\", \"Font 2834\", \"Font 2835\", \"Font 2836\", \"Font 2837\", \"Font 2838\", \"Font 2839\", \"Font 2840\", \"Font 2841\", \"Font 2842\", \"Font 2843\", \"Font 2844\", \"Font 2845\", \"Font 2846\", \"Font 2847\", \"Font 2848\", \"Font 2849\", \"Font 2850\", \"Font 2851\", \"Font 2852\", \"Font 2853\", \"Font 2854\", \"Font 2855\", \"Font 2856\", \"Font 2857\", \"Font 2858\", \"Font 2859\", \"Font 2860\", \"Font 2861\", \"Font 2862\", \"Font 2863\", \"Font 2864\", \"Font 2865\", \"Font 2866\", \"Font 2867\", \"Font 2868\", \"Font 2869\", \"Font 2870\", \"Font 2871\", \"Font 2872\", \"Font 2873\", \"Font 2874\", \"Font 2875\", \"Font 2876\", \"Font 2877\", \"Font 2878\", \"Font 2879\", \"Font 2880\", \"Font 2881\", \"Font 2882\", \"Font 2883\", \"Font 2884\", \"Font 2885\", \"Font 2886\", \"Font 2887\", \"Font 2888\", \"Font 2889\", \"Font 2890\", \"Font 2891\", \"Font 2892\", \"Font 2893\", \"Font 2894\", \"Font 2895\", \"Font 2896\", \"Font 2897\", \"Font 2898\", \"Font 2899\", \"Font 2900\", \"Font 2901\", \"Font 2902\", \"Font 2903\", \"Font 2904\", \"Font 2905\", \"Font 2906\", \"Font 2907\", \"Font 2908\", \"Font 2909\", \"Font 2910\", \"Font 2911\", \"Font 2912\", \"Font 2913\", \"Font 2914\", \"Font 2915\", \"Font 2916\", \"Font 2917\", \"Font 2918\", \"Font 2919\", \"Font 2920\", \"Font 2921\", \"Font 2922\", \"Font 2923\", \"Font 2924\", \"Font 2925\", \"Font 2926\", \"Font 2927\", \"Font 2928\", \"Font 2929\", \"Font 2930\", \"Font 2931\", \"Font 2932\", \"Font 2933\", \"Font 2934\", \"Font 2935\", \"Font 2936\", \"Font 2937\", \"Font 2938\", \"Font 2939\", \"Font 2940\", \"Font 2941\", \"Font 2942\", \"Font 2943\", \"Font 2944\", \"Font 2945\", \"Font 2946\", \"Font 2947\", \"Font 2948\", \"Font 2949\", \"Font 2950\", \"Font 2951\", \"Font 2952\", \"Font 2953\", \"Font 2954\", \"Font 2955\", \"Font 2956\", \"Font 2957\", \"Font 2958\", \"Font 2959\", \"Font 2960\", \"Font 2961\", \"Font 2962\", \"Font 2963\", \"Font 2964\", \"Font 2965\", \"Font 2966\", \"Font 2967\", \"Font 2968\", \"Font 2969\", \"Font 2970\", \"Font 2971\", \"Font 2972\", \"Font 2973\", \"Font 2974\", \"Font 2975\", \"Font 2976\", \"Font 2977\", \"Font 2978\", \"Font 2979\", \"Font 2980\", \"Font 2981\", \"Font 2982\", \"Font 2983\", \"Font 2984\", \"Font 2985\", \"Font 2986\", \"Font 2987\", \"Font 2988\", \"Font 2989\", \"Font 2990\", \"Font 2991\", \"Font 2992\", \"Font 2993\", \"Font 2994\", \"Font 2995\", \"Font 2996\", \"Font 2997\", \"Font 2998\", \"Font 2999\", \"Font 3000\", \"Font 3001\", \"Font 3002\", \"Font 3003\", \"Font 3004\", \"Font 3005\", \"Font 3006\", \"Font 3007\", \"Font 3008\", \"Font 3009\", \"Font 3010\", \"Font 3011\", \"Font 3012\", \"Font 3013\", \"Font 3014\", \"Font 3015\", \"Font 3016\", \"Font 3017\", \"Font 3018\", \"Font 3019\", \"Font 3020\", \"Font 3021\", \"Font 3022\", \"Font 3023\", \"Font 3024\", \"Font 3025\", \"Font 3026\", \"Font 3027\", \"Font 3028\", \"Font 3029\", \"Font 3030\", \"Font 3031\", \"Font 3032\", \"Font 3033\", \"Font 3034\", \"Font 3035\", \"Font 3036\", \"Font 3037\", \"Font 3038\", \"Font 3039\", \"Font 3040\", \"Font 3041\", \"Font 3042\", \"Font 3043\", \"Font 3044\", \"Font 3045\", \"Font 3046\", \"Font 3047\", \"Font 3048\", \"Font 3049\", \"Font 3050\", \"Font 3051\", \"Font 3052\", \"Font 3053\", \"Font 3054\", \"Font 3055\", \"Font 3056\", \"Font 3057\", \"Font 3058\", \"Font 3059\", \"Font 3060\", \"Font 3061\", \"Font 3062\", \"Font 3063\", \"Font 3064\", \"Font 3065\", \"Font 3066\", \"Font 3067\", \"Font 3068\", \"Font 3069\", \"Font 3070\", \"Font 3071\", \"Font 3072\", \"Font 3073\", \"Font 3074\", \"Font 3075\", \"Font 3076\", \"Font 3077\", \"Font 3078\", \"Font 3079\", \"Font 3080\", \"Font 3081\", \"Font 3082\", \"Font 3083\", \"Font 3084\", \"Font 3085\", \"Font 3086\", \"Font 3087\", \"Font 3088\", \"Font 3089\", \"Font 3090\", \"Font 3091\", \"Font 3092\", \"Font 3093\", \"Font 3094\", \"Font 3095\", \"Font 3096\", \"Font 3097\", \"Font 3098\", \"Font 3099\", \"Font 3100\", \"Font 3101\", \"Font 3102\", \"Font 3103\", \"Font 3104\", \"Font 3105\", \"Font 3106\", \"Font 3107\", \"Font 3108\", \"Font 3109\", \"Font 3110\", \"Font 3111\", \"Font 3112\", \"Font 3113\", \"Font 3114\", \"Font 3115\", \"Font 3116\", \"Font 3117\", \"Font 3118\", \"Font 3119\", \"Font 3120\", \"Font 3121\", \"Font 3122\", \"Font 3123\", \"Font 3124\", \"Font 3125\", \"Font 3126\", \"Font 3127\", \"Font 3128\", \"Font 3129\", \"Font 3130\", \"Font 3131\", \"Font 3132\", \"Font 3133\", \"Font 3134\", \"Font 3135\", \"Font 3136\", \"Font 3137\", \"Font 3138\", \"Font 3139\", \"Font 3140\", \"Font 3141\", \"Font 3142\", \"Font 3143\", \"Font 3144\", \"Font 3145\", \"Font 3146\", \"Font 3147\", \"Font 3148\", \"Font 3149\", \"Font 3150\", \"Font 3151\", \"Font 3152\", \"Font 3153\", \"Font 3154\", \"Font 3155\", \"Font 3156\", \"Font 3157\", \"Font 3158\", \"Font 3159\", \"Font 3160\", \"Font 3161\", \"Font 3162\", \"Font 3163\", \"Font 3164\", \"Font 3165\", \"Font 3166\", \"Font 3167\", \"Font 3168\", \"Font 3169\", \"Font 3170\", \"Font 3171\", \"Font 3172\", \"Font 3173\", \"Font 3174\", \"Font 3175\", \"Font 3176\", \"Font 3177\", \"Font 3178\", \"Font 3179\", \"Font 3180\", \"Font 3181\", \"Font 3182\", \"Font 3183\", \"Font 3184\", \"Font 3185\", \"Font 3186\", \"Font 3187\", \"Font 3188\", \"Font 3189\", \"Font 3190\", \"Font 3191\", \"Font 3192\", \"Font 3193\", \"Font 3194\", \"Font 3195\", \"Font 3196\", \"Font 3197\", \"Font 3198\", \"Font 3199\", \"Font 3200\", \"Font 3201\", \"Font 3202\", \"Font 3203\", \"Font 3204\", \"Font 3205\", \"Font 3206\", \"Font 3207\", \"Font 3208\", \"Font 3209\", \"Font 3210\", \"Font 3211\", \"Font 3212\", \"Font 3213\", \"Font 3214\", \"Font 3215\", \"Font 3216\", \"Font 3217\", \"Font 3218\", \"Font 3219\", \"Font 3220\", \"Font 3221\", \"Font 3222\", \"Font 3223\", \"Font 3224\", \"Font 3225\", \"Font 3226\", \"Font 3227\", \"Font 3228\", \"Font 3229\", \"Font 3230\", \"Font 3231\", \"Font 3232\", \"Font 3233\", \"Font 3234\", \"Font 3235\", \"Font 3236\", \"Font 3237\", \"Font 3238\", \"Font 3239\", \"Font 3240\", \"Font 3241\", \"Font 3242\", \"Font 3243\", \"Font 3244\", \"Font 3245\", \"Font 3246\", \"Font 3247\", \"Font 3248\", \"Font 3249\", \"Font 3250\", \"Font 3251\", \"Font 3252\", \"Font 3253\", \"Font 3254\", \"Font 3255\", \"Font 3256\", \"Font 3257\", \"Font 3258\", \"Font 3259\", \"Font 3260\", \"Font 3261\", \"Font 3262\", \"Font 3263\", \"Font 3264\", \"Font 3265\", \"Font 3266\", \"Font 3267\", \"Font 3268\", \"Font 3269\", \"Font 3270\", \"Font 3271\", \"Font 3272\", \"Font 3273\", \"Font 3274\", \"Font 3275\", \"Font 3276\", \"Font 3277\", \"Font 3278\", \"Font 3279\", \"Font 3280\", \"Font 3281\", \"Font 3282\", \"Font 3283\", \"Font 3284\", \"Font 3285\", \"Font 3286\", \"Font 3287\", \"Font 3288\", \"Font 3289\", \"Font 3290\", \"Font 3291\", \"Font 3292\", \"Font 3293\", \"Font 3294\", \"Font 3295\", \"Font 3296\", \"Font 3297\", \"Font 3298\", \"Font 3299\", \"Font 3300\", \"Font 3301\", \"Font 3302\", \"Font 3303\", \"Font 3304\", \"Font 3305\", \"Font 3306\", \"Font 3307\", \"Font 3308\", \"Font 3309\", \"Font 3310\", \"Font 3311\", \"Font 3312\", \"Font 3313\", \"Font 3314\", \"Font 3315\", \"Font 3316\", \"Font 3317\", \"Font 3318\", \"Font 3319\", \"Font 3320\", \"Font 3321\", \"Font 3322\", \"Font 3323\", \"Font 3324\", \"Font 3325\", \"Font 3326\", \"Font 3327\", \"Font 3328\", \"Font 3329\", \"Font 3330\", \"Font 3331\", \"Font 3332\", \"Font 3333\", \"Font 3334\", \"Font 3335\", \"Font 3336\", \"Font 3337\", \"Font 3338\", \"Font 3339\", \"Font 3340\", \"Font 3341\", \"Font 3342\", \"Font 3343\", \"Font 3344\", \"Font 3345\", \"Font 3346\", \"Font 3347\", \"Font 3348\", \"Font 3349\", \"Font 3350\", \"Font 3351\", \"Font 3352\", \"Font 3353\", \"Font 3354\", \"Font 3355\", \"Font 3356\", \"Font 3357\", \"Font 3358\", \"Font 3359\", \"Font 3360\", \"Font 3361\", \"Font 3362\", \"Font 3363\", \"Font 3364\", \"Font 3365\", \"Font 3366\", \"Font 3367\", \"Font 3368\", \"Font 3369\", \"Font 3370\", \"Font 3371\", \"Font 3372\", \"Font 3373\", \"Font 3374\", \"Font 3375\", \"Font 3376\", \"Font 3377\", \"Font 3378\", \"Font 3379\", \"Font 3380\", \"Font 3381\", \"Font 3382\", \"Font 3383\", \"Font 3384\", \"Font 3385\", \"Font 3386\", \"Font 3387\", \"Font 3388\", \"Font 3389\", \"Font 3390\", \"Font 3391\", \"Font 3392\", \"Font 3393\", \"Font 3394\", \"Font 3395\", \"Font 3396\", \"Font 3397\", \"Font 3398\", \"Font 3399\", \"Font 3400\", \"Font 3401\", \"Font 3402\", \"Font 3403\", \"Font 3404\", \"Font 3405\", \"Font 3406\", \"Font 3407\", \"Font 3408\", \"Font 3409\", \"Font 3410\", \"Font 3411\", \"Font 3412\", \"Font 3413\", \"Font 3414\", \"Font 3415\", \"Font 3416\", \"Font 3417\", \"Font 3418\", \"Font 3419\", \"Font 3420\", \"Font 3421\", \"Font 3422\", \"Font 3423\", \"Font 3424\", \"Font 3425\", \"Font 3426\", \"Font 3427\", \"Font 3428\", \"Font 3429\", \"Font 3430\", \"Font 3431\", \"Font 3432\", \"Font 3433\", \"Font 3434\", \"Font 3435\", \"Font 3436\", \"Font 3437\", \"Font 3438\", \"Font 3439\", \"Font 3440\", \"Font 3441\", \"Font 3442\", \"Font 3443\", \"Font 3444\", \"Font 3445\", \"Font 3446\", \"Font 3447\", \"Font 3448\", \"Font 3449\", \"Font 3450\", \"Font 3451\", \"Font 3452\", \"Font 3453\", \"Font 3454\", \"Font 3455\", \"Font 3456\", \"Font 3457\", \"Font 3458\", \"Font 3459\", \"Font 3460\", \"Font 3461\", \"Font 3462\", \"Font 3463\", \"Font 3464\", \"Font 3465\", \"Font 3466\", \"Font 3467\", \"Font 3468\", \"Font 3469\", \"Font 3470\", \"Font 3471\", \"Font 3472\", \"Font 3473\", \"Font 3474\", \"Font 3475\", \"Font 3476\", \"Font 3477\", \"Font 3478\", \"Font 3479\", \"Font 3480\", \"Font 3481\", \"Font 3482\", \"Font 3483\", \"Font 3484\", \"Font 3485\", \"Font 3486\", \"Font 3487\", \"Font 3488\", \"Font 3489\", \"Font 3490\", \"Font 3491\", \"Font 3492\", \"Font 3493\", \"Font 3494\", \"Font 3495\", \"Font 3496\", \"Font 3497\", \"Font 3498\", \"Font 3499\", \"Font 3500\", \"Font 3501\", \"Font 3502\", \"Font 3503\", \"Font 3504\", \"Font 3505\", \"Font 3506\", \"Font 3507\", \"Font 3508\", \"Font 3509\", \"Font 3510\", \"Font 3511\", \"Font 3512\", \"Font 3513\", \"Font 3514\", \"Font 3515\", \"Font 3516\", \"Font 3517\", \"Font 3518\", \"Font 3519\", \"Font 3520\", \"Font 3521\", \"Font 3522\", \"Font 3523\", \"Font 3524\", \"Font 3525\", \"Font 3526\", \"Font 3527\", \"Font 3528\", \"Font 3529\", \"Font 3530\", \"Font 3531\", \"Font 3532\", \"Font 3533\", \"Font 3534\", \"Font 3535\", \"Font 3536\", \"Font 3537\", \"Font 3538\", \"Font 3539\", \"Font 3540\", \"Font 3541\", \"Font 3542\", \"Font 3543\", \"Font 3544\", \"Font 3545\", \"Font 3546\", \"Font 3547\", \"Font 3548\", \"Font 3549\", \"Font 3550\", \"Font 3551\", \"Font 3552\", \"Font 3553\", \"Font 3554\", \"Font 3555\", \"Font 3556\", \"Font 3557\", \"Font 3558\", \"Font 3559\", \"Font 3560\", \"Font 3561\", \"Font 3562\", \"Font 3563\", \"Font 3564\", \"Font 3565\", \"Font 3566\", \"Font 3567\", \"Font 3568\", \"Font 3569\", \"Font 3570\", \"Font 3571\", \"Font 3572\", \"Font 3573\", \"Font 3574\", \"Font 3575\", \"Font 3576\", \"Font 3577\", \"Font 3578\", \"Font 3579\", \"Font 3580\", \"Font 3581\", \"Font 3582\", \"Font 3583\", \"Font 3584\", \"Font 3585\", \"Font 3586\", \"Font 3587\", \"Font 3588\", \"Font 3589\", \"Font 3590\", \"Font 3591\", \"Font 3592\", \"Font 3593\", \"Font 3594\", \"Font 3595\", \"Font 3596\", \"Font 3597\", \"Font 3598\", \"Font 3599\", \"Font 3600\", \"Font 3601\", \"Font 3602\", \"Font 3603\", \"Font 3604\", \"Font 3605\", \"Font 3606\", \"Font 3607\", \"Font 3608\", \"Font 3609\", \"Font 3610\", \"Font 3611\", \"Font 3612\", \"Font 3613\", \"Font 3614\", \"Font 3615\", \"Font 3616\", \"Font 3617\", \"Font 3618\", \"Font 3619\", \"Font 3620\", \"Font 3621\", \"Font 3622\", \"Font 3623\", \"Font 3624\", \"Font 3625\", \"Font 3626\", \"Font 3627\", \"Font 3628\", \"Font 3629\", \"Font 3630\", \"Font 3631\", \"Font 3632\", \"Font 3633\", \"Font 3634\", \"Font 3635\", \"Font 3636\", \"Font 3637\", \"Font 3638\", \"Font 3639\", \"Font 3640\", \"Font 3641\", \"Font 3642\", \"Font 3643\", \"Font 3644\", \"Font 3645\", \"Font 3646\", \"Font 3647\", \"Font 3648\", \"Font 3649\", \"Font 3650\", \"Font 3651\", \"Font 3652\", \"Font 3653\", \"Font 3654\", \"Font 3655\", \"Font 3656\", \"Font 3657\", \"Font 3658\", \"Font 3659\", \"Font 3660\", \"Font 3661\", \"Font 3662\", \"Font 3663\", \"Font 3664\", \"Font 3665\", \"Font 3666\", \"Font 3667\", \"Font 3668\", \"Font 3669\", \"Font 3670\", \"Font 3671\", \"Font 3672\", \"Font 3673\", \"Font 3674\", \"Font 3675\", \"Font 3676\", \"Font 3677\", \"Font 3678\", \"Font 3679\", \"Font 3680\", \"Font 3681\", \"Font 3682\", \"Font 3683\", \"Font 3684\", \"Font 3685\", \"Font 3686\", \"Font 3687\", \"Font 3688\", \"Font 3689\", \"Font 3690\", \"Font 3691\", \"Font 3692\", \"Font 3693\", \"Font 3694\", \"Font 3695\", \"Font 3696\", \"Font 3697\", \"Font 3698\", \"Font 3699\", \"Font 3700\", \"Font 3701\", \"Font 3702\", \"Font 3703\", \"Font 3704\", \"Font 3705\", \"Font 3706\", \"Font 3707\", \"Font 3708\", \"Font 3709\", \"Font 3710\", \"Font 3711\", \"Font 3712\", \"Font 3713\", \"Font 3714\", \"Font 3715\", \"Font 3716\", \"Font 3717\", \"Font 3718\", \"Font 3719\", \"Font 3720\", \"Font 3721\", \"Font 3722\", \"Font 3723\", \"Font 3724\", \"Font 3725\", \"Font 3726\", \"Font 3727\", \"Font 3728\", \"Font 3729\", \"Font 3730\", \"Font 3731\", \"Font 3732\", \"Font 3733\", \"Font 3734\", \"Font 3735\", \"Font 3736\", \"Font 3737\", \"Font 3738\", \"Font 3739\", \"Font 3740\", \"Font 3741\", \"Font 3742\", \"Font 3743\", \"Font 3744\", \"Font 3745\", \"Font 3746\", \"Font 3747\", \"Font 3748\", \"Font 3749\", \"Font 3750\", \"Font 3751\", \"Font 3752\", \"Font 3753\", \"Font 3754\", \"Font 3755\", \"Font 3756\", \"Font 3757\", \"Font 3758\", \"Font 3759\", \"Font 3760\", \"Font 3761\", \"Font 3762\", \"Font 3763\", \"Font 3764\", \"Font 3765\", \"Font 3766\", \"Font 3767\", \"Font 3768\", \"Font 3769\", \"Font 3770\", \"Font 3771\", \"Font 3772\", \"Font 3773\", \"Font 3774\", \"Font 3775\", \"Font 3776\", \"Font 3777\", \"Font 3778\", \"Font 3779\", \"Font 3780\", \"Font 3781\", \"Font 3782\", \"Font 3783\", \"Font 3784\", \"Font 3785\", \"Font 3786\", \"Font 3787\", \"Font 3788\", \"Font 3789\", \"Font 3790\", \"Font 3791\", \"Font 3792\", \"Font 3793\", \"Font 3794\", \"Font 3795\", \"Font 3796\", \"Font 3797\", \"Font 3798\", \"Font 3799\", \"Font 3800\", \"Font 3801\", \"Font 3802\", \"Font 3803\", \"Font 3804\", \"Font 3805\", \"Font 3806\", \"Font 3807\", \"Font 3808\", \"Font 3809\", \"Font 3810\", \"Font 3811\", \"Font 3812\", \"Font 3813\", \"Font 3814\", \"Font 3815\", \"Font 3816\", \"Font 3817\", \"Font 3818\", \"Font 3819\", \"Font 3820\", \"Font 3821\", \"Font 3822\", \"Font 3823\", \"Font 3824\", \"Font 3825\", \"Font 3826\", \"Font 3827\", \"Font 3828\", \"Font 3829\", \"Font 3830\", \"Font 3831\", \"Font 3832\", \"Font 3833\", \"Font 3834\", \"Font 3835\", \"Font 3836\", \"Font 3837\", \"Font 3838\", \"Font 3839\", \"Font 3840\", \"Font 3841\", \"Font 3842\", \"Font 3843\", \"Font 3844\", \"Font 3845\", \"Font 3846\", \"Font 3847\", \"Font 3848\", \"Font 3849\", \"Font 3850\", \"Font 3851\", \"Font 3852\", \"Font 3853\", \"Font 3854\", \"Font 3855\", \"Font 3856\", \"Font 3857\", \"Font 3858\", \"Font 3859\", \"Font 3860\", \"Font 3861\", \"Font 3862\", \"Font 3863\", \"Font 3864\", \"Font 3865\", \"Font 3866\", \"Font 3867\", \"Font 3868\", \"Font 3869\", \"Font 3870\", \"Font 3871\", \"Font 3872\", \"Font 3873\", \"Font 3874\", \"Font 3875\", \"Font 3876\", \"Font 3877\", \"Font 3878\", \"Font 3879\", \"Font 3880\", \"Font 3881\", \"Font 3882\", \"Font 3883\", \"Font 3884\", \"Font 3885\", \"Font 3886\", \"Font 3887\", \"Font 3888\", \"Font 3889\", \"Font 3890\", \"Font 3891\", \"Font 3892\", \"Font 3893\", \"Font 3894\", \"Font 3895\", \"Font 3896\", \"Font 3897\", \"Font 3898\", \"Font 3899\", \"Font 3900\", \"Font 3901\", \"Font 3902\", \"Font 3903\", \"Font 3904\", \"Font 3905\", \"Font 3906\", \"Font 3907\", \"Font 3908\", \"Font 3909\", \"Font 3910\", \"Font 3911\", \"Font 3912\", \"Font 3913\", \"Font 3914\", \"Font 3915\", \"Font 3916\", \"Font 3917\", \"Font 3918\", \"Font 3919\", \"Font 3920\", \"Font 3921\", \"Font 3922\", \"Font 3923\", \"Font 3924\", \"Font 3925\", \"Font 3926\", \"Font 3927\", \"Font 3928\", \"Font 3929\", \"Font 3930\", \"Font 3931\", \"Font 3932\", \"Font 3933\", \"Font 3934\", \"Font 3935\", \"Font 3936\", \"Font 3937\", \"Font 3938\", \"Font 3939\", \"Font 3940\", \"Font 3941\", \"Font 3942\", \"Font 3943\", \"Font 3944\", \"Font 3945\", \"Font 3946\", \"Font 3947\", \"Font 3948\", \"Font 3949\", \"Font 3950\", \"Font 3951\", \"Font 3952\", \"Font 3953\", \"Font 3954\", \"Font 3955\", \"Font 3956\", \"Font 3957\", \"Font 3958\", \"Font 3959\", \"Font 3960\", \"Font 3961\", \"Font 3962\", \"Font 3963\", \"Font 3964\", \"Font 3965\", \"Font 3966\", \"Font 3967\", \"Font 3968\", \"Font 3969\", \"Font 3970\", \"Font 3971\", \"Font 3972\", \"Font 3973\", \"Font 3974\", \"Font 3975\", \"Font 3976\", \"Font 3977\", \"Font 3978\", \"Font 3979\", \"Font 3980\", \"Font 3981\", \"Font 3982\", \"Font 3983\", \"Font 3984\", \"Font 3985\", \"Font 3986\", \"Font 3987\", \"Font 3988\", \"Font 3989\", \"Font 3990\", \"Font 3991\", \"Font 3992\", \"Font 3993\", \"Font 3994\", \"Font 3995\", \"Font 3996\", \"Font 3997\", \"Font 3998\", \"Font 3999\", \"Font 4000\", \"Font 4001\", \"Font 4002\", \"Font 4003\", \"Font 4004\", \"Font 4005\", \"Font 4006\", \"Font 4007\", \"Font 4008\", \"Font 4009\", \"Font 4010\", \"Font 4011\", \"Font 4012\", \"Font 4013\", \"Font 4014\", \"Font 4015\", \"Font 4016\", \"Font 4017\", \"Font 4018\", \"Font 4019\", \"Font 4020\", \"Font 4021\", \"Font 4022\", \"Font 4023\", \"Font 4024\", \"Font 4025\", \"Font 4026\", \"Font 4027\", \"Font 4028\", \"Font 4029\", \"Font 4030\", \"Font 4031\", \"Font 4032\", \"Font 4033\", \"Font 4034\", \"Font 4035\", \"Font 4036\", \"Font 4037\", \"Font 4038\", \"Font 4039\", \"Font 4040\", \"Font 4041\", \"Font 4042\", \"Font 4043\", \"Font 4044\", \"Font 4045\", \"Font 4046\", \"Font 4047\", \"Font 4048\", \"Font 4049\", \"Font 4050\", \"Font 4051\", \"Font 4052\", \"Font 4053\", \"Font 4054\", \"Font 4055\", \"Font 4056\", \"Font 4057\", \"Font 4058\", \"Font 4059\", \"Font 4060\", \"Font 4061\", \"Font 4062\", \"Font 4063\", \"Font 4064\", \"Font 4065\", \"Font 4066\", \"Font 4067\", \"Font 4068\", \"Font 4069\", \"Font 4070\", \"Font 4071\", \"Font 4072\", \"Font 4073\", \"Font 4074\", \"Font 4075\", \"Font 4076\", \"Font 4077\", \"Font 4078\", \"Font 4079\", \"Font 4080\", \"Font 4081\", \"Font 4082\", \"Font 4083\", \"Font 4084\", \"Font 4085\", \"Font 4086\", \"Font 4087\", \"Font 4088\", \"Font 4089\", \"Font 4090\", \"Font 4091\", \"Font 4092\", \"Font 4093\", \"Font 4094\", \"Font 4095\", \"Font 4096\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not distinct font names"
+   }
+  },
+  {
+   "name": "languages-is-an-object",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": {}, \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the languages are not a list of names"
+   }
+  },
+  {
+   "name": "no-languages",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the languages are not distinct language tags"
+   }
+  },
+  {
+   "name": "languages-repeat-in-another-case",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"EN-nz\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the languages are not distinct language tags"
+   }
+  },
+  {
+   "name": "language-is-not-a-tag",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en_NZ\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the languages are not distinct language tags"
+   }
+  },
+  {
+   "name": "language-with-a-trailing-line-break",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en\\n\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the languages are not distinct language tags"
+   }
+  },
+  {
+   "name": "too-many-languages",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-0\", \"en-1\", \"en-2\", \"en-3\", \"en-4\", \"en-5\", \"en-6\", \"en-7\", \"en-8\", \"en-9\", \"en-10\", \"en-11\", \"en-12\", \"en-13\", \"en-14\", \"en-15\", \"en-16\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the languages are not distinct language tags"
+   }
+  },
+  {
+   "name": "unknown-time-zone",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Synthetic/Nowhere\", \"version\": 4}",
+   "outcome": {
+    "error": "the time zone is not a known zone"
+   }
+  },
+  {
+   "name": "time-zone-is-a-number",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": 1, \"version\": 4}",
+   "outcome": {
+    "error": "the time zone is not a known zone"
+   }
+  },
+  {
+   "name": "time-zone-is-null",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": null, \"version\": 4}",
+   "outcome": {
+    "error": "the time zone is not a known zone"
+   }
+  },
+  {
+   "name": "time-zone-is-a-list",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": [\"UTC\"], \"version\": 4}",
+   "outcome": {
+    "error": "the time zone is not a known zone"
+   }
+  },
+  {
+   "name": "two-faults-name-the-first-checked",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [], \"logical_cores\": 10, \"pixel_ratio\": 3, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
+   }
+  }
+ ],
+ "unsafe": [
+  {
+   "name": "file-others-can-read",
+   "file_mode": "0644",
+   "directory_mode": "0700",
+   "outcome": {
+    "error": "the stored identity cannot be read safely"
+   }
+  },
+  {
+   "name": "directory-others-can-enter",
+   "file_mode": "0600",
+   "directory_mode": "0755",
+   "outcome": {
+    "error": "the stored identity cannot be read safely"
+   }
+  }
+ ],
+ "capture": {
+  "schema": 1,
+  "config": {
+   "mode": "human",
+   "label": "SYNTHETIC-LABEL",
+   "seed": 7
+  },
+  "startedAt": "2001-02-03T04:05:06.000Z",
+  "timeOrigin": 981173106000.5,
+  "device": {
+   "browser": {
+    "userAgent": "SYNTHETIC-USER-AGENT",
+    "firefoxToken": "1.0",
+    "buildID": "20010203040506"
+   },
+   "screen": {
+    "width": 1440,
+    "height": 900,
+    "availWidth": 1440,
+    "availHeight": 824,
+    "availLeft": 0,
+    "availTop": 25,
+    "colorDepth": 30,
+    "pixelDepth": 30,
+    "orientation": "landscape-primary"
+   },
+   "window": {
+    "screenX": 37,
+    "screenY": 41,
+    "outerWidth": 1001,
+    "outerHeight": 701,
+    "innerWidth": 1001,
+    "innerHeight": 616,
+    "devicePixelRatio": 2,
+    "visualViewport": {
+     "width": 1001,
+     "height": 616,
+     "scale": 1
+    }
+   },
+   "frames": {
+    "medianMs": 10.0,
+    "p10Ms": 9.98,
+    "p90Ms": 10.02,
+    "frames": 120
+   },
+   "webgl": {
+    "version": "WebGL 2.0",
+    "vendor": "Mozilla",
+    "renderer": "Mozilla",
+    "unmaskedVendor": "Synthetic Graphics Vendor",
+    "unmaskedRenderer": "Synthetic Renderer 0",
+    "maxTextureSize": 4096
+   },
+   "webgpu": {
+    "available": true,
+    "adapter": {
+     "vendor": "SYNTHETIC-GPU-ADAPTER"
+    }
+   },
+   "audio": {
+    "sampleRate": 44100,
+    "baseLatency": 0.01
+   },
+   "intl": {
+    "timeZone": "Pacific/Chatham",
+    "locale": "SYNTHETIC-LOCALE",
+    "offsetMinutes": -825
+   },
+   "navigator": {
+    "languages": [
+     "en-NZ",
+     "mi"
+    ],
+    "language": "en-NZ",
+    "platform": "SYNTHETIC-PLATFORM",
+    "userAgent": "SYNTHETIC-USER-AGENT",
+    "hardwareConcurrency": 10,
+    "maxTouchPoints": 0,
+    "webdriver": false
+   },
+   "fonts": [
+    "Synthetic Sans",
+    "Synthetic Mono"
+   ],
+   "media": {
+    "(prefers-color-scheme: dark)": true,
+    "(color-gamut: p3)": true,
+    "(dynamic-range: high)": false,
+    "(video-dynamic-range: high)": true,
+    "(min-resolution: 2dppx)": true,
+    "(-moz-platform: macos)": true
+   },
+   "events": {
+    "pointerRawUpdate": true,
+    "coalesced": true,
+    "predicted": true
+   }
+  },
+  "sections": [
+   {
+    "name": "targets",
+    "at": 1.0
+   }
+  ],
+  "pointer": [
+   [
+    "pointermove",
+    1.0,
+    2.0,
+    3.0,
+    0,
+    1,
+    0,
+    1,
+    1,
+    "mouse",
+    1,
+    1,
+    0,
+    85,
+    0.1,
+    "SYNTHETIC-POINTER",
+    0,
+    0
+   ]
+  ],
+  "keys": [
+   [
+    "down",
+    1.0,
+    0,
+    0,
+    "char",
+    0,
+    1
+   ]
+  ],
+  "phrases": [
+   "SYNTHETIC-PHRASE"
+  ],
+  "frames": [
+   16.6,
+   33.3
+  ],
+  "doubleAgent": {
+   "verdict": "SYNTHETIC-DOUBLE-AGENT"
+  },
+  "received": {
+   "userAgentHeader": "SYNTHETIC-USER-AGENT"
+  }
+ },
+ "captures": [
+  {
+   "name": "taken-by-a-person",
+   "edits": [],
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "unknown-fields-are-ignored",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "screen",
+      "SYNTHETIC-EXTRA"
+     ],
+     "value": "SYNTHETIC-EXTRA-VALUE"
+    },
+    {
+     "path": [
+      "device",
+      "SYNTHETIC-EXTRA"
+     ],
+     "value": {
+      "value": "SYNTHETIC-EXTRA-VALUE"
+     }
+    },
+    {
+     "path": [
+      "SYNTHETIC-EXTRA"
+     ],
+     "value": "SYNTHETIC-EXTRA-VALUE"
+    }
+   ],
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "without-webgl",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "webgl"
+     ],
+     "value": {
+      "error": "SYNTHETIC-ERROR"
+     }
+    }
+   ],
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "whole-pixel-ratio-as-a-fraction",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "window",
+      "devicePixelRatio"
+     ],
+     "value": 2.0
+    }
+   ],
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "frames-rounding-to-an-even-rate",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "frames"
+     ],
+     "value": {
+      "medianMs": 16.0,
+      "p10Ms": 15.9,
+      "p90Ms": 16.1
+     }
+    }
+   ],
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Synthetic Mono\",\n    \"Synthetic Sans\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 62,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "another-schema",
+   "edits": [
+    {
+     "path": [
+      "schema"
+     ],
+     "value": 2
+    }
+   ],
+   "outcome": {
+    "error": "the file is not a capture record"
+   }
+  },
+  {
+   "name": "taken-by-an-agent",
+   "edits": [
+    {
+     "path": [
+      "config",
+      "mode"
+     ],
+     "value": "agent"
+    }
+   ],
+   "outcome": {
+    "error": "the capture was not taken by a person in their own browser"
+   }
+  },
+  {
+   "name": "without-config",
+   "edits": [
+    {
+     "path": [
+      "config"
+     ],
+     "remove": true
+    }
+   ],
+   "outcome": {
+    "error": "the capture was not taken by a person in their own browser"
+   }
+  },
+  {
+   "name": "without-device",
+   "edits": [
+    {
+     "path": [
+      "device"
+     ],
+     "remove": true
+    }
+   ],
+   "outcome": {
+    "error": "the capture has no device values"
+   }
+  },
+  {
+   "name": "without-media",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "media"
+     ],
+     "remove": true
+    }
+   ],
+   "outcome": {
+    "error": "the capture has no media values"
+   }
+  },
+  {
+   "name": "zoomed-page",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "window",
+      "devicePixelRatio"
+     ],
+     "value": 2.4
+    }
+   ],
+   "outcome": {
+    "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
+   }
+  },
+  {
+   "name": "hdr-at-the-standard-depth",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "screen",
+      "colorDepth"
+     ],
+     "value": 24
+    },
+    {
+     "path": [
+      "device",
+      "screen",
+      "pixelDepth"
+     ],
+     "value": 24
+    }
+   ],
+   "outcome": {
+    "error": "HDR needs a colour depth above 24, and both come from one display"
+   }
+  },
+  {
+   "name": "disagreeing-depths",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "screen",
+      "pixelDepth"
+     ],
+     "value": 24
+    }
+   ],
+   "outcome": {
+    "error": "the colour depth and pixel depth disagree"
+   }
+  },
+  {
+   "name": "hdr-not-stated",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "media",
+      "(video-dynamic-range: high)"
+     ],
+     "remove": true
+    }
+   ],
+   "outcome": {
+    "error": "the capture does not say whether HDR is on"
+   }
+  },
+  {
+   "name": "sleeping-display",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "frames"
+     ],
+     "value": {
+      "medianMs": 130.0,
+      "p10Ms": 129.5,
+      "p90Ms": 130.5
+     }
+    }
+   ],
+   "outcome": {
+    "error": "the refresh rate is not a whole number a display presents"
+   }
+  },
+  {
+   "name": "uneven-frames",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "frames"
+     ],
+     "value": {
+      "medianMs": 10.0,
+      "p10Ms": 8.3,
+      "p90Ms": 16.7
+     }
+    }
+   ],
+   "outcome": {
+    "error": "the frames were too uneven to name a refresh rate; capture again with the display awake and the computer idle"
+   }
+  },
+  {
+   "name": "without-frame-spread",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "frames",
+      "p90Ms"
+     ],
+     "remove": true
+    }
+   ],
+   "outcome": {
+    "error": "the capture has no frame intervals"
+   }
+  },
+  {
+   "name": "frame-interval-of-zero",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "frames",
+      "medianMs"
+     ],
+     "value": 0
+    }
+   ],
+   "outcome": {
+    "error": "the capture has no frame intervals"
+   }
+  },
+  {
+   "name": "available-outside-the-screen",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "screen",
+      "availHeight"
+     ],
+     "value": 900
+    }
+   ],
+   "outcome": {
+    "error": "the available screen lies outside the screen"
+   }
+  },
+  {
+   "name": "unknown-time-zone",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "intl",
+      "timeZone"
+     ],
+     "value": "Synthetic/Nowhere"
+    }
+   ],
+   "outcome": {
+    "error": "the time zone is not a known zone"
+   }
+  },
+  {
+   "name": "repeated-languages",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "navigator",
+      "languages"
+     ],
+     "value": [
+      "en-NZ",
+      "EN-nz"
+     ]
+    }
+   ],
+   "outcome": {
+    "error": "the languages are not distinct language tags"
+   }
+  },
+  {
+   "name": "fonts-not-listed",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "fonts"
+     ],
+     "remove": true
+    }
+   ],
+   "outcome": {
+    "error": "the fonts are not a list of names"
+   }
+  },
+  {
+   "name": "fractional-screen-width",
+   "edits": [
+    {
+     "path": [
+      "device",
+      "screen",
+      "width"
+     ],
+     "value": 1440.5
+    }
+   ],
+   "outcome": {
+    "error": "the screen width is not a whole number a display presents"
+   }
+  }
+ ],
+ "zones": [
+  {
+   "name": "UTC",
+   "known": true
+  },
+  {
+   "name": "GMT",
+   "known": true
+  },
+  {
+   "name": "Etc/GMT+5",
+   "known": true
+  },
+  {
+   "name": "EST5EDT",
+   "known": true
+  },
+  {
+   "name": "Europe/Paris",
+   "known": true
+  },
+  {
+   "name": "Europe/Kyiv",
+   "known": true
+  },
+  {
+   "name": "Europe/Kiev",
+   "known": true
+  },
+  {
+   "name": "Pacific/Chatham",
+   "known": true
+  },
+  {
+   "name": "America/Argentina/Buenos_Aires",
+   "known": true
+  },
+  {
+   "name": "America/Ciudad_Juarez",
+   "known": true
+  },
+  {
+   "name": "Asia/Calcutta",
+   "known": true
+  },
+  {
+   "name": "US/Pacific",
+   "known": true
+  },
+  {
+   "name": "Synthetic/Nowhere",
+   "known": false
+  },
+  {
+   "name": "",
+   "known": false
+  },
+  {
+   "name": "Europe",
+   "known": false
+  },
+  {
+   "name": "Europe/",
+   "known": false
+  },
+  {
+   "name": "/Europe/Paris",
+   "known": false
+  },
+  {
+   "name": "../Europe/Paris",
+   "known": false
+  },
+  {
+   "name": "Europe/../Europe/Paris",
+   "known": false
+  },
+  {
+   "name": "Europe/Paris ",
+   "known": false
+  },
+  {
+   "name": "UTC+1",
+   "known": false
+  },
+  {
+   "name": "Etc/Unknown",
+   "known": false
+  },
+  {
+   "name": "Etc/UTC",
+   "known": true
+  },
+  {
+   "name": "Zulu",
+   "known": true
+  },
+  {
+   "name": "zone.tab",
+   "known": false
+  },
+  {
+   "name": "tzdata.zi",
+   "known": false
+  }
+ ]
+}

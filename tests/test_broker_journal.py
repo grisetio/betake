@@ -58,6 +58,7 @@ from tests.broker_test_support import (
     workspace_id_for,
 )
 from tests.tailnet_helper_support import wait_until
+from tests.test_browser_supervision import _ManualClock
 
 
 def _records(message: Mapping[str, object]) -> list[dict[str, object]]:
@@ -74,17 +75,6 @@ def stored_events(journal_directory: Path) -> tuple[CommittedEvent, ...]:
     finally:
         connection.close()
     return tuple(_decode(row) for row in rows)
-
-
-class _OffsetClock:
-    def __init__(self) -> None:
-        self.offset = 0.0
-
-    def time(self) -> float:
-        return asyncio.get_running_loop().time() + self.offset
-
-    async def sleep_until(self, deadline: float) -> None:
-        await asyncio.sleep(max(0.0, deadline - self.time()))
 
 
 def _tabs(message: Mapping[str, object]) -> list[dict[str, object]]:
@@ -250,9 +240,10 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertNotIn("caller-secret-request-id", repr(events))
 
     def test_every_request_records_how_long_it_queued_and_ran(self) -> None:
+        self.maxDiff = None
         held_seconds = 3.0
         driver = _BlockingTitleDriver()
-        clock = _OffsetClock()
+        clock = _ManualClock()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             journal_directory = root / "journal"
@@ -284,11 +275,9 @@ class BrokerJournalContractTests(unittest.TestCase):
                         for record in stored_events(journal_directory)
                     )
                 )
-
-                def advance() -> None:
-                    clock.offset += held_seconds
-
-                running.loop.call_soon_threadsafe(advance)
+                asyncio.run_coroutine_threadsafe(
+                    clock.advance_to(held_seconds), running.loop
+                ).result(5)
                 driver.title_gate.release()
                 self.assertEqual("succeeded", receive_message(active)["status"])
                 self.assertEqual("accepted", receive_message(queued)["type"])
@@ -307,23 +296,15 @@ class BrokerJournalContractTests(unittest.TestCase):
             if isinstance(event, RequestEvent)
             and event.phase in {RequestPhase.EXECUTION_STARTED, RequestPhase.TERMINAL}
         }
-        title_queue, title_execution = timings["page.get_title", RequestPhase.TERMINAL]
-        url_queue, url_execution = timings["page.get_url", RequestPhase.TERMINAL]
-        assert title_queue is not None and title_execution is not None
-        assert url_queue is not None and url_execution is not None
-        self.assertLess(title_queue, held_us)
-        self.assertGreaterEqual(title_execution, held_us)
-        self.assertLess(title_execution, 2 * held_us)
-        self.assertGreaterEqual(url_queue, held_us)
-        self.assertLess(url_queue, 2 * held_us)
-        self.assertLess(url_execution, held_us)
-        for operation, queue in (
-            ("page.get_title", title_queue),
-            ("page.get_url", url_queue),
-        ):
-            self.assertEqual(
-                (queue, None), timings[operation, RequestPhase.EXECUTION_STARTED]
-            )
+        self.assertEqual(
+            {
+                ("page.get_title", RequestPhase.EXECUTION_STARTED): (0, None),
+                ("page.get_title", RequestPhase.TERMINAL): (0, held_us),
+                ("page.get_url", RequestPhase.EXECUTION_STARTED): (held_us, None),
+                ("page.get_url", RequestPhase.TERMINAL): (held_us, 0),
+            },
+            timings,
+        )
 
     def test_workspace_logs_filter_and_export_without_cross_workspace_data(
         self,

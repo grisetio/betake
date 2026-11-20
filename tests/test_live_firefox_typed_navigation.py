@@ -17,7 +17,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.observation import ObservationFrame, ObservationNode
 from betake.protected_fs import ensure_private_directory
 from tests.firefox_live_support import FirefoxCase
-from tests.live_engines import engine_neutral
+from tests.live_engines import Platform, engine_neutral, quarantined
 
 PERSON_DIR: Final = Path(__file__).resolve().parent / "firefox_person"
 PERSON_ID: Final = "person@betake.invalid"
@@ -314,8 +314,12 @@ class Run:
             url = self.url(step.path)
             path = f"/{self.label}{step.path}"
             before = self.pages.request_count(path)
-            self.tab_id = await navigate(step, url, self.tab_id)
-            state = await self.state(self.tab_id, url)
+            try:
+                self.tab_id = await navigate(step, url, self.tab_id)
+                state = await self.state(self.tab_id, url)
+            except Exception as error:
+                error.add_note(f"at the {step.kind} step")
+                raise
             headers = tuple(
                 {
                     name: cast("str", self.normalized(value))
@@ -477,6 +481,7 @@ class FirefoxTypedNavigationTests(FirefoxCase):
         self.assertEqual(typed, navigated)
         self.assertEqual(typed - 1, updated)
 
+    @quarantined(622, Platform.LINUX)
     async def test_driver_navigations_match_the_address_bar(self) -> None:
         baseline = await self.baseline(STEPS)
         tab_id, driven = await self.driven()

@@ -53,6 +53,7 @@ from tests.live_gate import (
     GateOutcome,
     GateResult,
     QuarantineCheck,
+    Unread,
     check_quarantines,
     declared_quarantines,
     gate_engine,
@@ -464,22 +465,48 @@ class QuarantineTests(unittest.TestCase):
     def test_a_closed_quarantine_issue_fails_the_gate_and_an_unread_one_shows(
         self,
     ) -> None:
-        states = {521: "OPEN", 528: "CLOSED", 529: None}
-        check = check_quarantines({521: ["a"], 528: ["b", "c"], 529: ["d"]}, states.get)
+        offline = Unread("error connecting to api.github.com")
+        states: dict[int, str | Unread] = {
+            521: "OPEN",
+            528: "CLOSED",
+            529: offline,
+            554: offline,
+            555: Unread("gh exited 1"),
+        }
+        check = check_quarantines(
+            {521: ["a"], 528: ["b", "c"], 529: ["d"], 554: ["e"], 555: ["f"]},
+            states.__getitem__,
+        )
         self.assertFalse(check.passed)
         self.assertEqual(
             [
                 "quarantine #528 is closed; remove it from b, c",
-                "quarantine issues unchecked: gh could not read #529",
+                (
+                    "quarantine issues unchecked (error connecting to api.github.com):"
+                    " #529, #554"
+                ),
+                "quarantine issues unchecked (gh exited 1): #555",
             ],
             check.lines(),
         )
-        open_or_unread = check_quarantines({521: ["a"], 529: ["d"]}, states.get)
+        open_or_unread = check_quarantines({521: ["a"], 529: ["d"]}, states.__getitem__)
         self.assertTrue(open_or_unread.passed)
 
-    def test_an_issue_reads_as_unknown_without_gh(self) -> None:
+    def test_an_issue_unread_without_gh_says_gh_is_missing(self) -> None:
         with mock.patch.dict(os.environ, {"PATH": ""}):
-            self.assertIsNone(read_issue_state(528))
+            self.assertEqual(Unread("gh is not on PATH"), read_issue_state(528))
+
+    def test_an_issue_unread_by_gh_carries_the_first_line_gh_printed(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            gh = Path(scratch) / "gh"
+            gh.write_text(
+                "#!/bin/sh\nprintf '\\nnot logged in\\nrun gh auth login\\n' >&2\n"
+                "exit 4\n",
+                encoding="utf-8",
+            )
+            gh.chmod(0o700)
+            with mock.patch.dict(os.environ, {"PATH": scratch}):
+                self.assertEqual(Unread("not logged in"), read_issue_state(528))
 
 
 class PlatformDeclarationTests(unittest.TestCase):
@@ -776,7 +803,7 @@ class DisplayAwakeSkipTests(unittest.TestCase):
                     "test_steady",
                 )
             ]
-            quarantines = QuarantineCheck({}, [])
+            quarantines = QuarantineCheck({}, {})
             for asleep in (False, True):
                 with self.subTest(asleep=asleep):
                     Display.asleep = asleep

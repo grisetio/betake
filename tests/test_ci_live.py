@@ -31,7 +31,7 @@ BROKER_VARIABLES = {
     LIVE_SUITE_ENV: "1",
 }
 PASSED = GateOutcome("a", "passed")
-NO_QUARANTINES = QuarantineCheck(closed={}, unread=())
+NO_QUARANTINES = QuarantineCheck(closed={}, unread={})
 
 
 class GateEnvironmentTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class VerdictTests(unittest.TestCase):
             "live gate failed: firefox-signed",
             verdict([patched, signed], NO_QUARANTINES),
         )
-        closed = QuarantineCheck(closed={528: ["a"]}, unread=())
+        closed = QuarantineCheck(closed={528: ["a"]}, unread={})
         self.assertEqual(
             "live gate failed: closed quarantines", verdict([patched], closed)
         )

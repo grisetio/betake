@@ -82,7 +82,6 @@ class FateCheckTests(unittest.TestCase):
         )
 
 
-
 class RepositoryFateTests(unittest.TestCase):
     def test_every_module_importing_betake_has_a_valid_fate(self) -> None:
         fates, problems = load_fates()

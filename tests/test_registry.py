@@ -173,9 +173,7 @@ class RegistryContractTests(unittest.TestCase):
             given = dict.fromkeys(reversed(declared), "value")
             defaulted = list(command.arguments_with_defaults({}))
             with self.subTest(command=command.syntax):
-                self.assertEqual(
-                    declared, list(command.arguments_with_defaults(given))
-                )
+                self.assertEqual(declared, list(command.arguments_with_defaults(given)))
                 self.assertEqual(
                     [name for name in declared if name in defaulted], defaulted
                 )

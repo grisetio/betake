@@ -123,6 +123,11 @@ impl NonEmptyText {
         (!text.is_empty()).then_some(Self(text))
     }
 
+    pub(crate) fn wire(text: &'static str) -> Self {
+        debug_assert!(!text.is_empty());
+        Self(JsonString::from(text))
+    }
+
     pub fn text(&self) -> &JsonString {
         &self.0
     }

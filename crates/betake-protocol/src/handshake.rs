@@ -11,6 +11,22 @@ wire_enum! {
     pub enum ConnectionRole {
         Command = "command",
         Events = "events",
+        Clock = "clock",
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Admission {
+    Command,
+    Clock,
+}
+
+pub fn admit(role: ConnectionRole, controllable_clock: bool) -> Result<Admission, HandshakeError> {
+    match role {
+        ConnectionRole::Command => Ok(Admission::Command),
+        ConnectionRole::Events => Err(HandshakeError::NotCommandConnection),
+        ConnectionRole::Clock if controllable_clock => Ok(Admission::Clock),
+        ConnectionRole::Clock => Err(HandshakeError::ClockRoleRefused),
     }
 }
 
@@ -122,6 +138,8 @@ pub enum HandshakeError {
     PrincipalEmpty,
     #[error("this broker path requires a command connection")]
     NotCommandConnection,
+    #[error("the clock role needs a broker launched with --controllable-clock")]
+    ClockRoleRefused,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

@@ -364,6 +364,113 @@
    ]
   },
   {
+   "name": "a-press-exactly-at-the-radius-is-delayed",
+   "events": [
+    {
+     "tab": "tab",
+     "now": 10.0,
+     "ran_seconds": 0.09,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        100.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.06823770011093194
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 0.0,
+       "x": 100.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 68.238,
+       "x": 100.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 68.23770011093194,
+     "pressed": {
+      "at": 10.09,
+      "point": [
+       100.0,
+       100.0
+      ]
+     }
+    },
+    {
+     "tab": "tab",
+     "now": 10.2,
+     "ran_seconds": 0.6,
+     "script": [
+      {
+       "op": "press",
+       "point": [
+        112.0,
+        100.0
+       ],
+       "hold": [
+        0.04,
+        0.12
+       ]
+      }
+     ],
+     "draws": [
+      {
+       "kind": "uniform",
+       "low": 0.04,
+       "high": 0.12,
+       "value": 0.09422008759997531
+      },
+      {
+       "kind": "uniform",
+       "low": 0.05,
+       "high": 0.3,
+       "value": 0.17372459489780923
+      }
+     ],
+     "steps": [
+      {
+       "kind": "down",
+       "at": 563.725,
+       "x": 112.0,
+       "y": 100.0
+      },
+      {
+       "kind": "up",
+       "at": 657.945,
+       "x": 112.0,
+       "y": 100.0
+      }
+     ],
+     "elapsed_ms": 657.944682497785,
+     "pressed": {
+      "at": 10.799999999999999,
+      "point": [
+       112.0,
+       100.0
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "a-press-long-after-the-last-one-is-not-delayed",
    "events": [
     {
@@ -2341,6 +2448,51 @@
    ]
   },
   {
+   "name": "a-request-deadline-as-long-as-the-grace-is-not-short",
+   "events": [
+    {
+     "event": "begin",
+     "now": 50.0,
+     "remaining_ms": 3000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": null
+    },
+    {
+     "event": "note",
+     "kind": "enabled",
+     "reason": "the ref is disabled",
+     "now": 50.0,
+     "remaining_ms": 3000,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 2.9,
+     "now": 52.9,
+     "remaining_ms": 101,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": false,
+     "failure": "the ref is disabled"
+    },
+    {
+     "event": "advance",
+     "seconds": 0.1,
+     "now": 53.0,
+     "remaining_ms": 1,
+     "ends_at": 53.0,
+     "short": false,
+     "expired": true,
+     "failure": "the ref is disabled"
+    }
+   ]
+  },
+  {
    "name": "a-deadline-that-shortens-a-later-grace-is-a-deadline",
    "events": [
     {
@@ -2467,6 +2619,205 @@
   }
  ],
  "paced_plans": [
+  {
+   "name": "a-plan-admitted-for-exactly-the-budget-is-full",
+   "prefix": [],
+   "strokes": [
+    {
+     "character": "a"
+    },
+    {
+     "character": "b"
+    },
+    {
+     "character": "c"
+    },
+    {
+     "character": "d"
+    },
+    {
+     "character": "e"
+    },
+    {
+     "character": "f"
+    }
+   ],
+   "budget_ms": 617.9371709967561,
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.05582835996850818
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.06084200538966333
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08215114575398035
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.040109821169259784
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.09555700498836665
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0608407956333789
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.0498785911621228
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06716638059746556
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.04528979751691587
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07902200447729939
+    }
+   ],
+   "plans": [
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "a",
+       "code": "KeyA",
+       "keyCode": 65,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 55.828,
+       "key": "a",
+       "code": "KeyA",
+       "keyCode": 65,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 116.67,
+       "key": "b",
+       "code": "KeyB",
+       "keyCode": 66,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 198.822,
+       "key": "b",
+       "code": "KeyB",
+       "keyCode": 66,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 238.931,
+       "key": "c",
+       "code": "KeyC",
+       "keyCode": 67,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 334.488,
+       "key": "c",
+       "code": "KeyC",
+       "keyCode": 67,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 334.4883372697783,
+     "pointer": null,
+     "admitted_ms": 617.9371709967561
+    },
+    {
+     "steps": [
+      {
+       "kind": "keydown",
+       "at": 0.0,
+       "key": "d",
+       "code": "KeyD",
+       "keyCode": 68,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 60.841,
+       "key": "d",
+       "code": "KeyD",
+       "keyCode": 68,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 110.719,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 177.886,
+       "key": "e",
+       "code": "KeyE",
+       "keyCode": 69,
+       "location": 0
+      },
+      {
+       "kind": "keydown",
+       "at": 223.176,
+       "key": "f",
+       "code": "KeyF",
+       "keyCode": 70,
+       "location": 0
+      },
+      {
+       "kind": "keyup",
+       "at": 302.198,
+       "key": "f",
+       "code": "KeyF",
+       "keyCode": 70,
+       "location": 0
+      }
+     ],
+     "elapsed_ms": 302.1975693871825,
+     "pointer": null,
+     "admitted_ms": 582.4173263259008
+    }
+   ]
+  },
   {
    "name": "every-character-is-typed-once-across-the-plans",
    "prefix": [],

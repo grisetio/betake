@@ -14520,6 +14520,205 @@
    "admitted_ms": 1068.1789621429634
   },
   {
+   "name": "a-pace-drawn-outside-its-limits-is-held-at-them",
+   "script": [
+    {
+     "op": "wait_pace",
+     "pace": "key_hold"
+    },
+    {
+     "op": "move",
+     "point": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "op": "wait_pace",
+     "pace": "key_hold"
+    },
+    {
+     "op": "move",
+     "point": [
+      9.0,
+      9.0
+     ]
+    },
+    {
+     "op": "wait_pace",
+     "pace": "key_gap"
+    },
+    {
+     "op": "move",
+     "point": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "op": "wait_pace",
+     "pace": "key_gap"
+    },
+    {
+     "op": "move",
+     "point": [
+      9.0,
+      9.0
+     ]
+    },
+    {
+     "op": "wait_pace",
+     "pace": "chord_stagger"
+    },
+    {
+     "op": "move",
+     "point": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "op": "wait_pace",
+     "pace": "chord_stagger"
+    },
+    {
+     "op": "move",
+     "point": [
+      9.0,
+      9.0
+     ]
+    },
+    {
+     "op": "wait_pace",
+     "pace": "pause_before_keys"
+    },
+    {
+     "op": "move",
+     "point": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "op": "wait_pace",
+     "pace": "pause_before_keys"
+    },
+    {
+     "op": "move",
+     "point": [
+      9.0,
+      9.0
+     ]
+    }
+   ],
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.0225
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.32
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.01
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.8
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.0125
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.2
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.25,
+     "spread": 0.3,
+     "value": 0.06
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.25,
+     "spread": 0.3,
+     "value": 1.0
+    }
+   ],
+   "steps": [
+    {
+     "kind": "move",
+     "at": 45.0,
+     "x": 1.0,
+     "y": 1.0
+    },
+    {
+     "kind": "move",
+     "at": 205.0,
+     "x": 9.0,
+     "y": 9.0
+    },
+    {
+     "kind": "move",
+     "at": 225.0,
+     "x": 1.0,
+     "y": 1.0
+    },
+    {
+     "kind": "move",
+     "at": 625.0,
+     "x": 9.0,
+     "y": 9.0
+    },
+    {
+     "kind": "move",
+     "at": 650.0,
+     "x": 1.0,
+     "y": 1.0
+    },
+    {
+     "kind": "move",
+     "at": 750.0,
+     "x": 9.0,
+     "y": 9.0
+    },
+    {
+     "kind": "move",
+     "at": 870.0,
+     "x": 1.0,
+     "y": 1.0
+    },
+    {
+     "kind": "move",
+     "at": 1370.0,
+     "x": 9.0,
+     "y": 9.0
+    }
+   ],
+   "elapsed_ms": 1370.0,
+   "pointer": [
+    9.0,
+    9.0
+   ],
+   "admitted_ms": 1757.0000000000002
+  },
+  {
    "name": "step-times-round-ties-to-even",
    "script": [
     {

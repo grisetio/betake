@@ -7,6 +7,7 @@ import os
 import random
 import unittest
 import unittest.mock
+from collections import deque
 from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -165,6 +166,7 @@ class RecordedDraws(random.Random):
     def __init__(self, name: str) -> None:
         super().__init__(name)
         self.draws: list[Json] = []
+        self.forced: deque[float] = deque()
         self._nested = False
 
     def _record[Drawn: (int, float)](
@@ -190,14 +192,16 @@ class RecordedDraws(random.Random):
         return self._record(
             "uniform",
             {"low": float(a), "high": float(b)},
-            partial(super().uniform, a, b),
+            self.forced.popleft if self.forced else partial(super().uniform, a, b),
         )
 
     def lognormvariate(self, mu: float, sigma: float) -> float:
         return self._record(
             "log_normal",
             {"median": PACE_MEDIANS[mu], "spread": sigma},
-            partial(super().lognormvariate, mu, sigma),
+            self.forced.popleft
+            if self.forced
+            else partial(super().lognormvariate, mu, sigma),
         )
 
     def randint(self, a: int, b: int) -> int:
@@ -549,8 +553,17 @@ def reach(point: Pair, known: Pair | None, settle: Pair = SETTLE_DELAY_SECONDS) 
     )
 
 
+PACES_OUTSIDE_THEIR_LIMITS = "a-pace-drawn-outside-its-limits-is-held-at-them"
+FORCED_DRAWS: Mapping[str, tuple[float, ...]] = {
+    PACES_OUTSIDE_THEIR_LIMITS: tuple(
+        drawn for pace in PACES.values() for drawn in (pace.low / 2, pace.high * 2)
+    )
+}
+
+
 def scripted(name: str, ops: Sequence[Op]) -> tuple[RecordedDraws, Planner, Plan]:
     rng = RecordedDraws(name)
+    rng.forced.extend(FORCED_DRAWS.get(name, ()))
     planner = Planner(rng)
     plan = Plan(rng)
     for op in ops:
@@ -764,6 +777,19 @@ PLAN_SCRIPTS: tuple[tuple[str, tuple[Op, ...]], ...] = (
     (
         "shift-delays-every-step-and-the-plan",
         (press((10.0, 10.0)), wait(0.25), key("keydown", "Enter"), shift(0.4321)),
+    ),
+    (
+        PACES_OUTSIDE_THEIR_LIMITS,
+        tuple(
+            op
+            for name in PACES
+            for op in (
+                wait_pace(name),
+                move((1.0, 1.0)),
+                wait_pace(name),
+                move((9.0, 9.0)),
+            )
+        ),
     ),
     (
         "step-times-round-ties-to-even",
@@ -1060,6 +1086,9 @@ GLIDE_PATHS: tuple[tuple[Pair, Pair, float], ...] = (
     ((300.0, 300.0), (300.0, 301.0), 60.0),
     ((0.0, 0.0), (3000.0, 0.0), 2.0),
 )
+GLIDE_TIE: tuple[Pair, Pair, float] = ((0.0, 0.0), (60.0, 0.0), GLIDE_AIM_WIDTH_PX)
+GLIDE_TIE_TEMPO = 0.973333333333333
+GLIDE_TIE_MOVES = 36.5
 REPEATS = 3
 
 
@@ -1114,8 +1143,10 @@ def aims() -> Json:
             }
         )
     paths: list[Json] = []
-    for name, (start, end, aim_width) in repeated(GLIDE_PATHS):
+    for name, (start, end, aim_width) in (*repeated(GLIDE_PATHS), ("tie", GLIDE_TIE)):
         rng = RecordedDraws(f"glide-path-{name}")
+        if name == "tie":
+            rng.forced.append(GLIDE_TIE_TEMPO)
         path = glide_path(Point(*start), Point(*end), rng, aim_width)
         paths.append(
             {
@@ -1236,6 +1267,13 @@ PRESS_SPACINGS: tuple[tuple[str, tuple[Sent, ...]], ...] = (
         (
             Sent(TAB, 10.0, 0.09, (press((100.0, 100.0)),)),
             Sent(TAB, 10.2, 0.09, (press((112.0, 100.5)),)),
+        ),
+    ),
+    (
+        "a-press-exactly-at-the-radius-is-delayed",
+        (
+            Sent(TAB, 10.0, 0.09, (press((100.0, 100.0)),)),
+            Sent(TAB, 10.2, 0.6, (press((100.0 + DOUBLE_CLICK_RADIUS_PX, 100.0)),)),
         ),
     ),
     (
@@ -1376,6 +1414,11 @@ READY_GRACES: tuple[tuple[str, int | None, tuple[Graced, ...]], ...] = (
         (DISABLED, 1.0, DISABLED, 0.6),
     ),
     (
+        "a-request-deadline-as-long-as-the-grace-is-not-short",
+        TARGET_READY_GRACE_MS,
+        (DISABLED, 2.9, 0.1),
+    ),
+    (
         "a-deadline-that-shortens-a-later-grace-is-a-deadline",
         4_000,
         (HIDDEN, 2.0, DISABLED, 2.5),
@@ -1459,7 +1502,18 @@ def stroked_key(name: str, count: int) -> list[Stroked]:
     ]
 
 
-PACED_PLANS: tuple[tuple[str, tuple[Op, ...], list[Stroked], float], ...] = (
+@dataclass(frozen=True)
+class FilledBy:
+    strokes: int
+
+
+PACED_PLANS: tuple[tuple[str, tuple[Op, ...], list[Stroked], float | FilledBy], ...] = (
+    (
+        "a-plan-admitted-for-exactly-the-budget-is-full",
+        (),
+        stroked_text("abcdef"),
+        FilledBy(3),
+    ),
     (
         "every-character-is-typed-once-across-the-plans",
         (),
@@ -1504,7 +1558,15 @@ PACED_PLANS: tuple[tuple[str, tuple[Op, ...], list[Stroked], float], ...] = (
 
 def paced() -> list[Json]:
     cases: list[Json] = []
-    for name, prefix, strokes, budget_ms in PACED_PLANS:
+    for name, prefix, strokes, budget in PACED_PLANS:
+        if isinstance(budget, FilledBy):
+            _, _, filled = scripted(name, prefix)
+            (filled,) = paced_plans(
+                [each.step for each in strokes[: budget.strokes]], filled, math.inf
+            )
+            budget_ms = admitted_ms(filled)
+        else:
+            budget_ms = budget
         rng, _, plan = scripted(name, prefix)
         typed_in = list(paced_plans([each.step for each in strokes], plan, budget_ms))
         cases.append(
@@ -1893,6 +1955,25 @@ class PlanVectorTests(unittest.TestCase):
                     self.assertLessEqual(
                         abs(drawn[label] - exact) / exact, PACE_SAMPLE_TOLERANCE
                     )
+
+    def test_the_tied_glide_has_half_a_move_to_round(self) -> None:
+        (start, end, aim_width) = GLIDE_TIE
+        timed, pathed_by = RecordedDraws("timed"), RecordedDraws("pathed")
+        timed.forced.append(GLIDE_TIE_TEMPO)
+        pathed_by.forced.append(GLIDE_TIE_TEMPO)
+        seconds = glide_seconds(math.dist(start, end), aim_width, timed)
+        self.assertEqual(GLIDE_TIE_MOVES, seconds * 1000 / POINTER_SPACING_MS)
+        path = glide_path(Point(*start), Point(*end), pathed_by, aim_width)
+        self.assertEqual(round(GLIDE_TIE_MOVES), len(path))
+
+    def test_the_plan_filled_exactly_is_split_where_it_fills(self) -> None:
+        (filled,) = (
+            case
+            for case in paced()
+            if "exactly-the-budget" in cast("str", case["name"])
+        )
+        first, _ = cast("list[dict[str, float]]", filled["plans"])
+        self.assertEqual(filled["budget_ms"], first["admitted_ms"])
 
     def test_a_float_in_the_last_place_is_no_difference_but_a_step_time_is(
         self,

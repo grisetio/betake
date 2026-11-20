@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import random
 import unittest
+from typing import cast
 
 from betake import registry
-from betake.cli import parse_command
+from betake.cli import parse_command, render_help
 from betake.driver import ScrollDirection
+from betake.firefox_input import EDITING, Plan, admitted_ms, key_named
+from betake.input_pace import KEY_GAP, PAUSE_BEFORE_KEYS
 from betake.protocol import STABLE_WARNING_CODES
 from betake.registry import (
     COMMON_ARGUMENTS,
     HANDOFF_DEFAULT_TIMEOUT_MS,
     REGISTRY,
+    TARGET_READY_GRACE_MS,
     AfterHandoff,
     Audience,
     CommandKind,
@@ -609,6 +614,39 @@ class RegistryContractTests(unittest.TestCase):
                     )
                 elif command.kind is CommandKind.ACTION:
                     self.assertEqual(10_000, command.timeout_default_ms)
+
+    def test_type_limit_grows_with_its_text_unless_given(self) -> None:
+        text = "Long-Text! " * 200
+        self.assertEqual(
+            10_000 + 300 * len(text),
+            parse_command(["type", "@e1", text]).arguments["timeout_ms"],
+        )
+        self.assertEqual(
+            5_000,
+            parse_command(["type", "@e1", text, "--timeout", "5s"]).arguments[
+                "timeout_ms"
+            ],
+        )
+
+    def test_type_limit_admits_the_keys_of_a_long_shifted_text(self) -> None:
+        text = "A" * 5_000
+        limit = cast(
+            "int", parse_command(["type", "@e1", text]).arguments["timeout_ms"]
+        )
+        for seed in range(5):
+            with self.subTest(seed=seed):
+                plan = Plan(random.Random(seed))
+                plan.wait(PAUSE_BEFORE_KEYS.high)
+                plan.chord(tuple(key_named(name) for name in EDITING.to_end))
+                plan.wait(KEY_GAP.high)
+                plan.type(text)
+                self.assertLess(admitted_ms(plan) + TARGET_READY_GRACE_MS, limit)
+
+    def test_type_states_its_default_limit_in_help(self) -> None:
+        self.assertIn(
+            "--timeout defaults to 10s plus 0.3s per character",
+            render_help(("type",)).replace("\n      ", " "),
+        )
 
     def test_only_the_download_wait_names_what_its_timeout_means(self) -> None:
         self.assertEqual(

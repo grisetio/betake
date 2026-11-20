@@ -91,6 +91,36 @@ with its license, source repository, pinned version, and local changes.
 - Local changes: all other entries are dropped; the kept entries are
   unchanged.
 
+## yaml/pyyaml safe loader resolution and construction
+
+- Source repository: https://github.com/yaml/pyyaml
+- License: MIT, copied at `licenses/pyyaml-MIT.txt`
+- Pinned version: 6.0.3, the version `uv.lock` installs
+- Adapted: `crates/betake-security-watch/src/yaml.rs` ports the implicit
+  resolver patterns and `SafeConstructor` of `lib/yaml/resolver.py` and
+  `lib/yaml/constructor.py`: merge-key flattening, `=` value keys, the
+  int, float, bool, null, timestamp, binary, set, omap and pairs
+  constructors, and breadth-first construction.
+- Local changes: the scanner and parser are saphyr-parser's, not PyYAML's;
+  Python's recursion limit is modelled as a frame count; Python exceptions
+  become `Crash` values.
+
+## python/cpython text, date and number semantics
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`
+- Pinned version: 3.12.14, the interpreter devenv provides
+- Copied: `crates/betake-security-watch/src/python_tables.rs` holds the
+  HTML5 entity table and invalid character reference tables of
+  `Lib/html/__init__.py` and `Lib/html/entities.py`, and Unicode
+  whitespace, word, decimal and case-folding ranges as this interpreter
+  reports them; `tests/test_security_watch_vectors.py` generates it.
+- Adapted: `crates/betake-security-watch/src/pydate.rs` follows
+  `datetime.fromisoformat` in `Modules/_datetimemodule.c`;
+  `src/pynum.rs` follows `int()`, `float()`, float `repr` and `round`; and
+  `src/advisory.rs` follows `html.unescape` and `_strptime` for `%B %d, %Y`.
+- Local changes: only the behaviour the security watch reaches is ported.
+
 ## Stratis deployment of the Nginx-Lua-Anti-DDoS check page
 
 - Source: the HTTP 418 response of https://www.ghu-paris.fr/, served by

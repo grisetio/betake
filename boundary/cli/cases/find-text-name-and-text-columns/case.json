@@ -1,0 +1,91 @@
+{
+  "args": [
+    "find",
+    "text",
+    "item",
+    "--limit",
+    "7"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.find_text",
+          "arguments": {
+            "full": false,
+            "limit": 7,
+            "queue_timeout_ms": 120000,
+            "text": "item"
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "matches": [
+                {
+                  "ref": "@e1",
+                  "role": "listitem",
+                  "name": null,
+                  "text": "first\titem"
+                },
+                {
+                  "ref": "@e2",
+                  "role": "button",
+                  "name": "Save",
+                  "text": "Save",
+                  "within": "Toolbar"
+                },
+                {
+                  "ref": "@e3",
+                  "role": "generic",
+                  "name": null,
+                  "text": null
+                }
+              ],
+              "has_more": true
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

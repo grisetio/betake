@@ -1,0 +1,76 @@
+{
+  "args": [
+    "find",
+    "role",
+    "button",
+    "--name",
+    "Save",
+    "--tab",
+    "tab-9"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.find_role",
+          "arguments": {
+            "full": false,
+            "limit": 100,
+            "name": "Save",
+            "queue_timeout_ms": 120000,
+            "role": "button",
+            "tab_id": "tab-9",
+            "with_url": false
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "not_found",
+              "detail": "no matches: --name must match the whole name, ignoring case; closest names: \"Save draft\", \"Saved\""
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

@@ -1,0 +1,9 @@
+{
+  "args": [
+    "find",
+    "label",
+    "Email",
+    "--with-url"
+  ],
+  "exit": 2
+}

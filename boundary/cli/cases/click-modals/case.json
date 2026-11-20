@@ -1,0 +1,93 @@
+{
+  "args": [
+    "click",
+    "@e8"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.click",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "ref": "@e8",
+            "timeout_ms": 10000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": true,
+              "modal_dismissed": [
+                {
+                  "role": "dialog",
+                  "name": "Cookies",
+                  "consent": "refused"
+                }
+              ],
+              "modal_closed": {
+                "role": "dialog",
+                "name": "Project",
+                "onto": {
+                  "role": "dialog",
+                  "name": "Projects"
+                }
+              },
+              "modal": {
+                "role": "alertdialog",
+                "name": null,
+                "inert": 1,
+                "reject": "@e3"
+              },
+              "dialogs_dismissed": [
+                {
+                  "kind": "alert",
+                  "message": "Hi"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

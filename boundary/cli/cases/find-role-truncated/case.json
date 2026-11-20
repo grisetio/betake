@@ -1,0 +1,93 @@
+{
+  "args": [
+    "find",
+    "role",
+    "button"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.find_role",
+          "arguments": {
+            "full": false,
+            "limit": 100,
+            "queue_timeout_ms": 120000,
+            "role": "button",
+            "with_url": false
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "matches": [
+                {
+                  "ref": "@e1",
+                  "role": "button",
+                  "name": "Item 1"
+                },
+                {
+                  "ref": "@e2",
+                  "role": "button",
+                  "name": "Item 2"
+                },
+                {
+                  "ref": "@e3",
+                  "role": "button",
+                  "name": "Item 3"
+                }
+              ],
+              "truncated": true,
+              "returned_items": 3,
+              "total_items": 101,
+              "returned_bytes": 61,
+              "total_bytes": 6245,
+              "recovery": [
+                "betake find role ROLE --full"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

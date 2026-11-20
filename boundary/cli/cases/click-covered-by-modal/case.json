@@ -1,0 +1,67 @@
+{
+  "args": [
+    "click",
+    "@e3"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.click",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "ref": "@e3",
+            "timeout_ms": 10000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "covered_by_modal",
+              "detail": "@e3 is covered by the modal: dialog \"Join our community\" is open and 7 controls behind it are inert; close it with: betake click @e9"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

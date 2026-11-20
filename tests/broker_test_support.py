@@ -86,6 +86,7 @@ from betake.output_bounds import normalize_rendered_text, render_page_text
 from betake.page_classifier import PageSignals
 from betake.page_scripts import MAIN_TEXT_SCRIPT
 from betake.protocol import ProtocolError, decode_payload, encode_frame
+from betake.protocol.clock import ClockCommand, ClockReading, clock_request
 from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
 from betake.session import session_identity
 from betake.supervision import SupervisionPolicy
@@ -1191,6 +1192,34 @@ def connect_command(
     except BaseException:
         connection.close()
         raise
+
+
+class ClockRefused(RuntimeError):
+    def __init__(self, message: Mapping[str, object]) -> None:
+        super().__init__(f"broker refused the clock role: {message!r}")
+        self.message = message
+
+
+def tell_clock(
+    socket_path: Path, command: ClockCommand, *, timeout: float = 5
+) -> ClockReading:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(timeout)
+        connection.connect(str(socket_path))
+        connection.sendall(
+            encode_frame(
+                {
+                    "type": "hello",
+                    "protocol": {"major": 1, "minors": [0]},
+                    "role": "clock",
+                }
+            )
+        )
+        welcome = receive_message(connection)
+        if welcome.get("type") != "welcome":
+            raise ClockRefused(welcome)
+        connection.sendall(encode_frame(clock_request("clock", command).to_message()))
+        return ClockReading.parse(result_of(receive_message(connection)))
 
 
 def send_command_request(

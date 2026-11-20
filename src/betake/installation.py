@@ -6,13 +6,16 @@ import json
 import os
 import re
 import signal
-from collections.abc import Mapping
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
 from .broker import Broker
+from .controllable_clock import ControllableClock
 from .firefox_addons import enabled_addons
 from .firefox_driver import (
     PATCH_MANIFEST_FORMAT,
@@ -37,6 +40,7 @@ from .page_classifier import registrable_site
 from .private_browsing import firefox_browsing
 from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
+from .protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 from .security_hold import patched_build_hold
 from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings
@@ -311,12 +315,14 @@ def remove_leftover_credentials(data_dir: Path) -> None:
         (data_dir / name).unlink(missing_ok=True)
 
 
-def _open_journal(paths: InstallationPaths) -> SQLiteJournal:
+def _open_journal(
+    paths: InstallationPaths, clock: Callable[[], datetime] | None = None
+) -> SQLiteJournal:
     try:
         ensure_private_directory(paths.data_dir)
     except (OSError, ProtectedPathError) as error:
         raise JournalError("data directory could not be created safely") from error
-    return SQLiteJournal.open(paths.journal_dir)
+    return SQLiteJournal.open(paths.journal_dir, clock=clock)
 
 
 async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) -> int:
@@ -336,13 +342,20 @@ async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) ->
     return 0
 
 
-def serve_installation_from_environment() -> int:
+def serve_installation_from_environment(argv: Sequence[str] | None = None) -> int:
     socket_value = os.environ.get("BETAKE_SOCKET_PATH")
     if not socket_value:
         raise RuntimeError("BETAKE_SOCKET_PATH is not configured")
     paths = InstallationPaths.from_environment()
     remove_leftover_credentials(paths.data_dir)
-    broker = create_production_broker(Path(socket_value), paths)
+    arguments = sys.argv[1:] if argv is None else argv
+    broker = create_production_broker(
+        Path(socket_value),
+        paths,
+        clock_control=(
+            ControllableClock() if CONTROLLABLE_CLOCK_FLAG in arguments else None
+        ),
+    )
     try:
         return asyncio.run(_serve_broker(broker))
     except KeyboardInterrupt:
@@ -354,6 +367,7 @@ def create_production_broker(
     paths: InstallationPaths,
     *,
     machine_setup: MachineSetup | None = None,
+    clock_control: ControllableClock | None = None,
 ) -> Broker:
     machine = (
         MachineSetup(paths.data_dir, measure=measure_machine)
@@ -364,7 +378,16 @@ def create_production_broker(
     driver = firefox_browsing(config, machine=machine)
     tailnet = paths.tailnet
     tailnet_view = (
-        TailnetView(driver, tailnet_spawner(tailnet), TAILNET_CAPS)
+        TailnetView(
+            driver,
+            tailnet_spawner(tailnet),
+            TAILNET_CAPS,
+            clock=(
+                (lambda: datetime.now(UTC))
+                if clock_control is None
+                else clock_control.now
+            ),
+        )
         if tailnet is not None and tailnet.configured
         else None
     )
@@ -374,7 +397,9 @@ def create_production_broker(
         prepare_launch=functools.partial(
             setup_firefox_installation, paths, config, machine
         ),
-        journal_factory=lambda: _open_journal(paths),
+        journal_factory=lambda: _open_journal(
+            paths, None if clock_control is None else clock_control.now
+        ),
         capture_dir=paths.capture_dir,
         look_dir=paths.look_dir,
         download_dir=paths.download_dir,
@@ -384,4 +409,5 @@ def create_production_broker(
         machine_setup=machine,
         handoff_view=tailnet_view,
         serve_view_on_loopback=paths.serve_view_on_loopback,
+        clock_control=clock_control,
     )

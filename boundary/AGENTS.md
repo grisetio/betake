@@ -5,6 +5,7 @@
 - `devenv shell -- ci/tier1 boundary` runs every case, and `BETAKE_BIN=<binary> devenv shell -- ci/tier1 boundary` runs them on another binary. A failure names the case and shows how the output differs.
 - Each help topic is a case, and the binary's hello must carry the hash of `boundary/cli/skill.md`. `tests/test_boundary_expectations.py` fails when a help case or that skill differs from what the Python registry generates, and names the command that rewrites it.
 - `boundary/fake_adapter.py` stands in for an engine's adapter process: it answers requests and sends events as a JSON script says and records every message it received; `tests/test_fake_adapter.py` shows a script.
+- `boundary/adapter_client.py` drives any adapter command from a file of steps and prints each message the adapter wrote as a JSON line, in arrival order; its second mode prints the first difference between two such outputs. Its help lists the steps, and `boundary/adapter_sessions/tour/` holds a session against the fake adapter, which `boundary/test_adapter_client.py` pins. Two adapters are compared by this output, so nothing in it may change from run to run unless a flag asks for it.
 
 ## Add a CLI case
 

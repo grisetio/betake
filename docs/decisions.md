@@ -9,4 +9,5 @@ Why betake is built as it is, where code and tests cannot say: reasons, rejected
 - [Pacing](decisions/pacing.md): site limits, puzzle solvers, detection measurement.
 - [Handoff](decisions/handoff.md): handing a tab to the person, and where the view is served.
 - [Records](decisions/records.md): what is recorded, and the terms for sending usage rollups.
+- [Adapters](decisions/adapters.md): the driver seam as a wire protocol: ordering, mirrored state, bytes, snapshots, deadlines.
 - [Testing](decisions/testing.md): quarantining live cases that fail under load, and when a change is done.

@@ -1,8 +1,12 @@
+pub mod advisory;
 pub mod crash;
+pub mod hold;
+pub mod protected_fs;
 pub mod pydate;
 pub mod pyjson;
 pub mod pynum;
 mod pytext;
 mod python_tables;
+pub mod releases;
 pub mod version;
 pub mod yaml;

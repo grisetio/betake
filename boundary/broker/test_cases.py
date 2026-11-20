@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import ClassVar, Final
 from unittest import mock
 
+from .adapter import ASKED
 from .cases import (
     CASE_FILE,
     CASES_DIRECTORY,
@@ -30,6 +31,7 @@ from .run import (
     BINARY_VARIABLE,
     Outcome,
     Places,
+    asked,
     binary,
     differences,
     environment,
@@ -164,7 +166,9 @@ def _stand_in_differences(
     linger: float = 0.0,
     greeting: bytes = b"",
 ) -> list[str]:
-    case = Case("stand-in", CASES_DIRECTORY, False, {}, steps, DEFAULT_TIMEOUT_SECONDS)
+    case = Case(
+        "stand-in", CASES_DIRECTORY, False, (), {}, steps, DEFAULT_TIMEOUT_SECONDS
+    )
     with tempfile.TemporaryDirectory() as scratch:
         stand_in = Path(scratch) / "betake-broker"
         stand_in.write_text(
@@ -247,6 +251,55 @@ class StandInTests(unittest.TestCase):
             _stand_in_differences(
                 (Files(STARTED_TREE),), linger=STAND_IN_HANG_SECONDS, greeting=b"x"
             ),
+        )
+
+
+class AskedTests(unittest.TestCase):
+    def test_syncs_are_left_out_ids_renumbered_and_repeats_counted(self) -> None:
+        def request(request_id: int, operation: str) -> dict[str, object]:
+            return {
+                "type": "request",
+                "request_id": request_id,
+                "operation": operation,
+                "deadline_ms": None,
+                "arguments": {},
+            }
+
+        received = [
+            {"type": "hello", "protocol": {"name": "betake-adapter"}},
+            request(1, "start"),
+            request(2, "sync"),
+            request(3, "check_health"),
+            request(4, "sync"),
+            request(5, "check_health"),
+            request(6, "capture"),
+            {"type": "cancel", "request_id": 6},
+            {"type": "cancel", "request_id": 4},
+        ]
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            (directory / ASKED.format(2)).write_text("", encoding="utf-8")
+            (directory / ASKED.format(1)).write_text(
+                "".join(
+                    json.dumps({"received": message, "attachments_hex": []}) + "\n"
+                    for message in received
+                ),
+                encoding="utf-8",
+            )
+            launches = asked(directory)
+        self.assertEqual(
+            [
+                [
+                    received[0],
+                    request(1, "start"),
+                    {**request(2, "check_health"), "times": 2},
+                    request(4, "capture"),
+                    {"type": "cancel", "request_id": 4},
+                    {"type": "cancel", "request_id": 0},
+                ],
+                [],
+            ],
+            launches,
         )
 
 

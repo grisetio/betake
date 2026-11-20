@@ -1,9 +1,11 @@
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use betake_core::downloads::{self, DownloadName};
 use betake_core::inputs::{ByteCount, MediaBody, MediaKind, ShownFile};
 use betake_core::python::base64::{self, Alphabet, Base64Error};
 use betake_core::python::{mimetypes, text, url};
+use betake_core::recent_pages::RecentPages;
 use betake_core::{page_media, shown_documents};
 use betake_protocol::{FiniteF64, Object, encode_frame};
 use serde_json::Value;
@@ -384,5 +386,40 @@ fn page_media_matches_python() {
             "{}",
             entry[0]
         );
+    }
+}
+
+#[test]
+fn recent_pages_match_python() {
+    let vectors = vectors("recent-pages.json").unwrap();
+    for script in entries(&vectors, "scripts").unwrap() {
+        let mut pages = RecentPages::new(
+            script[0].as_f64().unwrap(),
+            usize::try_from(script[1].as_u64().unwrap()).unwrap(),
+        );
+        for operation in script[2].as_array().unwrap() {
+            let workspace = string(&operation[1]);
+            match string(&operation[0]) {
+                "put" => {
+                    let urls = operation[2].as_array().unwrap().iter().map(string);
+                    let page = Rc::new(string(&operation[3]).to_owned());
+                    pages.put(workspace, urls, &page, operation[4].as_f64().unwrap());
+                }
+                "get" => {
+                    let page = pages.get(
+                        workspace,
+                        string(&operation[2]),
+                        operation[3].as_f64().unwrap(),
+                    );
+                    assert_eq!(
+                        operation[4].as_str(),
+                        page.as_deref().map(String::as_str),
+                        "{script}"
+                    );
+                }
+                "forget" => pages.forget(workspace),
+                other => unreachable!("{other}"),
+            }
+        }
     }
 }

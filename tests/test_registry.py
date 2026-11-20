@@ -160,6 +160,26 @@ class RegistryContractTests(unittest.TestCase):
             with self.subTest(command=command.syntax):
                 self.assertEqual([], [w for w in words if "session" in w.lower()])
 
+    def test_request_arguments_follow_the_declared_order(self) -> None:
+        for command in REGISTRY:
+            declared = [
+                *(argument.name for argument in command.arguments),
+                *(
+                    COMMON_ARGUMENTS[option].name
+                    for option in command.accepted_common_options
+                    if option not in {CommonOption.JSON, CommonOption.DEBUG}
+                ),
+            ]
+            given = dict.fromkeys(reversed(declared), "value")
+            defaulted = list(command.arguments_with_defaults({}))
+            with self.subTest(command=command.syntax):
+                self.assertEqual(
+                    declared, list(command.arguments_with_defaults(given))
+                )
+                self.assertEqual(
+                    [name for name in declared if name in defaulted], defaulted
+                )
+
     def test_maintenance_commands_are_never_model_commands(self) -> None:
         self.assertEqual(
             {

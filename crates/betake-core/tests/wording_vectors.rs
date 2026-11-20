@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use betake_core::python::text;
+use betake_core::python::{text, url};
 use serde_json::Value;
 
 fn vectors(name: &str) -> Option<Value> {
@@ -112,6 +112,72 @@ fn python_text_operations_match_python() {
         assert_eq!(
             string(&entry[1]),
             text::json_string(string(&entry[0])),
+            "{entry}"
+        );
+    }
+}
+
+fn outcome(value: &Value) -> Option<&Value> {
+    value.get("value")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn python_urls_match_python() {
+    let vectors = vectors("python-url.json").unwrap();
+    for entry in entries(&vectors, "urlparse").unwrap() {
+        let parsed = url::urlparse(string(&entry[0]), "");
+        let split = url::urlsplit(string(&entry[0]), "");
+        match outcome(&entry[1]) {
+            Some(expected) => {
+                let parsed = parsed.unwrap();
+                let hostname = split.unwrap().hostname();
+                let actual = serde_json::json!([
+                    parsed.scheme,
+                    parsed.netloc,
+                    parsed.path,
+                    parsed.params,
+                    parsed.query,
+                    parsed.fragment,
+                    hostname
+                ]);
+                assert_eq!(expected, &actual, "{entry}");
+            }
+            None => assert!(parsed.is_err() && split.is_err(), "{entry}"),
+        }
+    }
+    for entry in entries(&vectors, "urljoin").unwrap() {
+        let joined = url::urljoin(string(&entry[0]), string(&entry[1]));
+        match outcome(&entry[2]) {
+            Some(expected) => assert_eq!(string(expected), joined.unwrap(), "{entry}"),
+            None => assert!(joined.is_err(), "{entry}"),
+        }
+    }
+    for entry in entries(&vectors, "unquote").unwrap() {
+        assert_eq!(
+            string(&entry[1]),
+            url::unquote(string(&entry[0])),
+            "{entry}"
+        );
+    }
+    for entry in entries(&vectors, "unquote_to_bytes").unwrap() {
+        let bytes = url::unquote_to_bytes(string(&entry[0]));
+        assert_eq!(string(&entry[1]), hex(&bytes), "{entry}");
+    }
+    for entry in entries(&vectors, "parse_qs").unwrap() {
+        let parsed: Vec<Value> = url::parse_qs(string(&entry[0]))
+            .into_iter()
+            .map(|(name, values)| serde_json::json!([name, values]))
+            .collect();
+        assert_eq!(&entry[1], &Value::Array(parsed), "{entry}");
+    }
+    for entry in entries(&vectors, "quote_plus").unwrap() {
+        assert_eq!(
+            string(&entry[1]),
+            url::quote_plus(string(&entry[0])),
             "{entry}"
         );
     }

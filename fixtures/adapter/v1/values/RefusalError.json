@@ -1,0 +1,19 @@
+{
+  "type": "RefusalError",
+  "cases": [
+    {
+      "value": {
+        "code": "text",
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "é ✓",
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "type": "Clickable",
+  "cases": [
+    {
+      "value": {
+        "target": "e1",
+        "box": {
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.5,
+          "height": 0.5
+        },
+        "name": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "target": "e2",
+        "box": {
+          "x": -12.25,
+          "y": -12.25,
+          "width": -12.25,
+          "height": -12.25
+        },
+        "name": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "target": "e1",
+        "box": {
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.5,
+          "height": 0.5
+        },
+        "name": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

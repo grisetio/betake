@@ -1,0 +1,19 @@
+{
+  "type": "PastedText",
+  "cases": [
+    {
+      "value": {
+        "text": "text",
+        "chord": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "text": "é ✓",
+        "chord": false
+      },
+      "attachments_hex": []
+    }
+  ]
+}

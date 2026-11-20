@@ -1,0 +1,29 @@
+{
+  "type": "Inertness",
+  "cases": [
+    {
+      "value": {
+        "dialogs": [],
+        "inert_controls": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "dialogs": [
+          null,
+          {
+            "inert_controls": 0,
+            "escapable": true
+          },
+          {
+            "inert_controls": 7,
+            "escapable": false
+          }
+        ],
+        "inert_controls": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

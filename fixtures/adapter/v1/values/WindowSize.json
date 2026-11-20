@@ -1,0 +1,19 @@
+{
+  "type": "WindowSize",
+  "cases": [
+    {
+      "value": {
+        "width": 0,
+        "height": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "width": 7,
+        "height": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

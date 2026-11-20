@@ -1,0 +1,23 @@
+{
+  "type": "AttributeMissing",
+  "cases": [
+    {
+      "value": {
+        "input_type": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "input_type": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "input_type": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

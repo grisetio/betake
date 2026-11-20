@@ -1,0 +1,21 @@
+{
+  "type": "DownloadFailure",
+  "cases": [
+    {
+      "value": "too_large",
+      "attachments_hex": []
+    },
+    {
+      "value": "failed",
+      "attachments_hex": []
+    },
+    {
+      "value": "unfinished",
+      "attachments_hex": []
+    },
+    {
+      "value": "unstored",
+      "attachments_hex": []
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "vectors": [
+    {
+      "name": "failed",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "failed",
+          "code": "browser_crashed",
+          "detail": "text"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000757b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a226661696c6564222c22636f6465223a2262726f777365725f63726173686564222c2264657461696c223a2274657874227d7d"
+    },
+    {
+      "name": "driver_failure",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "driver_failure",
+          "stage": "snapshot_capture",
+          "cause": "invalid_line_shape",
+          "code": "browser_crashed",
+          "detail": "text"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000b57b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a226472697665725f6661696c757265222c227374616765223a22736e617073686f745f63617074757265222c226361757365223a22696e76616c69645f6c696e655f7368617065222c22636f6465223a2262726f777365725f63726173686564222c2264657461696c223a2274657874227d7d"
+    },
+    {
+      "name": "navigation_failed",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "navigation_failed",
+          "reason": "name_not_resolved"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000747b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a226e617669676174696f6e5f6661696c6564222c22726561736f6e223a226e616d655f6e6f745f7265736f6c766564227d7d"
+    },
+    {
+      "name": "launch_failed",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "launch_failed",
+          "cause": "read_only_filesystem",
+          "detail": "text"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000827b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a226c61756e63685f6661696c6564222c226361757365223a22726561645f6f6e6c795f66696c6573797374656d222c2264657461696c223a2274657874227d7d"
+    },
+    {
+      "name": "observation_failed",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "observation_failed",
+          "failure": "transport"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000006e7b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a226f62736572766174696f6e5f6661696c6564222c226661696c757265223a227472616e73706f7274227d7d"
+    },
+    {
+      "name": "unsupported_codec",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "unsupported_codec"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000577b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a22756e737570706f727465645f636f646563227d7d"
+    },
+    {
+      "name": "viewer_shown",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "viewer_shown"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000527b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a227669657765725f73686f776e227d7d"
+    },
+    {
+      "name": "deadline_expired",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "deadline_expired"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000567b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a22646561646c696e655f65787069726564227d7d"
+    },
+    {
+      "name": "cancelled",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "cancelled"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000004f7b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a2263616e63656c6c6564227d7d"
+    },
+    {
+      "name": "unexpected",
+      "operations": {
+        "4": "navigate"
+      },
+      "message": {
+        "type": "result",
+        "request_id": 4,
+        "status": "failed",
+        "error": {
+          "kind": "unexpected",
+          "detail": "text"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000607b2274797065223a22726573756c74222c22726571756573745f6964223a342c22737461747573223a226661696c6564222c226572726f72223a7b226b696e64223a22756e6578706563746564222c2264657461696c223a2274657874227d7d"
+    }
+  ]
+}

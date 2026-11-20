@@ -1,0 +1,27 @@
+{
+  "type": "SnapshotEntry",
+  "cases": [
+    {
+      "value": {
+        "kind": "node",
+        "depth": 0,
+        "role": "text",
+        "name": null,
+        "states": [],
+        "target": null,
+        "interactive": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "frame",
+        "depth": 0,
+        "loaded": true,
+        "target": null,
+        "url": null
+      },
+      "attachments_hex": []
+    }
+  ]
+}

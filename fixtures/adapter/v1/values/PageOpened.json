@@ -1,0 +1,41 @@
+{
+  "type": "PageOpened",
+  "cases": [
+    {
+      "value": {
+        "tab": {
+          "tab_id": "text",
+          "url": "text",
+          "title": "text"
+        },
+        "opener_tab_id": null,
+        "private": true
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "tab": {
+          "tab_id": "é ✓",
+          "url": "é ✓",
+          "title": "é ✓"
+        },
+        "opener_tab_id": "text",
+        "private": false
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "tab": {
+          "tab_id": "text",
+          "url": "text",
+          "title": "text"
+        },
+        "opener_tab_id": "é ✓",
+        "private": true
+      },
+      "attachments_hex": []
+    }
+  ]
+}

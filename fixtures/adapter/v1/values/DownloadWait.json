@@ -1,0 +1,26 @@
+{
+  "type": "DownloadWait",
+  "cases": [
+    {
+      "value": {
+        "started": true,
+        "loading": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "started": false,
+        "loading": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "started": true,
+        "loading": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

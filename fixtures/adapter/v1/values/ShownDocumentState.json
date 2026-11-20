@@ -1,0 +1,25 @@
+{
+  "type": "ShownDocumentState",
+  "cases": [
+    {
+      "value": "kept",
+      "attachments_hex": []
+    },
+    {
+      "value": "web_page",
+      "attachments_hex": []
+    },
+    {
+      "value": "loading",
+      "attachments_hex": []
+    },
+    {
+      "value": "too_large",
+      "attachments_hex": []
+    },
+    {
+      "value": "unkept",
+      "attachments_hex": []
+    }
+  ]
+}

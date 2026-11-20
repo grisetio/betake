@@ -1,0 +1,21 @@
+{
+  "type": "AbckState",
+  "cases": [
+    {
+      "value": "absent",
+      "attachments_hex": []
+    },
+    {
+      "value": "valid",
+      "attachments_hex": []
+    },
+    {
+      "value": "invalid",
+      "attachments_hex": []
+    },
+    {
+      "value": "unknown",
+      "attachments_hex": []
+    }
+  ]
+}

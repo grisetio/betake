@@ -1,0 +1,21 @@
+{
+  "type": "ScrollDirection",
+  "cases": [
+    {
+      "value": "up",
+      "attachments_hex": []
+    },
+    {
+      "value": "down",
+      "attachments_hex": []
+    },
+    {
+      "value": "left",
+      "attachments_hex": []
+    },
+    {
+      "value": "right",
+      "attachments_hex": []
+    }
+  ]
+}

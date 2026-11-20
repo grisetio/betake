@@ -1,0 +1,29 @@
+{
+  "type": "EmbeddedScript",
+  "cases": [
+    {
+      "value": {
+        "kind": "json-ld",
+        "name": "text",
+        "text": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "json",
+        "name": "é ✓",
+        "text": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "state",
+        "name": "text",
+        "text": "text"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

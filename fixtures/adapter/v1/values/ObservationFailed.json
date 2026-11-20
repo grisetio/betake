@@ -1,0 +1,41 @@
+{
+  "type": "ObservationFailed",
+  "cases": [
+    {
+      "value": {
+        "failure": "transport"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "failure": "accessibility_capture"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "failure": "malformed_capture"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "failure": "target_detached"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "failure": "browser_page"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "failure": "file_viewer"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

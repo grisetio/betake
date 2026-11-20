@@ -1,0 +1,21 @@
+{
+  "type": "Tab",
+  "cases": [
+    {
+      "value": {
+        "tab_id": "text",
+        "url": "text",
+        "title": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "tab_id": "é ✓",
+        "url": "é ✓",
+        "title": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

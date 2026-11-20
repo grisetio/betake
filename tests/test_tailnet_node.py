@@ -19,11 +19,13 @@ from typing import cast
 from betake.broker import Broker
 from betake.handoff import Handoff, ViewEntry
 from betake.journal import SQLiteJournal
+from betake.registry import VIEW_SETUP_OPERATION, command_for_operation
 from betake.tailnet_node import (
     KEY_EXPIRY_WARNING,
     NODE_KEY_EXPIRED,
     NODE_NEEDS_LOGIN,
     NODE_NEEDS_SETUP,
+    NODE_NOT_SET_UP,
     NODE_OFFLINE,
     NODE_TAGGED,
     STATE_UNSAFE,
@@ -183,6 +185,14 @@ class NodeReportTests(unittest.TestCase):
         ):
             with self.subTest(report=report):
                 self.assertEqual(expected, report.unavailable(NOW))
+
+    def test_an_unset_node_tells_the_agent_the_person_must_run_setup_once(
+        self,
+    ) -> None:
+        setup = command_for_operation(VIEW_SETUP_OPERATION)
+
+        assert setup is not None
+        self.assertIn(f"the person must run {setup.syntax} once", NODE_NOT_SET_UP)
 
     def test_the_key_expiry_warning_starts_fourteen_days_ahead(self) -> None:
         for left, expected in (

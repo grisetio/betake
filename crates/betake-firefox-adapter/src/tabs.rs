@@ -1,0 +1,213 @@
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use betake_adapter_protocol::types::{PageOpened, Tab};
+use betake_adapter_protocol::{Event, Operation, TabId, ops};
+use betake_protocol::{Object, Value};
+
+use crate::adapter::Adapter;
+use crate::extension_wire::{ExtensionEvent, string, text};
+use crate::failure::Failure;
+use crate::request::Request;
+
+#[derive(Debug, Default)]
+pub struct Tabs {
+    handles: BTreeMap<TabId, String>,
+    ids: BTreeMap<String, TabId>,
+    last_number: u64,
+}
+
+impl Tabs {
+    fn next_id(&mut self) -> TabId {
+        loop {
+            self.last_number += 1;
+            let id = TabId::new(format!("tab-{}", self.last_number));
+            if !self.handles.contains_key(&id) {
+                return id;
+            }
+        }
+    }
+
+    fn bind(&mut self, id: TabId, handle: String) {
+        self.ids.insert(handle.clone(), id.clone());
+        self.handles.insert(id, handle);
+    }
+
+    fn forget(&mut self, id: &TabId) {
+        if let Some(handle) = self.handles.remove(id) {
+            self.ids.remove(&handle);
+        }
+    }
+
+    fn handle(&self, id: &TabId) -> Result<String, Failure> {
+        self.handles.get(id).cloned().ok_or(Failure::TabNotFound)
+    }
+
+    fn id(&self, handle: &str) -> Option<TabId> {
+        self.ids.get(handle).cloned()
+    }
+
+    pub fn clear(&mut self) {
+        self.handles.clear();
+        self.ids.clear();
+    }
+}
+
+fn field(described: &Object, name: &str) -> String {
+    described.get(name).and_then(text).unwrap_or_default()
+}
+
+fn described_tab(tab_id: TabId, described: &Object) -> Tab {
+    Tab {
+        tab_id,
+        url: field(described, "url"),
+        title: field(described, "title"),
+    }
+}
+
+fn object(value: &Value) -> Option<&Object> {
+    match value {
+        Value::Object(object) => Some(object),
+        Value::Null
+        | Value::Bool(_)
+        | Value::Integer(_)
+        | Value::Float(_)
+        | Value::String(_)
+        | Value::Array(_) => None,
+    }
+}
+
+fn of_tab(handle: &str) -> Object {
+    let mut params = Object::new();
+    params.insert("tab", string(handle));
+    params
+}
+
+async fn tab_call(
+    adapter: &Adapter,
+    request: &Request,
+    tab_id: &TabId,
+    method: &str,
+    params: Object,
+) -> Result<Tab, Failure> {
+    let described = adapter.call(request, method, params).await;
+    if described == Err(Failure::TabNotFound) {
+        adapter.tabs.borrow_mut().forget(tab_id);
+    }
+    object(&described?)
+        .map(|described| described_tab(tab_id.clone(), described))
+        .ok_or(Failure::TabNotDescribed)
+}
+
+async fn navigate_tab(
+    adapter: &Adapter,
+    request: &Request,
+    tab_id: &TabId,
+    url: &str,
+) -> Result<Tab, Failure> {
+    let handle = adapter.tabs.borrow().handle(tab_id)?;
+    let mut params = of_tab(&handle);
+    params.insert("url", string(url));
+    tab_call(adapter, request, tab_id, "navigate", params).await
+}
+
+async fn close(adapter: &Adapter, request: &Request, tab_id: &TabId) -> Result<(), Failure> {
+    let handle = adapter.tabs.borrow().handle(tab_id)?;
+    let closed = adapter.call(request, "close_tab", of_tab(&handle)).await;
+    adapter.tabs.borrow_mut().forget(tab_id);
+    closed.map(|_| ())
+}
+
+pub async fn create_tab(
+    adapter: Rc<Adapter>,
+    request: Rc<Request>,
+    call: ops::CreateTab,
+) -> Result<Tab, Failure> {
+    if call.jar.is_some() {
+        return Err(Failure::Unsupported(Operation::CreateTab));
+    }
+    if let Some(tab_id) = &call.tab_id
+        && adapter.tabs.borrow().handle(tab_id).is_ok()
+    {
+        return Err(Failure::TabIdInUse);
+    }
+    let opened = adapter.call(&request, "open_tab", Object::new()).await?;
+    let described = object(&opened).ok_or(Failure::TabNotCreated)?;
+    let handle = described
+        .get("tab")
+        .and_then(text)
+        .ok_or(Failure::TabNotCreated)?;
+    let tab_id = {
+        let mut tabs = adapter.tabs.borrow_mut();
+        let tab_id = call.tab_id.unwrap_or_else(|| tabs.next_id());
+        tabs.bind(tab_id.clone(), handle);
+        tab_id
+    };
+    let Some(url) = call.url else {
+        return Ok(described_tab(tab_id, described));
+    };
+    let navigated = navigate_tab(&adapter, &request, &tab_id, &url).await;
+    if navigated.is_err() {
+        let _ = close(&adapter, &request, &tab_id).await;
+        adapter.tabs.borrow_mut().forget(&tab_id);
+    }
+    navigated
+}
+
+pub async fn navigate(
+    adapter: Rc<Adapter>,
+    request: Rc<Request>,
+    call: ops::Navigate,
+) -> Result<Tab, Failure> {
+    navigate_tab(&adapter, &request, &call.tab_id, &call.url).await
+}
+
+pub async fn close_tab(
+    adapter: Rc<Adapter>,
+    request: Rc<Request>,
+    call: ops::CloseTab,
+) -> Result<(), Failure> {
+    close(&adapter, &request, &call.tab_id).await
+}
+
+impl Adapter {
+    pub(crate) fn extension_event(&self, event: &ExtensionEvent) {
+        match event.name.as_str() {
+            "tab_opened" => {
+                let opened = {
+                    let mut tabs = self.tabs.borrow_mut();
+                    if tabs.id(&event.tab).is_some() {
+                        return;
+                    }
+                    let tab_id = tabs.next_id();
+                    tabs.bind(tab_id.clone(), event.tab.clone());
+                    PageOpened {
+                        tab: described_tab(tab_id, &event.fields),
+                        opener_tab_id: event
+                            .fields
+                            .get("opener")
+                            .and_then(text)
+                            .and_then(|opener| tabs.id(&opener)),
+                        private: false,
+                    }
+                };
+                self.emit(Event::PageOpened { opened });
+            }
+            "tab_navigated" => {
+                let tab_id = self.tabs.borrow().id(&event.tab);
+                if let (Some(tab_id), Some(url)) = (tab_id, event.fields.get("url").and_then(text))
+                {
+                    self.emit(Event::TabNavigated { tab_id, url });
+                }
+            }
+            "tab_closed" => {
+                let tab_id = self.tabs.borrow().id(&event.tab);
+                if let Some(tab_id) = tab_id {
+                    self.tabs.borrow_mut().forget(&tab_id);
+                    self.emit(Event::PageClosed { tab_id });
+                }
+            }
+            _ => {}
+        }
+    }
+}

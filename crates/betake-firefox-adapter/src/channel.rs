@@ -1,0 +1,310 @@
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::fs::{self, DirBuilder, File, Permissions};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use betake_protocol::{Object, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{UnixListener, UnixSocket, UnixStream};
+use tokio::sync::{Notify, mpsc, oneshot};
+
+use crate::extension_wire::{
+    CHANNEL_NAME, ErrorReply, ExtensionEvent, Frame, FrameDecoder, FromExtension, HelloRefusal,
+    WireError, decode_message, decode_object, encode_request, negotiate_version, refused, welcome,
+};
+
+const UNIX_PATH_LIMIT: usize = 104;
+const DIRECTORY_ATTEMPTS: usize = 16;
+const DIRECTORY_MODE: u32 = 0o700;
+const SOCKET_MODE: u32 = 0o600;
+const ACCEPTED_CONNECTIONS: u32 = 1;
+
+#[derive(Debug)]
+pub struct ChannelListener {
+    directory: PathBuf,
+    listener: UnixListener,
+}
+
+impl ChannelListener {
+    pub fn open(parent: &Path) -> io::Result<Self> {
+        let directory = private_directory(parent)?;
+        match bind(&directory.join(CHANNEL_NAME)) {
+            Ok(listener) => Ok(Self {
+                directory,
+                listener,
+            }),
+            Err(error) => {
+                let _ = fs::remove_dir_all(&directory);
+                Err(error)
+            }
+        }
+    }
+
+    pub fn path(&self) -> PathBuf {
+        self.directory.join(CHANNEL_NAME)
+    }
+
+    pub async fn accept(&self) -> io::Result<UnixStream> {
+        self.listener.accept().await.map(|(stream, _)| stream)
+    }
+}
+
+impl Drop for ChannelListener {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.directory);
+    }
+}
+
+fn private_directory(parent: &Path) -> io::Result<PathBuf> {
+    let mut random = File::open("/dev/urandom")?;
+    for _ in 0..DIRECTORY_ATTEMPTS {
+        let mut suffix = [0; 4];
+        random.read_exact(&mut suffix)?;
+        let directory = parent.join(format!("betake-{:08x}", u32::from_be_bytes(suffix)));
+        match DirBuilder::new().mode(DIRECTORY_MODE).create(&directory) {
+            Ok(()) => {
+                fs::set_permissions(&directory, Permissions::from_mode(DIRECTORY_MODE))?;
+                return Ok(directory);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+fn bind(path: &Path) -> io::Result<UnixListener> {
+    if path.as_os_str().len() >= UNIX_PATH_LIMIT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the channel path is too long for a Unix socket",
+        ));
+    }
+    let socket = UnixSocket::new_stream()?;
+    socket.bind(path)?;
+    fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE))?;
+    socket.listen(ACCEPTED_CONNECTIONS)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandshakeFailure {
+    Malformed,
+    NoValidHello,
+    NoCommonVersion,
+}
+
+pub async fn handshake(stream: &mut UnixStream) -> Result<FrameDecoder, HandshakeFailure> {
+    let mut decoder = FrameDecoder::default();
+    let hello = loop {
+        match decoder.next_frame() {
+            Ok(Some(Frame::Message(body))) => break body,
+            Ok(Some(Frame::Binary { .. })) => return Err(HandshakeFailure::NoValidHello),
+            Ok(None) => {}
+            Err(_) => return Err(HandshakeFailure::Malformed),
+        }
+        match stream.read_buf(decoder.buffer_mut()).await {
+            Ok(0) | Err(_) => return Err(HandshakeFailure::Malformed),
+            Ok(_) => {}
+        }
+    };
+    let hello = decode_object(&hello).map_err(|_| HandshakeFailure::Malformed)?;
+    let (reply, outcome) = match negotiate_version(&hello) {
+        Ok(version) => (welcome(version), Ok(decoder)),
+        Err(HelloRefusal::NoValidHello) => (refused(), Err(HandshakeFailure::NoValidHello)),
+        Err(HelloRefusal::NoCommonVersion) => (refused(), Err(HandshakeFailure::NoCommonVersion)),
+    };
+    let reply = reply.map_err(|_| HandshakeFailure::Malformed)?;
+    stream
+        .write_all(&reply)
+        .await
+        .map_err(|_| HandshakeFailure::Malformed)?;
+    outcome
+}
+
+pub type Reply = Result<Value, ErrorReply>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallError {
+    Lost,
+    Wire(WireError),
+}
+
+#[derive(Debug)]
+pub struct Exchange {
+    pub id: i64,
+    pub reply: oneshot::Receiver<Reply>,
+}
+
+#[derive(Debug)]
+pub struct ExtensionChannel {
+    frames: RefCell<Option<mpsc::UnboundedSender<Vec<u8>>>>,
+    pending: RefCell<BTreeMap<i64, oneshot::Sender<Reply>>>,
+    last_id: Cell<i64>,
+    closed: Notify,
+}
+
+#[derive(Debug)]
+pub struct ChannelReader {
+    half: OwnedReadHalf,
+    decoder: FrameDecoder,
+}
+
+impl ExtensionChannel {
+    pub fn establish(stream: UnixStream, decoder: FrameDecoder) -> (Rc<Self>, ChannelReader) {
+        let (read, write) = stream.into_split();
+        let (frames, queued) = mpsc::unbounded_channel();
+        let channel = Rc::new(Self {
+            frames: RefCell::new(Some(frames)),
+            pending: RefCell::new(BTreeMap::new()),
+            last_id: Cell::new(0),
+            closed: Notify::new(),
+        });
+        tokio::task::spawn_local(write_frames(write, queued, Rc::clone(&channel)));
+        (
+            channel,
+            ChannelReader {
+                half: read,
+                decoder,
+            },
+        )
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.frames.borrow().is_some()
+    }
+
+    pub fn request(&self, method: &str, params: Object) -> Result<Exchange, CallError> {
+        let id = self.last_id.get() + 1;
+        let frame = encode_request(id, method, params).map_err(CallError::Wire)?;
+        let frames = self.frames.borrow();
+        let frames = frames.as_ref().ok_or(CallError::Lost)?;
+        let (resolve, reply) = oneshot::channel();
+        frames.send(frame).map_err(|_| CallError::Lost)?;
+        self.last_id.set(id);
+        self.pending.borrow_mut().insert(id, resolve);
+        Ok(Exchange { id, reply })
+    }
+
+    pub fn forget(&self, id: i64) {
+        self.pending.borrow_mut().remove(&id);
+    }
+
+    fn resolve(&self, id: i64, reply: Reply) {
+        let waiting = self.pending.borrow_mut().remove(&id);
+        if let Some(waiting) = waiting {
+            let _ = waiting.send(reply);
+        }
+    }
+
+    pub fn close(&self) {
+        self.frames.borrow_mut().take();
+        self.pending.borrow_mut().clear();
+        self.closed.notify_waiters();
+    }
+}
+
+async fn write_frames(
+    mut half: OwnedWriteHalf,
+    mut queued: mpsc::UnboundedReceiver<Vec<u8>>,
+    channel: Rc<ExtensionChannel>,
+) {
+    while let Some(frame) = queued.recv().await {
+        if half.write_all(&frame).await.is_err() {
+            channel.close();
+            return;
+        }
+    }
+}
+
+impl ChannelReader {
+    pub async fn run(
+        mut self,
+        channel: &ExtensionChannel,
+        mut on_event: impl FnMut(ExtensionEvent),
+    ) {
+        self.pump(channel, &mut on_event).await;
+        channel.close();
+    }
+
+    async fn pump(
+        &mut self,
+        channel: &ExtensionChannel,
+        on_event: &mut impl FnMut(ExtensionEvent),
+    ) {
+        loop {
+            loop {
+                match self.decoder.next_frame() {
+                    Ok(Some(Frame::Message(body))) => match decode_message(&body) {
+                        Ok(FromExtension::Response { id, outcome }) => channel.resolve(id, outcome),
+                        Ok(FromExtension::Event(event)) => on_event(event),
+                        Ok(FromExtension::Ignored) => {}
+                        Err(_) => return,
+                    },
+                    Ok(Some(Frame::Binary { .. })) => {}
+                    Ok(None) => break,
+                    Err(_) => return,
+                }
+            }
+            if !channel.is_open() {
+                return;
+            }
+            tokio::select! {
+                read = self.half.read_buf(self.decoder.buffer_mut()) => match read {
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => {}
+                },
+                () = channel.closed.notified() => return,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::extension_wire::encode_message;
+
+    use super::*;
+
+    async fn answer_to(hello: &[u8]) -> (Result<(), HandshakeFailure>, Vec<u8>) {
+        let (mut adapter, mut browser) = UnixStream::pair().unwrap();
+        browser
+            .write_all(&encode_message(hello).unwrap())
+            .await
+            .unwrap();
+        let outcome = handshake(&mut adapter).await.map(|_| ());
+        drop(adapter);
+        let mut answer = Vec::new();
+        browser.read_to_end(&mut answer).await.unwrap();
+        (outcome, answer)
+    }
+
+    #[tokio::test]
+    async fn a_hello_is_welcomed_or_refused_with_the_versions_spoken_here() {
+        let (outcome, answer) =
+            answer_to(br#"{"type":"hello","protocol":"betake-firefox","versions":[1]}"#).await;
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(
+            answer,
+            encode_message(br#"{"type":"welcome","version":1}"#).unwrap()
+        );
+
+        let (outcome, answer) =
+            answer_to(br#"{"type":"hello","protocol":"betake-firefox","versions":[2]}"#).await;
+        assert_eq!(outcome, Err(HandshakeFailure::NoCommonVersion));
+        assert_eq!(
+            answer,
+            encode_message(br#"{"type":"refused","versions":[1]}"#).unwrap()
+        );
+
+        let (outcome, answer) = answer_to(br#"{"type":"hello","versions":[1]}"#).await;
+        assert_eq!(outcome, Err(HandshakeFailure::NoValidHello));
+        assert_eq!(
+            answer,
+            encode_message(br#"{"type":"refused","versions":[1]}"#).unwrap()
+        );
+    }
+}

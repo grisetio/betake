@@ -1,0 +1,72 @@
+{
+  "args": [
+    "look",
+    "--region",
+    "0,0,100,100"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.look",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "region": [
+              0,
+              0,
+              100,
+              100
+            ]
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "invalid_target",
+              "detail": "no plain look of the page is current; run look first"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

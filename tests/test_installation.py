@@ -729,7 +729,7 @@ class LeftoverCredentialTests(unittest.TestCase):
             kept.write_text("{}", encoding="utf-8")
             present_while_serving: list[str] = []
 
-            async def serve(_broker: Broker) -> int:
+            async def serve(_broker: Broker, **_options: object) -> int:
                 present_while_serving.extend(
                     name
                     for name in LEFTOVER_CREDENTIAL_FILES
@@ -766,7 +766,7 @@ class LeftoverCredentialTests(unittest.TestCase):
                 "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
             }
 
-            async def serve(_broker: Broker) -> int:
+            async def serve(_broker: Broker, **_options: object) -> int:
                 return 0
 
             with (

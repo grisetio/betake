@@ -1,0 +1,1984 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "replies": [
+          {
+            "operation": "start",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-2",
+              "url": "about:blank",
+              "title": ""
+            }
+          },
+          {
+            "operation": "get_url",
+            "result": "about:blank"
+          },
+          {
+            "operation": "get_url",
+            "result": "about:blank"
+          },
+          {
+            "operation": "get_url",
+            "exit": 1
+          }
+        ]
+      },
+      {
+        "replies": [
+          {
+            "operation": "recover",
+            "error": {
+              "kind": "launch_failed",
+              "cause": "unclassified",
+              "detail": "the browser exited during startup"
+            }
+          },
+          {
+            "operation": "recover",
+            "result": null
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-1",
+              "url": "about:blank",
+              "title": ""
+            },
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "operation": "create_tab",
+            "result": {
+              "tab_id": "tab-2",
+              "url": "about:blank",
+              "title": ""
+            },
+            "arguments": {
+              "tab_id": "tab-2"
+            }
+          },
+          {
+            "operation": "get_url",
+            "result": "about:blank",
+            "repeat": true
+          },
+          {
+            "operation": "check_health",
+            "result": null,
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "a",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        }
+      }
+    },
+    {
+      "closed": "a"
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "other"
+      }
+    },
+    {
+      "send": "b",
+      "frame": {
+        "type": "request",
+        "request_id": "o1",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d9298a10d1b0735837dc4bd85dac641b",
+        "session": {
+          "id": "session-d9298a10d1b0735837dc4bd85dac641b"
+        }
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "accepted",
+        "request_id": "o1"
+      }
+    },
+    {
+      "receive": "b",
+      "frame": {
+        "type": "result",
+        "request_id": "o1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        }
+      }
+    },
+    {
+      "closed": "b"
+    },
+    {
+      "send": "dies",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "dies",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "dies",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "dies",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "dies",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "failed",
+        "error": {
+          "code": "browser_crashed",
+          "detail": "the browser channel closed"
+        }
+      }
+    },
+    {
+      "closed": "dies"
+    },
+    {
+      "send": "failed",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "failed",
+      "frame": {
+        "type": "request",
+        "request_id": "c2",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": 1000000
+        }
+      }
+    },
+    {
+      "receive": "failed",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "failed",
+      "frame": {
+        "type": "result",
+        "request_id": "c2",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": [
+            1000000,
+            86400000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "failed"
+    },
+    {
+      "send": "early",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "early",
+      "frame": {
+        "type": "request",
+        "request_id": "r3",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "early",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "early",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r3"
+      }
+    },
+    {
+      "receive": "early",
+      "frame": {
+        "type": "result",
+        "request_id": "r3",
+        "status": "failed",
+        "error": {
+          "code": "browser_unavailable",
+          "detail": "the browser is restarting; retry in about 6 seconds"
+        }
+      }
+    },
+    {
+      "closed": "early"
+    },
+    {
+      "send": "almost",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "almost",
+      "frame": {
+        "type": "request",
+        "request_id": "c3",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 999999
+        }
+      }
+    },
+    {
+      "receive": "almost",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "almost",
+      "frame": {
+        "type": "result",
+        "request_id": "c3",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 999999,
+          "wall_us": 4102444800999999,
+          "waits_us": [
+            1000000,
+            86400000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "almost"
+    },
+    {
+      "send": "other-early",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "other"
+      }
+    },
+    {
+      "send": "other-early",
+      "frame": {
+        "type": "request",
+        "request_id": "o2",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "other-early",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d9298a10d1b0735837dc4bd85dac641b",
+        "session": {
+          "id": "session-d9298a10d1b0735837dc4bd85dac641b"
+        }
+      }
+    },
+    {
+      "receive": "other-early",
+      "frame": {
+        "type": "accepted",
+        "request_id": "o2"
+      }
+    },
+    {
+      "receive": "other-early",
+      "frame": {
+        "type": "result",
+        "request_id": "o2",
+        "status": "failed",
+        "error": {
+          "code": "browser_unavailable",
+          "detail": "the browser is restarting; retry in about 6 seconds"
+        }
+      }
+    },
+    {
+      "closed": "other-early"
+    },
+    {
+      "send": "delay",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "delay",
+      "frame": {
+        "type": "request",
+        "request_id": "c4",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 1
+        }
+      }
+    },
+    {
+      "receive": "delay",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "delay",
+      "frame": {
+        "type": "result",
+        "request_id": "c4",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 1000000,
+          "wall_us": 4102444801000000,
+          "waits_us": [
+            16000000,
+            86400000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "delay"
+    },
+    {
+      "send": "back",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "back",
+      "frame": {
+        "type": "request",
+        "request_id": "r4",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "back",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "back",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r4"
+      }
+    },
+    {
+      "receive": "back",
+      "frame": {
+        "type": "result",
+        "request_id": "r4",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": [
+          {
+            "code": "browser_restarted",
+            "detail": "the browser restarted at 2100-01-01T00:00:01Z; this session's earlier refs are gone; its tabs reopen at their last URL when used: tab-1",
+            "restarted_at": "2100-01-01T00:00:01Z",
+            "tab_ids": [
+              "tab-1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "closed": "back"
+    },
+    {
+      "send": "again",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "again",
+      "frame": {
+        "type": "request",
+        "request_id": "r5",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "again",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "again",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r5"
+      }
+    },
+    {
+      "receive": "again",
+      "frame": {
+        "type": "result",
+        "request_id": "r5",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        }
+      }
+    },
+    {
+      "closed": "again"
+    },
+    {
+      "send": "other-back",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "other"
+      }
+    },
+    {
+      "send": "other-back",
+      "frame": {
+        "type": "request",
+        "request_id": "o3",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "other-back",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d9298a10d1b0735837dc4bd85dac641b",
+        "session": {
+          "id": "session-d9298a10d1b0735837dc4bd85dac641b"
+        }
+      }
+    },
+    {
+      "receive": "other-back",
+      "frame": {
+        "type": "accepted",
+        "request_id": "o3"
+      }
+    },
+    {
+      "receive": "other-back",
+      "frame": {
+        "type": "result",
+        "request_id": "o3",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": [
+          {
+            "code": "browser_restarted",
+            "detail": "the browser restarted at 2100-01-01T00:00:01Z; this session's earlier refs are gone; its tabs reopen at their last URL when used: tab-2",
+            "restarted_at": "2100-01-01T00:00:01Z",
+            "tab_ids": [
+              "tab-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "closed": "other-back"
+    },
+    {
+      "send": "other-again",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "other"
+      }
+    },
+    {
+      "send": "other-again",
+      "frame": {
+        "type": "request",
+        "request_id": "o4",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "other-again",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d9298a10d1b0735837dc4bd85dac641b",
+        "session": {
+          "id": "session-d9298a10d1b0735837dc4bd85dac641b"
+        }
+      }
+    },
+    {
+      "receive": "other-again",
+      "frame": {
+        "type": "accepted",
+        "request_id": "o4"
+      }
+    },
+    {
+      "receive": "other-again",
+      "frame": {
+        "type": "result",
+        "request_id": "o4",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        }
+      }
+    },
+    {
+      "closed": "other-again"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "journal": "events",
+      "rows": [
+        {
+          "sequence": 2,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 3,
+          "timestamp_us": 4102444800000000,
+          "event_type": "retention",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 0,
+          "event_count": 1,
+          "record_bytes": 116
+        },
+        {
+          "sequence": 4,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 5,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 6,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.starting",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopped",
+          "state_to": "starting",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 7,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.starting",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopped",
+          "state_to": "starting",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 8,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": 145
+        },
+        {
+          "sequence": 9,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 10,
+          "timestamp_us": 4102444800000000,
+          "event_type": "ownership.tab_opened",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "state_domain": "tab",
+          "state_from": "absent",
+          "state_to": "owned",
+          "record_bytes": 179
+        },
+        {
+          "sequence": 11,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 224,
+          "usage_tab": "t1"
+        },
+        {
+          "sequence": 12,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 13,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 14,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 15,
+          "timestamp_us": 4102444800000000,
+          "event_type": "ownership.tab_opened",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 1,
+          "state_domain": "tab",
+          "state_from": "absent",
+          "state_to": "owned",
+          "record_bytes": 179
+        },
+        {
+          "sequence": 16,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 224,
+          "usage_tab": "t1"
+        },
+        {
+          "sequence": 17,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 18,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 19,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 20,
+          "timestamp_us": 4102444800000000,
+          "event_type": "driver.failure",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "outcome": "failed",
+          "diagnostic_stage": "transport",
+          "sanitized_cause": "engine_transport_failure",
+          "record_bytes": 244
+        },
+        {
+          "sequence": 21,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 237,
+          "usage_tab": "t1",
+          "gap_ms": 0
+        },
+        {
+          "sequence": 22,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 2,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "failed",
+          "record_bytes": 154
+        },
+        {
+          "sequence": 23,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 2,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "failed",
+          "record_bytes": 233
+        },
+        {
+          "sequence": 24,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 2,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "failed",
+          "record_bytes": 197
+        },
+        {
+          "sequence": 25,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 3,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 161
+        },
+        {
+          "sequence": 26,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 3,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 240
+        },
+        {
+          "sequence": 27,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 3,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 204
+        },
+        {
+          "sequence": 28,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 157
+        },
+        {
+          "sequence": 29,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 236
+        },
+        {
+          "sequence": 30,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 200
+        },
+        {
+          "sequence": 31,
+          "timestamp_us": 4102444800000000,
+          "event_type": "driver.failure",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 1,
+          "outcome": "failed",
+          "diagnostic_stage": "browser_recovery",
+          "sanitized_cause": "recovery_failure",
+          "record_bytes": 243
+        },
+        {
+          "sequence": 32,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 33,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 34,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 35,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_unavailable",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 267,
+          "usage_tab": "t1",
+          "hint_tags": "confirm_url,fresh_snapshot",
+          "gap_ms": 0
+        },
+        {
+          "sequence": 36,
+          "timestamp_us": 4102444800999999,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 37,
+          "timestamp_us": 4102444800999999,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 38,
+          "timestamp_us": 4102444800999999,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 39,
+          "timestamp_us": 4102444800999999,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_unavailable",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 269,
+          "usage_tab": "t1",
+          "hint_tags": "confirm_url,fresh_snapshot",
+          "gap_ms": 999
+        },
+        {
+          "sequence": 40,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 161
+        },
+        {
+          "sequence": 41,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 204
+        },
+        {
+          "sequence": 42,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 204
+        },
+        {
+          "sequence": 43,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovered",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "running",
+          "record_bytes": 151
+        },
+        {
+          "sequence": 44,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovered",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "running",
+          "record_bytes": 194
+        },
+        {
+          "sequence": 45,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovered",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "running",
+          "record_bytes": 194
+        },
+        {
+          "sequence": 46,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-6>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 47,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-6>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 48,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-6>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 49,
+          "timestamp_us": 4102444801000000,
+          "event_type": "ownership.tab_opened",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 4,
+          "state_domain": "tab",
+          "state_from": "absent",
+          "state_to": "owned",
+          "record_bytes": 179
+        },
+        {
+          "sequence": 50,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-6>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 255,
+          "usage_tab": "t1",
+          "hint_tags": "confirm_url,fresh_snapshot",
+          "hint_followed": 1,
+          "gap_ms": 1000
+        },
+        {
+          "sequence": 51,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-7>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 52,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-7>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 53,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-7>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 54,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-7>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 226,
+          "usage_tab": "t1",
+          "hint_followed": 1,
+          "gap_ms": 0
+        },
+        {
+          "sequence": 55,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-8>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 56,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-8>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 57,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-8>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 58,
+          "timestamp_us": 4102444801000000,
+          "event_type": "ownership.tab_opened",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 4,
+          "state_domain": "tab",
+          "state_from": "absent",
+          "state_to": "owned",
+          "record_bytes": 179
+        },
+        {
+          "sequence": 59,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-8>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 252,
+          "usage_tab": "t1",
+          "hint_tags": "confirm_url,fresh_snapshot",
+          "hint_followed": 1,
+          "gap_ms": 0
+        },
+        {
+          "sequence": 60,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-9>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 61,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-9>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 62,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-9>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 63,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-9>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 226,
+          "usage_tab": "t1",
+          "hint_followed": 1,
+          "gap_ms": 0
+        },
+        {
+          "sequence": 64,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 65,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 66,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 67,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 145
+        },
+        {
+          "sequence": 68,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 69,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 70,
+          "timestamp_us": 4102444801000000,
+          "event_type": "broker.clean_stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "running",
+          "state_to": "stopped",
+          "record_bytes": 139
+        }
+      ]
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 1,
+              "minors": [
+                0
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "create_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "get_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 4,
+            "operation": "create_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "url": null,
+              "tab_id": null,
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "get_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-2"
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 6,
+            "operation": "get_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            }
+          }
+        ],
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 1,
+              "minors": [
+                0
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "recover",
+            "deadline_ms": null,
+            "arguments": {},
+            "times": 2
+          },
+          {
+            "type": "request",
+            "request_id": 3,
+            "operation": "create_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "url": null,
+              "tab_id": "tab-1",
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 4,
+            "operation": "get_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-1"
+            },
+            "times": 2
+          },
+          {
+            "type": "request",
+            "request_id": 6,
+            "operation": "create_tab",
+            "deadline_ms": null,
+            "arguments": {
+              "url": null,
+              "tab_id": "tab-2",
+              "jar": null
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 7,
+            "operation": "get_url",
+            "deadline_ms": null,
+            "arguments": {
+              "tab_id": "tab-2"
+            },
+            "times": 2
+          },
+          {
+            "type": "request",
+            "request_id": 9,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

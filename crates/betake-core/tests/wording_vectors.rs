@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use betake_core::downloads::{self, DownloadName};
 use betake_core::python::base64::{self, Alphabet, Base64Error};
 use betake_core::python::{mimetypes, text, url};
 use serde_json::Value;
@@ -223,5 +224,23 @@ fn python_mimetypes_match_python() {
     for entry in entries(&vectors, "guess_extension").unwrap() {
         let guessed = mimetypes::guess_extension(string(&entry[0]));
         assert_eq!(entry[1].as_str(), guessed, "{entry}");
+    }
+}
+
+#[test]
+fn download_names_and_types_match_python() {
+    let vectors = vectors("downloads.json").unwrap();
+    for entry in entries(&vectors, "download_name").unwrap() {
+        let name = downloads::download_name(string(&entry[0]));
+        assert_eq!(string(&entry[1]), name.as_str(), "{entry}");
+    }
+    for entry in entries(&vectors, "download_type").unwrap() {
+        let name = DownloadName::new(string(&entry[1])).unwrap();
+        let media_type = downloads::download_type(entry[0].as_str(), &name);
+        assert_eq!(string(&entry[2]), media_type, "{entry}");
+    }
+    for entry in entries(&vectors, "artifact_name").unwrap() {
+        let valid = DownloadName::new(string(&entry[0])).is_some();
+        assert_eq!(entry[1].as_bool(), Some(valid), "{entry}");
     }
 }

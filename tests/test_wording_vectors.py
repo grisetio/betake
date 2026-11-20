@@ -17,6 +17,9 @@ from urllib.parse import (
     urlparse,
 )
 
+from betake.capture_store import ARTIFACT_NAME
+from betake.downloads import download_name, download_type
+
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS_DIRECTORY = ROOT / "fixtures" / "core" / "wording"
 TABLES_PATH = ROOT / "crates" / "betake-core" / "src" / "python" / "tables.rs"
@@ -489,8 +492,97 @@ def mime_vectors() -> dict[str, Json]:
     }
 
 
+SUGGESTED_NAMES = (
+    "statement-2026-03.csv",
+    "Rechnung März 2026.pdf",
+    "../../.ssh/authorized_keys",
+    "C:\\Users\\me\\report.xlsx",
+    ".bashrc",
+    "a\x00b;rm -rf $HOME.txt",
+    "報告.pdf",
+    "notes.-txt-",
+    "",
+    "...",
+    "///",
+    "報告",
+    "-_-",
+    "x" * 300 + ".tar.gz",
+    "y" * 300,
+    "a" * 99 + "-" + "b" * 50 + ".",
+    "-" * 200 + "z",
+    "é" * 300,
+    "e\u0301te\u0301.txt",
+    "ﬁle.pdf",
+    "ｆｉｌｅ．ｐｄｆ",
+    "\u2100.txt",
+    "a\uff0fb.txt",
+    "invoice\u202efdp.exe",
+    "..",
+    ".",
+    "a/..",
+    "a/.",
+    "CON",
+    "nul.txt",
+    "-rf.txt",
+    "%2e%2e%2fpasswd",
+    "a.abcdefghijklmnop",
+    "a.abcdefghijklmnopq",
+    "a.b.c.d",
+    "name.",
+    "name..",
+    ".hidden.",
+    "  spaced name  .pdf  ",
+    "tab\tname\n.txt",
+    "\U0001f600.png",
+    "Ⅻ.txt",
+    "x" * 98 + ".a",
+    "x" * 99 + ".a",
+    "x" * 83 + "." + "e" * 16,
+    "x" * 120 + "." + "-" * 3 + "e",
+    "ß.txt",
+)
+DECLARED_TYPES = (
+    ("Text/CSV; charset=utf-8", "a.bin"),
+    (None, "a.pdf"),
+    ("", "a.pdf"),
+    ("application/octet-stream", "a.pdf"),
+    ("not a type", "a.pdf"),
+    (None, "download"),
+    ("  image/SVG+xml ;x", "a.bin"),
+    ("image/\u212atx", "a.bin"),
+    ("İmage/png", "a.png"),
+    ("a" * 64 + "/b", "a.bin"),
+    ("a" * 65 + "/b", "a.bin"),
+    ("a/" + "b" * 127, "a.bin"),
+    ("a/" + "b" * 128, "a.bin"),
+    ("-a/b", "a.bin"),
+    ("a/b/c", "a.bin"),
+    ("application/x-gzip", "x.tar.gz"),
+    (None, "x.tar.gz"),
+    (None, "x.tgz"),
+    ("text/plain", "a.pdf"),
+)
+
+
+def download_vectors() -> dict[str, Json]:
+    for _, name in DECLARED_TYPES:
+        assert ARTIFACT_NAME.fullmatch(name) is not None, name
+    return {
+        "download_name": [[name, download_name(name)] for name in SUGGESTED_NAMES],
+        "download_type": [
+            [declared, name, download_type(declared, name)]
+            for declared, name in DECLARED_TYPES
+        ],
+        "artifact_name": [
+            [name, ARTIFACT_NAME.fullmatch(name) is not None]
+            for name in ("a", "a.b", ".a", "a.", "a" * 100, "a" * 101, "a b", "é", "")
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
+        "downloads.json": download_vectors(),
         "python-base64.json": base64_vectors(),
         "python-mimetypes.json": mime_vectors(),
         "python-text.json": text_vectors(),

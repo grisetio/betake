@@ -1,0 +1,69 @@
+{
+  "args": [
+    "machine",
+    "identity"
+  ],
+  "env": {
+    "BETAKE_SESSION": "session-agent"
+  },
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "session": "session-agent",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "machine.setup",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "timeout_ms": 10000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "report": "screen 1512x982 at pixel ratio 2.0, colour depth 30, 120 Hz, 8 cores, Europe/Paris, en-US, en, 312 fonts\ngraphics: measured when the browser starts\nchanged: logical cores 4 -> 8\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

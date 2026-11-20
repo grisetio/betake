@@ -9,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from betake.broker import Broker
+from betake.controllable_clock import ControllableClock
 from betake.observation import BROWSER_PAGE_DETAIL
+from betake.protocol.clock import AdvanceClock, ReadClock
 from betake.protocol.errors import BROWSER_PAGE, INVALID_TARGET, ProtocolError
 from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import (
@@ -18,6 +20,7 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
     run_cli,
+    tell_clock,
 )
 
 
@@ -108,9 +111,12 @@ class NavigationAndTabContractTests(unittest.TestCase):
             root = Path(directory)
             driver = FakeDriver()
             driver.block_navigation = True
+            broker = Broker(
+                root / "broker.sock", driver=driver, clock_control=ControllableClock()
+            )
             with (
-                RunningBroker(self.broker(root, driver)),
-                ThreadPoolExecutor(max_workers=1) as executor,
+                RunningBroker(broker),
+                ThreadPoolExecutor(max_workers=2) as executor,
             ):
                 opened_future = executor.submit(
                     self.run_cli,
@@ -121,7 +127,8 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 )
                 self.assertTrue(driver.navigation_started.wait(2))
                 try:
-                    queued = run_cli(
+                    queued_future = executor.submit(
+                        run_cli,
                         root,
                         (
                             "tab",
@@ -133,6 +140,9 @@ class NavigationAndTabContractTests(unittest.TestCase):
                         ),
                         timeout=2,
                     )
+                    tell_clock(root / "broker.sock", ReadClock(until_wait_us=50_000))
+                    tell_clock(root / "broker.sock", AdvanceClock(us=50_000))
+                    queued = queued_future.result(5)
                 finally:
                     driver.navigation_release.set()
                     opened = opened_future.result(5)

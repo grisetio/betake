@@ -57,6 +57,7 @@ tests.test_challenges.ConsentWallTests	broker-core	broker-boundary	open
 tests.test_challenges.PuzzleChallengeTests	broker-core	dropped	open	duplicates the puzzle cases of tests.test_challenges_broker and the undeclared kind cases of tests.test_classifier_rules and ChallengeNeedsHumanTests
 tests.test_challenges_broker	broker-core	broker-boundary	open	
 tests.test_classifier_rules	broker-core	rust-unit	open	
+tests.test_classifier_vectors	broker-core	dropped	open	records what the Python classifier does in fixtures/classifier and the data files of crates/betake-classifier, which the Rust classifier replays; goes with betake.page_classifier, and the files stay as the record
 tests.test_cli.CliContractTests	cli	cli-boundary	open	
 tests.test_cli.FormerNameTests	cli	dropped	open	the former name live-web stops working on 2026-11-25, before a Rust CLI ships
 tests.test_cli.ParserContractTests	cli	cli-boundary	open	

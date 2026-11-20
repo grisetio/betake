@@ -66,6 +66,7 @@ tests.test_cli.FormerNameTests	cli	dropped	open	the former name live-web stops w
 tests.test_cli.ParserContractTests	cli	cli-boundary	open	
 tests.test_client	cli	dropped	open	the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
 tests.test_coordination	broker-core	broker-boundary	open	
+tests.test_core_session_vectors	broker-core	dropped	open	records Python's session ids and text rules in fixtures/core/, which crates/betake-core replays; goes with betake.session, and the files stay as the record
 tests.test_data_broker	broker-core	broker-boundary	open	
 tests.test_date_keys	broker-core	rust-unit	open	
 tests.test_deadlines.ControllableClockTests	broker-core	rust-unit	open	

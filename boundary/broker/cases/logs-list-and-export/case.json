@@ -483,7 +483,7 @@
         "request_id": "r-export",
         "status": "succeeded",
         "result": {
-          "content": "{\"sequence\":19,\"timestamp\":\"<time:content>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:content>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.export\",\"queue_duration_us\":<int:queue_duration_us-5>}\n{\"sequence\":18,\"timestamp\":\"<time:content-2>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:content>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.export\"}\n{\"sequence\":17,\"timestamp\":\"<time:content-3>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:content>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.export\"}\n{\"sequence\":16,\"timestamp\":\"<time:content-4>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"outcome\":\"succeeded\",\"queue_duration_us\":<int:queue_duration_us-6>,\"execution_duration_us\":<int:execution_duration_us-3>,\"gap_ms\":<int:gap_ms-2>}\n{\"sequence\":15,\"timestamp\":\"<time:timestamp-2>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"queue_duration_us\":<int:queue_duration_us-6>}\n{\"sequence\":14,\"timestamp\":\"<time:timestamp-3>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":13,\"timestamp\":\"<time:timestamp-4>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":12,\"timestamp\":\"<time:timestamp-5>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"outcome\":\"succeeded\",\"queue_duration_us\":<int:queue_duration_us-7>,\"execution_duration_us\":<int:execution_duration_us-4>,\"gap_ms\":<int:gap_ms-3>}\n{\"sequence\":11,\"timestamp\":\"<time:timestamp-6>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"queue_duration_us\":<int:queue_duration_us-7>}\n{\"sequence\":10,\"timestamp\":\"<time:timestamp-7>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":9,\"timestamp\":\"<time:timestamp-8>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":8,\"timestamp\":\"<time:timestamp>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"<unrecognized>\",\"outcome\":\"rejected\",\"error_code\":\"unsupported_operation\",\"queue_duration_us\":<int:queue_duration_us-8>}\n{\"sequence\":7,\"timestamp\":\"<time:timestamp-9>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"<unrecognized>\"}\n{\"sequence\":6,\"timestamp\":\"<time:timestamp-10>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"<unrecognized>\"}\n{\"sequence\":5,\"timestamp\":\"<time:timestamp-11>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\",\"outcome\":\"succeeded\",\"queue_duration_us\":<int:queue_duration_us-9>,\"execution_duration_us\":<int:execution_duration_us-5>}\n{\"sequence\":4,\"timestamp\":\"<time:timestamp-12>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\",\"queue_duration_us\":<int:queue_duration_us-9>}\n{\"sequence\":3,\"timestamp\":\"<time:timestamp-13>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\"}\n{\"sequence\":2,\"timestamp\":\"<time:timestamp-14>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\"}\n",
+          "content": "{\"sequence\":19,\"timestamp\":\"<time:content>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:content-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.export\",\"queue_duration_us\":<int:queue_duration_us-5>}\n{\"sequence\":18,\"timestamp\":\"<time:content-3>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:content-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.export\"}\n{\"sequence\":17,\"timestamp\":\"<time:content-4>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:content-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.export\"}\n{\"sequence\":16,\"timestamp\":\"<time:content-5>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"outcome\":\"succeeded\",\"queue_duration_us\":<int:queue_duration_us-2>,\"execution_duration_us\":<int:execution_duration_us-3>,\"gap_ms\":<int:gap_ms-2>}\n{\"sequence\":15,\"timestamp\":\"<time:timestamp-2>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"queue_duration_us\":<int:queue_duration_us-2>}\n{\"sequence\":14,\"timestamp\":\"<time:timestamp-3>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":13,\"timestamp\":\"<time:timestamp-4>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-2>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":12,\"timestamp\":\"<time:timestamp-5>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"outcome\":\"succeeded\",\"queue_duration_us\":<int:queue_duration_us-3>,\"execution_duration_us\":<int:execution_duration_us>,\"gap_ms\":<int:gap_ms-3>}\n{\"sequence\":11,\"timestamp\":\"<time:timestamp-6>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\",\"queue_duration_us\":<int:queue_duration_us-3>}\n{\"sequence\":10,\"timestamp\":\"<time:timestamp-7>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":9,\"timestamp\":\"<time:timestamp-8>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-3>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"logs.list\"}\n{\"sequence\":8,\"timestamp\":\"<time:timestamp>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"<unrecognized>\",\"outcome\":\"rejected\",\"error_code\":\"unsupported_operation\",\"queue_duration_us\":<int:queue_duration_us>}\n{\"sequence\":7,\"timestamp\":\"<time:timestamp-9>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"<unrecognized>\"}\n{\"sequence\":6,\"timestamp\":\"<time:timestamp-10>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"<unrecognized>\"}\n{\"sequence\":5,\"timestamp\":\"<time:timestamp-11>\",\"event_type\":\"request.terminal\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\",\"outcome\":\"succeeded\",\"queue_duration_us\":<int:queue_duration_us-4>,\"execution_duration_us\":<int:execution_duration_us-2>}\n{\"sequence\":4,\"timestamp\":\"<time:timestamp-12>\",\"event_type\":\"request.execution_started\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\",\"queue_duration_us\":<int:queue_duration_us-4>}\n{\"sequence\":3,\"timestamp\":\"<time:timestamp-13>\",\"event_type\":\"request.queued\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\"}\n{\"sequence\":2,\"timestamp\":\"<time:timestamp-14>\",\"event_type\":\"request.accepted\",\"broker_instance_id\":\"<uuid:broker_instance_id>\",\"scope_kind\":\"session\",\"trace_id\":\"<uuid:trace_id-4>\",\"session_id\":\"session-d4f0bc5a29de06b510f9aa428f1eedba\",\"browser_generation\":0,\"operation\":\"diagnostics.capture.status\"}\n",
           "retained_range": {
             "oldest_sequence": 2,
             "newest_sequence": 19
@@ -510,7 +510,7 @@
         },
         {
           "sequence": 2,
-          "timestamp_us": "<int:timestamp_us-2>",
+          "timestamp_us": "<int:timestamp-14>",
           "event_type": "request.accepted",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-4>",
@@ -522,7 +522,7 @@
         },
         {
           "sequence": 3,
-          "timestamp_us": "<int:timestamp_us-3>",
+          "timestamp_us": "<int:timestamp-13>",
           "event_type": "request.queued",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-4>",
@@ -534,7 +534,7 @@
         },
         {
           "sequence": 4,
-          "timestamp_us": "<int:timestamp_us-4>",
+          "timestamp_us": "<int:timestamp-12>",
           "event_type": "request.execution_started",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-4>",
@@ -547,7 +547,7 @@
         },
         {
           "sequence": 5,
-          "timestamp_us": "<int:timestamp_us-5>",
+          "timestamp_us": "<int:timestamp-11>",
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-4>",
@@ -562,7 +562,7 @@
         },
         {
           "sequence": 6,
-          "timestamp_us": "<int:timestamp_us-6>",
+          "timestamp_us": "<int:timestamp-10>",
           "event_type": "request.accepted",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
@@ -574,7 +574,7 @@
         },
         {
           "sequence": 7,
-          "timestamp_us": "<int:timestamp_us-7>",
+          "timestamp_us": "<int:timestamp-9>",
           "event_type": "request.queued",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
@@ -586,7 +586,7 @@
         },
         {
           "sequence": 8,
-          "timestamp_us": "<int:timestamp_us-8>",
+          "timestamp_us": "<int:timestamp>",
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id>",
@@ -601,7 +601,7 @@
         },
         {
           "sequence": 9,
-          "timestamp_us": "<int:timestamp_us-9>",
+          "timestamp_us": "<int:timestamp-8>",
           "event_type": "request.accepted",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-3>",
@@ -613,7 +613,7 @@
         },
         {
           "sequence": 10,
-          "timestamp_us": "<int:timestamp_us-10>",
+          "timestamp_us": "<int:timestamp-7>",
           "event_type": "request.queued",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-3>",
@@ -625,7 +625,7 @@
         },
         {
           "sequence": 11,
-          "timestamp_us": "<int:timestamp_us-11>",
+          "timestamp_us": "<int:timestamp-6>",
           "event_type": "request.execution_started",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-3>",
@@ -638,7 +638,7 @@
         },
         {
           "sequence": 12,
-          "timestamp_us": "<int:timestamp_us-12>",
+          "timestamp_us": "<int:timestamp-5>",
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-3>",
@@ -654,7 +654,7 @@
         },
         {
           "sequence": 13,
-          "timestamp_us": "<int:timestamp_us-13>",
+          "timestamp_us": "<int:timestamp-4>",
           "event_type": "request.accepted",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
@@ -666,7 +666,7 @@
         },
         {
           "sequence": 14,
-          "timestamp_us": "<int:timestamp_us-14>",
+          "timestamp_us": "<int:timestamp-3>",
           "event_type": "request.queued",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
@@ -678,7 +678,7 @@
         },
         {
           "sequence": 15,
-          "timestamp_us": "<int:timestamp_us-15>",
+          "timestamp_us": "<int:timestamp-2>",
           "event_type": "request.execution_started",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
@@ -691,7 +691,7 @@
         },
         {
           "sequence": 16,
-          "timestamp_us": "<int:timestamp_us-16>",
+          "timestamp_us": "<int:content-5>",
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
           "trace_id": "<uuid:trace_id-2>",
@@ -701,16 +701,16 @@
           "browser_generation": 0,
           "outcome": "succeeded",
           "queue_duration_us": "<int:queue_duration_us-2>",
-          "execution_duration_us": "<int:execution_duration_us-6>",
+          "execution_duration_us": "<int:execution_duration_us-3>",
           "record_bytes": "<int:record_bytes-16>",
           "gap_ms": "<int:gap_ms-5>"
         },
         {
           "sequence": 17,
-          "timestamp_us": "<int:timestamp_us-17>",
+          "timestamp_us": "<int:content-4>",
           "event_type": "request.accepted",
           "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:content>",
+          "trace_id": "<uuid:content-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
           "operation": "logs.export",
@@ -719,10 +719,10 @@
         },
         {
           "sequence": 18,
-          "timestamp_us": "<int:timestamp_us-18>",
+          "timestamp_us": "<int:content-3>",
           "event_type": "request.queued",
           "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:content>",
+          "trace_id": "<uuid:content-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
           "operation": "logs.export",
@@ -731,30 +731,30 @@
         },
         {
           "sequence": 19,
-          "timestamp_us": "<int:timestamp_us-19>",
+          "timestamp_us": "<int:content>",
           "event_type": "request.execution_started",
           "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:content>",
+          "trace_id": "<uuid:content-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
           "operation": "logs.export",
           "browser_generation": 0,
-          "queue_duration_us": "<int:queue_duration_us-10>",
+          "queue_duration_us": "<int:queue_duration_us-5>",
           "record_bytes": "<int:record_bytes-19>"
         },
         {
           "sequence": 20,
-          "timestamp_us": "<int:timestamp_us-20>",
+          "timestamp_us": "<int:timestamp_us-2>",
           "event_type": "request.terminal",
           "broker_instance_id": "<uuid:broker_instance_id>",
-          "trace_id": "<uuid:content>",
+          "trace_id": "<uuid:content-2>",
           "scope_kind": "workspace",
           "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
           "operation": "logs.export",
           "browser_generation": 0,
           "outcome": "succeeded",
-          "queue_duration_us": "<int:queue_duration_us-10>",
-          "execution_duration_us": "<int:execution_duration_us-7>",
+          "queue_duration_us": "<int:queue_duration_us-5>",
+          "execution_duration_us": "<int:execution_duration_us-4>",
           "record_bytes": "<int:record_bytes-20>",
           "gap_ms": "<int:gap_ms-6>"
         }

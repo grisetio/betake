@@ -38,7 +38,7 @@ Review the diff. It is what every broker must reproduce. An expectation that loo
 
 ## Placeholders
 
-Values that differ between runs are written as `<uuid:NAME>` (a UUIDv4), `<time:NAME>` (a UTC time with six fraction digits and `Z`) or `<int:NAME>` (a non-negative integer; a whole JSON number is written as the string `"<int:NAME>"`). The value must have that shape, a name that recurs anywhere in the case must have the same value each time, and two `uuid` names must have different values.
+Values that differ between runs are written as `<uuid:NAME>` (a UUIDv4), `<time:NAME>` (a UTC time with six fraction digits and `Z`) or `<int:NAME>` (a non-negative integer; a whole JSON number is written as the string `"<int:NAME>"`). The value must have that shape, a name that recurs anywhere in the case must have the same value each time, whether it stands for a JSON number or for text inside a string, and two `uuid` names must have different values. A `time` and an `int` that share a name are one instant, the `int` in microseconds since the epoch, so a timestamp in a reply and `timestamp_us` in the journal must agree.
 
 The recorder writes every UUID as a placeholder, and without the clock also every time and every `_us`, `_ms` and `record_bytes` number, since those follow the system clock. It writes any other value that differed between its two runs as a placeholder, and stops with the path of a value it cannot pin, such as text that changed shape. A broker started with the clock writes the same times and durations every run, so its cases pin them literally.
 

@@ -20,6 +20,7 @@ from .cases import (
     load,
     relative,
 )
+from .pending import RUST_PENDING_PATH, listed, pending_list, verdict
 from .run import (
     SOCKET_VARIABLE,
     Outcome,
@@ -46,11 +47,17 @@ def _outcome(name: str, executable: Path) -> Outcome | CaseError:
 
 class CliCases(unittest.TestCase):
     executable: ClassVar[Path]
+    pending: ClassVar[Path | None]
+    pending_names: ClassVar[frozenset[str]]
     outcomes: ClassVar[dict[str, Outcome | CaseError]]
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.executable = binary()
+        cls.pending = pending_list()
+        cls.pending_names = frozenset(
+            () if cls.pending is None else listed(cls.pending)
+        )
         names = case_names()
         with ThreadPoolExecutor(max_workers=min(16, os.cpu_count() or 4)) as pool:
             cls.outcomes = dict(
@@ -65,7 +72,12 @@ class CliCases(unittest.TestCase):
         outcome = self.outcomes[name]
         if isinstance(outcome, CaseError):
             self.fail(str(outcome))
-        problem = failure(load(name), outcome, self.executable)
+        problem = verdict(
+            name,
+            failure(load(name), outcome, self.executable),
+            self.executable,
+            self.pending if name in self.pending_names else None,
+        )
         if problem is not None:
             self.fail(problem)
 
@@ -134,6 +146,32 @@ class PlaceholderTests(unittest.TestCase):
         self.assertIn("'<request-id>' is not a canonical UUIDv4", found)
         self.assertIn("frames sent to the broker differs", found)
         self.assertIn("stdout differs", found)
+
+
+class PendingTests(unittest.TestCase):
+    def test_a_listed_case_must_fail_and_an_unlisted_case_must_pass(self) -> None:
+        binary_path = Path("target/debug/betake")
+        pending = Path(relative(RUST_PENDING_PATH))
+        self.assertIsNone(verdict("help", None, binary_path, None))
+        self.assertEqual(
+            "case help fails", verdict("help", "case help fails", binary_path, None)
+        )
+        self.assertIsNone(verdict("help", "case help fails", binary_path, pending))
+        self.assertEqual(
+            "case help passes on target/debug/betake; "
+            "remove its line from boundary/cli/rust-pending.txt",
+            verdict("help", None, binary_path, pending),
+        )
+
+    def test_the_rust_list_names_existing_cases_once_in_order(self) -> None:
+        names = listed(RUST_PENDING_PATH)
+        self.assertEqual(sorted(set(names)), names)
+        self.assertEqual(
+            [],
+            sorted(set(names) - set(case_names())),
+            f"{relative(RUST_PENDING_PATH)} names cases that do not exist; "
+            "remove their lines",
+        )
 
 
 class CaseFileTests(unittest.TestCase):

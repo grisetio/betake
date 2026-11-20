@@ -10,13 +10,15 @@ from typing import cast
 
 from betake.registry import BROWSER_IDLE_STOP_SECONDS
 from betake.supervision import SupervisionPolicy
+from tests.broker_client import (
+    result_of,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
     open_initial_tab,
-    result_of,
 )
 from tests.test_browser_supervision import (
     _ManualClock,

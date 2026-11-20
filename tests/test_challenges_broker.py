@@ -24,13 +24,15 @@ from betake.page_classifier import (
     PageSignals,
 )
 from betake.site_pacing import SiteBreaker
+from tests.broker_client import (
+    open_command_request,
+    receive_message,
+    result_of,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
-    open_command_request,
-    receive_message,
-    result_of,
     workspace_id_for,
 )
 

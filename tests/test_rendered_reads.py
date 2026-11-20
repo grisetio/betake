@@ -16,11 +16,13 @@ from betake.page_text import PageText
 from betake.protocol import MAX_FRAME_BYTES
 from betake.read_refs import MAIN_TEXT_PROBE_MS
 from betake.reference import page_text_notice
+from tests.broker_client import (
+    run_cli,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     main_text_waits,
-    run_cli,
 )
 
 

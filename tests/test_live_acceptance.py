@@ -6,10 +6,12 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
-from tests.broker_test_support import (
-    RunningBroker,
+from tests.broker_client import (
     open_command_request,
     receive_message,
+)
+from tests.broker_test_support import (
+    RunningBroker,
 )
 from tests.live_engines import engine_neutral
 from tests.live_support import (

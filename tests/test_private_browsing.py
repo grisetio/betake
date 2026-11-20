@@ -46,11 +46,13 @@ from betake.protocol.errors import (
 from betake.session import session_identity
 from betake.supervision import SupervisionPolicy
 from betake.tab_state import TabLoad, TabState
+from tests.broker_client import (
+    run_cli,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     bytes_under,
-    run_cli,
 )
 from tests.test_capture_broker import stored_events
 

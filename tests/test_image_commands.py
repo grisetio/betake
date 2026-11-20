@@ -17,12 +17,14 @@ from betake.driver import (
     DriverPoint,
     DriverSnapshotDocument,
 )
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
+from tests.broker_client import (
     error_of,
     result_of,
     run_cli,
+)
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
 )
 
 URL = "https://example.test/"

@@ -27,13 +27,15 @@ from betake.driver import (
 from betake.journal import SQLiteJournal
 from betake.security_hold import SecurityHold
 from betake.supervision import SupervisionPolicy
+from tests.broker_client import (
+    open_command_request,
+    receive_message,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
-    open_command_request,
-    receive_message,
 )
 
 FIRST_SESSION = "supervision-workspace-one"

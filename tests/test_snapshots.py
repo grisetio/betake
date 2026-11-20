@@ -17,14 +17,16 @@ from betake.driver import (
 )
 from betake.observation import ObservationAdapterFailure, ObservationEngine
 from betake.output_bounds import HARD_OUTPUT_BYTES
-from tests.broker_test_support import (
-    DEFAULT_WORKSPACE_ID,
-    FakeDriver,
-    RunningBroker,
+from tests.broker_client import (
     error_of,
     open_command_request,
     receive_message,
     run_cli,
+)
+from tests.broker_test_support import (
+    DEFAULT_WORKSPACE_ID,
+    FakeDriver,
+    RunningBroker,
 )
 
 

@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import cast
 
 from betake.driver import NavigationFailureReason, navigation_failure
-from tests.broker_test_support import FIRST_RESTART_ONLY, RunningBroker, result_of
+from tests.broker_client import (
+    result_of,
+)
+from tests.broker_test_support import (
+    FIRST_RESTART_ONLY,
+    RunningBroker,
+)
 from tests.test_browser_supervision import (
     FIRST_SESSION,
     SECOND_SESSION,

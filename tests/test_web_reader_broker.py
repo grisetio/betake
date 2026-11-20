@@ -34,14 +34,16 @@ from betake.registry import (
     SEARCH_LIMITS,
 )
 from betake.shown_documents import ViewerShown
+from tests.broker_client import (
+    open_command_request,
+    receive_message,
+    run_cli,
+)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     main_text_waits,
-    open_command_request,
-    receive_message,
-    run_cli,
 )
 
 SESSION = "reader-session"

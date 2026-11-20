@@ -18,11 +18,13 @@ from betake.driver import (
     VisibleInputMarker,
 )
 from betake.protocol.clock import AdvanceClock
+from tests.broker_client import (
+    open_command_request,
+    receive_message,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
-    open_command_request,
-    receive_message,
 )
 
 

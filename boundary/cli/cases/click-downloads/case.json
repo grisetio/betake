@@ -1,0 +1,94 @@
+{
+  "args": [
+    "click",
+    "@e1"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.click",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "ref": "@e1",
+            "timeout_ms": 10000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": true,
+              "downloads": [
+                {
+                  "path": "/data/downloads/0123-statement.csv",
+                  "name": "statement.csv",
+                  "type": "text/csv",
+                  "size": 198
+                },
+                {
+                  "name": "big.bin",
+                  "type": "application/octet-stream",
+                  "error": "too_large"
+                },
+                {
+                  "name": "a.pdf",
+                  "type": "application/pdf",
+                  "error": "failed"
+                },
+                {
+                  "name": "b.zip",
+                  "type": "application/zip",
+                  "error": "unfinished"
+                },
+                {
+                  "name": "c.txt",
+                  "type": "text/plain",
+                  "error": "unstored"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

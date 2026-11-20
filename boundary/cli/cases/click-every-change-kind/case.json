@@ -1,0 +1,121 @@
+{
+  "args": [
+    "click",
+    "@e1"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.click",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "ref": "@e1",
+            "timeout_ms": 10000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": true,
+              "navigated": {
+                "url": "https://a.test/next",
+                "title": "Next"
+              },
+              "loading": {
+                "url": "https://a.test/slow"
+              },
+              "dialogs": [
+                {
+                  "kind": "alert",
+                  "message": "Saved"
+                }
+              ],
+              "new_tabs": [
+                {
+                  "tab_id": "tab-2",
+                  "url": "https://a.test/help",
+                  "title": ""
+                },
+                {
+                  "tab_id": "tab-3",
+                  "url": "https://a.test/faq",
+                  "title": "FAQ"
+                }
+              ],
+              "appeared": [
+                {
+                  "ref": "@e9",
+                  "role": "button",
+                  "name": "Confirm"
+                },
+                {
+                  "role": "dialog",
+                  "name": null
+                },
+                {
+                  "role": "button",
+                  "name": "Edit",
+                  "among": 3
+                }
+              ],
+              "more_appeared": 4,
+              "disappeared": [
+                {
+                  "ref": "@e2",
+                  "role": "link",
+                  "name": "Next"
+                },
+                {
+                  "role": "button",
+                  "name": "Add",
+                  "among": 2
+                }
+              ],
+              "more_disappeared": 1
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

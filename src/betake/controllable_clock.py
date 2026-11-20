@@ -89,6 +89,7 @@ class ControllableClock:
         self._waits: list[_Wait] = []
         self._order = itertools.count()
         self._waits_changed = asyncio.Event()
+        self._serving = asyncio.Lock()
         self._executor = _TrackedExecutor()
 
     def time(self) -> float:
@@ -113,23 +114,33 @@ class ControllableClock:
         asyncio.get_running_loop().set_default_executor(self._executor)
 
     async def answer(self, command: ClockCommand) -> ClockReading:
-        await self._settle()
-        match command:
-            case ReadClock(until_wait_us=until):
-                while until is not None and until not in self._pending_us():
-                    self._waits_changed.clear()
-                    await self._waits_changed.wait()
-                    await self._settle()
-            case AdvanceClock(us=us):
-                await self._advance(self._monotonic_us + us)
-            case SetWallClock(wall_us=wall_us):
-                self._wall_base = _EPOCH + wall_us * _MICROSECOND
-                self._wall_since_us = self._monotonic_us
-        return ClockReading(
-            self._monotonic_us,
-            (self.now() - _EPOCH) // _MICROSECOND,
-            self._pending_us(),
-        )
+        await self._serving.acquire()
+        serving = True
+        try:
+            await self._settle()
+            match command:
+                case ReadClock(until_wait_us=until):
+                    while until is not None and until not in self._pending_us():
+                        self._waits_changed.clear()
+                        self._serving.release()
+                        serving = False
+                        await self._waits_changed.wait()
+                        await self._serving.acquire()
+                        serving = True
+                        await self._settle()
+                case AdvanceClock(us=us):
+                    await self._advance(self._monotonic_us + us)
+                case SetWallClock(wall_us=wall_us):
+                    self._wall_base = _EPOCH + wall_us * _MICROSECOND
+                    self._wall_since_us = self._monotonic_us
+            return ClockReading(
+                self._monotonic_us,
+                (self.now() - _EPOCH) // _MICROSECOND,
+                self._pending_us(),
+            )
+        finally:
+            if serving:
+                self._serving.release()
 
     def _pending_us(self) -> tuple[int, ...]:
         return tuple(

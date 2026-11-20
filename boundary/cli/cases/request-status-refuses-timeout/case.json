@@ -1,0 +1,10 @@
+{
+  "args": [
+    "request",
+    "status",
+    "r1",
+    "--timeout",
+    "1s"
+  ],
+  "exit": 2
+}

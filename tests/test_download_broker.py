@@ -10,6 +10,7 @@ import time
 import unittest
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -34,6 +35,7 @@ from betake.driver import (
 from betake.journal import SQLiteJournal
 from betake.protocol.errors import WAIT_TIMEOUT
 from betake.registry import DOWNLOAD_START_WAIT_MS
+from betake.uploads import UploadFile
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -127,13 +129,17 @@ class BrokerDownloadTests(unittest.TestCase):
 
     @contextmanager
     def running(
-        self, clock: EventLoopClock | None = None, driver: FakeDriver | None = None
+        self,
+        clock: EventLoopClock | None = None,
+        driver: FakeDriver | None = None,
+        wall_clock: Callable[[], datetime] | None = None,
     ) -> Iterator[None]:
         self.broker = Broker(
             self.root / "broker.sock",
             driver=self.driver if driver is None else driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             clock=clock,
+            wall_clock=wall_clock,
         )
         with RunningBroker(self.broker) as running:
             self.loop = running.loop
@@ -333,6 +339,33 @@ class BrokerDownloadTests(unittest.TestCase):
             report["downloads"],
         )
 
+    def test_a_download_expires_a_day_after_it_was_stored_like_a_capture(
+        self,
+    ) -> None:
+        stored_at = datetime(2026, 1, 1, tzinfo=UTC)
+        wall = [stored_at]
+
+        def stored(name: str) -> Path:
+            self.pending(DownloadedFile(name, "text/csv", SENTINEL))
+            (download,) = cast(
+                "list[dict[str, object]]", self.result("click", "@e1")["downloads"]
+            )
+            return Path(cast("str", download["path"]))
+
+        with self.running(wall_clock=lambda: wall[0]):
+            older = stored(NAME)
+            wall[0] = stored_at + timedelta(hours=1)
+            younger = stored("younger.csv")
+            wall[0] = stored_at + timedelta(hours=24) - timedelta(seconds=1)
+            self.result("tab", "list")
+            kept_until_a_day = older.exists()
+            wall[0] = stored_at + timedelta(hours=24)
+            self.result("tab", "list")
+
+        self.assertTrue(kept_until_a_day)
+        self.assertFalse(older.exists())
+        self.assertTrue(younger.exists())
+
     def test_a_downloaded_file_cannot_be_uploaded_back_out(self) -> None:
         with self.running():
             self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
@@ -342,6 +375,24 @@ class BrokerDownloadTests(unittest.TestCase):
 
         self.assertEqual(1, refused.returncode)
         self.assertIn("sensitive_input", refused.stderr)
+
+    def test_a_download_the_agent_copied_somewhere_of_its_own_can_be_uploaded(
+        self,
+    ) -> None:
+        with self.running():
+            self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
+            report = self.result("click", "@e1")
+            (download,) = cast("list[dict[str, object]]", report["downloads"])
+            copy = self.root / "mine" / NAME
+            copy.parent.mkdir()
+            copy.write_bytes(Path(cast("str", download["path"])).read_bytes())
+            uploaded = run_cli(self.root, ("upload", "@e1", str(copy)))
+
+        self.assertEqual(0, uploaded.returncode, uploaded.stdout + uploaded.stderr)
+        self.assertEqual(
+            [("upload", "tab-1", self.target, UploadFile(NAME, SENTINEL))],
+            [call for call in self.driver.action_calls if call[0] == "upload"],
+        )
 
     def test_the_wait_for_downloads_takes_at_most_half_the_time_left(self) -> None:
         with self.running():

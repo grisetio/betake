@@ -10,7 +10,7 @@ from typing import cast
 from unittest import mock
 
 from betake.browser_processes import BrowserProcesses, CloseOutcome
-from betake.driver import DriverPageOpened
+from betake.driver import DriverPageOpened, DriverTab
 from betake.firefox_channel import FirefoxChannel
 from betake.firefox_driver import (
     TAB_CLOSED_EVENT,
@@ -23,9 +23,14 @@ from betake.firefox_driver import (
     launch_prefs,
 )
 from betake.firefox_media_plugins import OPENH264
-from betake.firefox_private import PrivateFirefoxDriver
+from betake.firefox_private import (
+    PrivateFirefoxDriver,
+    remove_scratch,
+    scratch_directory,
+)
 from betake.private_browsing import PrivateBrowsing, firefox_browsing
 from betake.protocol import ProtocolError
+from betake.tab_state import TabLoad, TabState
 from tests.test_firefox_media_plugins import (
     OPENH264_DIR,
     OPENH264_VERSION_LINE,
@@ -140,6 +145,32 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.driver.scratch)
         self.assertFalse(scratch.exists())
         self.assertEqual([], list((self.root / "data").glob("*")))
+
+    async def test_the_private_profile_carries_no_mark_of_the_installation(
+        self,
+    ) -> None:
+        data = self.root / "data"
+        scratch = scratch_directory()
+        self.addCleanup(remove_scratch, scratch)
+        install_openh264(data / "profile")
+        await self.driver._claim_profile()
+        self.addCleanup(self.driver._release_profile_lock)
+
+        installations = {str(data), str(data.resolve())}
+        contents = b"".join(
+            path.read_bytes()
+            for path in self.driver.scratch_root.rglob("*")
+            if path.is_file()
+        )
+        prefs = "".join(map(str, launch_prefs(self.driver._config).values()))
+        self.assertEqual(
+            Path(tempfile.gettempdir()).resolve(), scratch.parent.resolve()
+        )
+        self.assertRegex(scratch.name, r"\Atmp[A-Za-z0-9_]+\Z")
+        for installation in installations:
+            with self.subTest(installation=installation):
+                self.assertNotIn(installation.encode(), contents)
+                self.assertNotIn(installation, prefs)
 
     async def test_the_private_browser_never_reaps_a_leftover_process(self) -> None:
         with mock.patch.object(
@@ -344,6 +375,103 @@ class PrivateFirefoxJarTests(unittest.IsolatedAsyncioTestCase):
 
         await self.driver.create_tab(jar="session")
         self.assertEqual({"jar": 7}, self.driver.calls_to("open_jar_tab")[-1])
+
+    async def session_tabs(self) -> TabState:
+        tabs = TabState(
+            self.driver, workspace_limit=8, on_tab_invalidated=lambda _owner, _tab: None
+        )
+        await tabs.open()
+        return tabs
+
+    async def test_reclaiming_a_session_discards_its_private_jar(self) -> None:
+        tabs = await self.session_tabs()
+        await tabs.create("session", private=True)
+        await tabs.create("session", private=True)
+
+        await tabs.reclaim("session")
+        await self.settled()
+
+        self.assertEqual([{"jar": 6}], self.driver.calls_to("close_jar"))
+        self.assertEqual((), self.driver.private_jars())
+
+    async def test_forgetting_a_session_discards_its_private_jar(self) -> None:
+        tabs = await self.session_tabs()
+        await tabs.create("session", private=True)
+
+        await tabs.forget("session")
+        await self.settled()
+
+        self.assertEqual([{"jar": 6}], self.driver.calls_to("close_jar"))
+        self.assertEqual((), self.driver.private_jars())
+        self.assertEqual({}, await tabs.remembered())
+
+    async def test_a_private_tab_reopened_after_reclamation_opens_a_fresh_jar(
+        self,
+    ) -> None:
+        tabs = await self.session_tabs()
+        tab = await tabs.create("session", private=True)
+        await tabs.reclaim("session")
+        await self.settled()
+
+        reopened = await tabs.resolve("session", tab.tab_id, load=TabLoad.BLANK)
+
+        self.assertEqual(tab.tab_id, reopened.tab_id)
+        self.assertEqual(
+            [{"jar": 6}, {"jar": 7}],
+            [{"jar": call["jar"]} for call in self.driver.calls_to("open_jar_tab")],
+        )
+        self.assertEqual(("session",), self.driver.private_jars())
+
+    def run_restartable(self) -> None:
+        self.driver._running = _Running(
+            cast("asyncio.subprocess.Process", ExitingProcess()),
+            cast("FirefoxChannel", ClosingChannel()),
+            None,
+        )
+
+    async def restart(self) -> None:
+        async def relaunched(_driver: FirefoxDriver) -> None:
+            self.run_restartable()
+
+        with (
+            mock.patch.object(
+                BrowserProcesses,
+                "close",
+                autospec=True,
+                return_value=CloseOutcome(exited=True),
+            ),
+            mock.patch.object(FirefoxDriver, "start", relaunched),
+        ):
+            await self.driver.recover()
+        self.addAsyncCleanup(self.driver._stop_exit_watch)
+
+    async def test_a_private_tab_reopened_after_a_restart_opens_a_fresh_jar(
+        self,
+    ) -> None:
+        self.run_restartable()
+        tabs = await self.session_tabs()
+        tab = await tabs.create("session", private=True)
+        await tabs.record_navigation(
+            "session", DriverTab(tab.tab_id, "https://a.test/page", "")
+        )
+
+        await tabs.suspend()
+        await self.restart()
+        await tabs.open()
+        reopened = await tabs.resolve("session", tab.tab_id, load=TabLoad.RESTORED)
+
+        self.assertEqual(tab.tab_id, reopened.tab_id)
+        self.assertEqual([], self.driver.calls_to("close_jar"))
+        self.assertEqual(2, len(self.driver.calls_to("open_jar")))
+        self.assertEqual(
+            [{"jar": 6}, {"jar": 7}],
+            [{"jar": call["jar"]} for call in self.driver.calls_to("open_jar_tab")],
+        )
+        self.assertEqual(
+            ["https://a.test/page"],
+            [call["url"] for call in self.driver.calls_to("navigate")],
+        )
+        self.assertEqual(("session",), self.driver.private_jars())
 
     async def test_a_pop_up_joins_its_jar_and_holds_it_open(self) -> None:
         async def opened(event: DriverPageOpened) -> None:

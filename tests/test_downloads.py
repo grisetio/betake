@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import unittest
 
-from betake.capture_store import ARTIFACT_NAME
+from betake.capture_store import ARTIFACT_NAME, MAX_CAPTURE_BYTES
 from betake.downloads import (
+    DOWNLOAD_MAX_BYTES,
     DOWNLOAD_NAME_MAX_CHARS,
     download_name,
     download_type,
@@ -59,6 +60,11 @@ class DownloadTypeTests(unittest.TestCase):
 
     def test_falls_back_to_octet_stream(self) -> None:
         self.assertEqual("application/octet-stream", download_type(None, "download"))
+
+
+class DownloadLimitTests(unittest.TestCase):
+    def test_a_download_has_the_same_size_limit_as_a_capture(self) -> None:
+        self.assertEqual(MAX_CAPTURE_BYTES, DOWNLOAD_MAX_BYTES)
 
 
 if __name__ == "__main__":

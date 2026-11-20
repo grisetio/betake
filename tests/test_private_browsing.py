@@ -311,6 +311,61 @@ class PrivateTabStateTests(unittest.IsolatedAsyncioTestCase):
         (snapshot,) = await self.tabs.snapshots()
         self.assertTrue(snapshot.private)
 
+    async def test_a_private_tab_reopens_at_its_last_url_after_reclaim_or_restart(
+        self,
+    ) -> None:
+        tab = await self.tabs.create("session-1", private=True)
+        await self.tabs.record_navigation(
+            "session-1", DriverTab(tab.tab_id, "https://a.test/page", "")
+        )
+
+        await self.tabs.reclaim("session-1")
+        reclaimed = await self.tabs.resolve(
+            "session-1", tab.tab_id, load=TabLoad.RESTORED
+        )
+        await self.tabs.suspend()
+        await self.routing.router.recover()
+        await self.tabs.open()
+        await self.tabs.resolve("session-1", tab.tab_id, load=TabLoad.RESTORED)
+
+        self.assertEqual(["session-1"] * 3, self.routing.private.create_tab_jars)
+        self.assertEqual(
+            [
+                (tab.tab_id, "https://a.test/page", LoadState.DOM_CONTENT_LOADED),
+                (tab.tab_id, reclaimed.url, LoadState.DOM_CONTENT_LOADED),
+            ],
+            self.routing.private.navigation_calls,
+        )
+        self.assertEqual([], self.routing.main.navigation_calls)
+
+    async def test_a_private_tab_stays_private_through_navigation_reclaim_and_restart(
+        self,
+    ) -> None:
+        tab = await self.tabs.create("session-1", private=True)
+
+        async def private() -> tuple[bool, bool]:
+            (entry,) = await self.tabs.list_workspace_tabs("session-1")
+            return entry.private, self.routing.router.is_private(tab.tab_id)
+
+        await self.tabs.record_navigation(
+            "session-1",
+            await self.routing.router.navigate(
+                tab.tab_id, "https://a.test/", wait_until=LoadState.DOM_CONTENT_LOADED
+            ),
+        )
+        navigated = await private()
+        await self.tabs.reclaim("session-1")
+        await self.tabs.resolve("session-1", tab.tab_id, load=TabLoad.RESTORED)
+        reclaimed = await private()
+        await self.tabs.suspend()
+        await self.routing.router.recover()
+        await self.tabs.open()
+        await self.tabs.resolve("session-1", tab.tab_id, load=TabLoad.RESTORED)
+        restarted = await private()
+
+        self.assertEqual([(True, True)] * 3, [navigated, reclaimed, restarted])
+        self.assertEqual([], self.routing.main.create_tab_jars)
+
     async def test_temporary_private_tabs_open_in_the_session_jar(self) -> None:
         async with self.tabs.temporary("session-1", private=True) as tab:
             self.assertTrue(self.routing.router.is_private(tab.tab_id))
@@ -360,10 +415,15 @@ class PrivateBrokerTests(unittest.TestCase):
         self._temporary.cleanup()
 
     @contextmanager
-    def running(self) -> Iterator[None]:
+    def running(self, *, journaled: bool = False) -> Iterator[None]:
         broker = Broker(
             self.root / "broker.sock",
             driver=PrivateBrowsing(self.main, self.private, idle_stop_seconds=IDLE),
+            journal_factory=(
+                (lambda: SQLiteJournal.open(self.root / "journal"))
+                if journaled
+                else None
+            ),
         )
         with RunningBroker(broker):
             yield
@@ -428,6 +488,36 @@ class PrivateBrokerTests(unittest.TestCase):
         for needle in ("/private/path", "token=abc", SECRET_TITLE, SECRET_BODY):
             with self.subTest(stored=needle):
                 self.assertNotIn(needle.encode(), stored)
+
+    def test_a_site_cooling_down_after_a_signed_in_challenge_refuses_private_loads(
+        self,
+    ) -> None:
+        cooling = "https://www.secret-host.example/next"
+        with self.running(journaled=True):
+            private_tab = str(
+                self.result("tab", "new", "--private", "https://a.test/")["tab_id"]
+            )
+            self.result("tab", "new", SECRET_URL)
+            opened, created, fetched = (
+                json.loads(
+                    run_cli(self.root, (*arguments, "--json"), session="agent").stdout
+                )
+                for arguments in (
+                    ("open", cooling, "--tab", private_tab),
+                    ("tab", "new", "--private", cooling),
+                    ("fetch", "--private", cooling),
+                )
+            )
+
+        (page,) = fetched["result"]["pages"]
+        self.assertEqual(
+            ["site_cooling_down"] * 3,
+            [reply.get("error", {}).get("code") for reply in (opened, created, page)],
+        )
+        self.assertEqual(
+            [(private_tab, "https://a.test/", LoadState.DOM_CONTENT_LOADED)],
+            self.private.navigation_calls,
+        )
 
     def test_a_private_tab_is_unknown_to_another_session(self) -> None:
         with self.running():

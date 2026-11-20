@@ -13,7 +13,7 @@ A case judges any broker binary from outside: it starts the broker, speaks the c
 Copy a neighbour such as `boundary/broker/cases/request-status/case.json`. Keys:
 
 - `steps`: the list below. Required.
-- `launch`: `{"clock": true}` to start the broker with its controllable clock; move it with `clock` role connections.
+- `launch`: `{"clock": true}` to start the broker with its controllable clock; set and move it with `clock` role connections, as `boundary/broker/cases/capture-expires-on-the-clock/case.json` does.
 - `place`: files to create before the launch, by path under `data/`, `runtime/`, `run/` or `home/`. A string is a 0600 file with that text; an object takes `text`, `kind` (`file`, `directory`, `dead-socket`, `live-socket`, the last held open by the runner) and `mode` such as `"0700"`.
 - `timeout`: seconds each `receive`, `closed` and `exit` waits; 15 by default.
 

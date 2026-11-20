@@ -8,6 +8,8 @@ A case judges any broker binary from outside: it starts the broker, speaks the c
 2. Starts the binary `BETAKE_BROKER_BIN` names, or the project's `betake-broker`, with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`. Nothing is inherited, so no case reaches the user's broker or data.
 3. Waits until the socket accepts a connection or the broker exits, runs the steps in order, sends SIGTERM to the broker's pid if it still runs, and deletes the root. The broker must exit 0 then.
 
+Without a browser no operation holds a session's turn, so no case here makes two requests overlap. `boundary/broker/cases/session-order-and-separation/case.json` pins only the journal order of one session's requests and that sessions keep their request ids and rows apart; order under contention, sessions that do not wait for each other and the queue timeout wait for the cases with the fake adapter (branch `broker-cases-b1`).
+
 ## case.json
 
 Copy a neighbour such as `boundary/broker/cases/request-status/case.json`. Keys:

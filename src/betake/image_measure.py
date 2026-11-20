@@ -274,11 +274,11 @@ def _padded_spectrum(planes: Plane, shape: tuple[int, int]) -> Field:
 
 
 def _correlated(
-    spectrum: Field, shape: tuple[int, int], rows: int, columns: int
+    spectrum: Field, shape: tuple[int, int], rows: int, columns: int, start: int = 0
 ) -> Plane:
-    return np.fft.irfft(np.fft.ifft(spectrum, axis=-2)[..., :rows, :], shape[1])[
-        ..., :columns
-    ]
+    return np.fft.irfft(
+        np.fft.ifft(spectrum, axis=-2)[..., start : start + rows, :], shape[1]
+    )[..., start : start + columns]
 
 
 def _loose_surface(searched: _Searched, pattern: Field) -> _LooseSurface:
@@ -308,9 +308,9 @@ def _loose_surface(searched: _Searched, pattern: Field) -> _LooseSurface:
                 squares - (real_sums**2 + imaginary_sums**2) / inside.sum(), 1e-9
             )
         )
-        level = np.full((rows, columns), -np.inf)
-        level_degrees = np.zeros((rows, columns))
-        for degrees in range(-180, 180, LOOSE_TURN_STEP):
+        level = np.full((2, rows, columns), -np.inf)
+        level_degrees = np.zeros((2, rows, columns))
+        for degrees in range(-180, 0, LOOSE_TURN_STEP):
             turned, _disc = _turned(pattern, scale, degrees)
             centred: Field = np.where(inside, turned - turned[inside].mean(), 0)
             norm = float(np.sqrt((np.abs(centred) ** 2).sum()))
@@ -319,16 +319,29 @@ def _loose_surface(searched: _Searched, pattern: Field) -> _LooseSurface:
             centred_parts = _padded_spectrum(
                 np.stack((centred.real, centred.imag)), shape
             )
-            correlated = _correlated(
-                (searched.parts[:2] * np.conj(centred_parts)).sum(axis=0),
-                shape,
-                rows,
-                columns,
-            )
-            scores = correlated / spread / norm
-            better = scores > level
-            level = np.where(better, scores, level)
-            level_degrees = np.where(better, degrees, level_degrees)
+            for half, spectrum, start in (
+                (0, np.conj(centred_parts), 0),
+                (1, centred_parts, side - 1),
+            ):
+                scores = (
+                    _correlated(
+                        (searched.parts[:2] * spectrum).sum(axis=0),
+                        shape,
+                        rows,
+                        columns,
+                        start,
+                    )
+                    / spread
+                    / norm
+                )
+                better = scores > level[half]
+                level[half] = np.where(better, scores, level[half])
+                level_degrees[half] = np.where(
+                    better, degrees + 180 * half, level_degrees[half]
+                )
+        reflected = level[1] > level[0]
+        level = np.where(reflected, level[1], level[0])
+        level_degrees = np.where(reflected, level_degrees[1], level_degrees[0])
         if not np.isfinite(level).any():
             continue
         placed = (

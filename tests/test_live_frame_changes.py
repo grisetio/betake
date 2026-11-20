@@ -15,6 +15,7 @@ from urllib.parse import quote, unquote
 from tests.broker_test_support import RunningBroker
 from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 
 CHALLENGE = (
     "<html><body><p id=prompt>Pick every tile</p><div id=tiles>"
@@ -191,7 +192,7 @@ def marker_ref(content: str, label: str) -> str:
 
 
 @engine_neutral
-class LiveFrameChangeTests(InProcessLiveHarness, unittest.TestCase):
+class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
@@ -207,11 +208,112 @@ class LiveFrameChangeTests(InProcessLiveHarness, unittest.TestCase):
             f'<iframe width="480" height="240" src="{frame_url}"></iframe>'
             "</body></html>",
         )
-        self.start_browser()
         session = self.session_name()
         self.session_result(session, "tab", "new", gate_url)
         self.session_result(session, "wait", "--text", ready)
         return session
+
+    def test_a_control_a_navigated_frame_shows_keeps_its_ref(self) -> None:
+        self.fixture_url("frame-done.html", DONE)
+        with self.broker():
+            session = self.open_gate(CHALLENGE, "Pick every tile")
+            content = str(self.session_result(session, "read")["content"])
+
+            report = self.session_result(
+                session, "click", marker_ref(content, "Finish")
+            )
+
+            appeared = cast("list[dict[str, str]]", report["appeared"])
+            self.assertEqual(
+                [("button", "Done")], [(row["role"], row["name"]) for row in appeared]
+            )
+            done_ref = appeared[0]["ref"]
+            read = str(self.session_result(session, "read")["content"])
+            self.assertEqual(done_ref, marker_ref(read, "Done"))
+            snapshot = str(self.session_result(session, "snapshot", "-i")["content"])
+            self.assertIn(f'button "Done" [ref={done_ref.removeprefix("@")}]', snapshot)
+
+    def test_a_point_drag_on_a_slider_in_a_frame_is_not_called_ineffective(
+        self,
+    ) -> None:
+        with self.broker():
+            session = self.open_gate(RANGE, "volume 0")
+            looked = self.session_result(session, "look")
+            slider = next(
+                row
+                for row in cast("list[dict[str, object]]", looked["refs"])
+                if row["role"] == "slider"
+            )
+            x, y, _width, height = cast("list[int]", slider["box"])
+
+            report = self.session_result(
+                session, "drag", "--from", f"{x + 4},{y + height // 2}", "--by", "90,0"
+            )
+
+            self.assertNotIn("no_effect", report)
+            self.assertNotIn("volume 0", str(self.session_result(session, "read")))
+
+    def test_a_drag_of_a_frame_slider_without_a_role_reports_it_moved(self) -> None:
+        with self.broker():
+            session = self.open_gate(KNOB, "slide to verify")
+            looked = self.session_result(session, "look")
+            knob = next(
+                row
+                for row in cast("list[dict[str, object]]", looked["refs"])
+                if row["role"] == "clickable"
+            )
+            x, y, width, height = cast("list[int]", knob["box"])
+
+            report = self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{x + width // 2},{y + height // 2}",
+                "--by",
+                "120,0",
+            )
+
+            self.assertNotIn("no_effect", report)
+            moved = cast("list[dict[str, object]]", report["moved"])
+            self.assertEqual([knob["ref"]], [row["ref"] for row in moved])
+            self.assertIn("slid to", str(self.session_result(session, "read")))
+
+    def test_a_click_that_replaces_a_frames_controls_reports_it(self) -> None:
+        replaced = {"changed": True, "replaced": [{"frame": 1, "controls": 6}]}
+        with self.broker():
+            session = self.open_gate(CHALLENGE, "Pick every tile")
+            content = str(self.session_result(session, "read")["content"])
+
+            redrawn = self.session_result(
+                session, "click", marker_ref(content, "Redraw")
+            )
+            self.session_result(session, "wait", "--text", "redrawn tile")
+            content = str(self.session_result(session, "read")["content"])
+            reloaded = self.session_result(
+                session, "click", marker_ref(content, "Next challenge")
+            )
+
+        self.assertEqual(replaced, redrawn)
+        self.assertEqual(replaced, reloaded)
+
+    def test_the_page_cannot_see_the_navigation_watch(self) -> None:
+        with self.broker():
+            session = self.open_gate(WATCHED, "waiting")
+            content = str(self.session_result(session, "read")["content"])
+
+            self.session_result(session, "click", marker_ref(content, "Probe"))
+            self.session_result(session, "wait", "--text", "added:")
+
+            self.assertIn(
+                "added: none", str(self.session_result(session, "read")["content"])
+            )
+
+
+@engine_neutral
+class LiveFrameNavigationEndTests(InProcessLiveHarness, unittest.TestCase):
+    def fixture_url(self, name: str, source: str) -> str:
+        (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
+        return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
     @contextmanager
     def timed_settles(self) -> Iterator[list[tuple[float, float]]]:
@@ -265,89 +367,6 @@ class LiveFrameChangeTests(InProcessLiveHarness, unittest.TestCase):
                 read = str(self.session_result(session, "read")["content"])
                 outcomes[label] = (report, read)
         return outcomes
-
-    def test_a_control_a_navigated_frame_shows_keeps_its_ref(self) -> None:
-        self.fixture_url("frame-done.html", DONE)
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            session = self.open_gate(CHALLENGE, "Pick every tile")
-            content = str(self.session_result(session, "read")["content"])
-
-            report = self.session_result(
-                session, "click", marker_ref(content, "Finish")
-            )
-
-            appeared = cast("list[dict[str, str]]", report["appeared"])
-            self.assertEqual(
-                [("button", "Done")], [(row["role"], row["name"]) for row in appeared]
-            )
-            done_ref = appeared[0]["ref"]
-            read = str(self.session_result(session, "read")["content"])
-            self.assertEqual(done_ref, marker_ref(read, "Done"))
-            snapshot = str(self.session_result(session, "snapshot", "-i")["content"])
-            self.assertIn(f'button "Done" [ref={done_ref.removeprefix("@")}]', snapshot)
-
-    def test_a_point_drag_on_a_slider_in_a_frame_is_not_called_ineffective(
-        self,
-    ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            session = self.open_gate(RANGE, "volume 0")
-            looked = self.session_result(session, "look")
-            slider = next(
-                row
-                for row in cast("list[dict[str, object]]", looked["refs"])
-                if row["role"] == "slider"
-            )
-            x, y, _width, height = cast("list[int]", slider["box"])
-
-            report = self.session_result(
-                session, "drag", "--from", f"{x + 4},{y + height // 2}", "--by", "90,0"
-            )
-
-            self.assertNotIn("no_effect", report)
-            self.assertNotIn("volume 0", str(self.session_result(session, "read")))
-
-    def test_a_drag_of_a_frame_slider_without_a_role_reports_it_moved(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            session = self.open_gate(KNOB, "slide to verify")
-            looked = self.session_result(session, "look")
-            knob = next(
-                row
-                for row in cast("list[dict[str, object]]", looked["refs"])
-                if row["role"] == "clickable"
-            )
-            x, y, width, height = cast("list[int]", knob["box"])
-
-            report = self.session_result(
-                session,
-                "drag",
-                "--from",
-                f"{x + width // 2},{y + height // 2}",
-                "--by",
-                "120,0",
-            )
-
-            self.assertNotIn("no_effect", report)
-            moved = cast("list[dict[str, object]]", report["moved"])
-            self.assertEqual([knob["ref"]], [row["ref"] for row in moved])
-            self.assertIn("slid to", str(self.session_result(session, "read")))
-
-    def test_a_click_that_replaces_a_frames_controls_reports_it(self) -> None:
-        replaced = {"changed": True, "replaced": [{"frame": 1, "controls": 6}]}
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            session = self.open_gate(CHALLENGE, "Pick every tile")
-            content = str(self.session_result(session, "read")["content"])
-
-            redrawn = self.session_result(
-                session, "click", marker_ref(content, "Redraw")
-            )
-            self.session_result(session, "wait", "--text", "redrawn tile")
-            content = str(self.session_result(session, "read")["content"])
-            reloaded = self.session_result(
-                session, "click", marker_ref(content, "Next challenge")
-            )
-
-        self.assertEqual(replaced, redrawn)
-        self.assertEqual(replaced, reloaded)
 
     def test_a_navigation_the_frame_cancels_or_handles_itself_ends_the_wait(
         self,
@@ -406,18 +425,6 @@ class LiveFrameChangeTests(InProcessLiveHarness, unittest.TestCase):
 
         for label, (_report, read) in outcomes.items():
             self.assertNotIn(f"Frame {label} ready", read)
-
-    def test_the_page_cannot_see_the_navigation_watch(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            session = self.open_gate(WATCHED, "waiting")
-            content = str(self.session_result(session, "read")["content"])
-
-            self.session_result(session, "click", marker_ref(content, "Probe"))
-            self.session_result(session, "wait", "--text", "added:")
-
-            self.assertIn(
-                "added: none", str(self.session_result(session, "read")["content"])
-            )
 
 
 if __name__ == "__main__":

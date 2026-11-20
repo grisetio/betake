@@ -12,6 +12,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-firefox"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "betake-observation"
 version = "0.1.0"
 dependencies = [

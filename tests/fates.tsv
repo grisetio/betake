@@ -86,8 +86,14 @@ tests.test_encoded_stream	firefox-adapter	rust-unit	open
 tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v1
 tests.test_firefox_addons	firefox-adapter	rust-unit	open	
 tests.test_firefox_channel	firefox-adapter	rust-unit	open	
-tests.test_firefox_data	firefox-adapter	rust-unit	open	
-tests.test_firefox_downloads	firefox-adapter	rust-unit	open	
+tests.test_firefox_data	firefox-adapter	rust-unit	open	the response tap and the body decoding are fixtures/firefox/state/responses.json and bodies.json, replayed by crates/betake-firefox/tests/state_vectors.rs; the media replies (#688), the watch request (#675) and the media request flow (#694) are still to port
+tests.test_firefox_downloads.FirefoxDownloadTests.test_a_closed_tabs_download_waits_for_its_collector	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_a_download_cut_off_by_a_browser_reset_is_reported_failed	firefox-adapter	dropped	open	cancels the driver's own futures by hand, which no path of the driver does; fixtures/firefox/state/downloads.json records what a take does when the browser stops under it
+tests.test_firefox_downloads.FirefoxDownloadTests.test_a_start_is_announced_to_the_handler	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_an_unreadable_download_is_reported_failed_and_dropped	firefox-adapter	rust-unit	open	the discard of each download is fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs; reading the file is still to port (#697)
+tests.test_firefox_downloads.FirefoxDownloadTests.test_the_wait_asks_the_browser_only_when_nothing_has_started	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_the_wait_passes_on_a_page_load_still_pending_and_nothing_else	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_without_a_collector_a_closed_tabs_download_is_discarded	firefox-adapter	dropped	open	the adapter reports every download as an event, so a download always has a collector
 tests.test_firefox_eme	stays-python	stays	open	tests the EME comparison in tests.firefox_eme; needs the adapter's EME prefs from the Firefox adapter; loses betake.firefox_driver
 tests.test_firefox_handoff	firefox-adapter	rust-unit	open	
 tests.test_firefox_input	firefox-adapter	rust-unit	open	
@@ -120,7 +126,7 @@ tests.test_handoff_phone_viewer	stays-python	stays	open	drives the viewer JavaSc
 tests.test_handoff_window.ViewerReportTests	broker-core	rust-unit	open	
 tests.test_handoff_window.WindowFitTests	broker-core	broker-boundary	open	
 tests.test_handoff_window.WindowSizeTests	broker-core	rust-unit	open	
-tests.test_held_dialogs	firefox-adapter	rust-unit	open	
+tests.test_held_dialogs	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	open	
 tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	open	
 tests.test_image_commands	broker-core	broker-boundary	open	
@@ -254,7 +260,9 @@ tests.test_page_content	broker-core	rust-unit	open
 tests.test_page_data	broker-core	rust-unit	open	
 tests.test_page_loads	journal	broker-boundary	open	
 tests.test_page_media	broker-core	rust-unit	open	
-tests.test_page_settlement	firefox-adapter	rust-unit	open	
+tests.test_page_settlement.DialogTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_page_settlement.PageActivityTrackerTests	broker-core	rust-unit	open	the adapter sends each of these as an event and the broker keeps the bounded queue; fixtures/firefox/state/mirrors.json records the bounds for the broker's test
+tests.test_page_settlement.RequestsInFlightTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/responses.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_private_browsing.PrivateBrokerTests	broker-core	broker-boundary	open	
 tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit	open	
 tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open	
@@ -319,7 +327,7 @@ tests.test_ref_lifecycle	broker-core	broker-boundary	open
 tests.test_registry	cli	rust-unit	open	
 tests.test_rendered_reads	broker-core	broker-boundary	open	
 tests.test_request_lifecycle	broker-core	broker-boundary	open	
-tests.test_response_bodies	firefox-adapter	rust-unit	open	
+tests.test_response_bodies	firefox-adapter	rust-unit	open	fixtures/firefox/state/responses.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_restart_warning	broker-core	broker-boundary	open	
 tests.test_round_part	broker-core	rust-unit	open	
 tests.test_save_broker	broker-core	broker-boundary	open	

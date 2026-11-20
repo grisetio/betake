@@ -382,6 +382,7 @@ tests.test_uploads.ReadUploadTests	cli	cli-boundary	open
 tests.test_usage_journal	journal	rust-unit	open	
 tests.test_usage_tracker	journal	rust-unit	open	
 tests.test_usage_uniqueness	journal	rust-unit	open	
+tests.test_values_vectors	cli	dropped	open	records what the Python URL, data path and upload checks do in fixtures/values/, which the Rust values crate replays; goes with betake.web_addresses, betake.data_paths and betake.uploads, and the files stay as the record
 tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	open	
 tests.test_view_setup.SetupTests.test_setup_refuses_without_terminals	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
 tests.test_view_setup.SetupTests.test_setup_without_a_helper_says_how_to_configure_one	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal

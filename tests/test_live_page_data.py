@@ -19,9 +19,8 @@ from benchmark.visual_fixtures import (
     configuration_total,
 )
 from betake.page_data import REDACTED
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 from tests.paper_site import (
     CSRF_TOKEN,
     LANDING_PATH,
@@ -125,16 +124,16 @@ class HeldJson:
 
 
 @engine_neutral
-class LivePageDataTests(InProcessLiveHarness, unittest.TestCase):
+class LivePageDataTests(LiveHarness, unittest.TestCase):
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:
         with (
             FixtureServer() as server,
-            RunningBroker(self.in_process_broker(), start_browser=False),
+            self.broker(),
         ):
-            self.start_browser()
+            self.start_broker()
             yield server, self.session_name()
-            self.stop_browser()
+            self.stop_broker()
 
     def data(self, session: str, *arguments: str) -> str:
         return cast("str", self.session_result(session, "data", *arguments)["content"])

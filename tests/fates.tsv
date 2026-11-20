@@ -259,7 +259,7 @@ tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open
 tests.test_private_firefox_driver	firefox-adapter	rust-unit	open	
 tests.test_private_fs_vectors	install-supervision	dropped	open	records what betake.protected_fs does in fixtures/private-fs/checks.json, which crates/betake-private-fs replays; goes with betake.protected_fs, and the file stays as the record
 tests.test_profile_lock	install-supervision	rust-unit	open	
-tests.test_protected_fs	install-supervision	rust-unit	open	
+tests.test_protected_fs	install-supervision	rust-unit	open	landed as crates/betake-private-fs: its cases are vectors in fixtures/private-fs/checks.json and the creation race is a Rust test; the module goes with betake.protected_fs
 tests.test_protocol_compatibility.CompatibilityTests.test_deferred_v1_operations_are_unsupported	cli	dropped	open	duplicates the operations/deferred-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
 tests.test_protocol_compatibility.CompatibilityTests.test_operation_available_at_its_introduced_minor	cli	rust-unit	open	
 tests.test_protocol_compatibility.CompatibilityTests.test_operation_introduced_after_negotiated_minor_is_unsupported	cli	dropped	open	duplicates the operations/newer-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures

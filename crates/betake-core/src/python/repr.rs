@@ -37,6 +37,13 @@ impl PythonText {
         JsonString::from_units(units)
     }
 
+    pub fn to_string_lossy(&self) -> String {
+        self.0
+            .iter()
+            .map(|&point| char::from_u32(point).unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect()
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -162,9 +169,8 @@ fn push_repr(value: &Value, out: &mut PythonText) {
     }
 }
 
-pub fn python_str(value: &Value) -> PythonText {
+pub fn python_display(value: &Value) -> PythonText {
     match value {
-        _ if is_falsy(value) => PythonText::default(),
         Value::String(text) => PythonText::from_json(text),
         Value::Null
         | Value::Bool(_)
@@ -176,5 +182,13 @@ pub fn python_str(value: &Value) -> PythonText {
             push_repr(value, &mut out);
             out
         }
+    }
+}
+
+pub fn python_str(value: &Value) -> PythonText {
+    if is_falsy(value) {
+        PythonText::default()
+    } else {
+        python_display(value)
     }
 }

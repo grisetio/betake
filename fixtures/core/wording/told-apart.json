@@ -1,0 +1,71 @@
+{
+ "clip_words": [
+  [" Short ",40,"Short"],
+  ["Tidewater coastal resilience app for harbour towns",40,"Tidewater coastal resilience app for…"],
+  ["abcdefghijklmnop",10,"abcdefghi…"],
+  ["",40,""],
+  ["   ",40,""],
+  ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",40,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+  ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",40,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"],
+  ["a bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",40,"a…"],
+  [" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",40,"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…"],
+  ["word  \n\t word\u001cend of the line that runs on and on",20,"word word end of…"],
+  ["ééééééééééééééé 中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",20,"ééééééééééééééé…"],
+  ["one two three",1,"…"],
+  ["one two three",2,"o…"],
+  ["ab cd",4,"ab…"],
+  ["ab   　cd ef",6,"ab…"]
+ ],
+ "page_look_scale": [
+  [null,"1.0"],
+  [[1280,720],"1.0"],
+  [[2560,1440],"2.0"],
+  [[100,5000],"3.90625"],
+  [[0,0],"1.0"],
+  [[1281,1],"1.00078125"],
+  [[-5000,-1],"1.0"]
+ ],
+ "tell_apart": [
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e4\",\"role\":\"button\",\"name\":\"Add role\"}]}",["@e1","@e2","@e3","@e4"],["Designer at Acme","Writer at Initech",null],[[["12.0","34.0","56.0","18.0"]],[1280,720]],null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"within\":\"Designer at Acme\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\",\"within\":\"Writer at Initech\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[12,34,56,18]},{\"ref\":\"@e4\",\"role\":\"button\",\"name\":\"Add role\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Save\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Cancel\"}]}",["@e1","@e2"],"raise","raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Save\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Cancel\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2","@e3"],["Same row","Same  row",""],[[["10.0","20.0","30.0","40.0"],null,["1.5","2.5","0.5","-0.5"]],[2560,1440]],null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[5,10,15,20]},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[1,1,0,0]}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],"raise",[[["100.0","200.0","50.0","20.0"],["300.0","400.0","50.0","20.0"]],null],"2.0",[50,100],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[25,50,25,10]},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[125,150,25,10]}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],["only one"],"raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"within\":\"only one\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],["   ","x"],[[],null],null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"within\":\"\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\",\"within\":\"x\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],[[["1.0","2.0","3.0","4.0"]],null],"0.0",[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[1,2,3,4]},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],[[["1.0","2.0","3.0","4.0"],["5.0","6.0","7.0","8.0"]],[3840,100]],null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[0,1,1,1]},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[2,2,2,3]}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],[[["1.0","2.0","3.0","4.0"],["inf","6.0","7.0","8.0"]],null],null,[0,0],{"error":"OverflowError"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],[[["1.0","2.0","3.0","4.0"],["5.0","nan","7.0","8.0"]],null],null,[0,0],{"error":"ValueError"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],[[["1.0","2.0","3.0","4.0"]],null],"nan",[0,0],{"error":"ValueError"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],[[["1.0","2.0","3.0","4.0"]],null],"-1.0",[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[-1,-2,-3,-4]},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],[[["2.5","3.5","-2.5","9.2e+18"]],null],null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"box\":[2,4,-2,9200000000000000000]},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e3"],["first","third"],"raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\",\"within\":\"first\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":\"Edit\",\"within\":\"third\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":1},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":1.0},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":true}]}",["@e1","@e2","@e3"],["a","b","c"],"raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":1,\"within\":\"a\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":1.0,\"within\":\"b\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":true,\"within\":\"c\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":0},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":false},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":-0.0},{\"ref\":\"@e4\",\"role\":\"button\",\"name\":0.5},{\"ref\":\"@e5\",\"role\":\"button\",\"name\":0.5}]}",["@e1","@e2","@e3","@e4","@e5"],["a","b","c","d","e"],"raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":0,\"within\":\"a\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":false,\"within\":\"b\"},{\"ref\":\"@e3\",\"role\":\"button\",\"name\":-0.0,\"within\":\"c\"},{\"ref\":\"@e4\",\"role\":\"button\",\"name\":0.5,\"within\":\"d\"},{\"ref\":\"@e5\",\"role\":\"button\",\"name\":0.5,\"within\":\"e\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":null},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":null}]}",["@e1","@e2"],["a","b"],"raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":null,\"within\":\"a\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":null,\"within\":\"b\"}]}"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":[\"x\"]},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":[\"x\"]}]}",["@e1","@e2"],["a","b"],"raise",null,[0,0],{"error":"TypeError"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":{\"k\":1}},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],[],"raise",null,[0,0],{"error":"TypeError"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"link\",\"name\":\"More\",\"url\":\"https://a.test/1\"},{\"ref\":\"@e2\",\"role\":\"link\",\"name\":\"More\",\"url\":\"https://a.test/2\"},{\"ref\":\"@e3\",\"role\":\"link\",\"name\":\"More\",\"text\":\"t\"},{\"ref\":\"@e4\",\"role\":\"link\",\"name\":\"More\",\"text\":\"t\",\"url\":null}]}",["@e1","@e2","@e3","@e4"],["x","y","z","w"],"raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"link\",\"name\":\"More\",\"url\":\"https://a.test/1\"},{\"ref\":\"@e2\",\"role\":\"link\",\"name\":\"More\",\"url\":\"https://a.test/2\"},{\"ref\":\"@e3\",\"role\":\"link\",\"name\":\"More\",\"text\":\"t\",\"within\":\"x\"},{\"ref\":\"@e4\",\"role\":\"link\",\"name\":\"More\",\"text\":\"t\",\"url\":null,\"within\":\"y\"}]}"}],
+  ["{\"raw\":[{\"ref\":7,\"role\":\"button\",\"name\":\"Edit\",\"within\":\"old\",\"box\":[1,2,3,4]},{\"ref\":null,\"role\":\"button\",\"name\":\"Edit\"}]}",["7","None"],["row seven",""],[[["9.0","9.0","9.0","9.0"]],null],null,[0,0],{"value":"{\"rows\":[{\"ref\":7,\"role\":\"button\",\"name\":\"Edit\",\"within\":\"row seven\",\"box\":[1,2,3,4]},{\"ref\":null,\"role\":\"button\",\"name\":\"Edit\",\"box\":[9,9,9,9]}]}"}],
+  ["{\"raw\":[{\"role\":\"button\",\"name\":\"Edit\"},{\"role\":\"button\",\"name\":\"Edit\"}]}",["None"],["shared","shared"],[[["1.0","1.0","1.0","1.0"],["2.0","2.0","2.0","2.0"]],null],null,[0,0],{"error":"KeyError"}],
+  ["{\"raw\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}",["@e1","@e2"],["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"raise",null,[0,0],{"value":"{\"rows\":[{\"ref\":\"@e1\",\"role\":\"button\",\"name\":\"Edit\"},{\"ref\":\"@e2\",\"role\":\"button\",\"name\":\"Edit\"}]}"}]
+ ],
+ "told_apart_suffix": [
+  ["{\"raw\":{}}",{"value":""}],
+  ["{\"raw\":{\"within\":\"Designer at Acme\"}}",{"value":"\tin \"Designer at Acme\""}],
+  ["{\"raw\":{\"within\":\"say \\\"hi\\\" \\\\ \\u00e9\\n\\u0000\\u007f\\u2028\"}}",{"value":"\tin \"say \\\"hi\\\" \\\\ é\\n\\u0000 \""}],
+  ["{\"raw\":{\"within\":\"\"}}",{"value":"\tin \"\""}],
+  ["{\"raw\":{\"within\":null}}",{"value":""}],
+  ["{\"raw\":{\"within\":null,\"box\":null}}",{"value":""}],
+  ["{\"raw\":{\"box\":[12,34,56,18]}}",{"value":"\tat 12,34 size 56x18"}],
+  ["{\"raw\":{\"box\":[-1,0,99999999999999999999,2]}}",{"value":"\tat -1,0 size 99999999999999999999x2"}],
+  ["{\"raw\":{\"within\":\"x\",\"box\":[1,2,3,4]}}",{"value":"\tin \"x\""}],
+  ["{\"raw\":{\"within\":\"x\",\"box\":\"bad\"}}",{"value":"\tin \"x\""}],
+  ["{\"raw\":{\"within\":5}}",{"error":"RuntimeError"}],
+  ["{\"raw\":{\"within\":null,\"box\":[1,2,3]}}",{"error":"RuntimeError"}],
+  ["{\"raw\":{\"box\":[1,2,3,4.0]}}",{"error":"RuntimeError"}],
+  ["{\"raw\":{\"box\":[1,2,3,true]}}",{"error":"RuntimeError"}],
+  ["{\"raw\":{\"box\":\"1,2,3,4\"}}",{"error":"RuntimeError"}],
+  ["{\"raw\":{\"box\":{\"x\":1}}}",{"error":"RuntimeError"}]
+ ]
+}

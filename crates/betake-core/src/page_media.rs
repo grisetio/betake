@@ -6,6 +6,7 @@ use crate::downloads::{
 use crate::inputs::{MediaBody, MediaKind};
 use crate::python::base64::{Alphabet, b64decode};
 use crate::python::mimetypes::guess_extension;
+use crate::python::number::python_max;
 use crate::python::text::{decimal_value, is_space, lower, prefix, split, strip, suffix_from};
 use crate::python::url::{UrlError, unquote, unquote_to_bytes, urljoin, urlsplit};
 
@@ -173,10 +174,6 @@ pub fn parse_srcset(value: &str) -> Result<Vec<SourceCandidate>, SourceError> {
             });
         }
     }
-}
-
-fn python_max(first: f64, second: f64) -> f64 {
-    if second > first { second } else { first }
 }
 
 fn size(candidate: &SourceCandidate, layout_width: f64) -> Result<f64, SourceError> {

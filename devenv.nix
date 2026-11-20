@@ -89,7 +89,10 @@ in
     typecheck
     ci/tier1 unit
     ci/tier1 go
+    ci/tier1 rust-lint
+    ci/tier1 rust-test
     python --version
     uv --version
+    cargo --version
   '';
 }

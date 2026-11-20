@@ -92,6 +92,12 @@ STEPS = (
     Step("lock", ("uv", "lock", "--check"), "run devenv shell -- uv lock"),
     Step("typecheck", ("typecheck",)),
     Step("go", ("ci/tier1", "go")),
+    Step(
+        "rust-lint",
+        ("ci/tier1", "rust-lint"),
+        "devenv shell -- cargo fmt fixes the format lines; fix the rest",
+    ),
+    Step("rust-test", ("ci/tier1", "rust-test")),
     Step("unit", UNIT_COMMAND),
 )
 

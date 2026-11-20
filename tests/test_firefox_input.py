@@ -709,6 +709,27 @@ class SendTests(unittest.IsolatedAsyncioTestCase):
             ["first", "first", "second"], [params["tab"] for _, params in sender.calls]
         )
 
+    async def test_waiting_behind_another_sessions_plan_keeps_the_deadline(
+        self,
+    ) -> None:
+        sender = Sender(1)
+        plan = Plan(random.Random(1))
+        plan.key("keydown", NAMED_KEYS["Enter"])
+        holding = asyncio.Event()
+
+        async def other_session() -> None:
+            async with sender._exclusive():
+                holding.set()
+                await asyncio.sleep(0.6)
+
+        async def this_session() -> None:
+            await holding.wait()
+            with engine_deadline(Deadline(EventLoopClock(), 400)):
+                await sender._send("tab", plan)
+
+        await asyncio.gather(other_session(), this_session())
+        self.assertEqual(1, len(sender.sent()))
+
     async def test_the_pointer_moves_only_once_the_plan_was_sent(self) -> None:
         sender = Sender(1)
         plan = Plan(random.Random(1))

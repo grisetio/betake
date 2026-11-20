@@ -45,6 +45,10 @@ class Deadline:
         reference = self._clock.time() if self._paused_at is None else self._paused_at
         return max(1, math.ceil((self._expires_at - reference) * 1000))
 
+    @property
+    def paused(self) -> bool:
+        return self._paused_at is not None
+
     def pause(self) -> None:
         if self._paused_at is None:
             self._paused_at = self._clock.time()
@@ -112,6 +116,19 @@ def engine_deadline(deadline: Deadline | None) -> Iterator[None]:
         yield
     finally:
         _ENGINE_DEADLINE.reset(token)
+
+
+@contextmanager
+def engine_deadline_paused() -> Iterator[None]:
+    deadline = _ENGINE_DEADLINE.get()
+    if deadline is None or deadline.paused:
+        yield
+        return
+    deadline.pause()
+    try:
+        yield
+    finally:
+        deadline.resume()
 
 
 def engine_timeout_ms(ceiling_ms: int | None = None) -> int:

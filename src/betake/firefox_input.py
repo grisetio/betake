@@ -22,7 +22,13 @@ from .challenge_input import (
     widget_checkbox_box,
 )
 from .date_keys import SEGMENTED_TYPES, SegmentFacts, segment_keys
-from .deadlines import DeadlineClock, DeadlineExpired, EventLoopClock, engine_timeout_ms
+from .deadlines import (
+    DeadlineClock,
+    DeadlineExpired,
+    EventLoopClock,
+    engine_deadline_paused,
+    engine_timeout_ms,
+)
 from .driver import (
     COVERED_REF_DETAIL,
     FIXED_OUT_OF_VIEW_DETAIL,
@@ -809,12 +815,14 @@ class FirefoxInputOperations:
         if task is not None and self._input.holder is task:
             yield
             return
-        async with self._input.lock:
-            self._input.holder = task
-            try:
-                yield
-            finally:
-                self._input.holder = None
+        with engine_deadline_paused():
+            await self._input.lock.acquire()
+        self._input.holder = task
+        try:
+            yield
+        finally:
+            self._input.holder = None
+            self._input.lock.release()
 
     def _space_from_last_press(self, plan: Plan) -> None:
         down = plan.last("down")

@@ -205,50 +205,35 @@ const fn typing() -> Session {
     }
 }
 
-const fn model(
-    operation: Operation,
-    path: &'static [&'static str],
-    summary: &'static str,
-    kind: CommandKind,
-    session: Session,
-) -> Command {
-    Command {
-        operation,
-        path,
-        summary,
-        details: None,
-        audience: Audience::Model(session),
-        kind,
-        arguments: &[],
-        common_options: SESSION_OPTIONS,
-        output_bound: OutputBound::Unbounded,
-        plain_result: PlainResult::Nothing,
-        timeout: None,
-        exclusive: &[],
-    }
-}
+const MODEL_DEFAULTS: Command = Command {
+    operation: Operation::WebSearch,
+    path: &[],
+    summary: "",
+    details: None,
+    audience: Audience::Model(observing(AfterHandoff::Unguarded)),
+    kind: CommandKind::Observation,
+    arguments: &[],
+    common_options: SESSION_OPTIONS,
+    output_bound: OutputBound::Unbounded,
+    plain_result: PlainResult::Nothing,
+    timeout: None,
+    exclusive: &[],
+};
 
-const fn maintenance(
-    operation: Operation,
-    path: &'static [&'static str],
-    summary: &'static str,
-    kind: CommandKind,
-) -> Command {
-    Command {
-        audience: Audience::Maintenance,
-        common_options: MAINTENANCE_OPTIONS,
-        ..model(
-            operation,
-            path,
-            summary,
-            kind,
-            observing(AfterHandoff::NoTab),
-        )
-    }
-}
+const MAINTENANCE_DEFAULTS: Command = Command {
+    audience: Audience::Maintenance,
+    common_options: MAINTENANCE_OPTIONS,
+    ..MODEL_DEFAULTS
+};
 
 pub static COMMANDS: [Command; Operation::ALL.len()] = [
     Command {
+        operation: Operation::WebSearch,
+        path: &["search"],
+        summary: "Search the web; lists title, URL, and snippet per result. \
+            --private searches in a private tab.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::NoTab)),
         arguments: &[
             positional(ArgumentName::Query, "QUERY", ValueType::Text),
             option(
@@ -264,20 +249,24 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         ],
         common_options: NO_TAB_OPTIONS,
         plain_result: PlainResult::SearchResults,
-        timeout: Some(Timeout::of(60000)),
-        ..model(
-            Operation::WebSearch,
-            &["search"],
-            "Search the web; lists title, URL, and snippet per result. --private searches \
-            in a private tab.",
-            CommandKind::Observation,
-            observing(AfterHandoff::NoTab),
-        )
+        timeout: Some(Timeout::of(60_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::WebFetch,
+        path: &["fetch"],
+        summary: "Read up to eight pages in parallel; each returns at most 12 KB of \
+            main content, and a longer page ends with the command that \
+            continues it. For specific facts, --find PATTERN returns only the \
+            lines around those matching PATTERN, a case-insensitive regular \
+            expression such as 'price|cost', or the page itself when no line \
+            matches. --private reads through private tabs.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::NoTab)),
         details: Some(
-            "Fetching a page again within 2 minutes, to continue or try another pattern, \
-            reuses that load unless the session has since acted on a page.",
+            "Fetching a page again within 2 minutes, to continue or try another \
+            pattern, reuses that load unless the session has since acted on a \
+            page.",
         ),
         arguments: &[
             repeated(ArgumentName::Urls, "URL", ValueType::Url, 8),
@@ -301,147 +290,143 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             CommonOption::Debug,
         ],
         plain_result: PlainResult::FetchPages,
-        timeout: Some(Timeout::of(90000)),
-        ..model(
-            Operation::WebFetch,
-            &["fetch"],
-            "Read up to eight pages in parallel; each returns at most 12 KB of main \
-            content, and a longer page ends with the command that continues it. For \
-            specific facts, --find PATTERN returns only the lines around those matching \
-            PATTERN, a case-insensitive regular expression such as 'price|cost', or the \
-            page itself when no line matches. --private reads through private tabs.",
-            CommandKind::Observation,
-            observing(AfterHandoff::NoTab),
-        )
+        timeout: Some(Timeout::of(90_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageOpen,
+        path: &["open"],
+        summary: "Open an HTTP or HTTPS URL in the current tab.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::OpenUrl],
+            ..acting(AfterHandoff::ReplacesPage)
+        }),
         arguments: &[positional(ArgumentName::Url, "URL", ValueType::Url)],
         plain_result: PlainResult::Navigation,
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageOpen,
-            &["open"],
-            "Open an HTTP or HTTPS URL in the current tab.",
-            CommandKind::Action,
-            Session {
-                recovery_tags: &[RecoveryTag::OpenUrl],
-                ..acting(AfterHandoff::ReplacesPage)
-            },
-        )
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageBack,
-            &["back"],
-            "Go back in the current tab.",
-            CommandKind::Action,
-            acting(AfterHandoff::NeedsRefOrView),
-        )
+        operation: Operation::PageBack,
+        path: &["back"],
+        summary: "Go back in the current tab.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(acting(AfterHandoff::NeedsRefOrView)),
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageForward,
-            &["forward"],
-            "Go forward in the current tab.",
-            CommandKind::Action,
-            Session {
-                recovery_tags: &[RecoveryTag::GoForward],
-                ..acting(AfterHandoff::NeedsRefOrView)
-            },
-        )
+        operation: Operation::PageForward,
+        path: &["forward"],
+        summary: "Go forward in the current tab.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::GoForward],
+            ..acting(AfterHandoff::NeedsRefOrView)
+        }),
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageReload,
-            &["reload"],
-            "Reload the current tab.",
-            CommandKind::Action,
-            acting(AfterHandoff::NeedsRefOrView),
-        )
+        operation: Operation::PageReload,
+        path: &["reload"],
+        summary: "Reload the current tab.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(acting(AfterHandoff::NeedsRefOrView)),
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageRead,
+        path: &["read"],
+        summary: "Read the page, a PDF, or a ref as text, with refs on its links, \
+            buttons, form controls, and the named images and figures that save \
+            keeps.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::FreshRead],
+            ..observing(AfterHandoff::ShowsPage)
+        }),
         arguments: &[OPTIONAL_REF],
         output_bound: OutputBound::Content("content"),
         plain_result: PlainResult::Content("content"),
-        ..model(
-            Operation::PageRead,
-            &["read"],
-            "Read the page, a PDF, or a ref as text, with refs on its links, buttons, \
-            form controls, and the named images and figures that save keeps.",
-            CommandKind::Observation,
-            Session {
-                recovery_tags: &[RecoveryTag::FreshRead],
-                ..observing(AfterHandoff::ShowsPage)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageSnapshot,
+        path: &["snapshot"],
+        summary: "Show the accessibility tree of the page or a ref; -i keeps \
+            interactive elements.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::FreshSnapshot, RecoveryTag::InteractiveSnapshot],
+            ..observing(AfterHandoff::ShowsPage)
+        }),
         arguments: &[switch(ArgumentName::Interactive, "-i"), OPTIONAL_REF],
         output_bound: OutputBound::Content("content"),
         plain_result: PlainResult::Content("content"),
-        ..model(
-            Operation::PageSnapshot,
-            &["snapshot"],
-            "Show the accessibility tree of the page or a ref; -i keeps interactive \
-            elements.",
-            CommandKind::Observation,
-            Session {
-                recovery_tags: &[RecoveryTag::FreshSnapshot, RecoveryTag::InteractiveSnapshot],
-                ..observing(AfterHandoff::ShowsPage)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageLook,
+        path: &["look"],
+        summary: "Save an image of the page or a ref, print its path, and list its \
+            visible refs with boxes in its pixels. --region X,Y,W,H enlarges \
+            that box of the latest plain look.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::FreshLook],
+            ..observing(AfterHandoff::ShowsPage)
+        }),
         details: Some(
-            "A plain look, without --region, images the page or the ref and sets the \
-            pixels that every later --region counts. A region box always counts pixels \
-            of that plain look, even right after another region, so move from one region \
-            to the next without looking again. The image line names the space: the plain \
-            look, or the region's box in the plain look and how many times the region \
-            image enlarges it. Points given after a look count pixels of that look's \
-            image, region or plain, until the next look. Looking keeps a held drag held.",
+            "A plain look, without --region, images the page or the ref and \
+            sets the pixels that every later --region counts. A region box \
+            always counts pixels of that plain look, even right after another \
+            region, so move from one region to the next without looking again. \
+            The image line names the space: the plain look, or the region's \
+            box in the plain look and how many times the region image enlarges \
+            it. Points given after a look count pixels of that look's image, \
+            region or plain, until the next look. Looking keeps a held drag \
+            held.",
         ),
         arguments: &[
             OPTIONAL_REF,
             option(ArgumentName::Region, "--region", "X,Y,W,H", ValueType::Box),
         ],
         plain_result: PlainResult::Image,
-        ..model(
-            Operation::PageLook,
-            &["look"],
-            "Save an image of the page or a ref, print its path, and list its visible \
-            refs with boxes in its pixels. --region X,Y,W,H enlarges that box of the \
-            latest plain look.",
-            CommandKind::Observation,
-            Session {
-                recovery_tags: &[RecoveryTag::FreshLook],
-                ..observing(AfterHandoff::ShowsPage)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageMatch,
+        path: &["match"],
+        summary: "Rank where each box X,Y,W,H of the latest look reappears, by \
+            outline not colour, within --in X,Y,W,H or the whole look; --loose \
+            allows turned, resized or recoloured copies.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         details: Some(
-            "Use it to pick which of several similar slots, gaps, tiles or icons fits a \
-            part, or to find a repeated mark. Boxes count pixels of the latest look of \
-            the page, region or plain. Matching compares edges, so a part and its \
-            shadow, hole or outline match although their colours differ; places mostly \
-            covering the box itself are skipped. Scores run up to 1: a clear leader is a \
-            good answer, close scores need a look. The offset from the box is how far \
-            the part must travel in the look's pixels, which is the drag needed only \
-            when the part follows the pointer one to one; otherwise measure a known move \
-            first. --loose suits symbols, glyphs or icons shown again turned, \
-            recoloured, or at 0.8 to 1.8 times their size, as when a sample row asks for \
-            its symbols to be clicked in a picture. Small symbols match far more \
-            reliably enlarged, so first look --region over the sample row and the \
-            picture together. Then box each sample on its own, snugly, never the whole \
-            row, and pass the boxes in order with --in around the picture. It reports \
-            each place's centre, turn and size against the box, best score first, and \
-            how far it stands out from other places. With several boxes it also names \
-            the best set of distinct places, one per box, in box order. Lines or clutter \
-            crossing a symbol lower its score; look again when the leaders are close.",
+            "Use it to pick which of several similar slots, gaps, tiles or \
+            icons fits a part, or to find a repeated mark. Boxes count pixels \
+            of the latest look of the page, region or plain. Matching compares \
+            edges, so a part and its shadow, hole or outline match although \
+            their colours differ; places mostly covering the box itself are \
+            skipped. Scores run up to 1: a clear leader is a good answer, \
+            close scores need a look. The offset from the box is how far the \
+            part must travel in the look's pixels, which is the drag needed \
+            only when the part follows the pointer one to one; otherwise \
+            measure a known move first. --loose suits symbols, glyphs or icons \
+            shown again turned, recoloured, or at 0.8 to 1.8 times their size, \
+            as when a sample row asks for its symbols to be clicked in a \
+            picture. Small symbols match far more reliably enlarged, so first \
+            look --region over the sample row and the picture together. Then \
+            box each sample on its own, snugly, never the whole row, and pass \
+            the boxes in order with --in around the picture. It reports each \
+            place's centre, turn and size against the box, best score first, \
+            and how far it stands out from other places. With several boxes it \
+            also names the best set of distinct places, one per box, in box \
+            order. Lines or clutter crossing a symbol lower its score; look \
+            again when the leaders are close.",
         ),
         arguments: &[
             repeated(ArgumentName::Boxes, "X,Y,W,H", ValueType::Box, 6),
@@ -449,85 +434,87 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             switch(ArgumentName::Loose, "--loose"),
         ],
         plain_result: PlainResult::ImageMatches,
-        ..model(
-            Operation::PageMatch,
-            &["match"],
-            "Rank where each box X,Y,W,H of the latest look reappears, by outline not \
-            colour, within --in X,Y,W,H or the whole look; --loose allows turned, \
-            resized or recoloured copies.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageMeasure,
+        path: &["measure"],
+        summary: "Report how box X,Y,W,H's content shifted and turned since the \
+            previous look showing it, in latest-look pixels and degrees \
+            clockwise.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         details: Some(
-            "The box counts pixels of the latest look of the page, region or plain. The \
-            shift fits content that slides; the turn fits roughly round content spinning \
-            about the box's centre. Each has a score up to 1, and a low score means that \
-            kind of change does not explain the difference. To learn how a control \
-            drives what it changes, as with sliders that pan, zoom or rotate something, \
-            look, move the control a known amount, look again and measure, then scale \
-            the remaining move.",
+            "The box counts pixels of the latest look of the page, region or \
+            plain. The shift fits content that slides; the turn fits roughly \
+            round content spinning about the box's centre. Each has a score up \
+            to 1, and a low score means that kind of change does not explain \
+            the difference. To learn how a control drives what it changes, as \
+            with sliders that pan, zoom or rotate something, look, move the \
+            control a known amount, look again and measure, then scale the \
+            remaining move.",
         ),
         arguments: &[positional(ArgumentName::Box, "X,Y,W,H", ValueType::Box)],
         plain_result: PlainResult::ImageChange,
-        ..model(
-            Operation::PageMeasure,
-            &["measure"],
-            "Report how box X,Y,W,H's content shifted and turned since the previous look \
-            showing it, in latest-look pixels and degrees clockwise.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageOrient,
+        path: &["orient"],
+        summary: "Rank clockwise turns that make the round part in box X,Y,W,H \
+            continue the picture around it.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         details: Some(
-            "Box the round part snugly in a plain look; an enlarged region look makes it \
-            less reliable. It finds the part's edge within a few pixels, then compares \
-            the colours and grain just inside the edge with those just outside, across \
-            any plain ring between them. A leader that stands out is a good answer; on a \
-            close call, turn by it, look, and try the next if it does not fit. To turn \
-            the part, learn how far its control turns it: drag --hold the control a \
-            short way with --measure on the part's box, divide the remaining turn by the \
-            degrees each pixel gave, drag on by that, look, and run orient again: a \
-            leader near 0° means it fits. It needs picture around the part; a part alone \
-            cannot be set upright this way.",
+            "Box the round part snugly in a plain look; an enlarged region look \
+            makes it less reliable. It finds the part's edge within a few \
+            pixels, then compares the colours and grain just inside the edge \
+            with those just outside, across any plain ring between them. A \
+            leader that stands out is a good answer; on a close call, turn by \
+            it, look, and try the next if it does not fit. To turn the part, \
+            learn how far its control turns it: drag --hold the control a \
+            short way with --measure on the part's box, divide the remaining \
+            turn by the degrees each pixel gave, drag on by that, look, and \
+            run orient again: a leader near 0° means it fits. It needs picture \
+            around the part; a part alone cannot be set upright this way.",
         ),
         arguments: &[positional(ArgumentName::Box, "X,Y,W,H", ValueType::Box)],
         plain_result: PlainResult::RoundTurns,
-        ..model(
-            Operation::PageOrient,
-            &["orient"],
-            "Rank clockwise turns that make the round part in box X,Y,W,H continue the \
-            picture around it.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageSave,
+        path: &["save"],
+        summary: "Save the media a ref shows, or with no ref the file the tab shows, \
+            such as a PDF, in its original form; print its path, type, and \
+            size.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         details: Some(
-            "It saves an image at its largest source, an SVG, a CSS background image, a \
-            video poster, or a canvas as drawn. It reuses what the page already \
-            received, and loads anything else as the page would. With no ref it keeps \
-            the file the tab received, such as a PDF in the viewer, and requests \
-            nothing.",
+            "It saves an image at its largest source, an SVG, a CSS background \
+            image, a video poster, or a canvas as drawn. It reuses what the \
+            page already received, and loads anything else as the page would. \
+            With no ref it keeps the file the tab received, such as a PDF in \
+            the viewer, and requests nothing.",
         ),
         arguments: &[OPTIONAL_REF],
         plain_result: PlainResult::Saved,
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageSave,
-            &["save"],
-            "Save the media a ref shows, or with no ref the file the tab shows, such as a \
-            PDF, in its original form; print its path, type, and size.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageData,
+        path: &["data"],
+        summary: "List the JSON the page received and the data it embeds, with each \
+            source's size and top-level keys; sends no request. --find \
+            PATTERN, as in fetch, lists matching keys and values in context; \
+            SOURCE prints one source, or its value at --path.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         details: Some(
-            "The page's meta tags are one source, m1, keyed by name, such as data m1 \
-            --path citation_pdf_url; a name the page repeats holds a list.",
+            "The page's meta tags are one source, m1, keyed by name, such as \
+            data m1 --path citation_pdf_url; a name the page repeats holds a \
+            list.",
         ),
         arguments: &[
             optional(ArgumentName::Source, "SOURCE", ValueType::Identifier),
@@ -537,18 +524,18 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         output_bound: OutputBound::Content("content"),
         plain_result: PlainResult::Content("content"),
         exclusive: &[&[ArgumentName::Find, ArgumentName::Path]],
-        ..model(
-            Operation::PageData,
-            &["data"],
-            "List the JSON the page received and the data it embeds, with each source's \
-            size and top-level keys; sends no request. --find PATTERN, as in fetch, \
-            lists matching keys and values in context; SOURCE prints one source, or its \
-            value at --path.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageFindRole,
+        path: &["find", "role"],
+        summary: "Find elements by accessibility role; --name matches whole names, \
+            and --with-url adds link targets.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::SemanticLookup],
+            ..observing(AfterHandoff::Unguarded)
+        }),
         arguments: &[
             positional(ArgumentName::Role, "ROLE", ValueType::Text),
             option(ArgumentName::Name, "--name", "NAME", ValueType::Text),
@@ -558,19 +545,17 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         output_bound: OutputBound::List("matches"),
         plain_result: PlainResult::MatchList,
         exclusive: FIND_EXCLUSIVE,
-        ..model(
-            Operation::PageFindRole,
-            &["find", "role"],
-            "Find elements by accessibility role; --name matches whole names, and \
-            --with-url adds link targets.",
-            CommandKind::Observation,
-            Session {
-                recovery_tags: &[RecoveryTag::SemanticLookup],
-                ..observing(AfterHandoff::Unguarded)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageFindLabel,
+        path: &["find", "label"],
+        summary: "Find elements by label.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::SemanticLookup],
+            ..observing(AfterHandoff::Unguarded)
+        }),
         arguments: &[
             positional(ArgumentName::Label, "LABEL", ValueType::Text),
             FIND_LIMIT,
@@ -578,18 +563,17 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         output_bound: OutputBound::List("matches"),
         plain_result: PlainResult::MatchList,
         exclusive: FIND_EXCLUSIVE,
-        ..model(
-            Operation::PageFindLabel,
-            &["find", "label"],
-            "Find elements by label.",
-            CommandKind::Observation,
-            Session {
-                recovery_tags: &[RecoveryTag::SemanticLookup],
-                ..observing(AfterHandoff::Unguarded)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageFindText,
+        path: &["find", "text"],
+        summary: "Find elements by literal text; lists the text around each match.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::SemanticLookup],
+            ..observing(AfterHandoff::Unguarded)
+        }),
         arguments: &[
             positional(ArgumentName::Text, "TEXT", ValueType::Text),
             FIND_LIMIT,
@@ -597,135 +581,130 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         output_bound: OutputBound::List("matches"),
         plain_result: PlainResult::MatchList,
         exclusive: FIND_EXCLUSIVE,
-        ..model(
-            Operation::PageFindText,
-            &["find", "text"],
-            "Find elements by literal text; lists the text around each match.",
-            CommandKind::Observation,
-            Session {
-                recovery_tags: &[RecoveryTag::SemanticLookup],
-                ..observing(AfterHandoff::Unguarded)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageClick,
+        path: &["click"],
+        summary: "Click a ref, or --at X,Y in pixels of the latest look of that ref \
+            or else the page.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         details: Some(
-            "--at X,Y counts pixels of the latest look of the ref, or without a ref of \
-            the page; after look --region it counts pixels of the region image. The \
-            pointer lands on whole page pixels, so an enlarged image picks finer spots \
-            than the plain look. When a click adds no control, the report says whether \
-            the page's pixels around the point changed.",
+            "--at X,Y counts pixels of the latest look of the ref, or without a \
+            ref of the page; after look --region it counts pixels of the \
+            region image. The pointer lands on whole page pixels, so an \
+            enlarged image picks finer spots than the plain look. When a click \
+            adds no control, the report says whether the page's pixels around \
+            the point changed.",
         ),
         arguments: &[
             OPTIONAL_REF,
             option(ArgumentName::At, "--at", "X,Y", ValueType::Point),
         ],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageClick,
-            &["click"],
-            "Click a ref, or --at X,Y in pixels of the latest look of that ref or else \
-            the page.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageHover,
+        path: &["hover"],
+        summary: "Hover over a ref.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[REF],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageHover,
-            &["hover"],
-            "Hover over a ref.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageCheck,
+        path: &["check"],
+        summary: "Check a checkbox or radio button.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[REF],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageCheck,
-            &["check"],
-            "Check a checkbox or radio button.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageUncheck,
+        path: &["uncheck"],
+        summary: "Uncheck a checkbox.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[REF],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageUncheck,
-            &["uncheck"],
-            "Uncheck a checkbox.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageFill,
+        path: &["fill"],
+        summary: "Replace a field's value; give dates and times as 2026-11-02T14:30.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[REF, positional(ArgumentName::Text, "TEXT", ValueType::Text)],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageFill,
-            &["fill"],
-            "Replace a field's value; give dates and times as 2026-11-02T14:30.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageType,
+        path: &["type"],
+        summary: "Type after a field's current value, a key at a time; --timeout \
+            defaults to 10s plus 0.3s per character.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[REF, positional(ArgumentName::Text, "TEXT", ValueType::Text)],
         plain_result: PlainResult::ActionChanges,
         timeout: Some(Timeout {
             per_text_character: Some(Milliseconds::of(300)),
-            ..Timeout::of(10000)
+            ..Timeout::of(10_000)
         }),
-        ..model(
-            Operation::PageType,
-            &["type"],
-            "Type after a field's current value, a key at a time; --timeout defaults to \
-            10s plus 0.3s per character.",
-            CommandKind::Action,
-            typing(),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PagePress,
+        path: &["press"],
+        summary: "Press a key, such as Enter, on a ref or else the focused element.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[
             OPTIONAL_REF,
             positional(ArgumentName::Key, "KEY", ValueType::Text),
         ],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PagePress,
-            &["press"],
-            "Press a key, such as Enter, on a ref or else the focused element.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageDrag,
+        path: &["drag"],
+        summary: "Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to \
+            X,Y or --by DX,DY, in latest-look pixels. --hold keeps the button \
+            down for later drag --to or --by steps until drag --release. \
+            --measure X,Y,W,H reports that box's shift and turn.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         details: Some(
-            "--from, --to and --by count pixels of the latest look, as click --at does; \
-            after look --region they count the region image's pixels, so the same --by \
-            moves a shorter way on the page. To place something where it must line up by \
-            eye: drag --from X,Y --to X,Y --hold presses, moves and keeps the button \
-            down; look, or look --region on the part that must line up; drag --by DX,DY \
-            --hold or drag --to X,Y --hold corrects while holding; drag --release lets \
-            go, which is when most pages act on the drop, and says whether the page's \
-            pixels changed in the moment after. While the button is down, other input is \
-            refused. Each move glides like a hand and lands on whole page pixels; a step \
-            under one page pixel moves one. --measure X,Y,W,H, a box of the latest look, \
-            compares that box before and after the drag, as measure does between looks, \
-            so a held step shows what it changed even where no ref changes: move a \
-            control a known amount, read the shift or turn it caused, and scale the \
-            remaining move.",
+            "--from, --to and --by count pixels of the latest look, as click \
+            --at does; after look --region they count the region image's \
+            pixels, so the same --by moves a shorter way on the page. To place \
+            something where it must line up by eye: drag --from X,Y --to X,Y \
+            --hold presses, moves and keeps the button down; look, or look \
+            --region on the part that must line up; drag --by DX,DY --hold or \
+            drag --to X,Y --hold corrects while holding; drag --release lets \
+            go, which is when most pages act on the drop, and says whether the \
+            page's pixels changed in the moment after. While the button is \
+            down, other input is refused. Each move glides like a hand and \
+            lands on whole page pixels; a step under one page pixel moves one. \
+            --measure X,Y,W,H, a box of the latest look, compares that box \
+            before and after the drag, as measure does between looks, so a \
+            held step shows what it changed even where no ref changes: move a \
+            control a known amount, read the shift or turn it caused, and \
+            scale the remaining move.",
         ),
         arguments: &[
             OPTIONAL_REF,
@@ -743,34 +722,29 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             ),
         ],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageDrag,
-            &["drag"],
-            "Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y or --by \
-            DX,DY, in latest-look pixels. --hold keeps the button down for later drag \
-            --to or --by steps until drag --release. --measure X,Y,W,H reports that \
-            box's shift and turn.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageSelect,
+        path: &["select"],
+        summary: "Choose an option in a select control.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[
             REF,
             positional(ArgumentName::Value, "VALUE", ValueType::Text),
         ],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageSelect,
-            &["select"],
-            "Choose an option in a select control.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageScroll,
+        path: &["scroll"],
+        summary: "Scroll the page or a ref.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[
             OPTIONAL_REF,
             positional(
@@ -791,53 +765,49 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             ),
         ],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageScroll,
-            &["scroll"],
-            "Scroll the page or a ref.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageUpload,
+        path: &["upload"],
+        summary: "Give a file input, or the control that opens its file chooser, the \
+            file at FILE.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[REF, positional(ArgumentName::File, "FILE", ValueType::File)],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::PageUpload,
-            &["upload"],
-            "Give a file input, or the control that opens its file chooser, the file at \
-            FILE.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::DialogAccept,
+        path: &["dialog", "accept"],
+        summary: "Accept the dialog an action left open; TEXT answers a prompt in \
+            place of its default.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         arguments: &[optional(ArgumentName::Text, "TEXT", ValueType::Text)],
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::DialogAccept,
-            &["dialog", "accept"],
-            "Accept the dialog an action left open; TEXT answers a prompt in place of its \
-            default.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::DialogDismiss,
+        path: &["dialog", "dismiss"],
+        summary: "Dismiss the dialog an action left open.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(typing()),
         plain_result: PlainResult::ActionChanges,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::DialogDismiss,
-            &["dialog", "dismiss"],
-            "Dismiss the dialog an action left open.",
-            CommandKind::Action,
-            typing(),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageWaitRef,
+        path: &["wait"],
+        summary: "Wait until a ref is visible or hidden.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         arguments: &[
             REF,
             option(
@@ -850,153 +820,143 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 },
             ),
         ],
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageWaitRef,
-            &["wait"],
-            "Wait until a ref is visible or hidden.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageWaitUrl,
+        path: &["wait"],
+        summary: "Wait until the URL matches a glob.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         arguments: &[required_option(
             ArgumentName::UrlGlob,
             "--url",
             "GLOB",
             ValueType::Text,
         )],
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageWaitUrl,
-            &["wait"],
-            "Wait until the URL matches a glob.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageWaitText,
+        path: &["wait"],
+        summary: "Wait until literal text appears.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         arguments: &[required_option(
             ArgumentName::Text,
             "--text",
             "TEXT",
             ValueType::Text,
         )],
-        timeout: Some(Timeout::of(30000)),
-        ..model(
-            Operation::PageWaitText,
-            &["wait"],
-            "Wait until literal text appears.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        timeout: Some(Timeout::of(30_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageWaitDownload,
+        path: &["wait"],
+        summary: "Wait for a download an earlier action started and print where it \
+            was saved.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            gates: &[],
+            ..observing(AfterHandoff::NoTab)
+        }),
         arguments: &[required_switch(ArgumentName::Download, "--download")],
         common_options: NO_TAB_OPTIONS,
         plain_result: PlainResult::LateDownloads,
         timeout: Some(Timeout {
             expiry_detail: Some("no late download was saved within the wait"),
-            ..Timeout::of(30000)
+            ..Timeout::of(30_000)
         }),
-        ..model(
-            Operation::PageWaitDownload,
-            &["wait"],
-            "Wait for a download an earlier action started and print where it was saved.",
-            CommandKind::Observation,
-            Session {
-                gates: &[],
-                ..observing(AfterHandoff::NoTab)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageGetUrl,
+        path: &["get", "url"],
+        summary: "Get the current URL.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::ConfirmUrl],
+            ..observing(AfterHandoff::Unguarded)
+        }),
         plain_result: PlainResult::Field("url"),
-        ..model(
-            Operation::PageGetUrl,
-            &["get", "url"],
-            "Get the current URL.",
-            CommandKind::Observation,
-            Session {
-                recovery_tags: &[RecoveryTag::ConfirmUrl],
-                ..observing(AfterHandoff::Unguarded)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageGetTitle,
+        path: &["get", "title"],
+        summary: "Get the current title.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         plain_result: PlainResult::Field("title"),
-        ..model(
-            Operation::PageGetTitle,
-            &["get", "title"],
-            "Get the current title.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageGetText,
+        path: &["get", "text"],
+        summary: "Get a ref's rendered text.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         arguments: &[REF],
         output_bound: OutputBound::Content("content"),
         plain_result: PlainResult::Content("content"),
-        ..model(
-            Operation::PageGetText,
-            &["get", "text"],
-            "Get a ref's rendered text.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageGetValue,
+        path: &["get", "value"],
+        summary: "Get a field's current value.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         arguments: &[REF],
         plain_result: PlainResult::Field("value"),
-        ..model(
-            Operation::PageGetValue,
-            &["get", "value"],
-            "Get a field's current value.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::PageGetAttribute,
+        path: &["get", "attribute"],
+        summary: "Get a ref's attribute.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::Unguarded)),
         arguments: &[REF, positional(ArgumentName::Name, "NAME", ValueType::Text)],
         plain_result: PlainResult::Field("value"),
-        ..model(
-            Operation::PageGetAttribute,
-            &["get", "attribute"],
-            "Get a ref's attribute.",
-            CommandKind::Observation,
-            observing(AfterHandoff::Unguarded),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::TabList,
+        path: &["tab", "list"],
+        summary: "List your tabs and mark the current and private ones.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(observing(AfterHandoff::NoTab)),
         common_options: NO_TAB_OPTIONS,
         output_bound: OutputBound::List("tabs"),
         plain_result: PlainResult::TabList,
-        ..model(
-            Operation::TabList,
-            &["tab", "list"],
-            "List your tabs and mark the current and private ones.",
-            CommandKind::Observation,
-            observing(AfterHandoff::NoTab),
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::TabNew,
+        path: &["tab", "new"],
+        summary: "Open a new current tab; you can hold eight. --private opens a \
+            private tab, which stays private until closed.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(observing(AfterHandoff::NoTab)),
         arguments: &[
             optional(ArgumentName::Url, "URL", ValueType::Url),
             switch(ArgumentName::Private, "--private"),
         ],
         common_options: NO_TAB_OPTIONS,
         plain_result: PlainResult::Field("tab_id"),
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::TabNew,
-            &["tab", "new"],
-            "Open a new current tab; you can hold eight. --private opens a private tab, \
-            which stays private until closed.",
-            CommandKind::Action,
-            observing(AfterHandoff::NoTab),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::TabSelect,
+        path: &["tab", "select"],
+        summary: "Make a tab current.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(acting(AfterHandoff::Unguarded)),
         arguments: &[positional(
             ArgumentName::TabId,
             "TAB_ID",
@@ -1004,121 +964,114 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         )],
         common_options: NO_TAB_OPTIONS,
         plain_result: PlainResult::Field("tab_id"),
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::TabSelect,
-            &["tab", "select"],
-            "Make a tab current.",
-            CommandKind::Action,
-            acting(AfterHandoff::Unguarded),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::TabClose,
+        path: &["tab", "close"],
+        summary: "Close a tab; closing the last leaves a blank one.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(acting(AfterHandoff::Unguarded)),
         arguments: &[positional(
             ArgumentName::TabId,
             "TAB_ID",
             ValueType::Identifier,
         )],
         common_options: NO_TAB_OPTIONS,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::TabClose,
-            &["tab", "close"],
-            "Close a tab; closing the last leaves a blank one.",
-            CommandKind::Action,
-            acting(AfterHandoff::Unguarded),
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::TabHandoff,
+        path: &["handoff"],
+        summary: "Give the tab to the person and print at once its link, or why the \
+            view cannot open; REASON says what to do in at most 200 \
+            characters. It ends at takeback, at --timeout (60 minutes by \
+            default) or if the tab closes.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(Session {
+            recovery_tags: &[RecoveryTag::HandOff],
+            ..acting(AfterHandoff::Unguarded)
+        }),
         arguments: &[positional(ArgumentName::Reason, "REASON", ValueType::Text)],
         plain_result: PlainResult::HandoffStarted,
-        timeout: Some(Timeout::of(3600000)),
-        ..model(
-            Operation::TabHandoff,
-            &["handoff"],
-            "Give the tab to the person and print at once its link, or why the view \
-            cannot open; REASON says what to do in at most 200 characters. It ends at \
-            takeback, at --timeout (60 minutes by default) or if the tab closes.",
-            CommandKind::Action,
-            Session {
-                recovery_tags: &[RecoveryTag::HandOff],
-                ..acting(AfterHandoff::Unguarded)
-            },
-        )
+        timeout: Some(Timeout::of(3_600_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::TabTakeBack,
+        path: &["takeback"],
+        summary: "Take a handed-over tab back once the person has replied, and print \
+            how its handoff ended.",
+        kind: CommandKind::Action,
+        audience: Audience::Model(Session {
+            gates: &[],
+            ..observing(AfterHandoff::Unguarded)
+        }),
         plain_result: PlainResult::Handoff,
-        timeout: Some(Timeout::of(10000)),
-        ..model(
-            Operation::TabTakeBack,
-            &["takeback"],
-            "Take a handed-over tab back once the person has replied, and print how its \
-            handoff ended.",
-            CommandKind::Action,
-            Session {
-                gates: &[],
-                ..observing(AfterHandoff::Unguarded)
-            },
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::LogsList,
+        path: &["logs"],
+        summary: "List sanitized operational records newest first.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            gates: &[],
+            ..observing(AfterHandoff::NoTab)
+        }),
         arguments: LOG_ARGUMENTS,
         common_options: LOG_LIST_OPTIONS,
         plain_result: PlainResult::LogList,
-        ..model(
-            Operation::LogsList,
-            &["logs"],
-            "List sanitized operational records newest first.",
-            CommandKind::Observation,
-            Session {
-                gates: &[],
-                ..observing(AfterHandoff::NoTab)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::LogsExport,
+        path: &["logs", "export"],
+        summary: "Export sanitized operational records as JSON Lines.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            gates: &[],
+            ..observing(AfterHandoff::NoTab)
+        }),
         arguments: LOG_ARGUMENTS,
         common_options: LOG_EXPORT_OPTIONS,
         plain_result: PlainResult::LogExport("content"),
-        ..model(
-            Operation::LogsExport,
-            &["logs", "export"],
-            "Export sanitized operational records as JSON Lines.",
-            CommandKind::Observation,
-            Session {
-                gates: &[],
-                ..observing(AfterHandoff::NoTab)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::RequestStatus,
+        path: &["request", "status"],
+        summary: "Get the final outcome of an earlier request.",
+        kind: CommandKind::Observation,
+        audience: Audience::Model(Session {
+            gates: &[],
+            recovery_tags: &[RecoveryTag::RequestStatus],
+            ..observing(AfterHandoff::NoTab)
+        }),
         arguments: &[positional(
             ArgumentName::RequestId,
             "REQUEST_ID",
             ValueType::Identifier,
         )],
         common_options: STATUS_OPTIONS,
-        ..model(
-            Operation::RequestStatus,
-            &["request", "status"],
-            "Get the final outcome of an earlier request.",
-            CommandKind::Observation,
-            Session {
-                gates: &[],
-                recovery_tags: &[RecoveryTag::RequestStatus],
-                ..observing(AfterHandoff::NoTab)
-            },
-        )
+        ..MODEL_DEFAULTS
     },
     Command {
+        operation: Operation::DetectionReport,
+        path: &["detection", "report"],
+        summary: "Report page load challenge and block rates per site.",
+        kind: CommandKind::Observation,
         arguments: &[
             option(
                 ArgumentName::SinceMs,
                 "--since",
                 "DURATION",
                 ValueType::Duration {
-                    maximum: milliseconds(316224000000),
-                    default: milliseconds(604800000),
+                    maximum: milliseconds(316_224_000_000),
+                    default: milliseconds(604_800_000),
                 },
             ),
             switch(ArgumentName::ByLaunch, "--by-launch"),
@@ -1126,78 +1079,73 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         common_options: REPORT_OPTIONS,
         output_bound: OutputBound::List("rows"),
         plain_result: PlainResult::DetectionReport,
-        ..maintenance(
-            Operation::DetectionReport,
-            &["detection", "report"],
-            "Report page load challenge and block rates per site.",
-            CommandKind::Observation,
-        )
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
+        operation: Operation::UsageReport,
+        path: &["report", "usage"],
+        summary: "Report how agents move between commands: retry loops, what follows \
+            each error, late downloads, the first action after a handoff, and \
+            which observation minted the refs used. Local only.",
+        kind: CommandKind::Observation,
         arguments: &[option(
             ArgumentName::SinceMs,
             "--since",
             "DURATION",
             ValueType::Duration {
-                maximum: milliseconds(316224000000),
-                default: milliseconds(604800000),
+                maximum: milliseconds(316_224_000_000),
+                default: milliseconds(604_800_000),
             },
         )],
         common_options: REPORT_OPTIONS,
         plain_result: PlainResult::UsageReport,
-        ..maintenance(
-            Operation::UsageReport,
-            &["report", "usage"],
-            "Report how agents move between commands: retry loops, what follows each \
-            error, late downloads, the first action after a handoff, and which \
-            observation minted the refs used. Local only.",
-            CommandKind::Observation,
-        )
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
+        operation: Operation::MachineSetup,
+        path: &["machine", "identity"],
+        summary: "Show the machine identity the browser presents, measured from this \
+            machine, and apply a change while the browser is stopped.",
+        kind: CommandKind::Action,
         plain_result: PlainResult::Field("report"),
-        timeout: Some(Timeout::of(10000)),
-        ..maintenance(
-            Operation::MachineSetup,
-            &["machine", "identity"],
-            "Show the machine identity the browser presents, measured from this machine, \
-            and apply a change while the browser is stopped.",
-            CommandKind::Action,
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
-        timeout: Some(Timeout::of(10000)),
-        ..maintenance(
-            Operation::ViewSetup,
-            &["setup"],
-            "Interactive only. Set up the live view's tailnet node when one is \
-            configured: its name, the Tailscale sign-in, the MagicDNS and HTTPS \
-            certificate checks, and its key expiry.",
-            CommandKind::Action,
-        )
+        operation: Operation::ViewSetup,
+        path: &["setup"],
+        summary: "Interactive only. Set up the live view's tailnet node when one is \
+            configured: its name, the Tailscale sign-in, the MagicDNS and \
+            HTTPS certificate checks, and its key expiry.",
+        kind: CommandKind::Action,
+        timeout: Some(Timeout::of(10_000)),
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
+        operation: Operation::ViewStatus,
+        path: &["view", "status"],
+        summary: "Show whether the live view can open: the mode, the tailnet node's \
+            state and key expiry, and why the view is unavailable.",
+        kind: CommandKind::Observation,
         plain_result: PlainResult::Field("report"),
-        ..maintenance(
-            Operation::ViewStatus,
-            &["view", "status"],
-            "Show whether the live view can open: the mode, the tailnet node's state and \
-            key expiry, and why the view is unavailable.",
-            CommandKind::Observation,
-        )
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
+        operation: Operation::SecurityStatus,
+        path: &["security", "status"],
+        summary: "Show the patched Firefox version, the newest Firefox release on \
+            its line, how long it has been behind, and whether browsing is \
+            paused for a security update.",
+        kind: CommandKind::Observation,
         plain_result: PlainResult::SecurityStatus,
-        ..maintenance(
-            Operation::SecurityStatus,
-            &["security", "status"],
-            "Show the patched Firefox version, the newest Firefox release on its line, \
-            how long it has been behind, and whether browsing is paused for a security \
-            update.",
-            CommandKind::Observation,
-        )
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
+        operation: Operation::DiagnosticsCaptureStart,
+        path: &["diagnostics", "capture", "start"],
+        summary: "Start a one-failure capture for at most one hour. Artifacts may \
+            contain authenticated page data.",
+        kind: CommandKind::Action,
         arguments: &[
             required_option(
                 ArgumentName::Operation,
@@ -1210,48 +1158,39 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 "--duration",
                 "DURATION",
                 ValueType::Duration {
-                    maximum: milliseconds(3600000),
+                    maximum: milliseconds(3_600_000),
                     default: None,
                 },
             ),
             required_switch(ArgumentName::NextFailure, "--next-failure"),
         ],
         plain_result: PlainResult::Field("warning"),
-        timeout: Some(Timeout::of(10000)),
-        ..maintenance(
-            Operation::DiagnosticsCaptureStart,
-            &["diagnostics", "capture", "start"],
-            "Start a one-failure capture for at most one hour. Artifacts may contain \
-            authenticated page data.",
-            CommandKind::Action,
-        )
+        timeout: Some(Timeout::of(10_000)),
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
+        operation: Operation::DiagnosticsCaptureStatus,
+        path: &["diagnostics", "capture", "status"],
+        summary: "Show whether a diagnostics capture is active.",
+        kind: CommandKind::Observation,
         plain_result: PlainResult::CaptureStatus,
-        ..maintenance(
-            Operation::DiagnosticsCaptureStatus,
-            &["diagnostics", "capture", "status"],
-            "Show whether a diagnostics capture is active.",
-            CommandKind::Observation,
-        )
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
-        timeout: Some(Timeout::of(10000)),
-        ..maintenance(
-            Operation::DiagnosticsCaptureStop,
-            &["diagnostics", "capture", "stop"],
-            "Stop the active diagnostics capture.",
-            CommandKind::Action,
-        )
+        operation: Operation::DiagnosticsCaptureStop,
+        path: &["diagnostics", "capture", "stop"],
+        summary: "Stop the active diagnostics capture.",
+        kind: CommandKind::Action,
+        timeout: Some(Timeout::of(10_000)),
+        ..MAINTENANCE_DEFAULTS
     },
     Command {
-        timeout: Some(Timeout::of(10000)),
-        ..maintenance(
-            Operation::DiagnosticsCapturePurge,
-            &["diagnostics", "capture", "purge"],
-            "Purge stored diagnostics artifacts.",
-            CommandKind::Action,
-        )
+        operation: Operation::DiagnosticsCapturePurge,
+        path: &["diagnostics", "capture", "purge"],
+        summary: "Purge stored diagnostics artifacts.",
+        kind: CommandKind::Action,
+        timeout: Some(Timeout::of(10_000)),
+        ..MAINTENANCE_DEFAULTS
     },
 ];
 const fn declares(arguments: &[Argument], name: ArgumentName) -> bool {

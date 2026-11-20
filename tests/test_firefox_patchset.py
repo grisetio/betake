@@ -489,6 +489,13 @@ class BuildScriptTests(unittest.TestCase):
             self.assertFalse((work / "mozilla-add-on-devel").exists())
             self.assertFalse((work / "dl" / "mozilla").exists())
 
+    def test_no_build_configuration_supplies_a_safe_browsing_key(self) -> None:
+        for name in ("mozconfig", "mozconfig.shippable", "build.sh"):
+            with self.subTest(name):
+                self.assertNotIn(
+                    "safebrowsing", (ENGINE_DIR / name).read_text().lower()
+                )
+
     def test_the_build_writes_the_manifest_after_packaging(self) -> None:
         script = (ENGINE_DIR / "build.sh").read_text()
 

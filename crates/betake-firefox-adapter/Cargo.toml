@@ -9,6 +9,10 @@ publish.workspace = true
 name = "betake-firefox-adapter"
 path = "src/main.rs"
 
+[[bin]]
+name = "betake-fake-browser"
+path = "src/bin/betake-fake-browser.rs"
+
 [dependencies]
 betake-adapter-protocol = { path = "../betake-adapter-protocol" }
 betake-protocol = { path = "../betake-protocol" }

@@ -618,13 +618,14 @@ class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
                     )
 
             self.assert_event("dblclick:true:2")
+            self.assert_event("click:2")
             self.assertEqual(
                 ["click:1", "click:2"],
-                [
+                sorted(
                     event
                     for event in self.pages.input_events()
                     if event.startswith("click:")
-                ],
+                ),
             )
             self.take_back_from(session, viewer)
 

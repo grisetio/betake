@@ -9,6 +9,7 @@ tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cas
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
+tests.journal_scripts	journal	dropped	open	runs the journal scripts through the Python journal for fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.live_engines	stays-python	stays	open	declares the live engines; needs the app layout, release and private browsing from the Firefox adapter; loses betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
 tests.live_support	stays-python	stays	open	serves the live suite; needs BETAKE_BIN and BETAKE_BROKER_BIN (#614) and the journal as its SQLite file; loses betake.broker, betake.journal, betake.registry, betake.security_hold
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence
@@ -145,6 +146,7 @@ tests.test_installation.InstallationTests.test_the_production_broker_serves_the_
 tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_configure_nothing	install-supervision	dropped	open	pins that variables of the retired Camoufox engine are ignored; the Rust broker never read them
 tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	
 tests.test_journal	journal	rust-unit	open	
+tests.test_journal_scripts	journal	dropped	open	records what the Python journal does in fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.test_launch_failure_reporting	install-supervision	broker-boundary	open	
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_cyclic_chain_terminates	firefox-adapter	dropped	open	guards against cycles in Python exception chains; a Rust error source chain cannot form one
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_specific_cause_deeper_in_the_chain_wins_over_a_generic_one	firefox-adapter	rust-unit	open	

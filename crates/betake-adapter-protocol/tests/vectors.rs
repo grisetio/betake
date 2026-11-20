@@ -1,0 +1,214 @@
+#![cfg(test)]
+
+mod support;
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use betake_adapter_protocol::{
+    Bytes, FrameReader, MAJOR, MAX_FRAME_BYTES, MINORS, Object, Operation, RawMessage, RequestId,
+    Value, Violation, decode_from_adapter, decode_from_broker, reflect,
+};
+use support::{get, list, load, object, repository, text};
+
+pub fn hex(value: &Value) -> Vec<u8> {
+    text(value)
+        .as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+pub fn attachments(value: &Value) -> Vec<Bytes> {
+    list(value)
+        .iter()
+        .map(|blob| Bytes::from(hex(blob)))
+        .collect()
+}
+
+fn root() -> PathBuf {
+    repository().join("fixtures/adapter/v1")
+}
+
+fn manifest() -> Object {
+    load(&root().join("manifest.json"))
+}
+
+fn files() -> Vec<String> {
+    list(get(&manifest(), "files")).iter().map(text).collect()
+}
+
+fn pending(vector: &Object) -> impl Fn(RequestId) -> Option<Operation> + use<> {
+    let operations: Vec<(i64, Operation)> = vector
+        .get("operations")
+        .map(|operations| {
+            object(operations)
+                .iter()
+                .map(|(id, name)| {
+                    let name = text(name);
+                    (
+                        id.to_string().parse().unwrap(),
+                        Operation::from_name(&name).unwrap_or_else(|| panic!("{name}")),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    move |id| {
+        operations
+            .iter()
+            .find_map(|(known, operation)| (*known == id.get()).then_some(*operation))
+    }
+}
+
+fn read_one(bytes: &[u8]) -> Result<RawMessage, Violation> {
+    let mut reader = FrameReader::default();
+    reader.extend(bytes);
+    let message = reader.next_message()?.expect("a whole message");
+    assert!(reader.is_idle());
+    Ok(message)
+}
+
+fn kind(raw: &RawMessage) -> String {
+    raw.object().get("type").map(text).unwrap_or_default()
+}
+
+fn from_adapter(kind: &str) -> bool {
+    matches!(kind, "welcome" | "refused" | "result" | "event")
+}
+
+fn round_trip(raw: &RawMessage, vector: &Object) -> Vec<u8> {
+    let kind = kind(raw);
+    let broker_side = (from_adapter(&kind) || kind == "violation").then(|| {
+        decode_from_adapter(raw, pending(vector)).map(|message| message.encode().unwrap().to_vec())
+    });
+    let adapter_side = (!from_adapter(&kind))
+        .then(|| decode_from_broker(raw).map(|message| message.encode().unwrap().to_vec()));
+    let encodings: Vec<Vec<u8>> = broker_side
+        .into_iter()
+        .chain(adapter_side)
+        .map(|decoded| decoded.unwrap_or_else(|violation| panic!("{violation}")))
+        .collect();
+    assert!(encodings.windows(2).all(|pair| pair[0] == pair[1]));
+    encodings.into_iter().next().unwrap()
+}
+
+#[test]
+fn the_vectors_speak_this_protocol_version() {
+    let manifest = manifest();
+    assert_eq!(text(get(&manifest, "protocol")), "betake-adapter");
+    assert_eq!(get(&manifest, "major"), &Value::Integer(MAJOR.into()));
+    let minors: Vec<Value> = MINORS
+        .iter()
+        .map(|minor| Value::Integer((*minor).into()))
+        .collect();
+    assert_eq!(list(get(&manifest, "minors")), minors.as_slice());
+    assert_eq!(
+        get(&manifest, "frame_limit_bytes"),
+        &Value::Integer(i64::try_from(MAX_FRAME_BYTES).unwrap().into())
+    );
+}
+
+#[test]
+fn every_vector_file_is_in_the_manifest() {
+    let mut present = BTreeSet::new();
+    let mut directories = vec![root()];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "json")
+            {
+                let relative = path.strip_prefix(root()).unwrap().to_str().unwrap();
+                present.insert(relative.replace('\\', "/"));
+            }
+        }
+    }
+    present.remove("manifest.json");
+    assert_eq!(present, files().into_iter().collect());
+}
+
+#[test]
+fn every_value_vector_decodes_into_its_type_and_encodes_back() {
+    let catalog = reflect::types();
+    let mut covered = BTreeSet::new();
+    for file in files().iter().filter(|file| file.starts_with("values/")) {
+        let fixture = load(&root().join(file));
+        let name = text(get(&fixture, "type"));
+        let entry = catalog
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap_or_else(|| panic!("no Rust type for {name}"));
+        covered.insert(name.clone());
+        let cases = list(get(&fixture, "cases"));
+        assert!(!cases.is_empty(), "{name}");
+        for (index, case) in cases.iter().enumerate() {
+            let case = object(case);
+            let given = attachments(get(case, "attachments_hex"));
+            let (encoded, sent) = (entry.round_trip)(get(case, "value"), given.clone())
+                .unwrap_or_else(|violation| panic!("{name} case {index}: {violation}"));
+            assert_eq!(&encoded, get(case, "value"), "{name} case {index}");
+            assert_eq!(sent, given, "{name} case {index}");
+        }
+    }
+    let catalogued: BTreeSet<String> = catalog.iter().map(|entry| entry.name.to_owned()).collect();
+    assert_eq!(covered, catalogued);
+}
+
+#[test]
+fn every_message_vector_decodes_on_its_receiving_side_and_encodes_byte_for_byte() {
+    let mut stream = Vec::new();
+    let mut expected = Vec::new();
+    for file in files().iter().filter(|file| file.starts_with("messages/")) {
+        for vector in list(get(&load(&root().join(file)), "vectors")) {
+            let vector = object(vector);
+            let name = text(get(vector, "name"));
+            let bytes = hex(get(vector, "bytes_hex"));
+            let raw = read_one(&bytes).unwrap_or_else(|violation| panic!("{name}: {violation}"));
+            assert_eq!(
+                raw.attachments(),
+                attachments(get(vector, "attachments_hex")).as_slice(),
+                "{name}"
+            );
+            assert_eq!(round_trip(&raw, vector), bytes, "{file}:{name}");
+            stream.extend_from_slice(&bytes);
+            expected.push(raw);
+        }
+    }
+    let mut reader = FrameReader::default();
+    let mut pieces = Vec::new();
+    for piece in stream.chunks(7) {
+        reader.extend(piece);
+        while let Some(raw) = reader.next_message().unwrap() {
+            pieces.push(raw);
+        }
+    }
+    assert!(reader.is_idle());
+    assert_eq!(pieces, expected);
+}
+
+#[test]
+fn every_invalid_vector_is_refused_with_its_reason() {
+    let vectors = load(&root().join("invalid.json"));
+    for vector in list(get(&vectors, "vectors")) {
+        let vector = object(vector);
+        let name = text(get(vector, "name"));
+        let reason = text(get(vector, "reason"));
+        let refused = read_one(&hex(get(vector, "bytes_hex"))).and_then(|raw| {
+            let kind = kind(&raw);
+            if from_adapter(&kind) {
+                decode_from_adapter(&raw, pending(vector)).map(drop)
+            } else {
+                decode_from_broker(&raw).map(drop)
+            }
+        });
+        assert_eq!(
+            refused.map_err(|violation| violation.reason()),
+            Err(reason.as_str()),
+            "{name}"
+        );
+    }
+}

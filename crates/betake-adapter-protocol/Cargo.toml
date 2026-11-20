@@ -1,0 +1,16 @@
+[package]
+name = "betake-adapter-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+betake-protocol = { path = "../betake-protocol" }
+bytes.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

@@ -6,12 +6,12 @@ import os
 import shutil
 import signal
 import subprocess
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final
 
+from benchmark.binaries import Binaries, BinaryMissing, binaries
 from benchmark.broker import remove_root
 from benchmark.handoff_viewer import REPLY_SECONDS
 from benchmark.viewbench.fixture_server import FixtureServer
@@ -125,6 +125,7 @@ class Stack:
         self.helper = SCRATCH / "bin" / "viewbench-helper"
         self.fixture = FixtureServer()
         self._broker: subprocess.Popen[bytes] | None = None
+        self._binaries: Binaries | None = None
         self._logs: list[IO[bytes]] = []
         self.serving: Serving | None = None
         self.tab_id: str | None = None
@@ -162,6 +163,10 @@ class Stack:
     def start(self) -> None:
         if not self.helper.is_file():
             raise StackError(f"build the helper first: {self.helper}")
+        try:
+            chosen = self._binaries = binaries()
+        except BinaryMissing as error:
+            raise StackError(str(error)) from error
         tailnet_state = private_dir(self.data / "tailnet")
         (tailnet_state / "tailscaled.state").touch(mode=0o600)
         self._clear_control()
@@ -170,7 +175,7 @@ class Stack:
         self.fixture.start()
         log = self._log("broker.log")
         self._broker = subprocess.Popen(
-            [str(Path(sys.executable).parent / "betake-broker")],
+            [str(chosen.broker)],
             cwd=REPOSITORY_ROOT,
             env=self.environment(),
             stdin=subprocess.DEVNULL,
@@ -186,11 +191,16 @@ class Stack:
                 raise StackError("the broker socket did not appear")
             time.sleep(0.2)
 
+    def _require_binaries(self) -> Binaries:
+        if self._binaries is None:
+            raise StackError("the stack has not started")
+        return self._binaries
+
     def command(
         self, *arguments: str, timeout: float = 120.0
     ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
-            [str(Path(sys.executable).parent / "betake"), *arguments, "--json"],
+            [str(self._require_binaries().cli), *arguments, "--json"],
             cwd=REPOSITORY_ROOT,
             env=self.environment(),
             capture_output=True,

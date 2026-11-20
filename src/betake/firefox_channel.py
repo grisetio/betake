@@ -293,6 +293,7 @@ class FirefoxChannel:
         self._pending: dict[int, asyncio.Future[object]] = {}
         self._event_handler: EventHandler | None = None
         self._binary_handler: BinaryHandler | None = None
+        self._close_handler: Callable[[], None] | None = None
         self.closed = asyncio.Event()
         self._reading = asyncio.create_task(self._read_loop())
 
@@ -328,6 +329,9 @@ class FirefoxChannel:
 
     def set_binary_handler(self, handler: BinaryHandler | None) -> None:
         self._binary_handler = handler
+
+    def set_close_handler(self, handler: Callable[[], None] | None) -> None:
+        self._close_handler = handler
 
     @property
     def is_open(self) -> bool:
@@ -396,12 +400,15 @@ class FirefoxChannel:
             self._event_handler(message)
 
     def _finish(self) -> None:
+        first = not self.closed.is_set()
         self.closed.set()
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(channel_lost())
         self._pending.clear()
         self._writer.close()
+        if first and self._close_handler is not None:
+            self._close_handler()
 
     async def close(self) -> None:
         self._writer.close()

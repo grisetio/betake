@@ -676,6 +676,19 @@ class FirefoxDriver(
         self._awaited = {}
         self._discards = set()
         self._download_started_handler = None
+        self._report_handler: Callable[[], None] | None = None
+
+    def set_report_handler(self, handler: Callable[[], None] | None) -> None:
+        self._report_handler = handler
+
+    def _report(self) -> None:
+        if self._report_handler is not None:
+            self._report_handler()
+
+    @property
+    def running(self) -> bool:
+        running = self._running
+        return running is not None and running.channel.is_open
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self._page_opened_handler = handler
@@ -728,6 +741,7 @@ class FirefoxDriver(
         await self._processes.adopt()
         self._running.channel.set_event_handler(self._on_event)
         self._running.channel.set_binary_handler(self._on_binary)
+        self._running.channel.set_close_handler(self._report)
 
     async def _present_machine(self) -> None:
         if self._machine is not None:
@@ -1042,6 +1056,12 @@ class FirefoxDriver(
             self._handles.pop(handle, None)
 
     def _on_event(self, message: Mapping[str, object]) -> None:
+        try:
+            self._dispatch_event(message)
+        finally:
+            self._report()
+
+    def _dispatch_event(self, message: Mapping[str, object]) -> None:
         handle = message.get("tab")
         if not isinstance(handle, str):
             return

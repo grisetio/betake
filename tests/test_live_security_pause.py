@@ -8,18 +8,15 @@ from typing import cast
 from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
 from betake.security_hold import (
     AdvisoryVerdict,
-    SecurityHold,
     WatchedRelease,
     WatchState,
-    patched_build_hold,
     watch_state_path,
     write_watch_state,
 )
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import FIREFOX_BUILDS, Engine, engine_specific, firefox_config
 from tests.live_support import (
     BROWSER_TIMEOUT_SECONDS,
+    LiveHarness,
 )
 
 EXPLOITED_FLAW = "CVE-2026-0001"
@@ -28,19 +25,18 @@ EXPLOITED_FLAW = "CVE-2026-0001"
 @engine_specific(
     Engine.FIREFOX_PATCHED, covered_by="tests/test_security_pause_broker.py"
 )
-class PatchedFirefoxSecurityPauseTests(InProcessLiveHarness, unittest.TestCase):
-    def security_hold(self) -> SecurityHold | None:
+class PatchedFirefoxSecurityPauseTests(LiveHarness, unittest.TestCase):
+    def running_version(self) -> FirefoxVersion:
         config = firefox_config(
             FIREFOX_BUILDS[self.engine.name],
             self.engine.browser_dir,
             self.browsing_settings(),
         )
-        self.hold = patched_build_hold(config, self.root / "data", ReleaseLine.RAPID)
-        return self.hold
+        return FirefoxVersion.parse(config.release.version)
 
     def write_state(self, *releases: WatchedRelease) -> None:
         write_watch_state(
-            watch_state_path(self.root / "data"),
+            watch_state_path(self.data_dir),
             WatchState(
                 ReleaseLine.RAPID, releases, releases_checked_at=datetime.now(UTC)
             ),
@@ -63,22 +59,17 @@ class PatchedFirefoxSecurityPauseTests(InProcessLiveHarness, unittest.TestCase):
 
     def wait_for_security_stop(self) -> None:
         deadline = time.monotonic() + BROWSER_TIMEOUT_SECONDS
-        while True:
-            task = self.in_process._security_stop
-            if task is not None and task.done():
-                break
+        while self.browser_state() != "stopped":
             if time.monotonic() > deadline:
                 self.fail("the paused browser did not stop")
             time.sleep(0.05)
-        self.assertEqual("stopped", self.in_process._browser_state.value)
 
     def test_an_exploited_release_pauses_the_patched_build_until_it_is_current(
         self,
     ) -> None:
         session = self.session_name("security")
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            assert self.hold is not None
-            running = self.hold.running
+        with self.broker():
+            running = self.running_version()
             newer = FirefoxVersion.parse(f"{running}.1")
             self.write_state(self.release(running, 3))
             opened = self.session_result(session, "tab", "new", self.pages.index_url)
@@ -96,7 +87,7 @@ class PatchedFirefoxSecurityPauseTests(InProcessLiveHarness, unittest.TestCase):
             self.write_state(self.release(running, 3))
             resumed = self.session_result(session, "tab", "list")
             after = self.session_result(session, "security", "status")
-            self.stop_browser()
+            self.stop_broker()
 
         self.assertIn("tab_id", opened)
         self.assertEqual(str(running), current["running_version"])

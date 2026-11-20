@@ -9,10 +9,9 @@ import unittest
 from typing import cast
 
 from betake.browser_processes import ProcessRecord, PsProcessTable
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, quarantined
 from tests.live_support import (
+    LiveHarness,
     snapshot_ref,
 )
 
@@ -25,15 +24,12 @@ def refused_loopback_url() -> str:
 
 
 @engine_neutral
-class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
+class LiveRecoveryTests(LiveHarness, unittest.TestCase):
     def tab_ids(self, session: str) -> list[str]:
         tabs = self.session_result(session, "tab", "list")["tabs"]
         return [
             cast("dict[str, str]", tab)["tab_id"] for tab in cast("list[object]", tabs)
         ]
-
-    def browser_state(self) -> str:
-        return self.in_process._browser_state.value
 
     def test_navigation_failures_are_typed_and_leave_the_browser_in_place(
         self,
@@ -42,12 +38,11 @@ class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
             "connection_refused": refused_loopback_url(),
             "name_not_resolved": "http://betake-unresolvable.invalid/",
         }
-        with RunningBroker(self.in_process_broker(), start_browser=False) as running:
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.index_url)
             tabs = self.tab_ids(session)
-            generation = running.broker._browser_generation
+            generation = self.browser_generation()
 
             for reason, url in failing_urls.items():
                 with self.subTest(reason=reason):
@@ -56,7 +51,7 @@ class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
                     self.assertEqual("navigation_failed", error["code"])
                     self.assertIn(reason, cast("str", error["detail"]))
                     self.assertEqual(tabs, self.tab_ids(session))
-                    self.assertEqual(generation, running.broker._browser_generation)
+                    self.assertEqual(generation, self.browser_generation())
                     self.assertEqual("running", self.browser_state())
 
             self.session_result(session, "open", self.pages.next_url)
@@ -65,13 +60,12 @@ class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
                 self.session_result(session, "get", "url"),
             )
             self.assertEqual(tabs, self.tab_ids(session))
-            self.assertEqual(generation, running.broker._browser_generation)
-            self.stop_browser()
+            self.assertEqual(generation, self.browser_generation())
+            self.stop_broker()
 
     @quarantined(573, Platform.LINUX)
     def test_select_and_check_reject_wrong_targets_without_recovery(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False) as running:
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.recovery_url)
             snapshot = cast(
@@ -82,14 +76,14 @@ class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
             native = snapshot_ref(snapshot, "Native choice")
             plain = snapshot_ref(snapshot, "Plain button")
             tabs = self.tab_ids(session)
-            generation = running.broker._browser_generation
+            generation = self.browser_generation()
 
             custom_error = self.session_error(session, "select", f"@{custom}", "two")
             check_error = self.session_error(session, "check", f"@{plain}")
 
             self.assertEqual("invalid_target", custom_error["code"])
             self.assertEqual("invalid_target", check_error["code"])
-            self.assertEqual(generation, running.broker._browser_generation)
+            self.assertEqual(generation, self.browser_generation())
             self.assertEqual(tabs, self.tab_ids(session))
             self.assertEqual("running", self.browser_state())
 
@@ -98,8 +92,8 @@ class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
                 self.session_result(session, "select", f"@{native}", "two"),
             )
             self.session_result(session, "wait", "--text", "selected-two")
-            self.assertEqual(generation, running.broker._browser_generation)
-            self.stop_browser()
+            self.assertEqual(generation, self.browser_generation())
+            self.stop_broker()
 
     def profile_browser_tree(self) -> dict[int, str]:
         records = [
@@ -136,19 +130,18 @@ class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
         }
 
     def test_a_killed_browser_comes_back_with_each_tab_at_its_last_url(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False) as running:
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "open", self.pages.index_url)
             self.session_result(session, "tab", "new", self.pages.next_url)
             tab_ids = self.tab_ids(session)
-            generation = running.broker._browser_generation
+            generation = self.browser_generation()
 
             for pid in self.profile_browser_tree():
                 os.kill(pid, signal.SIGKILL)
             deadline = time.monotonic() + 90
             while (
-                running.broker._browser_generation == generation
+                self.browser_generation() == generation
                 or self.browser_state() != "running"
             ):
                 self.assertLess(time.monotonic(), deadline, "browser did not restart")
@@ -174,24 +167,22 @@ class LiveRecoveryTests(InProcessLiveHarness, unittest.TestCase):
                 self.session_result(session, "get", "url", "--tab", tab_ids[0]),
             )
             self.assertEqual(tab_ids, self.tab_ids(session))
-            self.stop_browser()
+            self.stop_broker()
 
     def test_closing_the_broker_without_a_stop_removes_the_browser_and_frees_the_profile(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             tree = self.profile_browser_tree()
             self.assertTrue(tree)
             self.assertEqual(set(tree), self.alive(tree))
 
         self.assertEqual(set(), self.alive(tree))
         self.assertEqual({}, self.profile_browser_tree())
-        self.assertFalse((self.root / "profile-authority.json").exists())
+        self.assertFalse((self.runtime_dir / "firefox-profile-authority.json").exists())
 
         session = None
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "open", self.pages.index_url)
             self.assertEqual(

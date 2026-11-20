@@ -43,6 +43,7 @@ from .view_setup import (
     interactive_refusal,
     run_tailnet_setup,
     tailnet_helper,
+    unrunnable_helper,
 )
 
 FORMER_NAME: Final = "live-web"
@@ -1846,10 +1847,14 @@ def _render_failure(
 
 def _view_setup(environ: Mapping[str, str], err: TextIO) -> int:
     settings = tailnet_helper(environ)
-    if settings is not None:
+    if settings is None:
+        err.write(f"betake: error: {NO_HELPER}\n")
+        return 1
+    try:
         return run_tailnet_setup(settings)
-    err.write(f"betake: error: {NO_HELPER}\n")
-    return 1
+    except OSError as error:
+        err.write(f"betake: error: {unrunnable_helper(settings.helper, error)}\n")
+        return 1
 
 
 def main(

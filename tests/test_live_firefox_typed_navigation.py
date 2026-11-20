@@ -314,8 +314,12 @@ class Run:
             url = self.url(step.path)
             path = f"/{self.label}{step.path}"
             before = self.pages.request_count(path)
-            self.tab_id = await navigate(step, url, self.tab_id)
-            state = await self.state(self.tab_id, url)
+            try:
+                self.tab_id = await navigate(step, url, self.tab_id)
+                state = await self.state(self.tab_id, url)
+            except Exception as error:
+                error.add_note(f"at the {step.kind} step")
+                raise
             headers = tuple(
                 {
                     name: cast("str", self.normalized(value))

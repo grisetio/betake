@@ -1,0 +1,47 @@
+{
+  "steps": [
+    {
+      "send": "clock",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "receive": "clock",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "protocol_violation",
+          "detail": "invalid_handshake: the clock role needs a broker launched with --controllable-clock"
+        }
+      }
+    },
+    {
+      "closed": "clock"
+    },
+    {
+      "journal": "events",
+      "rows": [
+        {
+          "sequence": 1,
+          "timestamp_us": "<int:timestamp_us>",
+          "event_type": "broker.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": "<int:record_bytes>"
+        }
+      ]
+    }
+  ]
+}

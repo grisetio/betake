@@ -11,10 +11,11 @@ from betake.firefox_driver import find_app, read_release
 from betake.firefox_install import LINUX, MACOS
 from betake.installation import InstallationPaths
 from betake.journal import SQLiteJournal
+from betake.protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from betake.registry import Gate, command_for_operation
 from boundary.broker.cases import Send, case_names, load
 from boundary.broker.journal import JOURNAL_FILE, QUERIES
-from boundary.broker.run import Places, environment, make_stub_browser
+from boundary.broker.run import CLOCK_FLAG, Places, environment, make_stub_browser
 
 RUNNER: Final = "boundary/broker/"
 
@@ -27,6 +28,13 @@ class BrokerBoundaryExpectationTests(unittest.TestCase):
             (places.data, places.runtime, places.browser),
             (paths.data_dir, paths.runtime_dir, paths.browser_dir),
             f"the broker reads its places from other variables; update {RUNNER}run.py",
+        )
+
+    def test_the_clock_launch_flag_is_the_brokers(self) -> None:
+        self.assertEqual(
+            CONTROLLABLE_CLOCK_FLAG,
+            CLOCK_FLAG,
+            f"the broker takes another clock flag; update {RUNNER}run.py",
         )
 
     def test_the_stub_browser_passes_for_a_browser_on_both_platforms(self) -> None:

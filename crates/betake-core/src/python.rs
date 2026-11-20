@@ -1,4 +1,5 @@
 pub mod text;
+pub mod url;
 
 #[rustfmt::skip]
 mod tables;

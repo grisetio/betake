@@ -5,19 +5,17 @@ import re
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
+    LiveHarness,
     snapshot_ref,
 )
 
 
 @engine_neutral
-class LiveObservationEdgeCaseTests(InProcessLiveHarness, unittest.TestCase):
+class LiveObservationEdgeCaseTests(LiveHarness, unittest.TestCase):
     def test_observation_edge_cases_on_the_live_browser(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
 
             tab = self.session_result(session, "tab", "new", self.pages.delayed_url)
@@ -207,11 +205,10 @@ class LiveObservationEdgeCaseTests(InProcessLiveHarness, unittest.TestCase):
                 cast("list[dict[str, object]]", after["matches"])[0]["url"],
             )
 
-            self.stop_browser()
+            self.stop_broker()
 
     def test_repeated_observation_without_dom_mutation_is_stable(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.rich_url)
             self.session_result(session, "wait", "--text", "frames ready")
@@ -255,7 +252,7 @@ class LiveObservationEdgeCaseTests(InProcessLiveHarness, unittest.TestCase):
             )
             self.assertEqual([], self.pages.mutation_events())
 
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

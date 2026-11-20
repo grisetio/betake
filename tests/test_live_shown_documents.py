@@ -7,9 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 from tests.paper_site import (
     ATLAS,
     ATLAS_NAME,
@@ -27,16 +26,15 @@ from tests.paper_site import (
 
 
 @engine_neutral
-class LiveShownDocumentTests(InProcessLiveHarness, unittest.TestCase):
+class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
     @contextmanager
     def browsing(self) -> Iterator[tuple[PaperSite, str]]:
         with (
             PaperSite() as site,
-            RunningBroker(self.in_process_broker(), start_browser=False),
+            self.broker(),
         ):
-            self.start_browser()
             yield site, self.session_name()
-            self.stop_browser()
+            self.stop_broker()
 
     def assert_paper_kept(self, saved: dict[str, object], final_url: str) -> None:
         path = Path(cast("str", saved.pop("path")))
@@ -50,7 +48,7 @@ class LiveShownDocumentTests(InProcessLiveHarness, unittest.TestCase):
             },
             saved,
         )
-        self.assertEqual(self.root / "downloads", path.parent)
+        self.assertEqual(self.data_dir / "downloads", path.parent)
         self.assertEqual(PAPER, path.read_bytes())
         self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
 
@@ -106,7 +104,7 @@ class LiveShownDocumentTests(InProcessLiveHarness, unittest.TestCase):
             self.assertIn("the tab shows a web page", str(error["detail"]))
             self.assertIn("such as a PDF", str(error["detail"]))
             self.assertIn("save @REF keeps an image", str(error["detail"]))
-            self.assertEqual([], list((self.root / "downloads").iterdir()))
+            self.assertEqual([], list((self.data_dir / "downloads").iterdir()))
 
     def test_a_private_tab_saves_the_pdf_it_shows_the_same_way(self) -> None:
         with self.browsing() as (site, session):

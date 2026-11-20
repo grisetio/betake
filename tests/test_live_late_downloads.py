@@ -12,10 +12,9 @@ from urllib.parse import parse_qs, urlparse
 
 from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
-from tests.broker_test_support import RunningBroker
 from tests.handoff_viewer_support import wait_until
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_support import LiveHarness
 
 CONTENT: Final = b"when,amount\n2026-11-01,12\n"
 WITHIN_WAIT_S: Final = 0.8
@@ -92,17 +91,16 @@ class SlowDownloads:
 
 
 @engine_neutral
-class DelayedDownloadTests(InProcessLiveHarness, unittest.TestCase):
+class DelayedDownloadTests(LiveHarness, unittest.TestCase):
     @contextmanager
     def exports(self) -> Iterator[str]:
         server = SlowDownloads()
         try:
-            with RunningBroker(self.in_process_broker(), start_browser=False):
-                self.start_browser()
+            with self.broker():
                 session = self.session_name()
                 self.session_result(session, "tab", "new", server.url)
                 yield session
-                self.stop_browser()
+                self.stop_broker()
         finally:
             server.close()
 
@@ -118,7 +116,7 @@ class DelayedDownloadTests(InProcessLiveHarness, unittest.TestCase):
         return str(self.session_result(session, "get", "url")["url"])
 
     def stored(self) -> list[Path]:
-        return sorted((self.root / "downloads").glob("*-slow.csv"))
+        return sorted((self.data_dir / "downloads").glob("*-slow.csv"))
 
     def assert_slow_csv(self, download: dict[str, object]) -> None:
         self.assertEqual(

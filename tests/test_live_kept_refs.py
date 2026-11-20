@@ -4,9 +4,8 @@ import re
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 
 SHEET = (
     "<html><head><title>Sheet</title></head><body>"
@@ -32,11 +31,11 @@ def read_refs(content: str) -> list[str]:
 
 
 @engine_neutral
-class LiveKeptRefTests(InProcessLiveHarness, unittest.TestCase):
+class LiveKeptRefTests(LiveHarness, unittest.TestCase):
     def open_sheet(self) -> str:
         (self.root / "fixture-pages" / "sheet.html").write_text(SHEET, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/sheet.html"
-        self.start_browser()
+        self.start_broker()
         session = self.session_name()
         self.session_result(session, "tab", "new", url)
         self.session_result(session, "wait", "--text", "sheet ready")
@@ -45,7 +44,7 @@ class LiveKeptRefTests(InProcessLiveHarness, unittest.TestCase):
     def test_a_save_ref_still_clicks_after_a_find_that_lists_other_elements(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_sheet()
             saves = self.session_result(
                 session, "find", "role", "button", "--name", "Save"
@@ -58,7 +57,7 @@ class LiveKeptRefTests(InProcessLiveHarness, unittest.TestCase):
             again = self.session_result(
                 session, "find", "role", "button", "--name", "Save"
             )
-            self.stop_browser()
+            self.stop_broker()
 
         self.assertEqual(
             ["Edit Tidewater"],
@@ -70,7 +69,7 @@ class LiveKeptRefTests(InProcessLiveHarness, unittest.TestCase):
         )
 
     def test_reading_the_same_open_form_twice_keeps_each_field_ref(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_sheet()
             first = self.session_result(session, "read")
             second = self.session_result(session, "read")
@@ -80,7 +79,7 @@ class LiveKeptRefTests(InProcessLiveHarness, unittest.TestCase):
                 "read",
                 str(cast("list[dict[str, object]]", dialog["matches"])[0]["ref"]),
             )
-            self.stop_browser()
+            self.stop_broker()
 
         first_refs = read_refs(str(first["content"]))
         self.assertEqual(7, len(first_refs), first["content"])

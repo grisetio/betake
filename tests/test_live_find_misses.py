@@ -3,10 +3,9 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
+    LiveHarness,
     snapshot_ref,
 )
 
@@ -22,7 +21,7 @@ TOOLBAR = (
 
 
 @engine_neutral
-class LiveFindMissTests(InProcessLiveHarness, unittest.TestCase):
+class LiveFindMissTests(LiveHarness, unittest.TestCase):
     def test_a_partial_name_misses_names_the_button_and_keeps_earlier_refs(
         self,
     ) -> None:
@@ -30,8 +29,7 @@ class LiveFindMissTests(InProcessLiveHarness, unittest.TestCase):
             TOOLBAR, encoding="utf-8"
         )
         url = self.pages.index_url.rsplit("/", 1)[0] + "/toolbar.html"
-        with RunningBroker(self.in_process_broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "wait", "--text", "toolbar ready")
@@ -63,7 +61,7 @@ class LiveFindMissTests(InProcessLiveHarness, unittest.TestCase):
                     for match in cast("list[dict[str, object]]", found["matches"])
                 ],
             )
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

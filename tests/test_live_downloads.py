@@ -24,10 +24,9 @@ from benchmark.studio_fixtures import (
 )
 from benchmark.tasks import KNOWN_TASKS
 from betake.downloads import DOWNLOAD_MAX_BYTES
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
+    LiveHarness,
     snapshot_ref,
 )
 from tests.paper_site import (
@@ -80,16 +79,15 @@ class EndlessDownload:
 
 
 @engine_neutral
-class LiveDownloadTests(InProcessLiveHarness, unittest.TestCase):
+class LiveDownloadTests(LiveHarness, unittest.TestCase):
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
         with (
             FixtureServer() as server,
-            RunningBroker(self.in_process_broker(), start_browser=False),
+            self.broker(),
         ):
-            self.start_browser()
             yield server, self.session_name()
-            self.stop_browser()
+            self.stop_broker()
 
     def open_studio(self, server: FixtureServer, session: str, path: str) -> str:
         self.session_result(session, "tab", "new", server.base_url + path)
@@ -108,7 +106,7 @@ class LiveDownloadTests(InProcessLiveHarness, unittest.TestCase):
             {"name": name, "type": kind, "size": len(content.encode())},
             {key: value for key, value in download.items() if key != "path"},
         )
-        self.assertEqual(self.root / "downloads", path.parent)
+        self.assertEqual(self.data_dir / "downloads", path.parent)
         self.assertTrue(path.name.endswith("-" + name))
         self.assertEqual(content, path.read_text(encoding="utf-8"))
         self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
@@ -274,7 +272,7 @@ class LiveDownloadTests(InProcessLiveHarness, unittest.TestCase):
                 )
                 self.assertTrue(endless.closed.wait(10))
                 self.assertLess(endless.sent, 4 * DOWNLOAD_MAX_BYTES)
-                self.assertEqual([], list((self.root / "downloads").iterdir()))
+                self.assertEqual([], list((self.data_dir / "downloads").iterdir()))
         finally:
             endless.close()
 

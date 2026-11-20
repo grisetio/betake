@@ -4,9 +4,8 @@ import re
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 
 ROWS = (
     "<html><head><title>Roles</title></head><body>"
@@ -73,11 +72,11 @@ ADDED_BENEATH = (
 
 
 @engine_neutral
-class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
+class LiveRepeatedNameTests(LiveHarness, unittest.TestCase):
     def open_page(self, name: str, html: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
-        self.start_browser()
+        self.start_broker()
         session = self.session_name()
         self.session_result(session, "tab", "new", url)
         self.session_result(session, "wait", "--text", ready)
@@ -86,7 +85,7 @@ class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
     def test_a_find_for_repeated_buttons_gives_each_line_its_row_text(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_page("rows.html", ROWS, "roles ready")
             edits = self.cli(session, "find", "role", "button", "--name", "Edit")
             unique = self.cli(session, "find", "role", "button", "--name", "Add role")
@@ -94,7 +93,7 @@ class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
             edit_rows = self.session_result(
                 session, "find", "role", "button", "--name", "Edit"
             )
-            self.stop_browser()
+            self.stop_broker()
 
         self.assertEqual(0, edits.returncode, edits.stderr)
         lines = edits.stdout.splitlines()
@@ -119,14 +118,14 @@ class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
     def test_repeated_buttons_without_row_text_are_told_apart_by_their_boxes(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_page("tiles.html", TILES, "tiles ready")
             bars = self.session_result(
                 session, "find", "role", "button", "--name", "Bar (4×1)"
             )
             plain = self.cli(session, "find", "role", "button", "--name", "Bar (4×1)")
             look = self.session_result(session, "look")
-            self.stop_browser()
+            self.stop_broker()
 
         matches = cast("list[dict[str, object]]", bars["matches"])
         boxes = [match["box"] for match in matches]
@@ -146,7 +145,7 @@ class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
             )
 
     def check_nested_sheet(self, beneath: str) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_page(
                 "sheets.html",
                 SHEETS.replace("__BENEATH__", beneath),
@@ -172,7 +171,7 @@ class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
                 self.assertIn("ref", named[("button", name)], appeared)
             self.session_result(session, "click", str(named[("button", "Save")]["ref"]))
             self.session_result(session, "wait", "--text", "project saved")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_sheet_over_a_hidden_sheet_reports_its_save_and_cancel(self) -> None:
         self.check_nested_sheet(HIDDEN_BENEATH)
@@ -183,7 +182,7 @@ class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
         self.check_nested_sheet(RERENDERED_BENEATH)
 
     def cancel_nested_sheet(self, beneath: str) -> dict[str, object]:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_page(
                 "sheets.html",
                 SHEETS.replace("__BENEATH__", CANCELLED_BENEATH + beneath),
@@ -205,7 +204,7 @@ class LiveRepeatedNameTests(InProcessLiveHarness, unittest.TestCase):
             )
             cancelled = self.session_result(session, "click", str(cancel["ref"]))
             self.session_result(session, "wait", "--text", "project cancelled")
-            self.stop_browser()
+            self.stop_broker()
         self.assertEqual(
             {
                 "role": "dialog",

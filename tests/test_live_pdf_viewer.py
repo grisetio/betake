@@ -10,9 +10,8 @@ from typing import cast
 from PIL import Image
 
 from betake.shown_documents import VIEWER_DETAIL
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
+from tests.live_support import LiveHarness
 from tests.paper_site import PLATE_TEXTS, PLATES_PATH, PaperSite
 
 DARK: int = 96
@@ -26,18 +25,18 @@ def dark_pixels(path: Path) -> int:
 
 
 @engine_neutral
-class LivePdfViewerTests(InProcessLiveHarness, unittest.TestCase):
+class LivePdfViewerTests(LiveHarness, unittest.TestCase):
     @contextmanager
     def showing_plates(self) -> Iterator[tuple[PaperSite, str]]:
         with (
             PaperSite() as site,
-            RunningBroker(self.in_process_broker(), start_browser=False),
+            self.broker(),
         ):
-            self.start_browser()
+            self.start_broker()
             session = self.session_name()
             self.session_result(session, "tab", "new", site.url(PLATES_PATH))
             yield site, session
-            self.stop_browser()
+            self.stop_broker()
 
     def test_read_and_wait_take_the_text_of_a_pdf_from_the_viewer(self) -> None:
         with self.showing_plates() as (site, session):

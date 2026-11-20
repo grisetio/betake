@@ -3,10 +3,9 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.in_process_broker import InProcessLiveHarness
 from tests.live_engines import engine_neutral
 from tests.live_support import (
+    LiveHarness,
     snapshot_ref,
 )
 
@@ -155,10 +154,10 @@ EXPERIENCE = (
 
 
 @engine_neutral
-class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
+class LiveActionChangeTests(LiveHarness, unittest.TestCase):
     def open_fixture(self, name: str, source: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        self.start_browser()
+        self.start_broker()
         session = self.session_name()
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
         self.session_result(session, "tab", "new", url)
@@ -166,7 +165,7 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
         return session
 
     def open_page(self) -> tuple[str, dict[str, str]]:
-        self.start_browser()
+        self.start_broker()
         session = self.session_name()
         self.session_result(session, "tab", "new", self.pages.action_changes_url)
         self.session_result(session, "wait", "--text", "changes ready")
@@ -186,7 +185,7 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
         return session, refs
 
     def test_a_navigating_click_reports_the_new_url_and_title(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session, refs = self.open_page()
 
             result = self.session_result(session, "click", refs["next"])
@@ -201,10 +200,10 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
                 },
                 result,
             )
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_click_that_opens_a_dialog_reports_it_open(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session, refs = self.open_page()
 
             result = self.session_result(session, "click", refs["delete"])
@@ -218,10 +217,10 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "dialog", "dismiss")
             self.session_result(session, "wait", "--text", "kept")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_click_reports_controls_it_revealed_with_usable_refs(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session, refs = self.open_page()
 
             result = self.session_result(session, "click", refs["reveal"])
@@ -234,10 +233,10 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "click", appeared[0]["ref"])
             self.session_result(session, "wait", "--text", "confirm")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_rerendered_element_is_found_again_and_clicked(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session, refs = self.open_page()
             self.session_result(session, "click", refs["rerender"])
 
@@ -245,10 +244,10 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
 
             self.assertEqual({"changed": False}, result)
             self.session_result(session, "wait", "--text", "applied")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_an_ambiguous_rerender_fails_with_a_fresh_listing(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session, refs = self.open_page()
             self.session_result(session, "click", refs["split"])
 
@@ -256,12 +255,12 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
 
             self.assertEqual("stale_ref", error["code"])
             self.assertEqual(2, str(error["detail"]).count('button "Share"'))
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_hover_reports_the_inserted_button_among_same_named_ones(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_fixture("tiles.html", TILES, "tiles ready")
             content = cast("str", self.session_result(session, "snapshot")["content"])
             skills = f"@{snapshot_ref(content, 'article "Skills"')}"
@@ -275,7 +274,7 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "click", appeared[1]["ref"])
             self.session_result(session, "wait", "--text", "editing Skills")
-            self.stop_browser()
+            self.stop_broker()
 
     def hover_tile(self, session: str, name: str) -> dict[str, object]:
         content = cast("str", self.session_result(session, "snapshot")["content"])
@@ -290,7 +289,7 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
         self.session_result(session, "wait", "--text", f"editing {name}")
 
     def test_a_hover_reports_a_toolbar_that_fades_in_over_the_tile(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_fixture("fading.html", FADING_TOOLBARS, "tiles ready")
 
             hovered = self.hover_tile(session, "Quote")
@@ -305,10 +304,10 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
                 [(row["role"], row["name"]) for row in appeared],
             )
             self.edit_with(session, appeared, "Quote")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_hover_waits_for_a_toolbar_that_starts_fading_in_late(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_fixture("fading.html", FADING_TOOLBARS, "tiles ready")
 
             hovered = self.hover_tile(session, "Ask")
@@ -320,10 +319,10 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
             )
             self.assertNotIn("unobserved_near", hovered)
             self.edit_with(session, appeared, "Ask")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_hover_reports_a_shared_toolbar_moved_onto_the_tile(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_fixture("shared.html", SHARED_TOOLBAR, "tiles ready")
             first = self.hover_tile(session, "Toolkit")
             self.assertEqual(
@@ -345,10 +344,10 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
             )
             self.assertNotIn("appeared", hovered)
             self.edit_with(session, moved, "Selected work")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_hover_reports_a_toolbar_remounted_on_the_next_tile(self) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_fixture(
                 "remounted.html", REMOUNTED_TOOLBAR, "tiles ready"
             )
@@ -369,12 +368,12 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
                 ],
             )
             self.edit_with(session, appeared, "Selected work")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_a_listbox_closing_inside_a_dialog_keeps_the_dialog_refs(
         self,
     ) -> None:
-        with RunningBroker(self.in_process_broker(), start_browser=False):
+        with self.broker():
             session = self.open_fixture("experience.html", EXPERIENCE, "editor ready")
             content = cast(
                 "str", self.session_result(session, "snapshot", "-i")["content"]
@@ -433,7 +432,7 @@ class LiveActionChangeTests(InProcessLiveHarness, unittest.TestCase):
             self.session_result(
                 session, "wait", "--text", "saved Designer at Acme as Freelance"
             )
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

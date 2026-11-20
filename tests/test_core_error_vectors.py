@@ -75,9 +75,7 @@ def detail_call(path: str, code: str, fragment: str) -> ast.expr:
 def literal(path: str, code: str, fragment: str) -> str:
     detail = detail_call(path, code, fragment)
     if not isinstance(detail, ast.Constant) or not isinstance(detail.value, str):
-        raise TypeError(
-            f"{path}: the {code} detail with {fragment!r} is not a literal"
-        )
+        raise TypeError(f"{path}: the {code} detail with {fragment!r} is not a literal")
     return detail.value
 
 

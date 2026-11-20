@@ -343,7 +343,7 @@ pub fn known_time_zone_in<'a>(name: &str, directories: impl IntoIterator<Item = 
             .is_some_and(|content| TimeZone::tzif(name, &content).is_ok())
 }
 
-fn language_tag(tag: &str) -> bool {
+pub(crate) fn language_tag(tag: &str) -> bool {
     let mut subtags = tag.split('-');
     let primary = subtags.next().is_some_and(|primary| {
         LANGUAGE_PRIMARY_CHARACTERS.contains(&primary.len())
@@ -356,12 +356,16 @@ fn language_tag(tag: &str) -> bool {
         })
 }
 
-fn font_name(name: &Text) -> bool {
+pub(crate) fn font_name(name: &Text) -> bool {
     plain_text(name, FONT_NAME_CHARACTERS)
         && !name
             .code_points()
             .iter()
             .any(|point| [u32::from('"'), u32::from('\\')].contains(point))
+}
+
+pub(crate) fn font_name_str(name: &str) -> bool {
+    font_name(&Text::from(name))
 }
 
 fn distinct<T: std::hash::Hash + Eq>(items: impl Iterator<Item = T>) -> bool {

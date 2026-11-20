@@ -181,7 +181,7 @@ impl Scenario {
             Some(repository),
             move || {
                 let measured = machine.lock().ok().and_then(|machine| machine.clone());
-                measured.ok_or_else(|| betake_machine::MachineMeasureError("unmeasured".into()))
+                measured.ok_or(betake_machine::MachineMeasureError::NoLanguage)
             },
         ));
     }

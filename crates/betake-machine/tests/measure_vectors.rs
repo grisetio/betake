@@ -1,0 +1,241 @@
+use std::cell::RefCell;
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use betake_machine::{
+    COMMAND_LIMIT, Connector, Host, LinkFailure, MachineMeasureError, MeasuredDisplay,
+    MeasuredMachine, Platform, RunFailure, measure_machine,
+};
+use serde_json::{Value, json};
+
+type Checked<T> = Result<T, Box<dyn Error>>;
+
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine-measure")
+}
+
+fn text<'a>(value: &'a Value, key: &str) -> Checked<&'a str> {
+    value[key]
+        .as_str()
+        .ok_or_else(|| format!("no text {key} in {value}").into())
+}
+
+struct RecordedHost<'a> {
+    vectors: &'a Value,
+    case: &'a Value,
+    runs: RefCell<Vec<Value>>,
+}
+
+impl RecordedHost<'_> {
+    fn program(&self, executable: &str, arguments: &[&str]) -> Option<&Value> {
+        let programs = self.case["programs"].as_object()?;
+        let program = programs
+            .iter()
+            .find(|(name, program)| program["path"].as_str().unwrap_or(name) == executable)
+            .map(|(_, program)| program)?;
+        let Some(scripts) = program.get("scripts") else {
+            return Some(program);
+        };
+        let screen = self.vectors["screen_script_arguments"].as_array()?;
+        let screen = screen.iter().skip(1).map(Value::as_str);
+        if screen.eq(arguments.iter().copied().map(Some)) {
+            Some(&scripts["screen"])
+        } else {
+            Some(&scripts["fonts"])
+        }
+    }
+
+    fn printed(program: &Value) -> Option<Vec<u8>> {
+        if let Some(recording) = program["recording"].as_str() {
+            return fs::read(fixtures().join("recordings").join(recording)).ok();
+        }
+        if let Some(hex) = program["stdout_hex"].as_str() {
+            return hex
+                .as_bytes()
+                .chunks(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+                .collect();
+        }
+        program["stdout"]
+            .as_str()
+            .map(|printed| printed.as_bytes().to_vec())
+    }
+}
+
+impl Host for RecordedHost<'_> {
+    fn find(&self, program: &str) -> Option<PathBuf> {
+        self.case["programs"][program]["path"]
+            .as_str()
+            .map(PathBuf::from)
+    }
+
+    fn run(
+        &self,
+        executable: &Path,
+        arguments: &[&str],
+        limit: Duration,
+    ) -> Result<Vec<u8>, RunFailure> {
+        assert_eq!(
+            Some(limit.as_secs_f64()),
+            self.vectors["limit_seconds"].as_f64()
+        );
+        let executable = executable.to_string_lossy();
+        let mut run = vec![json!(executable)];
+        run.extend(arguments.iter().map(|argument| json!(argument)));
+        self.runs.borrow_mut().push(Value::Array(run));
+        let program = self
+            .program(&executable, arguments)
+            .ok_or(RunFailure::Unstartable)?;
+        if program["failure"] == "timeout" {
+            return Err(RunFailure::TimedOut);
+        }
+        Self::printed(program).ok_or(RunFailure::Unstartable)
+    }
+
+    fn variable(&self, name: &str) -> Option<String> {
+        self.case["environment"][name].as_str().map(str::to_owned)
+    }
+
+    fn local_time_link(&self, local_time: &Path) -> Result<String, LinkFailure> {
+        assert_eq!(
+            Some(local_time.to_string_lossy().as_ref()),
+            self.vectors["local_time"].as_str()
+        );
+        let local_time = &self.case["local_time"];
+        match (local_time["link"].as_str(), local_time["failure"].as_str()) {
+            (Some(link), _) => Ok(link.to_owned()),
+            (None, Some("missing")) => Err(LinkFailure::Missing),
+            (None, _) => Err(LinkFailure::Unreadable),
+        }
+    }
+
+    fn connectors(&self, directory: &Path) -> Vec<Connector> {
+        assert_eq!(directory, Path::new("/sys/class/drm"));
+        self.case["connectors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|connector| Connector {
+                name: connector["name"].as_str().unwrap_or_default().to_owned(),
+                status: connector["status"].as_str().map(str::to_owned),
+            })
+            .collect()
+    }
+
+    fn logical_cores(&self) -> u32 {
+        self.case["cores"]
+            .as_u64()
+            .and_then(|cores| u32::try_from(cores).ok())
+            .unwrap_or_default()
+    }
+}
+
+fn display(display: MeasuredDisplay) -> Value {
+    json!({
+        "screen": {"width": display.screen.width(), "height": display.screen.height()},
+        "available": {
+            "left": display.available.left(),
+            "top": display.available.top(),
+            "width": display.available.width(),
+            "height": display.available.height(),
+        },
+        "pixel_ratio": display.pixel_ratio.number(),
+        "colour_depth": display.colour_depth.number(),
+        "hdr": display.hdr,
+        "refresh_rate": display.refresh_rate,
+    })
+}
+
+fn outcome(measured: Result<MeasuredMachine, MachineMeasureError>) -> Checked<Value> {
+    let machine = match measured {
+        Ok(machine) => machine,
+        Err(error) => {
+            let kind = match error {
+                MachineMeasureError::Identity(_) => "identity",
+                MachineMeasureError::NotInstalled(_)
+                | MachineMeasureError::DidNotAnswer(_)
+                | MachineMeasureError::MainDisplayUndescribed
+                | MachineMeasureError::MainDisplayIncomplete
+                | MachineMeasureError::FontsUnlisted
+                | MachineMeasureError::NoRefreshRate
+                | MachineMeasureError::DisplayNeedsX
+                | MachineMeasureError::NoLanguage
+                | MachineMeasureError::TimeZoneUnreadable
+                | MachineMeasureError::NoTimeZone => "measure",
+            };
+            return Ok(json!({"error": error.to_string(), "kind": kind}));
+        }
+    };
+    let identity = match machine.identity(None) {
+        Ok(identity) => json!({"record": serde_json::from_slice::<Value>(&identity.encoded())?}),
+        Err(error) => json!({"error": error.to_string()}),
+    };
+    Ok(json!({
+        "measurement": {
+            "display": machine.display.map(display),
+            "fonts": machine.fonts,
+            "logical_cores": machine.logical_cores,
+            "time_zone": machine.time_zone,
+            "languages": machine.languages,
+        },
+        "identity": identity,
+    }))
+}
+
+fn expected<'a>(cases: &'a [Value], case: &'a Value) -> Checked<(Value, &'a [Value])> {
+    let runs = case["runs"].as_array().ok_or("no runs")?;
+    let Some(rust) = case.get("rust") else {
+        return Ok((case["python"].clone(), runs));
+    };
+    if let Some(same) = rust["same_as"].as_str() {
+        let other = cases
+            .iter()
+            .find(|other| other["name"] == same)
+            .ok_or("no such case")?;
+        return expected(cases, other);
+    }
+    let made = usize::try_from(rust["runs"].as_u64().ok_or("no run count")?)?;
+    let runs = runs.get(..made).ok_or("more runs than Python made")?;
+    Ok((json!({"error": rust["error"], "kind": rust["kind"]}), runs))
+}
+
+#[test]
+fn recorded_tool_output_gives_the_measurement_python_gives() -> Checked<()> {
+    let vectors: Value = serde_json::from_str(&fs::read_to_string(fixtures().join("cases.json"))?)?;
+    let cases = vectors["cases"].as_array().ok_or("no cases")?;
+    assert_eq!(
+        Some(COMMAND_LIMIT.as_secs_f64()),
+        vectors["limit_seconds"].as_f64()
+    );
+    let mut built_in = 0;
+    for case in cases {
+        let name = text(case, "name")?;
+        let platform = match text(case, "platform")? {
+            "darwin" => Platform::MacOs,
+            _ => Platform::Linux,
+        };
+        let host = RecordedHost {
+            vectors: &vectors,
+            case,
+            runs: RefCell::new(Vec::new()),
+        };
+        let measured = measure_machine(platform, &host);
+        if let Ok(machine) = &measured
+            && machine.display.is_none()
+        {
+            assert_eq!(
+                display(machine.presented_display()),
+                vectors["built_in_display"],
+                "{name}"
+            );
+            built_in += 1;
+        }
+        let (outcome_expected, runs) = expected(cases, case)?;
+        assert_eq!(outcome(measured)?, outcome_expected, "{name}");
+        assert_eq!(host.runs.borrow().as_slice(), runs, "{name}");
+    }
+    assert!(built_in > 0);
+    Ok(())
+}

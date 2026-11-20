@@ -415,10 +415,15 @@ class PrivateBrokerTests(unittest.TestCase):
         self._temporary.cleanup()
 
     @contextmanager
-    def running(self) -> Iterator[None]:
+    def running(self, *, journaled: bool = False) -> Iterator[None]:
         broker = Broker(
             self.root / "broker.sock",
             driver=PrivateBrowsing(self.main, self.private, idle_stop_seconds=IDLE),
+            journal_factory=(
+                (lambda: SQLiteJournal.open(self.root / "journal"))
+                if journaled
+                else None
+            ),
         )
         with RunningBroker(broker):
             yield
@@ -483,6 +488,36 @@ class PrivateBrokerTests(unittest.TestCase):
         for needle in ("/private/path", "token=abc", SECRET_TITLE, SECRET_BODY):
             with self.subTest(stored=needle):
                 self.assertNotIn(needle.encode(), stored)
+
+    def test_a_site_cooling_down_after_a_signed_in_challenge_refuses_private_loads(
+        self,
+    ) -> None:
+        cooling = "https://www.secret-host.example/next"
+        with self.running(journaled=True):
+            private_tab = str(
+                self.result("tab", "new", "--private", "https://a.test/")["tab_id"]
+            )
+            self.result("tab", "new", SECRET_URL)
+            opened, created, fetched = (
+                json.loads(
+                    run_cli(self.root, (*arguments, "--json"), session="agent").stdout
+                )
+                for arguments in (
+                    ("open", cooling, "--tab", private_tab),
+                    ("tab", "new", "--private", cooling),
+                    ("fetch", "--private", cooling),
+                )
+            )
+
+        (page,) = fetched["result"]["pages"]
+        self.assertEqual(
+            ["site_cooling_down"] * 3,
+            [reply.get("error", {}).get("code") for reply in (opened, created, page)],
+        )
+        self.assertEqual(
+            [(private_tab, "https://a.test/", LoadState.DOM_CONTENT_LOADED)],
+            self.private.navigation_calls,
+        )
 
     def test_a_private_tab_is_unknown_to_another_session(self) -> None:
         with self.running():

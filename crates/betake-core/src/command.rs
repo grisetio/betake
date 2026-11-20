@@ -177,7 +177,10 @@ mod tests {
             Ok(Command::UsageReport(window)) => window.days(),
             other => panic!("{other:?}"),
         };
-        assert_eq!([1, 1, 2], [window(1), window(86_400_000), window(86_400_001)]);
+        assert_eq!(
+            [1, 1, 2],
+            [window(1), window(86_400_000), window(86_400_001)]
+        );
         assert_eq!(
             Ok(7),
             parsed(Operation::UsageReport, &[]).map(|command| match command {
@@ -191,7 +194,10 @@ mod tests {
     fn an_operation_without_a_handler_is_refused_by_name() {
         let refusal = parsed(
             Operation::PageOpen,
-            &[("url", Value::String(JsonString::from("https://example.com/")))],
+            &[(
+                "url",
+                Value::String(JsonString::from("https://example.com/")),
+            )],
         )
         .expect_err("page.open has no handler");
         assert_eq!("operation 'page.open' is unavailable", refusal.to_string());

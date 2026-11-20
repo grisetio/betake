@@ -119,14 +119,12 @@ fn label(argument: &Argument) -> String {
 }
 
 fn is_identifier(text: &JsonString) -> bool {
-    let is_alphanumeric = |unit: u16| u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphanumeric());
+    let is_alphanumeric =
+        |unit: u16| u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphanumeric());
     let mut units = text.units().iter().copied();
     units.next().is_some_and(is_alphanumeric)
         && units.all(|unit| {
-            is_alphanumeric(unit)
-                || [b'.', b'_', b':', b'-']
-                    .iter()
-                    .any(|allowed| unit == u16::from(*allowed))
+            is_alphanumeric(unit) || b"._:-".iter().any(|allowed| unit == u16::from(*allowed))
         })
 }
 
@@ -186,9 +184,11 @@ fn item_is_valid(argument: &Argument, kind: ValueType, value: &Value) -> Result<
         ValueType::Text => text(&|_| true),
         ValueType::Ref => text(&is_ref),
         ValueType::Identifier => text(&is_identifier),
-        ValueType::Choice { choices, .. } => {
-            text(&|chosen| choices.iter().any(|choice| *chosen == JsonString::from(*choice)))
-        }
+        ValueType::Choice { choices, .. } => text(&|chosen| {
+            choices
+                .iter()
+                .any(|choice| *chosen == JsonString::from(*choice))
+        }),
         ValueType::Url => {
             let Value::String(address) = value else {
                 return Ok(false);
@@ -246,7 +246,8 @@ fn check_value(argument: &Argument, value: &Value) -> Result<(), WireError> {
             let Value::Array(items) = value else {
                 return Err(invalid);
             };
-            if items.is_empty() || u64::try_from(items.len()).map_or(true, |count| count > max_items)
+            if items.is_empty()
+                || u64::try_from(items.len()).map_or(true, |count| count > max_items)
             {
                 return Err(invalid);
             }
@@ -284,7 +285,11 @@ fn canonical_value(argument: &Argument, value: &Value) -> Result<Value, WireErro
 }
 
 fn default_of(argument: &Argument) -> Option<Value> {
-    let whole = |number: u64| i64::try_from(number).ok().map(|number| Value::Integer(Integer::from(number)));
+    let whole = |number: u64| {
+        i64::try_from(number)
+            .ok()
+            .map(|number| Value::Integer(Integer::from(number)))
+    };
     match declared(argument) {
         Declared::Switch => match argument.need() {
             Need::Optional => Some(Value::Bool(false)),
@@ -332,7 +337,9 @@ fn timeout_default(command: &Command, arguments: &Object) -> Option<Value> {
         .default
         .get()
         .saturating_add(per_character.saturating_mul(characters));
-    Some(Value::Integer(Integer::from(i64::try_from(total).unwrap_or(i64::MAX))))
+    Some(Value::Integer(Integer::from(
+        i64::try_from(total).unwrap_or(i64::MAX),
+    )))
 }
 
 pub fn check(command: &Command, arguments: &Object) -> Result<CheckedArguments, WireError> {

@@ -12,6 +12,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-page-data"
+version = "0.1.0"
+dependencies = [
+ "betake-protocol",
+ "thiserror",
+]
+
+[[package]]
 name = "betake-protocol"
 version = "0.1.0"
 dependencies = [

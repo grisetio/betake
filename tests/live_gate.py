@@ -345,7 +345,12 @@ def declared_quarantines(pattern: str) -> dict[int, list[str]]:
     return declared
 
 
-def read_issue_state(issue: int) -> str | None:
+@dataclass(frozen=True)
+class Unread:
+    reason: str
+
+
+def read_issue_state(issue: int) -> str | Unread:
     try:
         completed = subprocess.run(
             [
@@ -365,15 +370,22 @@ def read_issue_state(issue: int) -> str | None:
             timeout=GH_TIMEOUT_SECONDS,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return completed.stdout.strip() if completed.returncode == 0 else None
+    except FileNotFoundError:
+        return Unread("gh is not on PATH")
+    except OSError as error:
+        return Unread(f"gh did not start: {error.strerror or error}")
+    except subprocess.TimeoutExpired:
+        return Unread(f"gh gave no answer in {GH_TIMEOUT_SECONDS} s")
+    if completed.returncode == 0:
+        return completed.stdout.strip()
+    said = [line.strip() for line in completed.stderr.splitlines() if line.strip()]
+    return Unread(said[0] if said else f"gh exited {completed.returncode}")
 
 
 @dataclass(frozen=True)
 class QuarantineCheck:
     closed: Mapping[int, Sequence[str]]
-    unread: Sequence[int]
+    unread: Mapping[int, str]
 
     @property
     def passed(self) -> bool:
@@ -384,24 +396,31 @@ class QuarantineCheck:
             f"quarantine #{issue} is closed; remove it from {', '.join(tests)}"
             for issue, tests in self.closed.items()
         ]
-        if self.unread:
-            issues = ", ".join(f"#{issue}" for issue in self.unread)
-            lines.append(f"quarantine issues unchecked: gh could not read {issues}")
+        reasons: dict[str, list[int]] = {}
+        for issue, reason in self.unread.items():
+            reasons.setdefault(reason, []).append(issue)
+        for reason, issues in reasons.items():
+            listed = ", ".join(f"#{issue}" for issue in issues)
+            lines.append(f"quarantine issues unchecked ({reason}): {listed}")
         return lines
 
 
 def check_quarantines(
     declared: Mapping[int, Sequence[str]],
-    state: Callable[[int], str | None] = read_issue_state,
+    state: Callable[[int], str | Unread] = read_issue_state,
 ) -> QuarantineCheck:
     states = {issue: state(issue) for issue in sorted(declared)}
     return QuarantineCheck(
         closed={
             issue: declared[issue]
             for issue, value in states.items()
-            if value not in {None, "OPEN"}
+            if isinstance(value, str) and value != "OPEN"
         },
-        unread=[issue for issue, value in states.items() if value is None],
+        unread={
+            issue: value.reason
+            for issue, value in states.items()
+            if isinstance(value, Unread)
+        },
     )
 
 

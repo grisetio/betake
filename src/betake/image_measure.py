@@ -178,7 +178,7 @@ def ink_weight(rgb: Plane) -> Plane | None:
     return np.clip(_blurred(chosen, 2.0) * 3, 0, 1)
 
 
-def _sample(plane: Plane, xs: Plane, ys: Plane) -> Plane:
+def _sample[Sampled: (Plane, Field)](plane: Sampled, xs: Plane, ys: Plane) -> Sampled:
     height, width = plane.shape
     left = np.clip(np.floor(xs).astype(np.intp), 0, width - 2)
     top = np.clip(np.floor(ys).astype(np.intp), 0, height - 2)
@@ -197,9 +197,7 @@ def _turned(field: Field, scale: float, degrees: float) -> tuple[Field, Plane]:
     angle = np.radians(degrees)
     xs = (across * np.cos(angle) + down * np.sin(angle)) / scale + (width - 1) / 2
     ys = (down * np.cos(angle) - across * np.sin(angle)) / scale + (height - 1) / 2
-    turned = (_sample(field.real, xs, ys) + 1j * _sample(field.imag, xs, ys)) * (
-        np.exp(2j * angle)
-    )
+    turned = _sample(field, xs, ys) * np.exp(2j * angle)
     disc = (across**2 + down**2 <= (radius * scale) ** 2).astype(np.float64)
     return turned * disc, disc
 
@@ -257,11 +255,35 @@ def _fast_length(size: int) -> int:
         length += 1
 
 
-def _loose_surface(searched: Field, pattern: Field) -> _LooseSurface:
-    height, width = searched.shape
+@dataclass(frozen=True)
+class _Searched:
+    field: Field
+    shape: tuple[int, int]
+    parts: Field
+
+
+def _searched(field: Field) -> _Searched:
+    height, width = field.shape
     shape = (_fast_length(height), _fast_length(width))
-    spectrum = np.fft.fft2(searched, shape)
-    power = np.fft.fft2(np.abs(searched) ** 2, shape)
+    parts = np.stack((field.real, field.imag, np.abs(field) ** 2))
+    return _Searched(field, shape, _padded_spectrum(parts, shape))
+
+
+def _padded_spectrum(planes: Plane, shape: tuple[int, int]) -> Field:
+    return np.fft.fft(np.fft.rfft(planes, shape[1], axis=-1), shape[0], axis=-2)
+
+
+def _correlated(
+    spectrum: Field, shape: tuple[int, int], rows: int, columns: int, start: int = 0
+) -> Plane:
+    return np.fft.irfft(
+        np.fft.ifft(spectrum, axis=-2)[..., start : start + rows, :], shape[1]
+    )[..., start : start + columns]
+
+
+def _loose_surface(searched: _Searched, pattern: Field) -> _LooseSurface:
+    height, width = searched.field.shape
+    shape = searched.shape
     surface = _LooseSurface(
         np.full((height, width), -np.inf),
         np.zeros((height, width)),
@@ -275,25 +297,51 @@ def _loose_surface(searched: Field, pattern: Field) -> _LooseSurface:
             continue
         rows, columns = height - side + 1, width - side + 1
         inside = disc > 0
-        disc_spectrum = np.conj(np.fft.fft2(disc, shape))
-        sums = np.fft.ifft2(spectrum * disc_spectrum)[:rows, :columns]
-        squares = np.real(np.fft.ifft2(power * disc_spectrum))[:rows, :columns]
-        spread = np.sqrt(np.maximum(squares - np.abs(sums) ** 2 / inside.sum(), 1e-9))
-        level = np.full((rows, columns), -np.inf)
-        level_degrees = np.zeros((rows, columns))
-        for degrees in range(-180, 180, LOOSE_TURN_STEP):
+        real_sums, imaginary_sums, squares = _correlated(
+            searched.parts * np.conj(_padded_spectrum(disc, shape)),
+            shape,
+            rows,
+            columns,
+        )
+        spread = np.sqrt(
+            np.maximum(
+                squares - (real_sums**2 + imaginary_sums**2) / inside.sum(), 1e-9
+            )
+        )
+        level = np.full((2, rows, columns), -np.inf)
+        level_degrees = np.zeros((2, rows, columns))
+        for degrees in range(-180, 0, LOOSE_TURN_STEP):
             turned, _disc = _turned(pattern, scale, degrees)
-            centred = np.where(inside, turned - turned[inside].mean(), 0)
+            centred: Field = np.where(inside, turned - turned[inside].mean(), 0)
             norm = float(np.sqrt((np.abs(centred) ** 2).sum()))
             if norm == 0:
                 continue
-            correlated = np.fft.ifft2(spectrum * np.conj(np.fft.fft2(centred, shape)))[
-                :rows, :columns
-            ].real
-            scores = correlated / spread / norm
-            better = scores > level
-            level = np.where(better, scores, level)
-            level_degrees = np.where(better, degrees, level_degrees)
+            centred_parts = _padded_spectrum(
+                np.stack((centred.real, centred.imag)), shape
+            )
+            for half, spectrum, start in (
+                (0, np.conj(centred_parts), 0),
+                (1, centred_parts, side - 1),
+            ):
+                scores = (
+                    _correlated(
+                        (searched.parts[:2] * spectrum).sum(axis=0),
+                        shape,
+                        rows,
+                        columns,
+                        start,
+                    )
+                    / spread
+                    / norm
+                )
+                better = scores > level[half]
+                level[half] = np.where(better, scores, level[half])
+                level_degrees[half] = np.where(
+                    better, degrees + 180 * half, level_degrees[half]
+                )
+        reflected = level[1] > level[0]
+        level = np.where(reflected, level[1], level[0])
+        level_degrees = np.where(reflected, level_degrees[1], level_degrees[0])
         if not np.isfinite(level).any():
             continue
         placed = (
@@ -344,7 +392,7 @@ def loose_matches(
     )
     searched_rgb = _resampled_crop(image, area, factor)
     knee = _field_knee(searched_rgb)
-    searched = orientation_field(searched_rgb, knee)
+    searched = _searched(orientation_field(searched_rgb, knee))
     found: list[tuple[LooseMatch, ...]] = []
     for template in templates:
         template_rgb = _resampled_crop(image, template, factor)
@@ -355,7 +403,7 @@ def loose_matches(
         surface = _loose_surface(searched, pattern)
         candidates = _loose_candidates(surface, template, area, factor)
         refined = sorted(
-            (_refined(searched, pattern, candidate) for candidate in candidates),
+            (_refined(searched.field, pattern, candidate) for candidate in candidates),
             key=lambda candidate: -candidate.score,
         )
         found.append(

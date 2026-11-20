@@ -6,6 +6,8 @@ from tests.fates import (
     HEADER,
     Module,
     fate_problems,
+    load_fates,
+    modules_under_tests,
     parse_fates,
     read_module,
     receipt,
@@ -349,6 +351,13 @@ class ReceiptTests(unittest.TestCase):
             "Fate entries in tests/fates.tsv, open, by component and fate:\n\n| Component | cli-boundary | broker-boundary | rust-unit | dropped | stays | Open |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n| cli | 1 | 0 | 0 | 0 | 0 | 1 |\n| broker-core | 0 | 0 | 0 | 1 | 0 | 1 |\n| journal | 0 | 0 | 0 | 0 | 0 | 0 |\n| firefox-adapter | 0 | 0 | 0 | 0 | 0 | 0 |\n| install-supervision | 0 | 0 | 0 | 0 | 0 | 0 |\n| security-watch | 0 | 0 | 0 | 0 | 0 | 0 |\n| benchmarks | 0 | 0 | 0 | 0 | 0 | 0 |\n| stays-python | 0 | 0 | 0 | 0 | 1 | 1 |\n| Total | 1 | 0 | 0 | 1 | 1 | 3 |\n\nDone entries: 1.\nModules under tests/ importing betake: 1 browser-free, 1 live, 1 support.\nPython under src/betake/: 1,580,701 bytes.",
             receipt(fates, modules, 1_580_701),
         )
+
+
+class RepositoryFateTests(unittest.TestCase):
+    def test_every_module_importing_betake_has_a_valid_fate(self) -> None:
+        fates, problems = load_fates()
+
+        self.assertEqual([], problems + fate_problems(fates, modules_under_tests()))
 
 
 if __name__ == "__main__":

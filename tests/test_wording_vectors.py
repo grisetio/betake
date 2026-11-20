@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import mimetypes
@@ -19,8 +20,18 @@ from urllib.parse import (
 )
 
 from betake.capture_store import ARTIFACT_NAME
+from betake.cli import _told_apart
 from betake.downloads import DOWNLOAD_MAX_BYTES, download_name, download_type
-from betake.driver import DriverMediaBody, DriverShownFile, MediaKind
+from betake.driver import (
+    PAGE_ORIGIN,
+    DriverBox,
+    DriverGeometry,
+    DriverMediaBody,
+    DriverPlacement,
+    DriverPoint,
+    DriverShownFile,
+    MediaKind,
+)
 from betake.page_media import (
     data_url_body,
     is_storable,
@@ -33,6 +44,7 @@ from betake.recent_pages import LoadedPage, RecentPages
 from betake.registry import SEARCH_ENGINES
 from betake.search_results import decode_result_url, parse_results, search_url
 from betake.shown_documents import document_file, is_page_type, shown_file_entry
+from betake.told_apart import clip_words, page_look_scale, tell_apart
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS_DIRECTORY = ROOT / "fixtures" / "core" / "wording"
@@ -1237,6 +1249,305 @@ def search_vectors() -> dict[str, Json]:
     }
 
 
+CLIPPED = (
+    (" Short ", 40),
+    ("Tidewater coastal resilience app for harbour towns", 40),
+    ("abcdefghijklmnop", 10),
+    ("", 40),
+    ("   ", 40),
+    ("a" * 40, 40),
+    ("a" * 41, 40),
+    ("a " + "b" * 50, 40),
+    (" " + "b" * 50, 40),
+    ("word  \n\t word\x1c\x85end of the line that runs on and on", 20),
+    ("é" * 15 + " " + "中" * 30, 20),
+    ("one two three", 1),
+    ("one two three", 2),
+    ("ab cd", 4),
+    ("ab   　cd ef", 6),
+)
+VIEWPORTS = (
+    None,
+    (1280, 720),
+    (2560, 1440),
+    (100, 5000),
+    (0, 0),
+    (1281, 1),
+    (-5000, -1),
+)
+
+
+def point(values: Sequence[float] | None) -> DriverPoint | None:
+    return None if values is None else DriverPoint(*values)
+
+
+def placement(values: Sequence[float] | None) -> DriverPlacement | None:
+    if values is None:
+        return None
+    x, y, width, height = values
+    return DriverPlacement(
+        DriverBox(x, y + 500, width, height), DriverPoint(x, y), PAGE_ORIGIN
+    )
+
+
+class ScriptedRows:
+    def __init__(self, texts: object, geometry: object) -> None:
+        self.texts = texts
+        self.geometry_reply = geometry
+
+    async def row_texts(self, tab_id: str, targets: Sequence[object]) -> object:
+        if self.texts == "raise":
+            raise RuntimeError(tab_id)
+        return tuple(self.texts)  # type: ignore[arg-type]
+
+    async def geometry(
+        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
+    ) -> DriverGeometry:
+        if self.geometry_reply == "raise":
+            raise RuntimeError(tab_id)
+        placements, viewport = self.geometry_reply  # type: ignore[misc]
+        return DriverGeometry(
+            PAGE_ORIGIN, tuple(placement(item) for item in placements), point(viewport)
+        )
+
+
+def buttons(*names: Json, ref: bool = True) -> list[Json]:
+    return [
+        {"ref": f"@e{index}", "role": "button", "name": name}
+        if ref
+        else {"role": "button", "name": name}
+        for index, name in enumerate(names, start=1)
+    ]
+
+
+TOLD = (
+    (
+        buttons("Edit", "Edit", "Edit", "Add role"),
+        None,
+        ["Designer at Acme", "Writer at Initech", None],
+        ([(12, 34, 56, 18)], (1280, 720)),
+        None,
+        (0, 0),
+    ),
+    (buttons("Save", "Cancel"), None, "raise", "raise", None, (0, 0)),
+    (
+        buttons("Edit", "Edit", "Edit"),
+        None,
+        ["Same row", "Same  row", ""],
+        ([(10, 20, 30, 40), None, (1.5, 2.5, 0.5, -0.5)], (2560, 1440)),
+        None,
+        (0, 0),
+    ),
+    (
+        buttons("Edit", "Edit"),
+        None,
+        "raise",
+        ([(100, 200, 50, 20), (300, 400, 50, 20)], None),
+        2.0,
+        (50, 100),
+    ),
+    (buttons("Edit", "Edit"), None, ["only one"], "raise", None, (0, 0)),
+    (buttons("Edit", "Edit"), None, ["   ", "x"], ([], None), None, (0, 0)),
+    (buttons("Edit", "Edit"), None, [], ([(1, 2, 3, 4)], None), 0.0, (0, 0)),
+    (
+        buttons("Edit", "Edit"),
+        None,
+        [],
+        ([(1, 2, 3, 4), (5, 6, 7, 8)], (3840, 100)),
+        None,
+        (0, 0),
+    ),
+    (
+        buttons("Edit", "Edit"),
+        None,
+        [],
+        ([(1, 2, 3, 4), ("inf", 6, 7, 8)], None),
+        None,
+        (0, 0),
+    ),
+    (
+        buttons("Edit", "Edit"),
+        None,
+        [],
+        ([(1, 2, 3, 4), (5, "nan", 7, 8)], None),
+        None,
+        (0, 0),
+    ),
+    (buttons("Edit", "Edit"), None, [], ([(1, 2, 3, 4)], None), "nan", (0, 0)),
+    (buttons("Edit", "Edit"), None, [], ([(1, 2, 3, 4)], None), -1.0, (0, 0)),
+    (
+        buttons("Edit", "Edit"),
+        None,
+        [],
+        ([(2.5, 3.5, -2.5, 9.2e18)], None),
+        None,
+        (0, 0),
+    ),
+    (
+        buttons("Edit", "Edit", "Edit"),
+        ["@e1", "@e3"],
+        ["first", "third"],
+        "raise",
+        None,
+        (0, 0),
+    ),
+    (buttons(1, 1.0, True), None, ["a", "b", "c"], "raise", None, (0, 0)),
+    (
+        buttons(0, False, -0.0, 0.5, 0.5),
+        None,
+        ["a", "b", "c", "d", "e"],
+        "raise",
+        None,
+        (0, 0),
+    ),
+    (buttons(None, None), None, ["a", "b"], "raise", None, (0, 0)),
+    (buttons(["x"], ["x"]), None, ["a", "b"], "raise", None, (0, 0)),
+    (buttons({"k": 1}, "Edit"), None, [], "raise", None, (0, 0)),
+    (
+        [
+            {"ref": "@e1", "role": "link", "name": "More", "url": "https://a.test/1"},
+            {"ref": "@e2", "role": "link", "name": "More", "url": "https://a.test/2"},
+            {"ref": "@e3", "role": "link", "name": "More", "text": "t"},
+            {"ref": "@e4", "role": "link", "name": "More", "text": "t", "url": None},
+        ],
+        None,
+        ["x", "y", "z", "w"],
+        "raise",
+        None,
+        (0, 0),
+    ),
+    (
+        [
+            {
+                "ref": 7,
+                "role": "button",
+                "name": "Edit",
+                "within": "old",
+                "box": [1, 2, 3, 4],
+            },
+            {"ref": None, "role": "button", "name": "Edit"},
+        ],
+        ["7", "None"],
+        ["row seven", ""],
+        ([(9, 9, 9, 9)], None),
+        None,
+        (0, 0),
+    ),
+    (
+        buttons("Edit", "Edit", ref=False),
+        ["None"],
+        ["shared", "shared"],
+        ([(1, 1, 1, 1), (2, 2, 2, 2)], None),
+        None,
+        (0, 0),
+    ),
+    (buttons("Edit", "Edit"), None, ["a" * 60, "a" * 61], "raise", None, (0, 0)),
+)
+SUFFIX_ROWS = (
+    {},
+    {"within": "Designer at Acme"},
+    {"within": 'say "hi" \\ é\n\x00\x7f '},
+    {"within": ""},
+    {"within": None},
+    {"within": None, "box": None},
+    {"box": [12, 34, 56, 18]},
+    {"box": [-1, 0, 99999999999999999999, 2]},
+    {"within": "x", "box": [1, 2, 3, 4]},
+    {"within": "x", "box": "bad"},
+    {"within": 5},
+    {"within": None, "box": [1, 2, 3]},
+    {"box": [1, 2, 3, 4.0]},
+    {"box": [1, 2, 3, True]},
+    {"box": "1,2,3,4"},
+    {"box": {"x": 1}},
+)
+
+
+def number(value: object) -> float:
+    return float(value)  # type: ignore[arg-type]
+
+
+def told_vector(
+    matches: list[Json],
+    ref_keys: list[str] | None,
+    texts: object,
+    geometry: object,
+    look_scale: object,
+    origin: tuple[float, float],
+) -> Json:
+    rows = json.loads(wire(matches))["raw"]
+    keys = [str(row.get("ref")) for row in rows] if ref_keys is None else ref_keys
+    shaped_geometry = (
+        geometry
+        if geometry == "raise"
+        else [
+            [
+                None if item is None else [number(side) for side in item]
+                for item in geometry[0]
+            ],  # type: ignore[index]
+            geometry[1],  # type: ignore[index]
+        ]
+    )
+    scale = None if look_scale is None else number(look_scale)
+
+    def told() -> Json:
+        result = asyncio.run(
+            tell_apart(
+                ScriptedRows(texts, shaped_geometry),  # type: ignore[arg-type]
+                "tab-1",
+                rows,
+                dict.fromkeys(keys, object()),
+                scale,
+                DriverPoint(*origin),
+            )
+        )
+        return payload({"rows": list(result)})
+
+    plain_geometry = (
+        geometry
+        if geometry == "raise"
+        else [
+            [
+                None if item is None else [repr(number(side)) for side in item]
+                for item in geometry[0]
+            ],  # type: ignore[index]
+            geometry[1],  # type: ignore[index]
+        ]
+    )
+    return [
+        wire(matches),
+        keys,
+        texts,
+        plain_geometry,
+        None if scale is None else repr(scale),
+        list(origin),
+        outcome(told),
+    ]
+
+
+def told_apart_vectors() -> dict[str, Json]:
+    return {
+        "clip_words": [
+            [text, limit, clip_words(text, limit)] for text, limit in CLIPPED
+        ],
+        "page_look_scale": [
+            [
+                None if viewport is None else list(viewport),
+                repr(page_look_scale(point(viewport))),
+            ]
+            for viewport in VIEWPORTS
+        ],
+        "tell_apart": [told_vector(*case) for case in TOLD],
+        "told_apart_suffix": [
+            [
+                wire(row),
+                outcome(lambda row=row: _told_apart(json.loads(wire(row))["raw"])),
+            ]
+            for row in SUFFIX_ROWS
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "downloads.json": download_vectors(),
@@ -1245,6 +1556,7 @@ def vector_files() -> dict[str, dict[str, Json]]:
         "python-mimetypes.json": mime_vectors(),
         "python-text.json": text_vectors(),
         "shown-documents.json": shown_document_vectors(),
+        "told-apart.json": told_apart_vectors(),
         "python-url.json": url_vectors(),
         "recent-pages.json": recent_page_vectors(),
         "search-results.json": search_vectors(),

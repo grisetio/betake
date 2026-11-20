@@ -3,12 +3,14 @@ use std::rc::Rc;
 
 use betake_core::downloads::{self, DownloadName};
 use betake_core::inputs::{
-    ByteCount, MediaBody, MediaKind, SEARCH_ENGINES, SearchEngine, ShownFile,
+    ByteCount, Geometry, MediaBody, MediaKind, PageBox, Placement, Point, SEARCH_ENGINES,
+    SearchEngine, ShownFile,
 };
 use betake_core::python::base64::{self, Alphabet, Base64Error};
+use betake_core::python::number::RoundError;
 use betake_core::python::{mimetypes, text, url};
 use betake_core::recent_pages::RecentPages;
-use betake_core::{page_media, search_results, shown_documents};
+use betake_core::{page_media, search_results, shown_documents, told_apart};
 use betake_protocol::{FiniteF64, Object, Value as ProtocolValue, decode_payload, encode_frame};
 use serde_json::Value;
 
@@ -472,5 +474,144 @@ fn search_results_match_python() {
             Err(_) => serde_json::json!({"error": "ValueError"}),
         };
         assert_eq!(entry[3], produced, "{}", string(&entry[1]));
+    }
+}
+
+fn float(value: &Value) -> f64 {
+    string(value).parse().unwrap_or(f64::NAN)
+}
+
+fn told_point(value: &Value) -> Option<Point> {
+    let sides = value.as_array()?;
+    Some(Point {
+        x: sides.first()?.as_f64()?,
+        y: sides.get(1)?.as_f64()?,
+    })
+}
+
+fn told_geometry(value: &Value) -> Option<Geometry> {
+    let parts = value.as_array()?;
+    let placements = parts
+        .first()?
+        .as_array()?
+        .iter()
+        .map(|item| {
+            item.as_array().map(|sides| {
+                let side = |index: usize| sides.get(index).map_or(f64::NAN, float);
+                Placement {
+                    page_box: PageBox {
+                        x: side(0),
+                        y: side(1) + 500.0,
+                        width: side(2),
+                        height: side(3),
+                    },
+                    view: Point {
+                        x: side(0),
+                        y: side(1),
+                    },
+                }
+            })
+        })
+        .collect();
+    Some(Geometry {
+        placements,
+        viewport: parts.get(1).and_then(told_point),
+    })
+}
+
+fn told(entry: &[Value]) -> Result<String, &'static str> {
+    let wire = decode_payload(string(&entry[0]).as_bytes()).map_err(|_| "bad vector")?;
+    let Some(ProtocolValue::Array(raw)) = wire.get("raw") else {
+        return Err("no rows");
+    };
+    let rows: Vec<Object> = raw
+        .iter()
+        .filter_map(|row| match row {
+            ProtocolValue::Object(row) => Some(row.clone()),
+            ProtocolValue::Null
+            | ProtocolValue::Bool(_)
+            | ProtocolValue::Integer(_)
+            | ProtocolValue::Float(_)
+            | ProtocolValue::String(_)
+            | ProtocolValue::Array(_) => None,
+        })
+        .collect();
+    let keys: Vec<&str> = entry[1]
+        .as_array()
+        .ok_or("bad vector")?
+        .iter()
+        .map(string)
+        .collect();
+    let repeated =
+        told_apart::repeated(&rows, |key| keys.contains(&key)).map_err(|_| "TypeError")?;
+    let mut within = Vec::new();
+    let mut boxes = Vec::new();
+    if !repeated.is_empty() {
+        told_apart::targets(&rows, &repeated).map_err(|_| "KeyError")?;
+        let texts: Option<Vec<Option<String>>> = entry[2].as_array().map(|texts| {
+            texts
+                .iter()
+                .map(|text| text.as_str().map(str::to_owned))
+                .collect()
+        });
+        within = told_apart::within(&rows, &repeated, texts.as_deref());
+        let unplaced = told_apart::unplaced(&repeated, &within);
+        if !unplaced.is_empty() {
+            let geometry = told_geometry(&entry[3]);
+            let scale = entry[4].as_str().map(|_| float(&entry[4]));
+            let origin = told_point(&entry[5]).ok_or("bad vector")?;
+            boxes = told_apart::boxes(&unplaced, geometry.as_ref(), scale, origin).map_err(
+                |error| match error {
+                    RoundError::Infinite => "OverflowError",
+                    RoundError::NotANumber | RoundError::BeyondI64 => "ValueError",
+                },
+            )?;
+        }
+    }
+    let mut message = Object::new();
+    message.insert(
+        "rows",
+        ProtocolValue::Array(
+            told_apart::told_rows(&rows, &within, &boxes)
+                .into_iter()
+                .map(ProtocolValue::Object)
+                .collect(),
+        ),
+    );
+    Ok(payload(&message))
+}
+
+#[test]
+fn find_lines_match_python() {
+    let vectors = vectors("told-apart.json").unwrap();
+    for entry in entries(&vectors, "clip_words").unwrap() {
+        let limit = usize::try_from(entry[1].as_u64().unwrap()).unwrap();
+        assert_eq!(
+            string(&entry[2]),
+            told_apart::clip_words(string(&entry[0]), limit),
+            "{entry}"
+        );
+    }
+    for entry in entries(&vectors, "page_look_scale").unwrap() {
+        let scale = told_apart::page_look_scale(told_point(&entry[0]));
+        assert_eq!(float(&entry[1]).to_bits(), scale.to_bits(), "{entry}");
+    }
+    for entry in entries(&vectors, "tell_apart").unwrap() {
+        let produced = match told(entry.as_array().unwrap()) {
+            Ok(rows) => serde_json::json!({"value": rows}),
+            Err(kind) => serde_json::json!({"error": kind}),
+        };
+        assert_eq!(entry[6], produced, "{entry}");
+    }
+    for entry in entries(&vectors, "told_apart_suffix").unwrap() {
+        let wire = decode_payload(string(&entry[0]).as_bytes()).unwrap();
+        let Some(ProtocolValue::Object(row)) = wire.get("raw") else {
+            panic!("{entry}");
+        };
+        let produced = match told_apart::told_apart_suffix(row) {
+            Ok(suffix) => serde_json::json!({"value": suffix}),
+            Err(_) => serde_json::json!({"error": "RuntimeError"}),
+        };
+        assert_eq!(entry[1], produced, "{entry}");
     }
 }

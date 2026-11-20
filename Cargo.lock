@@ -16,6 +16,8 @@ name = "betake-core"
 version = "0.1.0"
 dependencies = [
  "betake-protocol",
+ "betake-registry",
+ "betake-values",
  "serde_json",
  "sha2",
  "thiserror",

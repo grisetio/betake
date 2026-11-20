@@ -20,6 +20,7 @@ pub mod site_refusal;
 pub mod supervision;
 pub mod tab;
 pub mod time;
+pub mod wire;
 
 pub use admission::AdmissionError;
 pub use browser_gate::{GateError, PauseReason};
@@ -39,3 +40,4 @@ pub use site_refusal::SiteRefusal;
 pub use supervision::{BackoffFactor, BrowserFailure, Restart, SupervisionPolicy};
 pub use tab::{TabError, TabKind, TabLimit};
 pub use time::{Monotonic, Span, UtcSecond, Wall};
+pub use wire::{CheckedArguments, WireError};

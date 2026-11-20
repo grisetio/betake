@@ -89,6 +89,20 @@ def duration_ms(text: str, maximum: int) -> int:
     return milliseconds
 
 
+def has_lone_surrogate(value: object) -> bool:
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return True
+        return False
+    if isinstance(value, list):
+        return any(has_lone_surrogate(item) for item in value)
+    if isinstance(value, dict):
+        return any(has_lone_surrogate(item) for item in value.values())
+    return False
+
+
 VIEW_SETUP_OPERATION: Final = "view.setup"
 HANDOFF_OPERATION: Final = "tab.handoff"
 TAKE_BACK_OPERATION: Final = "tab.take_back"
@@ -307,6 +321,8 @@ class Argument:
 
     def validate_wire_value(self, value: object) -> None:
 
+        if has_lone_surrogate(value):
+            raise ValueError(f"{self.name} must be valid UTF-8")
         if self.max_items is not None:
             valid = (
                 isinstance(value, list)

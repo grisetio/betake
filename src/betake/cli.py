@@ -38,6 +38,7 @@ from .registry import (
     Command,
     PlainResult,
     command_for_operation,
+    has_lone_surrogate,
 )
 from .shown_documents import DOCUMENT_KIND
 from .uploads import read_upload
@@ -1934,6 +1935,14 @@ def _main(
     err: TextIO,
     env: Mapping[str, str],
 ) -> int:
+    undecodable = next(
+        (number for number, arg in enumerate(args, 1) if has_lone_surrogate(arg)),
+        None,
+    )
+    if undecodable is not None:
+        err.write(f"betake: error: argument {undecodable} must be valid UTF-8\n")
+        return 2
+
     help_topic = _help_topic(args)
     if help_topic is not None:
         try:

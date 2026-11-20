@@ -442,6 +442,7 @@ class RegistryContractTests(unittest.TestCase):
             "page.type": {"ref": "@e1٣", "text": "hi"},
             "page.scroll": {"direction": "down", "pixels": 10**23},
             "page.click": {"ref": "@e1", "timeout_ms": 2**31},
+            "page.fill": {"ref": "@e1", "text": "caf\udce9"},
             "web.search": {"query": "news", "limit": True},
         }
         for operation, arguments in refused.items():

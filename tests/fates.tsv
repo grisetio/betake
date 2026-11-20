@@ -251,6 +251,7 @@ tests.test_outside_requests	stays-python	stays	open	tests the off-loopback recor
 tests.test_page_classifier	broker-core	rust-unit	open	
 tests.test_page_content	broker-core	rust-unit	open	
 tests.test_page_data	broker-core	rust-unit	open	
+tests.test_page_data_vectors	broker-core	dropped	open	records what the Python page data modules produce in fixtures/page-data/, which the Rust crate replays; goes with betake.page_data, and the files stay as the record
 tests.test_page_loads	journal	broker-boundary	open	
 tests.test_page_media	broker-core	rust-unit	open	
 tests.test_page_settlement	firefox-adapter	rust-unit	open	

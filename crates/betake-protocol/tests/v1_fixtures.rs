@@ -4,15 +4,16 @@ mod v1 {
     use std::path::{Path, PathBuf};
 
     use betake_protocol::{
-        Accepted, CommandHello, ConnectionRole, ErrorCode, ErrorReply, Failure, Hello, Integer,
-        JsonString, MAX_FRAME_BYTES, MAX_REQUEST_ID_BYTES, Major, Message, Minor, NonEmptyText,
-        Object, Outcome, ProtocolRange, ProtocolVersion, Refusal, Reply, ReplyError, Request,
-        RequestError, RequestId, SkillHash, StableErrorCode, StableWarningCode, TerminalResult,
-        Value, WarningCode, Welcome, accepted_reply, decode_frame, decode_payload,
-        ensure_operation_available, negotiate, result_reply, welcome_reply,
+        Accepted, Admission, ClockCommand, ClockReading, CommandHello, ConnectionRole, ErrorCode,
+        ErrorReply, Failure, Hello, Integer, JsonString, MAX_FRAME_BYTES, MAX_REQUEST_ID_BYTES,
+        Major, Message, Minor, NonEmptyText, Object, Outcome, ProtocolRange, ProtocolVersion,
+        Refusal, Reply, ReplyError, Request, RequestError, RequestId, SkillHash, StableErrorCode,
+        StableWarningCode, TerminalResult, Value, WarningCode, Welcome, accepted_reply, admit,
+        decode_frame, decode_payload, encode_frame, ensure_operation_available, negotiate,
+        result_reply, welcome_reply,
     };
 
-    const KINDS: [&str; 9] = [
+    const KINDS: [&str; 11] = [
         "handshake",
         "malformed-frame",
         "negotiation",
@@ -22,6 +23,8 @@ mod v1 {
         "request-lifecycle",
         "request-rejection",
         "message-rejection",
+        "role-refusal",
+        "clock-exchange",
     ];
 
     fn root() -> PathBuf {
@@ -472,6 +475,14 @@ mod v1 {
                 }
                 other => other.map(drop).map_err(|error| panic!("{error}")),
             },
+            "clock-request" => Request::parse(message)
+                .map_err(Refusal::from)
+                .and_then(|request| ClockCommand::parse(&request).map_err(Refusal::from))
+                .map(drop)
+                .map_err(|refusal| (refusal, None)),
+            "clock-reading" => ClockReading::parse(message)
+                .map(drop)
+                .map_err(|error| (error.into(), None)),
             other => panic!("unknown parser {other}"),
         }
     }
@@ -501,10 +512,87 @@ mod v1 {
                 }
             }
         }
-        let expected: BTreeSet<String> = ["accepted", "hello", "request", "result", "welcome"]
-            .map(String::from)
-            .into();
+        let expected: BTreeSet<String> = [
+            "accepted",
+            "clock-reading",
+            "clock-request",
+            "hello",
+            "request",
+            "result",
+            "welcome",
+        ]
+        .map(String::from)
+        .into();
         assert_eq!(expected, parsers);
+    }
+
+    #[test]
+    fn the_clock_role_is_refused_unless_the_broker_controls_the_clock() {
+        let refusals = fixtures("role-refusal");
+        assert_eq!(1, refusals.len());
+        for (name, fixture) in refusals {
+            let hello = Hello::parse(object(field(&fixture, "message"))).unwrap();
+            assert_eq!(ConnectionRole::Clock, hello.role, "{name}");
+            assert_eq!(Ok(Admission::Clock), admit(hello.role, true), "{name}");
+            let Value::Bool(controllable_clock) = field(&fixture, "controllable_clock") else {
+                panic!("{name}: controllable_clock must be a boolean")
+            };
+            let refusal = Refusal::from(admit(hello.role, *controllable_clock).unwrap_err());
+            let error = object(field(&fixture, "error"));
+            assert_eq!(
+                (text(field(error, "code")), text(field(error, "detail"))),
+                wire(&refusal.to_reply()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn clock_exchanges_type_the_command_and_the_reading() {
+        let mut seen = BTreeSet::new();
+        for (name, fixture) in fixtures("clock-exchange") {
+            for case in items(field(&fixture, "cases")) {
+                let case = object(case);
+                let label = format!("{name} {}", text(field(case, "name")));
+                let message = object(field(case, "request"));
+                let request = Request::parse(message).unwrap();
+                let command = ClockCommand::parse(&request).unwrap();
+                seen.insert(command.operation());
+                assert_eq!(
+                    encode_frame(message).unwrap(),
+                    command
+                        .to_request(request.request_id.clone())
+                        .encode()
+                        .unwrap(),
+                    "{label}"
+                );
+
+                let message = object(field(case, "result"));
+                let Ok(Reply::Message(result)) = result_reply(message, &request.request_id) else {
+                    panic!("{label}: the client refuses this result")
+                };
+                let Outcome::Succeeded(fields) = &result.outcome else {
+                    panic!("{label}: the clock answered with a failure")
+                };
+                let reading = ClockReading::parse(fields).unwrap();
+                let answer = TerminalResult::new(
+                    request.request_id.clone(),
+                    Outcome::Succeeded(reading.to_result()),
+                );
+                assert_eq!(
+                    encode_frame(message).unwrap(),
+                    answer.encode().unwrap(),
+                    "{label}"
+                );
+            }
+        }
+        assert_eq!(
+            betake_protocol::ClockOperation::ALL
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            seen
+        );
     }
 
     #[test]

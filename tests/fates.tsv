@@ -257,6 +257,7 @@ tests.test_private_browsing.PrivateBrokerTests	broker-core	broker-boundary	open
 tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit	open	
 tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open	
 tests.test_private_firefox_driver	firefox-adapter	rust-unit	open	
+tests.test_process_survey_vectors	install-supervision	dropped	open	records what betake.browser_processes does in fixtures/profile-guard/processes.json, which crates/betake-profile-guard replays; goes with betake.browser_processes, and the file stays as the record
 tests.test_profile_guard_vectors	install-supervision	dropped	open	records what betake.profile_lock does in fixtures/profile-guard/authority.json, which crates/betake-profile-guard replays; goes with betake.profile_lock, and the file stays as the record
 tests.test_profile_lock	install-supervision	rust-unit	open	landed as crates/betake-profile-guard: its refusals and takeovers are vectors in fixtures/profile-guard/authority.json, the live and killed holder cases run against Python in both directions, and the two races are Rust tests; the module goes with betake.profile_lock
 tests.test_protected_fs	install-supervision	rust-unit	open	

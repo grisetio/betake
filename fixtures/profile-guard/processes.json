@@ -1,0 +1,6206 @@
+{
+ "columns": {
+  "processes": "pid=,ppid=,lstart=,command=",
+  "states": "pid=,stat="
+ },
+ "owner": 100,
+ "executable": "/pinned/firefox",
+ "policy": {
+  "graceful_timeout": 0.25,
+  "terminate_timeout": 0.25,
+  "kill_timeout": 0.25,
+  "poll_interval": 0.03125
+ },
+ "default_policy": {
+  "graceful_timeout": 10.0,
+  "terminate_timeout": 5.0,
+  "kill_timeout": 5.0,
+  "poll_interval": 0.1
+ },
+ "stable_environments": [
+  {
+   "name": "empty",
+   "environment": {},
+   "stable": {
+    "LC_TIME": "C"
+   }
+  },
+  {
+   "name": "every-category-set",
+   "environment": {
+    "LANG": "fr_FR.UTF-8",
+    "LC_ALL": "fr_FR.UTF-8"
+   },
+   "stable": {
+    "LANG": "fr_FR.UTF-8",
+    "LC_CTYPE": "fr_FR.UTF-8",
+    "LC_TIME": "C"
+   }
+  },
+  {
+   "name": "every-category-empty",
+   "environment": {
+    "LC_ALL": "",
+    "LANG": "C"
+   },
+   "stable": {
+    "LANG": "C",
+    "LC_TIME": "C"
+   }
+  },
+  {
+   "name": "every-category-over-the-others",
+   "environment": {
+    "LC_ALL": "C",
+    "LC_CTYPE": "en_US.UTF-8",
+    "LC_TIME": "fr_FR.UTF-8"
+   },
+   "stable": {
+    "LC_CTYPE": "C",
+    "LC_TIME": "C"
+   }
+  },
+  {
+   "name": "time-category-alone",
+   "environment": {
+    "PATH": "/bin",
+    "LC_TIME": "fr_FR.UTF-8"
+   },
+   "stable": {
+    "PATH": "/bin",
+    "LC_TIME": "C"
+   }
+  }
+ ],
+ "parsed_listings": [
+  {
+   "name": "states-that-ps-could-not-read",
+   "listing": "  501     1 Sun Nov  1 09:00:00 2026     /Applications/Example.app/browser -headless -profile /tmp/profile\n  502   501 Sun Nov  1 09:00:01 2026     /Applications/Example.app/content -isForBrowser\n  503   501 Sun Nov  1 09:00:02 2026     (content)\n",
+   "states": "  501     \n  502     \n  503 Z\n",
+   "records": [
+    {
+     "pid": 501,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/Applications/Example.app/browser -headless -profile /tmp/profile",
+     "defunct": false
+    },
+    {
+     "pid": 502,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:01 2026",
+     "command": "/Applications/Example.app/content -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 503,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:02 2026",
+     "command": "(content)",
+     "defunct": true
+    }
+   ]
+  },
+  {
+   "name": "no-states",
+   "listing": "  501     1 Sun Nov  1 09:00:00 2026     /Applications/Example.app/browser -headless -profile /tmp/profile\n  502   501 Sun Nov  1 09:00:01 2026     /Applications/Example.app/content -isForBrowser\n  503   501 Sun Nov  1 09:00:02 2026     (content)\n",
+   "states": "",
+   "records": [
+    {
+     "pid": 501,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/Applications/Example.app/browser -headless -profile /tmp/profile",
+     "defunct": false
+    },
+    {
+     "pid": 502,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:01 2026",
+     "command": "/Applications/Example.app/content -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 503,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:02 2026",
+     "command": "(content)",
+     "defunct": false
+    }
+   ]
+  },
+  {
+   "name": "carriage-returns",
+   "listing": "  501     1 Sun Nov  1 09:00:00 2026     /Applications/Example.app/browser -headless -profile /tmp/profile\r\n  502   501 Sun Nov  1 09:00:01 2026     /Applications/Example.app/content -isForBrowser\r\n  503   501 Sun Nov  1 09:00:02 2026     (content)\r\n",
+   "states": "503 Z+\r\n502 S\r\n",
+   "records": [
+    {
+     "pid": 501,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/Applications/Example.app/browser -headless -profile /tmp/profile",
+     "defunct": false
+    },
+    {
+     "pid": 502,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:01 2026",
+     "command": "/Applications/Example.app/content -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 503,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:02 2026",
+     "command": "(content)",
+     "defunct": true
+    }
+   ]
+  },
+  {
+   "name": "a-state-with-three-fields",
+   "listing": "  501     1 Sun Nov  1 09:00:00 2026     /Applications/Example.app/browser -headless -profile /tmp/profile\n  502   501 Sun Nov  1 09:00:01 2026     /Applications/Example.app/content -isForBrowser\n  503   501 Sun Nov  1 09:00:02 2026     (content)\n",
+   "states": "503 Z extra\n502 Zs\n",
+   "records": [
+    {
+     "pid": 501,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/Applications/Example.app/browser -headless -profile /tmp/profile",
+     "defunct": false
+    },
+    {
+     "pid": 502,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:01 2026",
+     "command": "/Applications/Example.app/content -isForBrowser",
+     "defunct": true
+    },
+    {
+     "pid": 503,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:02 2026",
+     "command": "(content)",
+     "defunct": false
+    }
+   ]
+  },
+  {
+   "name": "a-repeated-state-keeps-the-last",
+   "listing": "  501     1 Sun Nov  1 09:00:00 2026     /Applications/Example.app/browser -headless -profile /tmp/profile\n  502   501 Sun Nov  1 09:00:01 2026     /Applications/Example.app/content -isForBrowser\n  503   501 Sun Nov  1 09:00:02 2026     (content)\n",
+   "states": "503 Z\n503 S\n502 S\n502 Z\n",
+   "records": [
+    {
+     "pid": 501,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/Applications/Example.app/browser -headless -profile /tmp/profile",
+     "defunct": false
+    },
+    {
+     "pid": 502,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:01 2026",
+     "command": "/Applications/Example.app/content -isForBrowser",
+     "defunct": true
+    },
+    {
+     "pid": 503,
+     "parent_pid": 501,
+     "started": "Sun Nov 1 09:00:02 2026",
+     "command": "(content)",
+     "defunct": false
+    }
+   ]
+  },
+  {
+   "name": "short-and-unnumbered-lines",
+   "listing": "501 1 Sun Nov 1 09:00:00 2026\npid 1 Sun Nov 1 09:00:00 2026 /bin/a\n502 ppid Sun Nov 1 09:00:00 2026 /bin/b\n\n503 1 Sun Nov 1 09:00:00 2026 /bin/c\n",
+   "states": "",
+   "records": [
+    {
+     "pid": 503,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/bin/c",
+     "defunct": false
+    }
+   ]
+  },
+  {
+   "name": "spacing-inside-and-after-a-command",
+   "listing": "\t504\t1\tSun Nov  1 09:00:00 2026\t/bin/d  two  spaces \t\n",
+   "states": "",
+   "records": [
+    {
+     "pid": 504,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/bin/d  two  spaces \t",
+     "defunct": false
+    }
+   ]
+  },
+  {
+   "name": "line-breaks-python-also-splits-on",
+   "listing": "505 1 Sun Nov 1 09:00:00 2026 /bin/e\fform\u001cfile\u2028line\u0085next\n506 1 Sun Nov 1 09:00:00 2026 /bin/f\u001funit\n",
+   "states": "",
+   "records": [
+    {
+     "pid": 505,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/bin/e",
+     "defunct": false
+    },
+    {
+     "pid": 506,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/bin/f\u001funit",
+     "defunct": false
+    }
+   ]
+  },
+  {
+   "name": "numbers-python-reads",
+   "listing": "5_07 +1 Sun Nov 1 09:00:00 2026 /bin/g\n-508 0 Sun Nov 1 09:00:00 2026 /bin/h\n5__09 1 Sun Nov 1 09:00:00 2026 /bin/i\n",
+   "states": "5_07 Z\n",
+   "records": [
+    {
+     "pid": 507,
+     "parent_pid": 1,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/bin/g",
+     "defunct": true
+    },
+    {
+     "pid": -508,
+     "parent_pid": 0,
+     "started": "Sun Nov 1 09:00:00 2026",
+     "command": "/bin/h",
+     "defunct": false
+    }
+   ]
+  },
+  {
+   "name": "text-outside-ascii",
+   "listing": "510 1 ven. 20 nov. 20:04:51 2026 /bin/\u00e9 -profile /profil\u00e9/\u65e5\u672c\n",
+   "states": "",
+   "records": [
+    {
+     "pid": 510,
+     "parent_pid": 1,
+     "started": "ven. 20 nov. 20:04:51 2026",
+     "command": "/bin/\u00e9 -profile /profil\u00e9/\u65e5\u672c",
+     "defunct": false
+    }
+   ]
+  }
+ ],
+ "surveys": [
+  {
+   "name": "a-graceful-close-that-exits-the-tree-sends-no-signal",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": []
+  },
+  {
+   "name": "a-defunct-tree-counts-as-exited",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": true
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": true
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": true
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": true
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "members": [],
+   "strangers": []
+  },
+  {
+   "name": "a-same-profile-process-outside-the-owner-blocks-exit",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 960,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 961,
+     "parent_pid": 960,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": [
+    960
+   ]
+  },
+  {
+   "name": "a-different-profile-under-the-owner-is-ignored",
+   "profile": "/profiles/unrelated",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "members": [],
+   "strangers": []
+  },
+  {
+   "name": "a-profile-that-only-shares-a-prefix-is-not-matched",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 300,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake-2 about:blank",
+     "defunct": false
+    }
+   ],
+   "members": [],
+   "strangers": []
+  },
+  {
+   "name": "an-orphaned-pinned-browser-on-this-profile-is-terminated",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": [
+    400
+   ]
+  },
+  {
+   "name": "a-leftover-under-a-live-parent-refuses-the-reap",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 700,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/bin/zsh",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 700,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 500,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 501,
+     "parent_pid": 500,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 502,
+     "parent_pid": 500,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": [
+    400,
+    500
+   ]
+  },
+  {
+   "name": "a-same-profile-process-with-another-executable-is-left",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/other/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 420,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox-evil -profile /profiles/betake",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": [
+    400,
+    420
+   ]
+  },
+  {
+   "name": "profiles-that-only-share-a-prefix-are-left",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 490,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake-2 about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 491,
+     "parent_pid": 490,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 492,
+     "parent_pid": 490,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 520,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake/sub about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 521,
+     "parent_pid": 520,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 522,
+     "parent_pid": 520,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": []
+  },
+  {
+   "name": "the-profile-must-be-the-argument",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox --note -profile=/profiles/betake /profiles/betake/x",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote /profiles/betake -profile /elsewhere",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": []
+  },
+  {
+   "name": "the-owners-own-tree-is-left-to-the-close",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 450,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302,
+    450
+   ],
+   "strangers": []
+  },
+  {
+   "name": "an-unbounded-ancestry-refuses-the-reap",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 1000,
+     "parent_pid": 1001,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1001,
+     "parent_pid": 1002,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1002,
+     "parent_pid": 1003,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1003,
+     "parent_pid": 1004,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1004,
+     "parent_pid": 1005,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1005,
+     "parent_pid": 1006,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1006,
+     "parent_pid": 1007,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1007,
+     "parent_pid": 1008,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1008,
+     "parent_pid": 1009,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1009,
+     "parent_pid": 1010,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1010,
+     "parent_pid": 1011,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1011,
+     "parent_pid": 1012,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1012,
+     "parent_pid": 1013,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1013,
+     "parent_pid": 1014,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1014,
+     "parent_pid": 1015,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1015,
+     "parent_pid": 1016,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1016,
+     "parent_pid": 1017,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1017,
+     "parent_pid": 1018,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1018,
+     "parent_pid": 1019,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1019,
+     "parent_pid": 1020,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1020,
+     "parent_pid": 1021,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1021,
+     "parent_pid": 1022,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1022,
+     "parent_pid": 1023,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1023,
+     "parent_pid": 1024,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1024,
+     "parent_pid": 1025,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1025,
+     "parent_pid": 1026,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1026,
+     "parent_pid": 1027,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1027,
+     "parent_pid": 1028,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1028,
+     "parent_pid": 1029,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1029,
+     "parent_pid": 1030,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1030,
+     "parent_pid": 1031,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1031,
+     "parent_pid": 1032,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1032,
+     "parent_pid": 1033,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1033,
+     "parent_pid": 1034,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1034,
+     "parent_pid": 1035,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1035,
+     "parent_pid": 1036,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1036,
+     "parent_pid": 1037,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1037,
+     "parent_pid": 1038,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1038,
+     "parent_pid": 1039,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1039,
+     "parent_pid": 1040,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1040,
+     "parent_pid": 1041,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1041,
+     "parent_pid": 1042,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1042,
+     "parent_pid": 1043,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1043,
+     "parent_pid": 1044,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1044,
+     "parent_pid": 1045,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1045,
+     "parent_pid": 1046,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1046,
+     "parent_pid": 1047,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1047,
+     "parent_pid": 1048,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1048,
+     "parent_pid": 1049,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1049,
+     "parent_pid": 1050,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1050,
+     "parent_pid": 1051,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1051,
+     "parent_pid": 1052,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1052,
+     "parent_pid": 1053,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1053,
+     "parent_pid": 1054,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1054,
+     "parent_pid": 1055,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1055,
+     "parent_pid": 1056,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1056,
+     "parent_pid": 1057,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1057,
+     "parent_pid": 1058,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1058,
+     "parent_pid": 1059,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1059,
+     "parent_pid": 1060,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1060,
+     "parent_pid": 1061,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1061,
+     "parent_pid": 1062,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1062,
+     "parent_pid": 1063,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1063,
+     "parent_pid": 1064,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1064,
+     "parent_pid": 1065,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1065,
+     "parent_pid": 1066,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1066,
+     "parent_pid": 1067,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1067,
+     "parent_pid": 1068,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1068,
+     "parent_pid": 1069,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1069,
+     "parent_pid": 1070,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1070,
+     "parent_pid": 1071,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1071,
+     "parent_pid": 1072,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1072,
+     "parent_pid": 1073,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1073,
+     "parent_pid": 1074,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1074,
+     "parent_pid": 1075,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1075,
+     "parent_pid": 1076,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1076,
+     "parent_pid": 1077,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1077,
+     "parent_pid": 1078,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1078,
+     "parent_pid": 1079,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1079,
+     "parent_pid": 1080,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1080,
+     "parent_pid": 1081,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1081,
+     "parent_pid": 1082,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1082,
+     "parent_pid": 1083,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1083,
+     "parent_pid": 1084,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1084,
+     "parent_pid": 1085,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1085,
+     "parent_pid": 1086,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1086,
+     "parent_pid": 1087,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1087,
+     "parent_pid": 1088,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1088,
+     "parent_pid": 1089,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1089,
+     "parent_pid": 1090,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1090,
+     "parent_pid": 1091,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1091,
+     "parent_pid": 1092,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1092,
+     "parent_pid": 1093,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1093,
+     "parent_pid": 1094,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1094,
+     "parent_pid": 1095,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1095,
+     "parent_pid": 1096,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1096,
+     "parent_pid": 1097,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1097,
+     "parent_pid": 1098,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1098,
+     "parent_pid": 1099,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1099,
+     "parent_pid": 1100,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1100,
+     "parent_pid": 1099,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1000,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    }
+   ],
+   "members": [
+    200,
+    300,
+    301,
+    302
+   ],
+   "strangers": [
+    400
+   ]
+  },
+  {
+   "name": "a-profile-path-with-whitespace-refuses-the-reap",
+   "profile": "/profiles/betake profile",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake profile about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "members": [],
+   "strangers": [
+    400
+   ]
+  }
+ ],
+ "scenarios": [
+  {
+   "name": "a-graceful-close-that-exits-the-tree-sends-no-signal",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "adopt"
+    },
+    {
+     "do": "close",
+     "shutdown": {
+      "exits": [
+       200,
+       300,
+       301,
+       302
+      ]
+     },
+     "exited": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-slow-exit-after-a-completed-close-is-awaited",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "adopt"
+    },
+    {
+     "do": "close",
+     "shutdown": {
+      "exits_after_more_snapshots": {
+       "200": 3,
+       "300": 4,
+       "301": 5,
+       "302": 6
+      }
+     },
+     "exited": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-hung-close-escalates-to-terminate",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": {
+      "hangs": true
+     },
+     "exited": true,
+     "sent": [
+      [
+       200,
+       "terminate"
+      ],
+      [
+       300,
+       "terminate"
+      ],
+      [
+       301,
+       "terminate"
+      ],
+      [
+       302,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "terminate-ignored-escalates-to-kill",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [
+    [
+     300,
+     "terminate"
+    ],
+    [
+     301,
+     "terminate"
+    ]
+   ],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": {
+      "hangs": true
+     },
+     "exited": true,
+     "sent": [
+      [
+       200,
+       "terminate"
+      ],
+      [
+       300,
+       "kill"
+      ],
+      [
+       300,
+       "terminate"
+      ],
+      [
+       301,
+       "kill"
+      ],
+      [
+       301,
+       "terminate"
+      ],
+      [
+       302,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-survivor-of-kill-is-stuck-and-a-later-close-finishes",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [
+    [
+     300,
+     "terminate"
+    ],
+    [
+     300,
+     "kill"
+    ]
+   ],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": {
+      "hangs": true
+     },
+     "exited": false,
+     "sent": [
+      [
+       200,
+       "terminate"
+      ],
+      [
+       300,
+       "kill"
+      ],
+      [
+       300,
+       "terminate"
+      ],
+      [
+       301,
+       "terminate"
+      ],
+      [
+       302,
+       "terminate"
+      ]
+     ],
+     "tracking": true,
+     "remaining": [
+      300,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    },
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": false,
+     "sent": [
+      [
+       300,
+       "kill"
+      ],
+      [
+       300,
+       "terminate"
+      ]
+     ],
+     "tracking": true,
+     "remaining": [
+      300,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    },
+    {
+     "do": "edit",
+     "remove": [],
+     "put": [],
+     "immune": []
+    },
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": true,
+     "sent": [
+      [
+       300,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an-unavailable-table-cannot-confirm-exit",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": true,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": false,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-defunct-tree-counts-as-exited",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": true
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": true
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": true
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": true
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-same-profile-process-outside-the-owner-blocks-exit",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 960,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 961,
+     "parent_pid": 960,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": false,
+     "sent": [
+      [
+       200,
+       "terminate"
+      ],
+      [
+       300,
+       "terminate"
+      ],
+      [
+       301,
+       "terminate"
+      ],
+      [
+       302,
+       "terminate"
+      ]
+     ],
+     "tracking": true,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951,
+      960,
+      961
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-different-profile-under-the-owner-is-ignored",
+   "profile": "/profiles/unrelated",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-profile-that-only-shares-a-prefix-is-not-matched",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 300,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake-2 about:blank",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      300
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-reused-pid-is-never-signalled",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "adopt"
+    },
+    {
+     "do": "edit",
+     "remove": [
+      200,
+      300,
+      301,
+      302
+     ],
+     "put": [
+      {
+       "pid": 301,
+       "parent_pid": 1,
+       "started": "t9",
+       "command": "unrelated",
+       "defunct": false
+      }
+     ]
+    },
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      301,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "orphaned-helpers-stay-tracked-after-their-parent-exits",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "adopt"
+    },
+    {
+     "do": "edit",
+     "remove": [
+      200,
+      300
+     ],
+     "put": [
+      {
+       "pid": 301,
+       "parent_pid": 1,
+       "started": "t0",
+       "command": "plugin-container -contentproc",
+       "defunct": false
+      }
+     ]
+    },
+    {
+     "do": "close",
+     "shutdown": null,
+     "exited": true,
+     "sent": [
+      [
+       301,
+       "terminate"
+      ],
+      [
+       302,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an-orphaned-pinned-browser-on-this-profile-is-terminated",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [
+      [
+       400,
+       "terminate"
+      ],
+      [
+       401,
+       "terminate"
+      ],
+      [
+       402,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-leftover-that-ignores-terminate-is-killed",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [
+    [
+     400,
+     "terminate"
+    ]
+   ],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [
+      [
+       400,
+       "kill"
+      ],
+      [
+       400,
+       "terminate"
+      ],
+      [
+       401,
+       "terminate"
+      ],
+      [
+       402,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-leftover-that-survives-kill-fails-the-reap",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [
+    [
+     400,
+     "terminate"
+    ],
+    [
+     400,
+     "kill"
+    ]
+   ],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": false,
+     "sent": [
+      [
+       400,
+       "kill"
+      ],
+      [
+       400,
+       "terminate"
+      ],
+      [
+       401,
+       "terminate"
+      ],
+      [
+       402,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "orphaned-helpers-of-a-dead-leftover-root-are-terminated",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {
+    "400": 2
+   },
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [
+      [
+       401,
+       "terminate"
+      ],
+      [
+       402,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "nothing-is-signalled-without-the-profile-lock",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": false,
+     "cleared": false,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      401,
+      402,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-leftover-under-a-live-parent-refuses-the-reap",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 700,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/bin/zsh",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 700,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 500,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 501,
+     "parent_pid": 500,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 502,
+     "parent_pid": 500,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": false,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      401,
+      402,
+      500,
+      501,
+      502,
+      700,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-same-profile-process-with-another-executable-is-left",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/other/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 420,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox-evil -profile /profiles/betake",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      401,
+      402,
+      420,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "profiles-that-only-share-a-prefix-are-left",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 490,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake-2 about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 491,
+     "parent_pid": 490,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 492,
+     "parent_pid": 490,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 520,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake/sub about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 521,
+     "parent_pid": 520,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 522,
+     "parent_pid": 520,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      490,
+      491,
+      492,
+      520,
+      521,
+      522,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the-profile-must-be-the-argument",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox --note -profile=/profiles/betake /profiles/betake/x",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote /profiles/betake -profile /elsewhere",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      401,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the-owners-own-tree-is-left-to-the-close",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 450,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      450,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an-unavailable-table-refuses-the-reap",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": true,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": false,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      401,
+      402,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an-unbounded-ancestry-refuses-the-reap",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 1000,
+     "parent_pid": 1001,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1001,
+     "parent_pid": 1002,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1002,
+     "parent_pid": 1003,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1003,
+     "parent_pid": 1004,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1004,
+     "parent_pid": 1005,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1005,
+     "parent_pid": 1006,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1006,
+     "parent_pid": 1007,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1007,
+     "parent_pid": 1008,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1008,
+     "parent_pid": 1009,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1009,
+     "parent_pid": 1010,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1010,
+     "parent_pid": 1011,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1011,
+     "parent_pid": 1012,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1012,
+     "parent_pid": 1013,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1013,
+     "parent_pid": 1014,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1014,
+     "parent_pid": 1015,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1015,
+     "parent_pid": 1016,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1016,
+     "parent_pid": 1017,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1017,
+     "parent_pid": 1018,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1018,
+     "parent_pid": 1019,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1019,
+     "parent_pid": 1020,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1020,
+     "parent_pid": 1021,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1021,
+     "parent_pid": 1022,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1022,
+     "parent_pid": 1023,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1023,
+     "parent_pid": 1024,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1024,
+     "parent_pid": 1025,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1025,
+     "parent_pid": 1026,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1026,
+     "parent_pid": 1027,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1027,
+     "parent_pid": 1028,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1028,
+     "parent_pid": 1029,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1029,
+     "parent_pid": 1030,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1030,
+     "parent_pid": 1031,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1031,
+     "parent_pid": 1032,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1032,
+     "parent_pid": 1033,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1033,
+     "parent_pid": 1034,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1034,
+     "parent_pid": 1035,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1035,
+     "parent_pid": 1036,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1036,
+     "parent_pid": 1037,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1037,
+     "parent_pid": 1038,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1038,
+     "parent_pid": 1039,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1039,
+     "parent_pid": 1040,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1040,
+     "parent_pid": 1041,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1041,
+     "parent_pid": 1042,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1042,
+     "parent_pid": 1043,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1043,
+     "parent_pid": 1044,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1044,
+     "parent_pid": 1045,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1045,
+     "parent_pid": 1046,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1046,
+     "parent_pid": 1047,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1047,
+     "parent_pid": 1048,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1048,
+     "parent_pid": 1049,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1049,
+     "parent_pid": 1050,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1050,
+     "parent_pid": 1051,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1051,
+     "parent_pid": 1052,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1052,
+     "parent_pid": 1053,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1053,
+     "parent_pid": 1054,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1054,
+     "parent_pid": 1055,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1055,
+     "parent_pid": 1056,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1056,
+     "parent_pid": 1057,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1057,
+     "parent_pid": 1058,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1058,
+     "parent_pid": 1059,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1059,
+     "parent_pid": 1060,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1060,
+     "parent_pid": 1061,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1061,
+     "parent_pid": 1062,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1062,
+     "parent_pid": 1063,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1063,
+     "parent_pid": 1064,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1064,
+     "parent_pid": 1065,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1065,
+     "parent_pid": 1066,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1066,
+     "parent_pid": 1067,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1067,
+     "parent_pid": 1068,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1068,
+     "parent_pid": 1069,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1069,
+     "parent_pid": 1070,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1070,
+     "parent_pid": 1071,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1071,
+     "parent_pid": 1072,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1072,
+     "parent_pid": 1073,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1073,
+     "parent_pid": 1074,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1074,
+     "parent_pid": 1075,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1075,
+     "parent_pid": 1076,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1076,
+     "parent_pid": 1077,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1077,
+     "parent_pid": 1078,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1078,
+     "parent_pid": 1079,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1079,
+     "parent_pid": 1080,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1080,
+     "parent_pid": 1081,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1081,
+     "parent_pid": 1082,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1082,
+     "parent_pid": 1083,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1083,
+     "parent_pid": 1084,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1084,
+     "parent_pid": 1085,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1085,
+     "parent_pid": 1086,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1086,
+     "parent_pid": 1087,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1087,
+     "parent_pid": 1088,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1088,
+     "parent_pid": 1089,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1089,
+     "parent_pid": 1090,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1090,
+     "parent_pid": 1091,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1091,
+     "parent_pid": 1092,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1092,
+     "parent_pid": 1093,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1093,
+     "parent_pid": 1094,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1094,
+     "parent_pid": 1095,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1095,
+     "parent_pid": 1096,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1096,
+     "parent_pid": 1097,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1097,
+     "parent_pid": 1098,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1098,
+     "parent_pid": 1099,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1099,
+     "parent_pid": 1100,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 1100,
+     "parent_pid": 1099,
+     "started": "t0",
+     "command": "wrapper",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1000,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": false,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      800,
+      900,
+      901,
+      950,
+      951,
+      1000,
+      1001,
+      1002,
+      1003,
+      1004,
+      1005,
+      1006,
+      1007,
+      1008,
+      1009,
+      1010,
+      1011,
+      1012,
+      1013,
+      1014,
+      1015,
+      1016,
+      1017,
+      1018,
+      1019,
+      1020,
+      1021,
+      1022,
+      1023,
+      1024,
+      1025,
+      1026,
+      1027,
+      1028,
+      1029,
+      1030,
+      1031,
+      1032,
+      1033,
+      1034,
+      1035,
+      1036,
+      1037,
+      1038,
+      1039,
+      1040,
+      1041,
+      1042,
+      1043,
+      1044,
+      1045,
+      1046,
+      1047,
+      1048,
+      1049,
+      1050,
+      1051,
+      1052,
+      1053,
+      1054,
+      1055,
+      1056,
+      1057,
+      1058,
+      1059,
+      1060,
+      1061,
+      1062,
+      1063,
+      1064,
+      1065,
+      1066,
+      1067,
+      1068,
+      1069,
+      1070,
+      1071,
+      1072,
+      1073,
+      1074,
+      1075,
+      1076,
+      1077,
+      1078,
+      1079,
+      1080,
+      1081,
+      1082,
+      1083,
+      1084,
+      1085,
+      1086,
+      1087,
+      1088,
+      1089,
+      1090,
+      1091,
+      1092,
+      1093,
+      1094,
+      1095,
+      1096,
+      1097,
+      1098,
+      1099,
+      1100
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-profile-path-with-whitespace-refuses-the-reap",
+   "profile": "/profiles/betake profile",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake profile about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": false,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      400,
+      401,
+      402,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-clean-profile-clears-without-signals",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-pid-reused-after-the-first-survey-is-not-signalled",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {
+    "1": [
+     {
+      "pid": 401,
+      "parent_pid": 1,
+      "started": "t9",
+      "command": "unrelated",
+      "defunct": false
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [
+      [
+       400,
+       "terminate"
+      ],
+      [
+       402,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      401,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-reap-then-a-launch-then-a-close",
+   "profile": "/profiles/betake",
+   "records": [
+    {
+     "pid": 200,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 300,
+     "parent_pid": 200,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 301,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 302,
+     "parent_pid": 300,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 800,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "node cli.js run-driver",
+     "defunct": false
+    },
+    {
+     "pid": 900,
+     "parent_pid": 800,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/other-test about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 901,
+     "parent_pid": 900,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 950,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/firefox -no-remote -profile /profiles/managed about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 951,
+     "parent_pid": 950,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile /profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [
+      [
+       400,
+       "terminate"
+      ],
+      [
+       401,
+       "terminate"
+      ],
+      [
+       402,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      200,
+      300,
+      301,
+      302,
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    },
+    {
+     "do": "adopt"
+    },
+    {
+     "do": "close",
+     "shutdown": {
+      "hangs": true
+     },
+     "exited": true,
+     "sent": [
+      [
+       200,
+       "terminate"
+      ],
+      [
+       300,
+       "terminate"
+      ],
+      [
+       301,
+       "terminate"
+      ],
+      [
+       302,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      800,
+      900,
+      901,
+      950,
+      951
+     ]
+    }
+   ]
+  }
+ ]
+}

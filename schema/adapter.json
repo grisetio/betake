@@ -217,9 +217,9 @@
     "capture": {"capabilities": ["observe"], "arguments": [["tab_id", "string"], ["target", {"option": "ElementTarget"}]], "result": "PageSnapshot"},
     "find": {"capabilities": ["observe"], "arguments": [["tab_id", "string"], ["kind", "LookupKind"], ["query", "string"], ["name", {"option": "string"}], ["limit", {"option": "int"}]], "result": {"list": "ElementMatch"}},
     "resolve_url": {"capabilities": ["observe"], "arguments": [["tab_id", "string"], ["target", "ElementTarget"]], "result": {"option": "string"}},
-    "wait_for_element": {"capabilities": ["observe"], "doc": "Fails with deadline_expired when timeout_ms passes first.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["state", "ElementWaitState"], ["timeout_ms", "int"]], "result": "unit"},
-    "wait_for_url": {"capabilities": ["observe"], "doc": "Fails with deadline_expired when timeout_ms passes first.", "arguments": [["tab_id", "string"], ["url_glob", "string"], ["timeout_ms", "int"]], "result": "unit"},
-    "wait_for_text": {"capabilities": ["observe"], "doc": "Fails with deadline_expired when timeout_ms passes first.", "arguments": [["tab_id", "string"], ["text", "string"], ["timeout_ms", "int"]], "result": "unit"},
+    "wait_for_element": {"capabilities": ["observe"], "doc": "Fails with failed, code wait_timeout and detail \"element wait timed out\", when timeout_ms passes first.", "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["state", "ElementWaitState"], ["timeout_ms", "int"]], "result": "unit"},
+    "wait_for_url": {"capabilities": ["observe"], "doc": "Fails with failed, code wait_timeout and detail \"URL wait timed out\", when timeout_ms passes first.", "arguments": [["tab_id", "string"], ["url_glob", "string"], ["timeout_ms", "int"]], "result": "unit"},
+    "wait_for_text": {"capabilities": ["observe"], "doc": "Fails with failed, code wait_timeout and detail \"text wait timed out\", when timeout_ms passes first.", "arguments": [["tab_id", "string"], ["text", "string"], ["timeout_ms", "int"]], "result": "unit"},
     "read_rendered_text": {"capabilities": ["observe"], "arguments": [["tab_id", "string"], ["target", {"option": "ElementTarget"}], ["controls", {"list": "ElementTarget"}], ["media", {"list": "ElementTarget"}]], "result": "RenderedText"},
     "inspect_element": {"capabilities": ["observe"], "arguments": [["tab_id", "string"], ["target", "ElementTarget"], ["kind", "ElementInspectionKind"], ["attribute_name", {"option": "string"}]], "result": "ElementInspection"},
     "inertness": {"capabilities": ["observe"], "arguments": [["tab_id", "string"], ["dialogs", {"list": "ElementTarget"}]], "result": "Inertness"},
@@ -267,8 +267,8 @@
     "release_dialogs": {"capabilities": ["dialogs"], "ordered": true, "arguments": [["hold", "int", "the request_id of the hold_dialogs request"]], "result": "unit"},
     "answer_dialog": {"capabilities": ["dialogs"], "arguments": [["tab_id", "string"], ["accept", "bool"], ["text", {"option": "string"}]], "result": "unit"},
 
-    "take_downloads": {"capabilities": ["downloads"], "doc": "Waits up to timeout_ms for the tab's started downloads to finish, then hands them over.", "arguments": [["tab_id", "string"], ["timeout_ms", "int"]], "result": {"list": "DownloadedFile"}},
-    "await_download": {"capabilities": ["downloads"], "arguments": [["tab_id", "string"], ["since_ms", "int"], ["timeout_ms", "int"]], "result": "DownloadWait"},
+    "take_downloads": {"capabilities": ["downloads"], "doc": "Waits up to timeout_ms for the tab's started downloads to finish, then hands them over, those still running with failure unfinished.", "arguments": [["tab_id", "string"], ["timeout_ms", "int"]], "result": {"list": "DownloadedFile"}},
+    "await_download": {"capabilities": ["downloads"], "doc": "Started is false when timeout_ms passes before a download starts.", "arguments": [["tab_id", "string"], ["since_ms", "int"], ["timeout_ms", "int"]], "result": "DownloadWait"},
 
     "stream_frames_open": {"capabilities": ["frame_stream"], "doc": "Begins a stream of stream_frame events.", "arguments": [["tab_id", "string"]], "result": "unit"},
     "stream_encoded_open": {"capabilities": ["encoded_stream"], "doc": "Begins a stream of stream_encoded events. A tab has at most one.", "arguments": [["tab_id", "string"], ["codec", "EncodedCodec"], ["stills", "bool"], ["profile", "EncodedProfile"], ["bitrate", {"option": "int"}], ["max_fps", {"option": "int"}], ["width", {"option": "int"}], ["height", {"option": "int"}]], "result": "unit"},

@@ -2,6 +2,7 @@ mod date_step;
 mod hex;
 
 pub mod admission;
+pub mod browser;
 pub mod browser_gate;
 pub mod capability;
 pub mod capability_set;

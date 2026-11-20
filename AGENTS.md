@@ -27,6 +27,8 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `engine/` | Firefox patch series and build, Playwright bundle rebuild | [AGENTS.md](engine/AGENTS.md) |
 | `crates/` | Rust workspace that replaces the Python broker and CLI one component at a time, starting with `betake-protocol` | |
 | `tailnet/` | Go helper that serves the handoff view on the tailnet | [AGENTS.md](tailnet/AGENTS.md) |
+| `schema/` | Adapter protocol schema, the driver seam as data that the Python and Rust codecs share | |
+| `boundary/` | Processes that stand in for one side of a boundary, such as the scripted fake adapter | |
 | `fixtures/` | Recorded inputs for tests | |
 | `licenses/` | License texts for the code `UPSTREAM.md` records | |
 | `docs/decisions/` | Dated product and safety decisions, one file per area; [the index](docs/decisions.md) gives each area in one line | |

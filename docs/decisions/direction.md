@@ -17,15 +17,18 @@ The broker enforces the kind of a tab, and the registry declares which kinds eac
 - Throttling is allowed on lab tabs.
 - Lighthouse runs only on the Chrome lab engine, because its scores are defined on Chrome.
 
-## Lab engines (2026-11-15, user)
+## Lab engines (2026-11-15, 2026-11-20, user)
 
-Chrome for Testing comes first, stock and pinned, driven by Playwright; WebKit, in Playwright's build, follows behind the same seams. A lab engine never has a profile or accounts and loads only the user's own targets. The signed-in browser runs no remote protocol so that it stays undetected; a lab engine has nothing to hide, so Playwright may drive it. Signed-in browsing stays on patched Firefox ([Browser](browser.md#patched-firefox-for-the-users-accounts-not-chromium-or-chrome-2026-10-31)).
+Chrome for Testing comes first, stock and pinned; WebKit, in Playwright's build, follows behind the same seams. A lab engine never has a profile or accounts and loads only the user's own targets. The signed-in browser runs no remote protocol so that it stays undetected; a lab engine has nothing to hide, so a remote protocol may drive it. Signed-in browsing stays on patched Firefox ([Browser](browser.md#patched-firefox-for-the-users-accounts-not-chromium-or-chrome-2026-10-31)).
+
+Driven from Rust (2026-11-20, user): Chrome is driven over CDP, and WebKit over the protocol of Playwright's WebKit build, each through a client written in Rust rather than through Playwright, so that every adapter is in one language behind the same wire seam.
 
 Rejected:
 
 - Patching Chrome, because a lab engine should show what visitors see.
 - Installed Google Chrome, because its version cannot be pinned.
 - Edge and Brave, because they share Chrome's engine and add no coverage.
+- Playwright as the lab driver (2026-11-20, user), because it would keep a second language and runtime behind the adapter seam.
 
 ## The lab network is default-deny (2026-11-15, user)
 
@@ -39,9 +42,26 @@ A timeline gives the agent the user's actions as steps, with their consequences 
 
 Both amend earlier rules, and the exceptions are recorded with them: [windows](browser.md#headless-2026-10-26) and [typed text](records.md#what-pages-and-the-user-say-is-not-recorded-2026-10-31).
 
-## Architecture (2026-11-15, user)
+## Architecture (2026-11-15, 2026-11-20, user)
 
-The order is behaviour tests at the CLI and protocol boundary with a controllable clock, then the driver interface as a wire protocol with one process per engine, then a Rust core, one component at a time, CLI first. This is a direction, not a commitment to start. Tests that reach into Python internals cannot follow a rewrite, and the knowledge of which behaviour is right lives in the tests. In Rust, tab kinds, capabilities and the session state machines become types the compiler enforces.
+The core moves to Rust one component at a time, behind behaviour tests at the CLI and protocol boundary and a driver interface that is a wire protocol with one process per engine. Tests that reach into Python internals cannot follow a rewrite, and the knowledge of which behaviour is right lives in the tests. In Rust, tab kinds, capabilities and the session state machines become types the compiler enforces.
+
+The rewrite has started (2026-11-20, user, #552). Everything moves to Rust, and the work goes in this order:
+
+1. CLI boundary tests that run against the binary BETAKE_BIN names, passing on Python first, because they are the only check that a Rust component behaves as the Python one did.
+2. A Rust CLI, because it is the smallest component with the whole boundary in front of it, and it talks to the Python broker over the frame protocol that `betake-protocol` ports.
+3. A driver adapter protocol, a fake adapter and a controllable clock, so that the broker can be tested without a browser or waits on the wall clock.
+4. A Rust broker driving Firefox through the Python Firefox adapter, so that the broker changes language while the browser code stays as the live gate proved it.
+5. A Rust Firefox adapter, last, because every change to it needs the live gate.
+
+Python feature work is frozen. New features, including #540, #541 and the lab work from #544 on, are built in Rust only, and Python gets bug fixes until its component is replaced.
+
+These stay in another language:
+
+- The Firefox extension and the viewer's JavaScript, because they run inside the browser.
+- The Go tailnet helper, because tsnet and pion are Go-only.
+- The build scripts in `engine/`.
+- The Python test suites, as the parity oracle until the port is done, because porting the tests together with the code would leave no independent check.
 
 Rejected:
 
@@ -50,6 +70,9 @@ Rejected:
 - TypeScript, because a long-running daemon holding the user's signed-in browser benefits from one static binary and stricter guarantees.
 - Rewriting the engine, for identity, web compatibility and security response: a new engine is a crowd of one, the web is tested against three engines, and nobody would issue its security fixes.
 - Stripping Firefox, because removals conflict with every release and change what pages can observe.
+- Porting without boundary tests (2026-11-20, user), because they are the only parity oracle.
+- clap (2026-11-20, user), because its help and error text cannot match the text the registry generates.
+- A rust-toolchain.toml (2026-11-20, user), because devenv.lock already pins the toolchain, and a second pin would drift from it.
 
 ## Performance (2026-11-15, user)
 

@@ -95,6 +95,7 @@ tests.test_firefox_release_lines	stays-python	stays	open	tests engine/firefox/re
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals	firefox-adapter	rust-unit	open	
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	
+tests.test_frame_codec_vectors	cli	dropped	open	records what the Python codec does in fixtures/protocol/frame-codec.json, which the Rust frame codec replays; goes with betake.protocol, and the file stays as the record
 tests.test_get_url_contract	broker-core	broker-boundary	open	
 tests.test_handoff.ClosedWithoutReplyTests	stays-python	dropped	open	pins how the scripted viewer in tests.handoff_viewer_support meets a server that closes unanswered, not a betake behaviour
 tests.test_handoff.HandoffBrokerTests	broker-core	broker-boundary	open	needs the boundary runner to act as the viewer over HTTP and WebSocket

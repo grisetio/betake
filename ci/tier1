@@ -3,7 +3,7 @@ set -euo pipefail
 
 export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
 
-step=${1:?usage: ci/tier1 lint|typecheck|unit|go [arguments]}
+step=${1:?usage: ci/tier1 lint|typecheck|unit|go|rust-lint|rust-test|advisories [arguments]}
 shift
 case "$step" in
 lint)
@@ -27,6 +27,20 @@ go)
   fi
   go -C tailnet vet ./...
   (umask 022 && go -C tailnet test -count=1 -race ./...)
+  ;;
+rust-lint)
+  status=0
+  cargo fmt --check || status=$?
+  cargo clippy --quiet --all-targets --locked -- -D warnings || status=$?
+  cargo machete || status=$?
+  cargo deny --locked check licenses bans sources || status=$?
+  exit "$status"
+  ;;
+rust-test)
+  cargo nextest run --locked --cargo-quiet --status-level fail "$@"
+  ;;
+advisories)
+  cargo deny --locked check advisories
   ;;
 *)
   echo "ci/tier1: unknown step $step" >&2

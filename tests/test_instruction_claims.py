@@ -23,6 +23,7 @@ SAMPLE = Repository(
     tracked=frozenset(
         {
             "AGENTS.md",
+            "crates/demo/src/lib.rs",
             "helper/go.mod",
             "pkg/tool.py",
             "pkg/sub/__main__.py",
@@ -38,6 +39,8 @@ SAMPLE = Repository(
     devenv_test=True,
     console_scripts=frozenset({"tool"}),
     extras=frozenset({"browser"}),
+    crates=frozenset({"demo", "serde_json"}),
+    workspace_crates=frozenset({"demo"}),
     code=(
         'SAMPLE_VARIABLE = "x"\nclass AlphaTests: ...\nadd_argument("--report")\nfast\n'
         "class GammaTests:\n    def test_two(self): ...\n"
@@ -54,6 +57,12 @@ SAMPLE = Repository(
 ACCEPTED_SPANS = (
     "pkg/tool.py",
     "pkg/",
+    "crates/demo/src/lib.rs",
+    "demo",
+    "serde_json",
+    "devenv shell -- cargo nextest run --locked",
+    "devenv shell -- cargo clippy --all-targets -p demo -- -D warnings",
+    "devenv shell -- cargo test --package demo",
     "tests/test_*.py",
     ".work/<task>/",
     "AGENTS.md",
@@ -88,6 +97,12 @@ ACCEPTED_SPANS = (
 REFUSED_SPANS = (
     "pkg/missing.py",
     "missing/",
+    "crates/demo/src/missing.rs",
+    "lib.rs",
+    "missing-crate",
+    "devenv shell -- cargo bench",
+    "devenv shell -- cargo test -p serde_json",
+    "devenv shell -- cargo nextest run -p missing-crate",
     "tests/test_beta_*.py",
     "MISSING_VARIABLE",
     "--missing",

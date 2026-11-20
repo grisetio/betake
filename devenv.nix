@@ -29,6 +29,10 @@ in
   packages = [
     pkgs._7zz
     pkgs.openssl
+    pkgs.cargo-nextest
+    pkgs.cargo-deny
+    pkgs.cargo-machete
+    pkgs.sccache
   ];
 
   languages.python = {
@@ -46,6 +50,20 @@ in
   };
 
   languages.go.enable = true;
+
+  languages.rust = {
+    enable = true;
+    channel = "nixpkgs";
+    components = [
+      "rustc"
+      "cargo"
+      "clippy"
+      "rustfmt"
+    ];
+    lsp.enable = false;
+  };
+
+  env.RUSTC_WRAPPER = lib.getExe pkgs.sccache;
 
   env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
 
@@ -71,7 +89,10 @@ in
     typecheck
     ci/tier1 unit
     ci/tier1 go
+    ci/tier1 rust-lint
+    ci/tier1 rust-test
     python --version
     uv --version
+    cargo --version
   '';
 }

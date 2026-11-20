@@ -2,6 +2,8 @@ mod hex;
 
 pub mod admission;
 pub mod browser_gate;
+pub mod capability;
+pub mod capability_set;
 pub mod challenge_kind;
 pub mod error_code;
 pub mod handoff_refusal;
@@ -17,6 +19,8 @@ pub mod time;
 
 pub use admission::AdmissionError;
 pub use browser_gate::{GateError, PauseReason};
+pub use capability::Capability;
+pub use capability_set::CapabilitySet;
 pub use challenge_kind::ChallengeKind;
 pub use error_code::ErrorCode;
 pub use handoff_refusal::HandoffError;

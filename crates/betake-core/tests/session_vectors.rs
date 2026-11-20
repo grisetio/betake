@@ -4,18 +4,17 @@ use betake_core::python_text::{self, Repr};
 use betake_core::{SessionId, SessionValue};
 use serde_json::Value;
 
-fn numbers(value: &Value) -> Vec<u32> {
+fn numbers(value: &Value) -> Option<Vec<u32>> {
     value
-        .as_array()
-        .unwrap()
+        .as_array()?
         .iter()
-        .map(|number| u32::try_from(number.as_u64().unwrap()).unwrap())
+        .map(|number| u32::try_from(number.as_u64()?).ok())
         .collect()
 }
 
 #[test]
 fn text_rules_are_python_rules() {
-    let recorded = vectors::load("python-text.json");
+    let recorded = vectors::load("python-text.json").unwrap();
     assert_eq!(
         Some(python_text::UNICODE_VERSION),
         recorded["unicode_version"].as_str()
@@ -26,17 +25,18 @@ fn text_rules_are_python_rules() {
         .collect();
     let recorded_ranges: Vec<u32> = vectors::entries(&recorded, "not_printable")
         .iter()
-        .flat_map(numbers)
+        .flat_map(|range| numbers(range).unwrap())
         .collect();
+    assert!(!recorded_ranges.is_empty());
     assert_eq!(recorded_ranges, ranges);
     let spaces: Vec<u32> = python_text::spaces()
         .iter()
         .map(|&c| u32::from(c))
         .collect();
-    assert_eq!(numbers(&recorded["space"]), spaces);
+    assert_eq!(numbers(&recorded["space"]), Some(spaces));
     assert_eq!(
-        numbers(&recorded["decimal_zero"]),
-        python_text::decimal_zeros()
+        numbers(&recorded["decimal_zero"]).as_deref(),
+        Some(python_text::decimal_zeros())
     );
     for zero in python_text::decimal_zeros() {
         for value in 0..10 {
@@ -56,7 +56,7 @@ fn text_rules_are_python_rules() {
 
 #[test]
 fn session_ids_are_python_session_ids() {
-    let recorded = vectors::load("session-ids.json");
+    let recorded = vectors::load("session-ids.json").unwrap();
     assert_eq!(
         recorded["default"].as_str(),
         Some(SessionId::for_session(None).to_string().as_str())

@@ -80,12 +80,14 @@ def firefox_browsing(
     *,
     idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS,
     machine: MachineSource | None = None,
+    clock: DeadlineClock | None = None,
 ) -> PrivateBrowsing:
     tab_numbers = itertools.count(1)
     return PrivateBrowsing(
         FirefoxDriver(config, tab_numbers=tab_numbers, machine=machine),
         PrivateFirefoxDriver(config, tab_numbers=tab_numbers, machine=machine),
         idle_stop_seconds=idle_stop_seconds,
+        clock=clock,
     )
 
 

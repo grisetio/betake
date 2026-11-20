@@ -7,3 +7,12 @@ Retrying a failed live case, or skipping it while the machine is busy, turns the
 ## A change is done when ci/done passes, the live gate has passed where the change reaches browser code, and the required tier1 check is green (2026-11-19, user)
 
 An agent learns whether its change is done from checks, not from a list of steps in prose that drifts from what the checks run. `ci/done` checks only what a worktree decides without the network or GitHub state; the required `tier1` check, which branch protection enforces, covers what needs the network or the pinned build. Neither runs the live gate. `ci/done` names the live gate where a change reaches browser code but does not run it, since the gate needs a built browser per engine, and it says it cannot tell whether the gate ran rather than reporting the change done.
+
+## The broker's clock is controlled through a test-only connection role, not a protocol version (2026-11-20, user's delegation on #613)
+
+Boundary cases must run time-dependent broker behaviour without sleeping on either broker binary, so the clock is driven from outside the process over the client socket, which both binaries implement, rather than through a Python hook. The role needs no protocol version: no installed client asks for it, a broker launched without `--controllable-clock` refuses it at the handshake, and an older broker refuses it as an unknown role, so no client and broker pair that works today can disagree about it. A command-line flag turns it on rather than an environment variable, because a variable exported in a shell reaches every broker started from it, while the managed install's launch arguments are fixed in its configuration.
+
+Rejected:
+
+- A minor protocol version for the role, because a version promises the role to every client that negotiates it, while the role exists only in a test launch.
+- Sleeping in tests with short real timeouts, because timing failures such as #478 and #528 come from real waits under load.

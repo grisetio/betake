@@ -5,8 +5,10 @@ import dataclasses
 import json
 import os
 import stat
+import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -42,6 +44,12 @@ from betake.machine_identity import IdentityField, load_machine_identity
 from betake.machine_setup import MachineSetup
 from betake.private_browsing import PrivateBrowsing
 from betake.protocol import ProtocolError
+from betake.protocol.clock import (
+    CLOCK_ROLE_REFUSED_DETAIL,
+    CONTROLLABLE_CLOCK_FLAG,
+    ClockReading,
+    ReadClock,
+)
 from betake.protocol.errors import IDENTITY_INCOMPATIBLE, SENSITIVE_INPUT
 from betake.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
 from betake.security_hold import watch_state_path
@@ -52,7 +60,13 @@ from betake.tailnet_node import (
 )
 from betake.tailnet_view import TailnetNotSetUp, TailnetView
 from tests import live_engines
-from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
+from tests.broker_test_support import (
+    ClockRefused,
+    FakeDriver,
+    RunningBroker,
+    run_cli,
+    tell_clock,
+)
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
 
 PATCHED_VERSION = "159.0"
@@ -768,6 +782,70 @@ class LeftoverCredentialTests(unittest.TestCase):
                 mock.patch("betake.installation._serve_broker", side_effect=serve),
             ):
                 self.assertEqual(0, serve_installation_from_environment())
+
+
+class ClockRoleLaunchTests(unittest.TestCase):
+    def answer(self, arguments: tuple[str, ...]) -> ClockReading | ClockRefused:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            socket_path = root / "broker.sock"
+            answers: list[ClockReading | ClockRefused] = []
+
+            def read() -> ClockReading | ClockRefused:
+                try:
+                    return tell_clock(socket_path, ReadClock())
+                except ClockRefused as refused:
+                    return refused
+
+            async def serve(broker: Broker) -> int:
+                await broker.start()
+                try:
+                    with ThreadPoolExecutor(max_workers=1) as client:
+                        answers.append(
+                            await asyncio.get_running_loop().run_in_executor(
+                                client, read
+                            )
+                        )
+                finally:
+                    await broker.close()
+                return 0
+
+            environment = {
+                "BETAKE_DATA_DIR": str(root / "data"),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(socket_path),
+            }
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch.object(sys, "argv", ["betake-broker", *arguments]),
+                mock.patch("betake.installation._serve_broker", side_effect=serve),
+            ):
+                self.assertEqual(0, serve_installation_from_environment())
+            return answers[0]
+
+    def test_the_installed_launch_refuses_the_clock_role(self) -> None:
+        answer = self.answer(())
+
+        self.assertIsInstance(answer, ClockRefused)
+        assert isinstance(answer, ClockRefused)
+        self.assertEqual(
+            {
+                "type": "error",
+                "error": {
+                    "code": "protocol_violation",
+                    "detail": f"invalid_handshake: {CLOCK_ROLE_REFUSED_DETAIL}",
+                },
+            },
+            answer.message,
+        )
+
+    def test_only_the_flag_gives_the_broker_a_clock_role(self) -> None:
+        answer = self.answer((CONTROLLABLE_CLOCK_FLAG,))
+
+        self.assertIsInstance(answer, ClockReading)
+        assert isinstance(answer, ClockReading)
+        self.assertEqual(0, answer.monotonic_us)
 
 
 if __name__ == "__main__":

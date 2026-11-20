@@ -8,7 +8,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from betake.broker import Broker
-from betake.deadlines import Deadline
+from betake.controllable_clock import ControllableClock
+from betake.deadlines import Deadline, run_within
 from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
@@ -16,6 +17,7 @@ from betake.driver import (
     DriverSnapshotDocument,
     VisibleInputMarker,
 )
+from betake.protocol.clock import AdvanceClock
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -162,6 +164,56 @@ class PausableDeadlineTests(unittest.IsolatedAsyncioTestCase):
         await clock.advance_to(10.005, gate.set)
 
         await waiting
+
+
+class ControllableClockTests(unittest.IsolatedAsyncioTestCase):
+    async def test_an_advance_wakes_every_wait_it_reaches(self) -> None:
+        clock = ControllableClock()
+        woken: list[int] = []
+
+        async def poll() -> None:
+            for _ in range(3):
+                await clock.sleep_until(clock.time() + 0.1)
+                woken.append(round(clock.time() * 1_000_000))
+
+        polling = asyncio.create_task(poll())
+        reading = await clock.answer(AdvanceClock(us=300_000))
+        polling.cancel()
+        await asyncio.gather(polling, return_exceptions=True)
+
+        self.assertEqual([100_000, 200_000, 300_000], woken)
+        self.assertEqual((300_000, ()), (reading.monotonic_us, reading.waits_us))
+
+    async def test_a_woken_wait_reads_a_time_at_or_past_its_deadline(self) -> None:
+        clock = ControllableClock()
+        await clock.answer(AdvanceClock(us=11_768))
+        deadline = clock.time() + 60
+
+        async def wait() -> bool:
+            await clock.sleep_until(deadline)
+            return clock.time() >= deadline
+
+        waiting = asyncio.create_task(wait())
+        reading = await clock.answer(AdvanceClock(us=60_000_000))
+
+        self.assertEqual((60_011_768, ()), (reading.monotonic_us, reading.waits_us))
+        self.assertTrue(await waiting)
+
+
+class RunWithinTests(unittest.IsolatedAsyncioTestCase):
+    async def test_work_that_answers_its_cancellation_keeps_its_answer(self) -> None:
+        async def stubborn() -> str:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                return "answered"
+            return "finished"
+
+        clock = ControllableClock()
+        within = asyncio.create_task(run_within(clock, stubborn(), 0.5))
+        await clock.answer(AdvanceClock(us=500_000))
+
+        self.assertEqual(await asyncio.wait_for(stubborn(), 0.001), await within)
 
 
 class DeadlineContractTests(unittest.TestCase):

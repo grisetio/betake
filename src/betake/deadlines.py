@@ -30,6 +30,32 @@ class DeadlineExpired(Exception):
     pass
 
 
+async def run_within[Result](
+    clock: DeadlineClock, awaitable: Awaitable[Result], seconds: float
+) -> Result:
+    work = asyncio.ensure_future(awaitable)
+    timer: asyncio.Future[None] | None = None
+    try:
+        await asyncio.sleep(0)
+        if work.done():
+            return work.result()
+        timer = asyncio.ensure_future(clock.sleep_until(clock.time() + seconds))
+        await asyncio.wait((work, timer), return_when=asyncio.FIRST_COMPLETED)
+        if not work.done():
+            work.cancel()
+            await asyncio.gather(work, return_exceptions=True)
+            if work.cancelled():
+                raise TimeoutError
+        return work.result()
+    finally:
+        if timer is not None and not timer.done():
+            timer.cancel()
+            await asyncio.gather(timer, return_exceptions=True)
+        if not work.done():
+            work.cancel()
+            await asyncio.gather(work, return_exceptions=True)
+
+
 class Deadline:
     def __init__(self, clock: DeadlineClock, timeout_ms: int) -> None:
         self._clock = clock

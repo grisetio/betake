@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 from .action_changes import ActionBaseline, ActionChangeReporter, clip_text
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
+from .controllable_clock import ControllableClock
 from .date_keys import VALUE_REPORTED_TYPES
 from .deadlines import (
     Deadline,
@@ -42,6 +43,7 @@ from .deadlines import (
     EventLoopClock,
     engine_deadline,
     engine_timeout_ms,
+    run_within,
 )
 from .diagnostics import (
     MAX_DEBUG_EVENTS,
@@ -185,6 +187,7 @@ from .protocol import (
     FrameDecoder,
     Handshake,
     ProtocolError,
+    ProtocolVersion,
     ProtocolViolation,
     Request,
     TerminalResult,
@@ -192,6 +195,7 @@ from .protocol import (
     ensure_operation_available,
     negotiate_handshake,
 )
+from .protocol.clock import CLOCK_ROLE_REFUSED_DETAIL, parse_clock_request
 from .protocol.errors import (
     AUTHENTICATION_FAILED,
     BROWSER_CANNOT_START,
@@ -740,8 +744,14 @@ class Broker:
         protected_paths: Iterable[Path] = (),
         security_hold: SecurityHold | None = None,
         machine_setup: MachineSetup | None = None,
+        clock_control: ControllableClock | None = None,
     ) -> None:
+        if clock_control is not None and (clock is not None or wall_clock is not None):
+            raise ValueError("a controlled broker reads only its controllable clock")
         self.socket_path = Path(socket_path)
+        self._clock_control = clock_control
+        if clock_control is not None:
+            clock, wall_clock = clock_control, clock_control.now
         self._security_hold = security_hold
         self._machine_setup = machine_setup
         self._machine_notices: list[dict[str, object]] = []
@@ -814,7 +824,11 @@ class Broker:
         )
         self._modals = ModalGuard(driver, self._observations, self._clock)
         self._action_changes = ActionChangeReporter(
-            driver, self._observations, self._tabs, modals=self._modals
+            driver,
+            self._observations,
+            self._tabs,
+            modals=self._modals,
+            clock=self._clock,
         )
         self._dialog_baselines: dict[tuple[str, str], ActionBaseline] = {}
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
@@ -858,7 +872,7 @@ class Broker:
             else TailnetNotSetUp()
         )
         self._page_loads = PageLoadRecorder(
-            driver, self._tabs.owner, self._record_page_load
+            driver, self._tabs.owner, self._record_page_load, clock=self._clock
         )
         self._pacing = SitePacer(
             self._clock,
@@ -1898,6 +1912,8 @@ class Broker:
     async def start(self) -> None:
         if self._server is not None:
             raise RuntimeError("broker is already started")
+        if self._clock_control is not None:
+            self._clock_control.attach()
         self._closing = False
         self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         _remove_dead_socket(self.socket_path)
@@ -2200,14 +2216,14 @@ class Broker:
     async def _pixels_changed(
         self, tab_id: str, box: DriverBox, before: bytes, *, settle: float
     ) -> bool | None:
-        deadline = asyncio.get_running_loop().time() + settle
+        deadline = self._clock.time() + settle
         while True:
             after = await self._driver.capture_pixels(tab_id, box)
             if after is None or after != before:
                 return None if after is None else True
-            if asyncio.get_running_loop().time() >= deadline:
+            if self._clock.time() >= deadline:
                 return False
-            await asyncio.sleep(_SETTLE_POLL_SECONDS)
+            await self._clock.sleep_until(self._clock.time() + _SETTLE_POLL_SECONDS)
 
     @staticmethod
     def _image_point(frame: _LookFrame, value: object) -> DriverPoint:
@@ -3042,6 +3058,49 @@ class Broker:
         error = ProtocolError(AUTHENTICATION_FAILED, "peer was not accepted")
         await _send_message(writer, error.to_message())
 
+    def _welcome(
+        self, version: ProtocolVersion, caller: SessionIdentity
+    ) -> dict[str, object]:
+        return {
+            "type": "welcome",
+            "protocol": {"major": version.major, "minor": version.minor},
+            "broker_instance_id": self._instance_id,
+            "principal": caller.principal,
+            "session": {"id": caller.workspace_id},
+        }
+
+    async def _serve_clock(
+        self,
+        handshake: Handshake,
+        messages: _AsyncMessageReader,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        if self._clock_control is None:
+            raise ProtocolViolation(INVALID_HANDSHAKE, CLOCK_ROLE_REFUSED_DETAIL)
+        version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
+        await _send_message(
+            writer, self._welcome(version, session_identity(handshake.session))
+        )
+        request = Request.parse(await messages.receive())
+        answer = asyncio.ensure_future(
+            self._clock_control.answer(parse_clock_request(request))
+        )
+        peer_gone = asyncio.ensure_future(reader.read(1))
+        try:
+            await asyncio.wait((answer, peer_gone), return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (answer, peer_gone):
+                task.cancel()
+            await asyncio.gather(answer, peer_gone, return_exceptions=True)
+        if not answer.cancelled():
+            await _send_message(
+                writer,
+                TerminalResult(
+                    request.request_id, result=answer.result().to_result()
+                ).to_message(),
+            )
+
     async def _handle_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -3059,6 +3118,9 @@ class Broker:
 
             messages = _AsyncMessageReader(reader)
             handshake = Handshake.parse(await messages.receive())
+            if handshake.role is ConnectionRole.CLOCK:
+                await self._serve_clock(handshake, messages, reader, writer)
+                return
             caller = self._session_for(handshake)
             if self._session_activity.touch(caller.workspace_id):
                 self._session_wake.set()
@@ -3069,16 +3131,7 @@ class Broker:
                 )
             version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
             workspace_id = caller.workspace_id
-            await _send_message(
-                writer,
-                {
-                    "type": "welcome",
-                    "protocol": {"major": version.major, "minor": version.minor},
-                    "broker_instance_id": self._instance_id,
-                    "principal": caller.principal,
-                    "session": {"id": workspace_id},
-                },
-            )
+            await _send_message(writer, self._welcome(version, caller))
 
             request = Request.parse(await messages.receive())
             counted_session = caller.workspace_id
@@ -4070,7 +4123,7 @@ class Broker:
     ) -> None:
         try:
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(handoff.ending), seconds)
+                await run_within(self._clock, asyncio.shield(handoff.ending), seconds)
             handoff.finish(HandoffOutcome.TIMED_OUT)
         finally:
             handoff.finish(HandoffOutcome.CLOSED)
@@ -4855,12 +4908,14 @@ class Broker:
         close_ref: str | None = None
         try:
             with engine_deadline(Deadline(self._clock, _MODAL_EXPLANATION_MS)):
-                modal = await asyncio.wait_for(
+                modal = await run_within(
+                    self._clock,
                     self._modals.inspect(workspace_id, tab_id),
                     _MODAL_EXPLANATION_MS / 1000,
                 )
                 if modal is not None:
-                    close_ref = await asyncio.wait_for(
+                    close_ref = await run_within(
+                        self._clock,
                         self._modals.close_ref(workspace_id, tab_id, modal),
                         _MODAL_EXPLANATION_MS / 1000,
                     )

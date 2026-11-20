@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use betake_adapter_protocol::{
-    Bytes, FrameReader, MAJOR, MAX_FRAME_BYTES, MINORS, Object, Operation, RawMessage, RequestId,
-    Value, Violation, decode_from_adapter, decode_from_broker, reflect,
+    AdapterMessage, Bytes, Call, FrameReader, Json, MAJOR, MAX_FRAME_BYTES, MINORS, Object,
+    Operation, RawMessage, RequestId, Value, Violation, decode_from_adapter, decode_from_broker,
+    ops, reflect,
 };
 use support::{get, list, load, object, repository, text};
 
@@ -211,4 +212,38 @@ fn every_invalid_vector_is_refused_with_its_reason() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_page_script_result_nested_to_the_frame_limit_decodes_on_a_small_stack() {
+    let depth = 990;
+    let payload = format!(
+        r#"{{"type":"result","request_id":1,"status":"succeeded","result":{}{}}}"#,
+        "[".repeat(depth),
+        "]".repeat(depth)
+    );
+    let mut bytes = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
+    bytes.extend_from_slice(payload.as_bytes());
+    let raw = read_one(&bytes).unwrap();
+    let pending = |id: RequestId| (id == RequestId::MIN).then_some(Operation::RunPageScript);
+    let decoded = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn_scoped(scope, || decode_from_adapter(&raw, pending))
+            .unwrap()
+            .join()
+            .unwrap()
+    });
+    let AdapterMessage::Reply(reply) = decoded.unwrap() else {
+        panic!("not a reply");
+    };
+    let Ok(Ok(mut json)) = ops::RunPageScript::claim(Box::new(reply.outcome)) else {
+        panic!("not a page script result");
+    };
+    let mut nested = 0;
+    while let Json::Array(mut items) = json {
+        nested += 1;
+        json = items.pop().unwrap_or(Json::Null);
+    }
+    assert_eq!(nested, depth);
 }

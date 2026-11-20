@@ -74,6 +74,7 @@ impl Json {
             value,
             &mut |text: &JsonString| Ok(String::from_utf16_lossy(text.units())),
             &mut |integer: &Integer| integer.as_i64().ok_or(IntegerBeyond64Bits),
+            false,
         )
     }
 
@@ -81,27 +82,39 @@ impl Json {
         value: &Value,
         text: &mut impl FnMut(&JsonString) -> Result<String, E>,
         int: &mut impl FnMut(&Integer) -> Result<i64, E>,
+        unique_keys: bool,
     ) -> Result<Self, E> {
-        Ok(match value {
-            Value::Null => Self::Null,
-            Value::Bool(flag) => Self::Bool(*flag),
-            Value::Integer(integer) => Self::Int(int(integer)?),
-            Value::Float(float) => Self::Float(*float),
-            Value::String(string) => Self::String(text(string)?),
-            Value::Array(items) => Self::Array(
-                items
-                    .iter()
-                    .map(|item| Self::convert(item, text, int))
-                    .collect::<Result<_, _>>()?,
-            ),
-            Value::Object(object) => {
-                let mut converted = JsonObject::new();
-                for (key, item) in object.iter() {
-                    converted.insert(text(key)?, Self::convert(item, text, int)?);
-                }
-                Self::Object(converted)
+        let mut root = match Open::enter(value, text, int)? {
+            Step::Done(json) => return Ok(json),
+            Step::Open(open) => open,
+        };
+        let mut stack: Vec<Open<'_>> = Vec::new();
+        loop {
+            let top = stack.last_mut().unwrap_or(&mut root);
+            let next = match top {
+                Open::Array(_, rest) => rest.next(),
+                Open::Object(_, rest, key) => match rest.next() {
+                    Some((name, item)) => {
+                        *key = text(name)?;
+                        Some(item)
+                    }
+                    None => None,
+                },
+            };
+            match next {
+                Some(item) => match Open::enter(item, text, int)? {
+                    Step::Done(json) => top.push(json, unique_keys),
+                    Step::Open(open) => stack.push(open),
+                },
+                None => match stack.pop() {
+                    Some(done) => stack
+                        .last_mut()
+                        .unwrap_or(&mut root)
+                        .push(done.close(), unique_keys),
+                    None => return Ok(root.close()),
+                },
             }
-        })
+        }
     }
 
     pub fn to_value(&self) -> Value {
@@ -119,6 +132,63 @@ impl Json {
                 }
                 Value::Object(converted)
             }
+        }
+    }
+}
+
+enum Step<'a> {
+    Done(Json),
+    Open(Open<'a>),
+}
+
+enum Open<'a> {
+    Array(Vec<Json>, core::slice::Iter<'a, Value>),
+    Object(
+        JsonObject,
+        alloc::vec::IntoIter<(&'a JsonString, &'a Value)>,
+        String,
+    ),
+}
+
+impl<'a> Open<'a> {
+    fn enter<E>(
+        value: &'a Value,
+        text: &mut impl FnMut(&JsonString) -> Result<String, E>,
+        int: &mut impl FnMut(&Integer) -> Result<i64, E>,
+    ) -> Result<Step<'a>, E> {
+        Ok(match value {
+            Value::Null => Step::Done(Json::Null),
+            Value::Bool(flag) => Step::Done(Json::Bool(*flag)),
+            Value::Integer(integer) => Step::Done(Json::Int(int(integer)?)),
+            Value::Float(float) => Step::Done(Json::Float(*float)),
+            Value::String(string) => Step::Done(Json::String(text(string)?)),
+            Value::Array(items) => {
+                Step::Open(Self::Array(Vec::with_capacity(items.len()), items.iter()))
+            }
+            Value::Object(object) => Step::Open(Self::Object(
+                JsonObject(Vec::with_capacity(object.len())),
+                object.iter().collect::<Vec<_>>().into_iter(),
+                String::new(),
+            )),
+        })
+    }
+
+    fn push(&mut self, json: Json, unique_keys: bool) {
+        match self {
+            Self::Array(items, _) => items.push(json),
+            Self::Object(object, _, key) if unique_keys => {
+                object.0.push((core::mem::take(key), json))
+            }
+            Self::Object(object, _, key) => {
+                object.insert(core::mem::take(key), json);
+            }
+        }
+    }
+
+    fn close(self) -> Json {
+        match self {
+            Self::Array(items, _) => Json::Array(items),
+            Self::Object(object, _, _) => Json::Object(object),
         }
     }
 }
@@ -144,6 +214,7 @@ impl Wire for Json {
                 int.as_i64()
                     .ok_or_else(|| invalid("an integer is beyond 64 bits"))
             },
+            true,
         )
     }
 }

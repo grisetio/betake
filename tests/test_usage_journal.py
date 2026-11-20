@@ -13,9 +13,11 @@ from betake.journal import (
     _JOURNAL_COLUMNS,
     _USAGE_COLUMNS,
     EXPORTABLE_KINDS,
+    JOURNAL_CONSUMERS,
     JOURNAL_EXPORT,
     SCHEMA_VERSION,
     SELF_MANAGED_SCHEMA_VERSION,
+    SHOWN_IN_LOGS,
     USAGE_FIELDS,
     USAGE_TABLES,
     VALUE_CHECKS,
@@ -74,7 +76,6 @@ CONTEXT = EventContext(
 )
 FIELD_ARGUMENTS: dict[str, Callable[[object], dict[str, object]]] = {
     "usage_tab": lambda value: {"tab": value},
-    "site": lambda value: {"site": value},
     "ref_origin": lambda value: {"ref_origin": value, "ref_age": 1},
     "ref_age": lambda value: {"ref_origin": "page.read", "ref_age": value},
     "result_flags": lambda value: {"flags": frozenset({value})},
@@ -87,7 +88,6 @@ FIELD_ARGUMENTS: dict[str, Callable[[object], dict[str, object]]] = {
 }
 FULL_USAGE = RequestUsage(
     tab="t2",
-    site="mail.example",
     ref_origin="page.find_label",
     ref_age=3,
     flags=frozenset({ResultFlag.NO_EFFECT, ResultFlag.LOADING}),
@@ -156,7 +156,7 @@ class UsageFieldTests(unittest.TestCase):
     ) -> None:
         self.assertEqual({field.column for field in USAGE_FIELDS}, set(FIELD_ARGUMENTS))
         self.assertEqual(
-            {name for name, _ in _USAGE_COLUMNS} | {"site"},
+            {name for name, _ in _USAGE_COLUMNS},
             {field.column for field in USAGE_FIELDS},
         )
         for field in USAGE_FIELDS:
@@ -176,7 +176,15 @@ class UsageFieldTests(unittest.TestCase):
                     RequestUsage(**arguments(content))  # pyright: ignore[reportArgumentType]
 
     def test_site_accepts_only_a_registrable_domain(self) -> None:
-        self.assertEqual("mail.example", RequestUsage(site="mail.example").site)
+        def count(site: str) -> UsageCount:
+            return UsageCount(
+                UsageTable.SITES,
+                (site, "page.open", "succeeded", ""),
+                REPLAY_VERSION,
+                "0123456789abcdef",
+            )
+
+        self.assertEqual("mail.example", count("mail.example").keys[0])
         for site in (
             "mail.example/inbox",
             "mail.example?q=1",
@@ -185,7 +193,7 @@ class UsageFieldTests(unittest.TestCase):
             "user@mail.example",
         ):
             with self.subTest(site=site), self.assertRaises(JournalValidationError):
-                RequestUsage(site=site)
+                count(site)
 
     def test_handshake_rejects_content_in_the_usage_fields(self) -> None:
         hello = {
@@ -273,6 +281,25 @@ class UsageExportTests(unittest.TestCase):
             for column, export in columns.items():
                 with self.subTest(table=table, column=column):
                     self.assertIs(Export, type(export))
+
+    def test_every_stored_column_names_its_consumer(self) -> None:
+        self.assertEqual(
+            {table: set(columns) for table, columns in JOURNAL_EXPORT.items()},
+            {table: set(columns) for table, columns in JOURNAL_CONSUMERS.items()},
+        )
+        for table, columns in JOURNAL_CONSUMERS.items():
+            for column, consumer in columns.items():
+                with self.subTest(table=table, column=column):
+                    self.assertTrue(consumer.strip())
+                    self.assertFalse(consumer.strip().casefold().startswith("none"))
+
+    def test_only_raw_records_may_be_kept_just_to_show_in_logs(self) -> None:
+        for table, columns in JOURNAL_CONSUMERS.items():
+            if table == "journal_events":
+                continue
+            for column, consumer in columns.items():
+                with self.subTest(table=table, column=column):
+                    self.assertNotEqual(SHOWN_IN_LOGS, consumer)
 
     def test_an_exportable_rollup_cannot_declare_a_local_only_value(self) -> None:
         self.assertNotIn(ValueKind.SITE, EXPORTABLE_KINDS)

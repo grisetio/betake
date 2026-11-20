@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ from betake.driver import (
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
-from betake.journal import RequestEvent, RequestPhase, SQLiteJournal
+from betake.journal import RequestEvent, RequestPhase, SQLiteJournal, UsageTable
 from betake.skill import skill_hash
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
@@ -76,6 +77,12 @@ class BrokerUsageTests(unittest.TestCase):
                 rollups = journal.exportable_rollups(datetime.now(UTC).date())
             finally:
                 journal.close()
+            with sqlite3.connect(
+                journal_directory / "operational-journal.sqlite3"
+            ) as database:
+                sites = database.execute(
+                    f"SELECT DISTINCT site FROM {UsageTable.SITES}"
+                ).fetchall()
 
         self.assertEqual(0, opened.returncode, opened.stderr)
         self.assertEqual(0, snapshot.returncode, snapshot.stderr)
@@ -90,7 +97,6 @@ class BrokerUsageTests(unittest.TestCase):
         click = terminals["page.click"]
         assert click is not None
         self.assertEqual("t1", click.tab)
-        self.assertEqual("mail.example", click.site)
         self.assertEqual(("page.snapshot", 1), (click.ref_origin, click.ref_age))
         self.assertEqual(skill_hash(), click.skill_hash)
         self.assertIs(True, click.stderr_discarded)
@@ -105,6 +111,8 @@ class BrokerUsageTests(unittest.TestCase):
         self.assertIn("commands by betake version and skill", report.stdout)
         self.assertIn(f"skill {skill_hash()}", report.stdout)
         self.assertNotIn("secret", repr(stored))
+        self.assertNotIn("mail.example", repr(stored))
+        self.assertEqual([("mail.example",)], sites)
         self.assertNotIn("secret", repr(rollups))
         self.assertNotIn("mail.example", repr(rollups))
 

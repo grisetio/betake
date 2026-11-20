@@ -231,7 +231,6 @@ class UsageTracker:
         return (
             RequestUsage(
                 tab=None if tab is None else tab.pseudonym,
-                site=step.site,
                 ref_origin=ref_origin,
                 ref_age=ref_age,
                 flags=flags,

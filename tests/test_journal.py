@@ -82,7 +82,6 @@ CHECKED_TEXT_FIELDS = frozenset(
         "RequestEvent.operation",
         "RequestEvent.error_code",
         "RequestUsage.tab",
-        "RequestUsage.site",
         "RequestUsage.ref_origin",
         "RequestUsage.late_download_after",
         "RequestUsage.hint",
@@ -557,9 +556,7 @@ class JournalContractTests(unittest.TestCase):
             outcome=EventOutcome.FAILED,
             error_code="queue_timeout",
         )
-        usage = RequestUsage(
-            tab="t1", site="example.com", ref_origin="page.snapshot", ref_age=0
-        )
+        usage = RequestUsage(tab="t1", ref_origin="page.snapshot", ref_age=0)
         page_load = PageLoadEvent(
             context,
             "example.com",

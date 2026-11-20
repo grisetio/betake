@@ -1,12 +1,30 @@
 mod hex;
 
+pub mod admission;
+pub mod browser_gate;
+pub mod challenge_kind;
 pub mod error_code;
+pub mod handoff_refusal;
 pub mod ids;
+pub mod launch_failure;
+pub mod outcome;
+pub mod page;
 pub mod python_text;
 pub mod session;
+pub mod site_refusal;
+pub mod tab;
 pub mod time;
 
+pub use admission::AdmissionError;
+pub use browser_gate::{GateError, PauseReason};
+pub use challenge_kind::ChallengeKind;
 pub use error_code::ErrorCode;
+pub use handoff_refusal::HandoffError;
 pub use ids::{ArtifactId, BrowserGeneration, RequestId, RequestIdError, TabId, TraceId};
+pub use launch_failure::LaunchFailureCause;
+pub use outcome::OutcomeError;
+pub use page::{NavigationFailureReason, PageError};
 pub use session::{SessionError, SessionId, SessionValue};
+pub use site_refusal::SiteRefusal;
+pub use tab::{TabError, TabKind, TabLimit};
 pub use time::{Monotonic, Span, UtcSecond, Wall};

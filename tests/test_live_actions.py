@@ -18,7 +18,6 @@ PAGE_SCROLLS = {
     "right": [120, 0],
     "left": [-120, 0],
 }
-PERSON_TYPING_TIMEOUT = "100s"
 TWO_TYPED_SPANS_SECONDS = 150
 
 
@@ -273,8 +272,6 @@ class LiveActionTests(LiveHarness, unittest.TestCase):
                     "type",
                     f"@{refs[name]}",
                     texts[name],
-                    "--timeout",
-                    PERSON_TYPING_TIMEOUT,
                 )
                 return started, time.monotonic()
 

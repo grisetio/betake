@@ -1,0 +1,15 @@
+[package]
+name = "betake-machine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+betake-private-fs = { path = "../betake-private-fs" }
+jiff = { workspace = true, features = ["std", "tzdb-bundle-always"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,551 @@
+use std::collections::HashSet;
+use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
+
+use betake_private_fs::PrivateDir;
+use jiff::tz::TimeZoneDatabase;
+use serde_json::{Map, Value};
+
+use crate::encode::encoded;
+use crate::error::MachineIdentityError;
+
+pub const MACHINE_IDENTITY_VERSION: u32 = 4;
+pub const MACHINE_IDENTITY_FILE: &str = "machine-identity.json";
+pub const PROFILE_DIRECTORY: &str = "profile";
+
+const SCREEN_EDGE: RangeInclusive<u64> = 1..=16383;
+const SCREEN_ORIGIN: RangeInclusive<u64> = 0..=16383;
+const REFRESH_RATES: RangeInclusive<u64> = 24..=500;
+const LOGICAL_CORES: RangeInclusive<u64> = 1..=256;
+const LANGUAGE_LIMIT: usize = 16;
+const LANGUAGE_SUBTAG_CHARACTERS: RangeInclusive<usize> = 1..=8;
+const LANGUAGE_PRIMARY_CHARACTERS: RangeInclusive<usize> = 2..=8;
+const FONT_LIMIT: usize = 4096;
+const FONT_NAME_CHARACTERS: RangeInclusive<usize> = 1..=64;
+const GRAPHICS_TEXT_CHARACTERS: RangeInclusive<usize> = 1..=256;
+const STORED_FIELDS: [&str; 11] = [
+    "screen",
+    "available",
+    "pixel_ratio",
+    "colour_depth",
+    "hdr",
+    "refresh_rate",
+    "graphics",
+    "fonts",
+    "logical_cores",
+    "time_zone",
+    "languages",
+];
+
+pub(crate) fn whole(
+    value: &Value,
+    name: &'static str,
+    allowed: RangeInclusive<u64>,
+) -> Result<u16, MachineIdentityError> {
+    value
+        .as_u64()
+        .filter(|number| allowed.contains(number))
+        .and_then(|number| u16::try_from(number).ok())
+        .ok_or(MachineIdentityError::NotWhole(name))
+}
+
+fn members<'a, const N: usize>(
+    value: &'a Value,
+    keys: [&str; N],
+) -> Result<[&'a Value; N], MachineIdentityError> {
+    let object = value
+        .as_object()
+        .filter(|object| object.len() == N)
+        .ok_or(MachineIdentityError::Malformed)?;
+    let mut found = [&Value::Null; N];
+    for (slot, key) in found.iter_mut().zip(keys) {
+        *slot = object.get(key).ok_or(MachineIdentityError::Malformed)?;
+    }
+    Ok(found)
+}
+
+pub(crate) fn strings(
+    value: &Value,
+    name: &'static str,
+) -> Result<Vec<String>, MachineIdentityError> {
+    value
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .ok_or(MachineIdentityError::NotNames(name))
+}
+
+fn plain(character: char) -> bool {
+    !character.is_ascii_control()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    pub(crate) width: u16,
+    pub(crate) height: u16,
+}
+
+impl Size {
+    pub fn new(width: u64, height: u64) -> Result<Self, MachineIdentityError> {
+        Self::from_values(&width.into(), &height.into())
+    }
+
+    pub(crate) fn from_values(width: &Value, height: &Value) -> Result<Self, MachineIdentityError> {
+        Ok(Self {
+            width: whole(width, "screen width", SCREEN_EDGE)?,
+            height: whole(height, "screen height", SCREEN_EDGE)?,
+        })
+    }
+
+    pub fn width(self) -> u16 {
+        self.width
+    }
+
+    pub fn height(self) -> u16 {
+        self.height
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Area {
+    pub(crate) left: u16,
+    pub(crate) top: u16,
+    pub(crate) width: u16,
+    pub(crate) height: u16,
+}
+
+impl Area {
+    pub fn new(left: u64, top: u64, width: u64, height: u64) -> Result<Self, MachineIdentityError> {
+        Self::from_values([&left.into(), &top.into(), &width.into(), &height.into()])
+    }
+
+    pub(crate) fn from_values(
+        [left, top, width, height]: [&Value; 4],
+    ) -> Result<Self, MachineIdentityError> {
+        Ok(Self {
+            left: whole(left, "available screen left", SCREEN_ORIGIN)?,
+            top: whole(top, "available screen top", SCREEN_ORIGIN)?,
+            width: whole(width, "available screen width", SCREEN_EDGE)?,
+            height: whole(height, "available screen height", SCREEN_EDGE)?,
+        })
+    }
+
+    pub fn left(self) -> u16 {
+        self.left
+    }
+
+    pub fn top(self) -> u16 {
+        self.top
+    }
+
+    pub fn width(self) -> u16 {
+        self.width
+    }
+
+    pub fn height(self) -> u16 {
+        self.height
+    }
+
+    fn inside(self, screen: Size) -> bool {
+        u32::from(self.left) + u32::from(self.width) <= u32::from(screen.width)
+            && u32::from(self.top) + u32::from(self.height) <= u32::from(screen.height)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Graphics {
+    vendor: String,
+    renderer: String,
+}
+
+impl Graphics {
+    pub fn new(
+        vendor: impl Into<String>,
+        renderer: impl Into<String>,
+    ) -> Result<Self, MachineIdentityError> {
+        let graphics = Self {
+            vendor: vendor.into(),
+            renderer: renderer.into(),
+        };
+        let plain_text = |text: &String| {
+            GRAPHICS_TEXT_CHARACTERS.contains(&text.chars().count()) && text.chars().all(plain)
+        };
+        if plain_text(&graphics.vendor) && plain_text(&graphics.renderer) {
+            Ok(graphics)
+        } else {
+            Err(MachineIdentityError::GraphicsNotPlainText)
+        }
+    }
+
+    fn from_record(value: &Value) -> Result<Self, MachineIdentityError> {
+        match members(value, ["vendor", "renderer"])? {
+            [Value::String(vendor), Value::String(renderer)] => {
+                Self::new(vendor.as_str(), renderer.as_str())
+            }
+            [_, _] => Err(MachineIdentityError::GraphicsNotPlainText),
+        }
+    }
+
+    pub fn vendor(&self) -> &str {
+        &self.vendor
+    }
+
+    pub fn renderer(&self) -> &str {
+        &self.renderer
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelRatio {
+    One,
+    Two,
+}
+
+impl PixelRatio {
+    pub fn new(ratio: u64) -> Result<Self, MachineIdentityError> {
+        presented(&ratio.into()).map(|ratio: Spelled<Self>| ratio.value)
+    }
+
+    pub fn number(self) -> u8 {
+        match self {
+            Self::One => 1,
+            Self::Two => 2,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColourDepth {
+    Standard,
+    Deep,
+}
+
+impl ColourDepth {
+    pub fn new(depth: u64) -> Result<Self, MachineIdentityError> {
+        presented(&depth.into()).map(|depth: Spelled<Self>| depth.value)
+    }
+
+    pub fn number(self) -> u8 {
+        match self {
+            Self::Standard => 24,
+            Self::Deep => 30,
+        }
+    }
+}
+
+trait Presented: Copy + Sized + 'static {
+    const CHOICES: &'static [Self];
+    const REFUSAL: MachineIdentityError;
+    fn presented_number(self) -> u8;
+}
+
+impl Presented for PixelRatio {
+    const CHOICES: &'static [Self] = &[Self::One, Self::Two];
+    const REFUSAL: MachineIdentityError = MachineIdentityError::PixelRatio;
+
+    fn presented_number(self) -> u8 {
+        self.number()
+    }
+}
+
+impl Presented for ColourDepth {
+    const CHOICES: &'static [Self] = &[Self::Standard, Self::Deep];
+    const REFUSAL: MachineIdentityError = MachineIdentityError::ColourDepth;
+
+    fn presented_number(self) -> u8 {
+        self.number()
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Spelled<T> {
+    value: T,
+    as_fraction: bool,
+}
+
+impl<T: PartialEq> PartialEq for Spelled<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<T: Presented> Spelled<T> {
+    fn text(self) -> String {
+        let number = self.value.presented_number();
+        if self.as_fraction {
+            format!("{number}.0")
+        } else {
+            number.to_string()
+        }
+    }
+}
+
+fn presented<T: Presented>(value: &Value) -> Result<Spelled<T>, MachineIdentityError> {
+    let number = match value {
+        Value::Number(number) => number,
+        Value::Array(_) | Value::Object(_) => return Err(MachineIdentityError::Malformed),
+        Value::Null | Value::Bool(_) | Value::String(_) => return Err(T::REFUSAL),
+    };
+    T::CHOICES
+        .iter()
+        .find(|choice| number.as_f64() == Some(f64::from(choice.presented_number())))
+        .map(|choice| Spelled {
+            value: *choice,
+            as_fraction: number.is_f64(),
+        })
+        .ok_or(T::REFUSAL)
+}
+
+pub fn known_time_zone(name: &str) -> bool {
+    TimeZoneDatabase::bundled()
+        .get(name)
+        .is_ok_and(|zone| zone.iana_name() == Some(name))
+}
+
+fn language_tag(tag: &str) -> bool {
+    let mut subtags = tag.split('-');
+    let primary = subtags.next().is_some_and(|primary| {
+        LANGUAGE_PRIMARY_CHARACTERS.contains(&primary.len())
+            && primary.bytes().all(|byte| byte.is_ascii_alphabetic())
+    });
+    primary
+        && subtags.all(|subtag| {
+            LANGUAGE_SUBTAG_CHARACTERS.contains(&subtag.len())
+                && subtag.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
+}
+
+fn font_name(name: &str) -> bool {
+    FONT_NAME_CHARACTERS.contains(&name.chars().count())
+        && name
+            .chars()
+            .all(|character| plain(character) && character != '"' && character != '\\')
+}
+
+fn distinct<T: std::hash::Hash + Eq>(items: impl Iterator<Item = T>) -> bool {
+    let mut seen = HashSet::new();
+    items.into_iter().all(|item| seen.insert(item))
+}
+
+pub(crate) struct Draft {
+    pub(crate) screen: Size,
+    pub(crate) available: Area,
+    pub(crate) pixel_ratio: Value,
+    pub(crate) colour_depth: Value,
+    pub(crate) hdr: Value,
+    pub(crate) refresh_rate: Value,
+    pub(crate) graphics: Option<Graphics>,
+    pub(crate) fonts: Vec<String>,
+    pub(crate) logical_cores: Value,
+    pub(crate) time_zone: Value,
+    pub(crate) languages: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MachineIdentity {
+    screen: Size,
+    available: Area,
+    pixel_ratio: Spelled<PixelRatio>,
+    colour_depth: Spelled<ColourDepth>,
+    hdr: bool,
+    refresh_rate: u16,
+    graphics: Option<Graphics>,
+    fonts: Vec<String>,
+    logical_cores: u16,
+    time_zone: String,
+    languages: Vec<String>,
+}
+
+impl MachineIdentity {
+    pub(crate) fn assemble(draft: Draft) -> Result<Self, MachineIdentityError> {
+        if !draft.available.inside(draft.screen) {
+            return Err(MachineIdentityError::AvailableOutsideScreen);
+        }
+        let pixel_ratio: Spelled<PixelRatio> = presented(&draft.pixel_ratio)?;
+        let colour_depth: Spelled<ColourDepth> = presented(&draft.colour_depth)?;
+        let hdr = draft
+            .hdr
+            .as_bool()
+            .filter(|hdr| !(*hdr && colour_depth.value == ColourDepth::Standard))
+            .ok_or(MachineIdentityError::Hdr)?;
+        let refresh_rate = whole(&draft.refresh_rate, "refresh rate", REFRESH_RATES)?;
+        let logical_cores = whole(&draft.logical_cores, "logical core count", LOGICAL_CORES)?;
+        let time_zone = draft
+            .time_zone
+            .as_str()
+            .filter(|name| known_time_zone(name))
+            .ok_or(MachineIdentityError::TimeZone)?
+            .to_owned();
+        let languages = draft.languages;
+        if !(1..=LANGUAGE_LIMIT).contains(&languages.len())
+            || !languages.iter().all(|tag| language_tag(tag))
+            || !distinct(languages.iter().map(|tag| tag.to_ascii_lowercase()))
+        {
+            return Err(MachineIdentityError::Languages);
+        }
+        let mut fonts = draft.fonts;
+        if fonts.len() > FONT_LIMIT
+            || !fonts.iter().all(|name| font_name(name))
+            || !distinct(fonts.iter())
+        {
+            return Err(MachineIdentityError::Fonts);
+        }
+        fonts.sort();
+        Ok(Self {
+            screen: draft.screen,
+            available: draft.available,
+            pixel_ratio,
+            colour_depth,
+            hdr,
+            refresh_rate,
+            graphics: draft.graphics,
+            fonts,
+            logical_cores,
+            time_zone,
+            languages,
+        })
+    }
+
+    pub fn from_record(record: &Map<String, Value>) -> Result<Self, MachineIdentityError> {
+        let version = record.get("version").and_then(Value::as_f64);
+        if version != Some(f64::from(MACHINE_IDENTITY_VERSION)) {
+            return Err(MachineIdentityError::AnotherVersion);
+        }
+        let mut fields = [&Value::Null; STORED_FIELDS.len()];
+        for (slot, key) in fields.iter_mut().zip(STORED_FIELDS) {
+            *slot = record.get(key).ok_or(MachineIdentityError::OtherFields)?;
+        }
+        if record.len() != STORED_FIELDS.len() + 1 {
+            return Err(MachineIdentityError::OtherFields);
+        }
+        let [
+            screen,
+            available,
+            pixel_ratio,
+            colour_depth,
+            hdr,
+            refresh_rate,
+            graphics,
+            fonts,
+            logical_cores,
+            time_zone,
+            languages,
+        ] = fields;
+        let [width, height] = members(screen, ["width", "height"])?;
+        let screen = Size::from_values(width, height)?;
+        let available = Area::from_values(members(available, ["left", "top", "width", "height"])?)?;
+        let graphics = if graphics.is_null() {
+            None
+        } else {
+            Some(Graphics::from_record(graphics)?)
+        };
+        Self::assemble(Draft {
+            screen,
+            available,
+            pixel_ratio: pixel_ratio.clone(),
+            colour_depth: colour_depth.clone(),
+            hdr: hdr.clone(),
+            refresh_rate: refresh_rate.clone(),
+            graphics,
+            fonts: strings(fonts, "fonts")?,
+            logical_cores: logical_cores.clone(),
+            time_zone: time_zone.clone(),
+            languages: strings(languages, "languages")?,
+        })
+    }
+
+    pub fn encoded(&self) -> Vec<u8> {
+        encoded(self)
+    }
+
+    pub fn with_graphics(&self, graphics: Option<Graphics>) -> Self {
+        Self {
+            graphics,
+            ..self.clone()
+        }
+    }
+
+    pub fn screen(&self) -> Size {
+        self.screen
+    }
+
+    pub fn available(&self) -> Area {
+        self.available
+    }
+
+    pub fn pixel_ratio(&self) -> PixelRatio {
+        self.pixel_ratio.value
+    }
+
+    pub fn colour_depth(&self) -> ColourDepth {
+        self.colour_depth.value
+    }
+
+    pub fn hdr(&self) -> bool {
+        self.hdr
+    }
+
+    pub fn refresh_rate(&self) -> u16 {
+        self.refresh_rate
+    }
+
+    pub fn graphics(&self) -> Option<&Graphics> {
+        self.graphics.as_ref()
+    }
+
+    pub fn fonts(&self) -> &[String] {
+        &self.fonts
+    }
+
+    pub fn logical_cores(&self) -> u16 {
+        self.logical_cores
+    }
+
+    pub fn time_zone(&self) -> &str {
+        &self.time_zone
+    }
+
+    pub fn languages(&self) -> &[String] {
+        &self.languages
+    }
+
+    pub fn device_screen(&self) -> Result<Size, MachineIdentityError> {
+        let ratio = u64::from(self.pixel_ratio().number());
+        Size::new(
+            u64::from(self.screen.width) * ratio,
+            u64::from(self.screen.height) * ratio,
+        )
+    }
+
+    pub fn colour_bits(&self) -> u8 {
+        self.colour_depth().number() / 3
+    }
+
+    pub(crate) fn pixel_ratio_text(&self) -> String {
+        self.pixel_ratio.text()
+    }
+
+    pub(crate) fn colour_depth_text(&self) -> String {
+        self.colour_depth.text()
+    }
+}
+
+pub fn identity_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(PROFILE_DIRECTORY).join(MACHINE_IDENTITY_FILE)
+}
+
+pub fn load_machine_identity(path: &Path) -> Result<MachineIdentity, MachineIdentityError> {
+    let (Some(directory), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(MachineIdentityError::Unreadable);
+    };
+    let content = PrivateDir::verify(directory)
+        .and_then(|directory| directory.read(name))
+        .map_err(|_| MachineIdentityError::Unreadable)?;
+    let record: Value =
+        serde_json::from_slice(&content).map_err(|_| MachineIdentityError::Unreadable)?;
+    MachineIdentity::from_record(record.as_object().ok_or(MachineIdentityError::Malformed)?)
+}

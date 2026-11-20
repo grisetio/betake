@@ -390,7 +390,7 @@ impl Lane {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SitePacer {
     account_sites: BTreeSet<String>,
     breakers: BTreeMap<String, SiteBreaker>,
@@ -411,7 +411,10 @@ impl SitePacer {
                 .map(|site| (*site).to_owned())
                 .chain(account_sites.into_iter().map(Into::into))
                 .collect(),
-            ..Self::default()
+            breakers: BTreeMap::new(),
+            lanes: BTreeMap::new(),
+            tickets: BTreeMap::new(),
+            issued: 0,
         }
     }
 

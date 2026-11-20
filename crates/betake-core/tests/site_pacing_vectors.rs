@@ -98,6 +98,25 @@ fn constants_match_the_python_registry() {
 }
 
 #[test]
+fn a_pacer_without_operator_sites_paces_python_account_sites_with_the_account_limits() {
+    let rules = vectors("rules.json").unwrap();
+    let pacer = SitePacer::new(Vec::<String>::new());
+    let account_sites = entries(&rules, "account_tier_sites");
+    assert!(!account_sites.is_empty());
+    for site in account_sites {
+        assert_eq!(
+            rules["pacing"]["account"],
+            pacing_object(pacer.pacing_for(text(site).unwrap())),
+            "{site}"
+        );
+    }
+    assert_eq!(
+        rules["pacing"]["default"],
+        pacing_object(pacer.pacing_for("example.com"))
+    );
+}
+
+#[test]
 fn cooldowns_double_to_the_ceiling_as_python_computes_them() {
     let rules = vectors("rules.json").unwrap();
     let cooldowns = entries(&rules, "cooldown_seconds");

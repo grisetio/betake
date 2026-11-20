@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import unittest
 
 from betake.cli import render_help
-from betake.registry import HANDOFF_REASON_CHARS
-from betake.skill import SKILL_NAME, render_skill
+from betake.registry import (
+    COMMON_ARGUMENTS,
+    HANDOFF_REASON_CHARS,
+    REGISTRY,
+    Audience,
+)
+from betake.skill import GUIDANCE, SKILL_NAME, render_skill
 
 MAX_SKILL_BYTES = 10031
 
@@ -158,6 +164,36 @@ class GeneratedSkillTests(unittest.TestCase):
             "changed",
             precise,
         )
+
+    def test_the_guidance_names_only_commands_and_options_the_model_help_has(
+        self,
+    ) -> None:
+        flags_by_command: dict[str, set[str]] = {}
+        for command in REGISTRY:
+            if command.audience is Audience.MODEL:
+                flags_by_command.setdefault(command.path[0], set()).update(
+                    flag
+                    for argument in (
+                        *command.arguments,
+                        *(
+                            COMMON_ARGUMENTS[option]
+                            for option in command.accepted_common_options
+                        ),
+                    )
+                    for flag in argument.flags
+                )
+        any_flag = set().union(*flags_by_command.values())
+
+        for word in re.findall(r"(?<!to )\b[Rr]un ([a-z]+)", GUIDANCE):
+            with self.subTest(run=word):
+                self.assertIn(word, flags_by_command)
+        named = ""
+        for token in re.findall(r"--[a-z][a-z-]*|[A-Za-z]+", GUIDANCE):
+            if not token.startswith("--"):
+                named = token
+                continue
+            with self.subTest(command=named, flag=token):
+                self.assertIn(token, flags_by_command.get(named, any_flag))
 
     def test_the_skill_stays_small(self) -> None:
         self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)

@@ -11,7 +11,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from .broker import REQUEST_ID, FakeBroker, refuse_at
 from .cases import (
@@ -20,7 +20,7 @@ from .cases import (
     TIMED_OUT,
     Case,
     Fixture,
-    expected_received,
+    frame_text,
     received_lines,
 )
 
@@ -30,6 +30,7 @@ SEARCH_PATH: Final = "/usr/bin:/bin"
 SOCKET: Final = "<socket>"
 FILES: Final = "<files>"
 SKILL_HASH: Final = "<skill-hash>"
+NO_REQUEST_ID: Final = "(no canonical UUIDv4 request id was sent)"
 SKILL_HASH_HEX: Final = 16
 SHOWN_DIFF_LINES: Final = 12
 SHELL: Final = "/bin/sh"
@@ -66,6 +67,7 @@ class Outcome:
     stdout: bytes
     stderr: bytes
     connections: tuple[tuple[str, ...], ...]
+    values: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -167,25 +169,19 @@ def _run_binary(
     return status, stdout or b"", stderr or b""
 
 
-def _request_ids(connections: Sequence[Sequence[bytes | str]]) -> list[str]:
-    found: list[str] = []
+def _request_id(connections: Sequence[Sequence[bytes | str]]) -> str | None:
     for messages in connections:
         for message in messages:
             if not isinstance(message, bytes):
                 continue
             try:
-                named = json.loads(message).get("request_id")
-            except (ValueError, AttributeError):
+                frame = json.loads(message)
+            except ValueError:
                 continue
-            if isinstance(named, str) and GENERATED_REQUEST_ID.fullmatch(named):
-                found.append(named)
-    return found
-
-
-def _replaced(text: str, replacements: Mapping[str, str]) -> str:
-    for actual in sorted(replacements, key=len, reverse=True):
-        text = text.replace(actual, replacements[actual])
-    return text
+            if isinstance(frame, dict) and frame.get("type") == "request":
+                named = frame.get("request_id")
+                return named if isinstance(named, str) else None
+    return None
 
 
 def run(case: Case, executable: Path) -> Outcome:
@@ -205,29 +201,72 @@ def run(case: Case, executable: Path) -> Outcome:
                 refuse_at(places.socket)
             status, stdout, stderr = _run_binary(case, arguments, places)
             connections = []
-    paths = {
-        str(places.socket): SOCKET,
-        str(places.files): FILES,
-        scratch.rstrip("/") + "/files": FILES,
-        scratch.rstrip("/") + "/broker.sock": SOCKET,
+    values = {
+        SOCKET: str(places.socket),
+        FILES: str(places.files),
+        SKILL_HASH: skill_hash(),
     }
-    request_ids = dict.fromkeys(_request_ids(connections), REQUEST_ID)
-    in_messages = {**paths, **request_ids, skill_hash(): SKILL_HASH}
-    in_streams = {**paths, **request_ids}
+    request_id = _request_id(connections)
+    if request_id is not None:
+        values[REQUEST_ID] = request_id
     return Outcome(
         status,
-        _replaced(stdout.decode("latin-1"), in_streams).encode("latin-1"),
-        _replaced(stderr.decode("latin-1"), in_streams).encode("latin-1"),
+        stdout,
+        stderr,
         tuple(
             tuple(
-                _replaced(message.decode("utf-8", "backslashreplace"), in_messages)
+                message.decode("utf-8", "backslashreplace")
                 if isinstance(message, bytes)
                 else message
                 for message in messages
             )
             for messages in connections
         ),
+        values,
     )
+
+
+def _expanded(value: object, values: Mapping[str, str]) -> object:
+    if isinstance(value, str):
+        for placeholder, concrete in values.items():
+            value = value.replace(placeholder, concrete)
+        return value
+    if isinstance(value, dict):
+        return {key: _expanded(item, values) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_expanded(item, values) for item in value]
+    return value
+
+
+def _expanded_stream(data: bytes, values: Mapping[str, str]) -> bytes:
+    for placeholder, concrete in values.items():
+        data = data.replace(placeholder.encode(), concrete.encode())
+    return data
+
+
+def _expected_frames(case: Case, values: Mapping[str, str]) -> list[str]:
+    return received_lines(
+        tuple(
+            tuple(
+                "nothing recorded yet"
+                if step.receive is None
+                else frame_text(
+                    cast("dict[str, object]", _expanded(dict(step.receive), values))
+                )
+                for step in steps
+            )
+            for steps in case.connections
+        )
+    )
+
+
+def recorded(text: str, values: Mapping[str, str]) -> str:
+    for placeholder, concrete in sorted(
+        values.items(), key=lambda item: len(item[1]), reverse=True
+    ):
+        if placeholder != REQUEST_ID or GENERATED_REQUEST_ID.fullmatch(concrete):
+            text = text.replace(concrete, placeholder)
+    return text
 
 
 def _shown_lines(data: bytes) -> list[str]:
@@ -253,12 +292,18 @@ def differences(case: Case, outcome: Outcome) -> list[str]:
     found: list[str] = []
     if outcome.exit != case.exit:
         found.append(f"exit: expected {case.exit}, got {outcome.exit}")
+    values = dict(outcome.values)
+    request_id = values.get(REQUEST_ID)
+    if request_id is not None and not GENERATED_REQUEST_ID.fullmatch(request_id):
+        found.append(f"request id: {request_id!r} is not a canonical UUIDv4")
+    if request_id is None or not GENERATED_REQUEST_ID.fullmatch(request_id):
+        values[REQUEST_ID] = NO_REQUEST_ID
     for stream in STREAMS:
-        expected = case.expected(stream)
+        expected = _expanded_stream(case.expected(stream), values)
         actual = outcome.stdout if stream == "stdout" else outcome.stderr
         if actual != expected:
             found.append(_diff(stream, _shown_lines(expected), _shown_lines(actual)))
-    expected_messages = expected_received(case)
+    expected_messages = _expected_frames(case, values)
     actual_messages = received_lines(outcome.connections)
     if actual_messages != expected_messages:
         found.append(

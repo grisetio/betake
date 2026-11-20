@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from .cases import (
@@ -16,7 +16,7 @@ from .cases import (
     frame_text,
     load,
 )
-from .run import BinaryMissing, Outcome, binary, run
+from .run import BinaryMissing, Outcome, binary, recorded, run
 
 
 def _write_stream(case: Case, stream: str, data: bytes) -> bool:
@@ -32,7 +32,9 @@ def _write_stream(case: Case, stream: str, data: bytes) -> bool:
     return True
 
 
-def _recorded(case: Case, index: int, number: int, text: str) -> dict[str, object]:
+def _recorded(
+    case: Case, index: int, number: int, text: str, values: Mapping[str, str]
+) -> dict[str, object]:
     where = f"{case.name}: frame {number + 1} on connection {index + 1}"
     try:
         message = json.loads(text)
@@ -42,15 +44,18 @@ def _recorded(case: Case, index: int, number: int, text: str) -> dict[str, objec
         raise CaseError(
             f"{where} is not compact ASCII JSON, so no receive object reproduces it: {text}"
         )
-    return json.loads(comparable(text))
+    return json.loads(comparable(recorded(text, values)))
 
 
 def _recorded_connections(
-    case: Case, data: dict[str, object], actual: Sequence[Sequence[str]]
+    case: Case,
+    data: dict[str, object],
+    actual: Sequence[Sequence[str]],
+    values: Mapping[str, str],
 ) -> list[list[dict[str, object]]]:
     scripted = data.get("connections", [])
     assert isinstance(scripted, list)
-    recorded: list[list[dict[str, object]]] = []
+    rewritten: list[list[dict[str, object]]] = []
     for index, messages in enumerate(actual):
         steps = list(scripted[index]) if index < len(scripted) else []
         for number, text in enumerate(messages):
@@ -59,10 +64,13 @@ def _recorded_connections(
             step = {
                 key: value for key, value in steps[number].items() if key != "receive"
             }
-            steps[number] = {"receive": _recorded(case, index, number, text), **step}
-        recorded.append(steps)
-    recorded.extend(scripted[len(actual) :])
-    return recorded
+            steps[number] = {
+                "receive": _recorded(case, index, number, text, values),
+                **step,
+            }
+        rewritten.append(steps)
+    rewritten.extend(scripted[len(actual) :])
+    return rewritten
 
 
 def record(name: str, executable: Path) -> list[str]:
@@ -72,13 +80,21 @@ def record(name: str, executable: Path) -> list[str]:
         stream
         for stream in STREAMS
         if case.streams[stream] == "pipe"
-        and _write_stream(case, stream, getattr(outcome, stream))
+        and _write_stream(
+            case,
+            stream,
+            recorded(getattr(outcome, stream).decode("latin-1"), outcome.values).encode(
+                "latin-1"
+            ),
+        )
     ]
     where = case.directory / CASE_FILE
     data = json.loads(where.read_text(encoding="utf-8"))
     data["exit"] = outcome.exit
     if outcome.connections or "connections" in data:
-        data["connections"] = _recorded_connections(case, data, outcome.connections)
+        data["connections"] = _recorded_connections(
+            case, data, outcome.connections, outcome.values
+        )
     text = canonical(data)
     if text != where.read_text(encoding="utf-8"):
         where.write_text(text, encoding="utf-8")

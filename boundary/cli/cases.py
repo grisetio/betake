@@ -325,17 +325,3 @@ def received_lines(connections: tuple[tuple[str, ...], ...]) -> list[str]:
         for index, messages in enumerate(connections, start=1)
         for message in messages
     ]
-
-
-def expected_received(case: Case) -> list[str]:
-    return received_lines(
-        tuple(
-            tuple(
-                "nothing recorded yet"
-                if step.receive is None
-                else frame_text(step.receive)
-                for step in steps
-            )
-            for steps in case.connections
-        )
-    )

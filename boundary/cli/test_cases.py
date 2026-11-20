@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,7 +20,16 @@ from .cases import (
     load,
     relative,
 )
-from .run import SOCKET_VARIABLE, Outcome, Places, binary, environment, failure, run
+from .run import (
+    SOCKET_VARIABLE,
+    Outcome,
+    Places,
+    binary,
+    differences,
+    environment,
+    failure,
+    run,
+)
 
 __unittest = True
 
@@ -89,6 +100,40 @@ class EnvironmentTests(unittest.TestCase):
     def test_a_relative_binary_is_taken_from_where_the_runner_started(self) -> None:
         with mock.patch.dict(os.environ, {"BETAKE_BIN": "target/debug/betake"}):
             self.assertEqual(Path.cwd() / "target/debug/betake", binary())
+
+
+STAND_IN: Final = """
+import json, os, socket, sys
+case = json.load(open({case!r}))
+sent = socket.socket(socket.AF_UNIX)
+sent.connect(os.environ["BETAKE_SOCKET_PATH"])
+for step in case["connections"][0]:
+    payload = json.dumps(step["receive"], separators=(",", ":")).encode()
+    sent.sendall(len(payload).to_bytes(4, "big") + payload)
+    for _ in step["send"]:
+        length = int.from_bytes(sent.recv(4, socket.MSG_WAITALL), "big")
+        sent.recv(length, socket.MSG_WAITALL)
+sys.stdout.buffer.write(open({stdout!r}, "rb").read())
+"""
+
+
+class PlaceholderTests(unittest.TestCase):
+    def test_a_binary_that_sends_the_placeholders_themselves_fails(self) -> None:
+        case = load("success-json")
+        with tempfile.TemporaryDirectory() as scratch:
+            stand_in = Path(scratch) / "betake"
+            stand_in.write_text(
+                f"#!{sys.executable}\n"
+                + STAND_IN.format(
+                    case=str(case.directory / CASE_FILE),
+                    stdout=str(case.directory / "stdout"),
+                )
+            )
+            stand_in.chmod(0o755)
+            found = "\n".join(differences(case, run(case, stand_in)))
+        self.assertIn("'<request-id>' is not a canonical UUIDv4", found)
+        self.assertIn("frames sent to the broker differs", found)
+        self.assertIn("stdout differs", found)
 
 
 class CaseFileTests(unittest.TestCase):

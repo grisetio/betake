@@ -50,17 +50,17 @@ tests.test_capture_broker	broker-core	broker-boundary	open
 tests.test_capture_store	broker-core	rust-unit	open	
 tests.test_challenge_input	firefox-adapter	rust-unit	open	
 tests.test_challenges.AutomaticChallengeTests	broker-core	broker-boundary	open	
-tests.test_challenges.BlockedLandingTests	broker-core	broker-boundary	open	
+tests.test_challenges.BlockedLandingTests	broker-core	dropped	open	duplicates the blocked landing and landing status cases of tests.test_challenges_broker
 tests.test_challenges.ChallengeNeedsHumanTests	broker-core	rust-unit	open	
 tests.test_challenges.CheckboxChallengeTests	broker-core	broker-boundary	open	
 tests.test_challenges.ConsentWallTests	broker-core	broker-boundary	open	
-tests.test_challenges.PuzzleChallengeTests	broker-core	broker-boundary	open	
+tests.test_challenges.PuzzleChallengeTests	broker-core	dropped	open	duplicates the puzzle cases of tests.test_challenges_broker and the undeclared kind cases of tests.test_classifier_rules and ChallengeNeedsHumanTests
 tests.test_challenges_broker	broker-core	broker-boundary	open	
 tests.test_classifier_rules	broker-core	rust-unit	open	
 tests.test_cli.CliContractTests	cli	cli-boundary	open	
-tests.test_cli.FormerNameTests	cli	cli-boundary	open	
+tests.test_cli.FormerNameTests	cli	dropped	open	the former name live-web stops working on 2026-11-25, before a Rust CLI ships
 tests.test_cli.ParserContractTests	cli	cli-boundary	open	
-tests.test_client	cli	cli-boundary	open	
+tests.test_client	cli	dropped	open	the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
 tests.test_coordination	broker-core	broker-boundary	open	
 tests.test_data_broker	broker-core	broker-boundary	open	
 tests.test_date_keys	broker-core	rust-unit	open	
@@ -68,7 +68,9 @@ tests.test_deadlines.DeadlineContractTests	broker-core	broker-boundary	open
 tests.test_deadlines.PausableDeadlineTests	broker-core	rust-unit	open	
 tests.test_detection_journal	journal	rust-unit	open	
 tests.test_download_broker	broker-core	broker-boundary	open	
-tests.test_downloads	broker-core	rust-unit	open	
+tests.test_downloads.DownloadLimitTests	broker-core	dropped	open	pins that two limits are equal; the download limit an agent meets is pinned by tests.test_download_broker
+tests.test_downloads.DownloadNameTests	broker-core	rust-unit	open	
+tests.test_downloads.DownloadTypeTests	broker-core	rust-unit	open	
 tests.test_driver_exit_confirmation.ExitConfirmationTests	firefox-adapter	rust-unit	open	
 tests.test_driver_exit_confirmation.LeftoverBrowserStartTests	firefox-adapter	rust-unit	open	
 tests.test_driver_exit_confirmation.SupervisedRecoveryTests	install-supervision	broker-boundary	open	
@@ -94,9 +96,9 @@ tests.test_firefox_releases	security-watch	rust-unit	open
 tests.test_firefox_signals	firefox-adapter	rust-unit	open	
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	
 tests.test_get_url_contract	broker-core	broker-boundary	open	
-tests.test_handoff.ClosedWithoutReplyTests	stays-python	stays	open	tests the scripted viewer requests in tests.handoff_viewer_support; needs nothing from the binaries
+tests.test_handoff.ClosedWithoutReplyTests	stays-python	dropped	open	pins how the scripted viewer in tests.handoff_viewer_support meets a server that closes unanswered, not a betake behaviour
 tests.test_handoff.HandoffBrokerTests	broker-core	broker-boundary	open	needs the boundary runner to act as the viewer over HTTP and WebSocket
-tests.test_handoff.ScriptedViewerTests	stays-python	stays	open	tests the scripted viewer in tests.handoff_viewer_support; needs nothing from the binaries
+tests.test_handoff.ScriptedViewerTests	stays-python	dropped	open	pins a timeout of the scripted viewer in tests.handoff_viewer_support, not a betake behaviour
 tests.test_handoff.TailnetNotSetUpTests	broker-core	broker-boundary	open	
 tests.test_handoff.TakeBackGuardTests	broker-core	broker-boundary	open	needs the boundary runner to act as the viewer over HTTP and WebSocket
 tests.test_handoff_messages.FieldReportTests	broker-core	broker-boundary	open	
@@ -116,7 +118,17 @@ tests.test_image_measure	broker-core	rust-unit	open
 tests.test_installation.BrokerEngineEnvironmentTests	install-supervision	rust-unit	open	
 tests.test_installation.BrokerServeTests	install-supervision	broker-boundary	open	
 tests.test_installation.FirefoxInstallationTests	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_extends_the_account_tier_with_registrable_domains	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_orders_addon_paths_and_accepts_a_single_path	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_parses_addon_disable_setting	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_reads_an_optional_phishing_list	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_reads_an_optional_tailnet_helper	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_rejects_invalid_addon_path_lists	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_serves_the_view_on_loopback_only_when_set	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_production_broker_paces_configured_account_sites_strictly	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_production_broker_refuses_uploads_under_its_own_state	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_the_production_broker_serves_the_view_on_the_tailnet_after_setup	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_configure_nothing	install-supervision	dropped	open	pins that variables of the retired Camoufox engine are ignored; the Rust broker never read them
 tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	
 tests.test_journal	journal	rust-unit	open	
 tests.test_launch_failure_reporting	install-supervision	broker-boundary	open	
@@ -192,7 +204,7 @@ tests.test_modals.ModalNoticeTests	broker-core	rust-unit	open
 tests.test_navigation_tabs	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_a_browser_page_reaches_the_caller_with_its_own_code	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_a_listing_beyond_the_kept_limit_keeps_all_it_lists	broker-core	broker-boundary	open	
-tests.test_observation_engine.ObservationEngineTests.test_adapter_failures_are_closed_and_not_protocol_errors	broker-core	rust-unit	open	
+tests.test_observation_engine.ObservationEngineTests.test_adapter_failures_are_closed_and_not_protocol_errors	broker-core	dropped	open	pins the Python exception hierarchy; the code an adapter failure reaches the agent with is pinned by test_closed_adapter_failures_map_to_closed_engine_codes
 tests.test_observation_engine.ObservationEngineTests.test_adapter_seam_has_no_presentation_options	broker-core	dropped	open	inspects the Python adapter method signatures; the adapter protocol schema (#612) is the seam a Rust broker shares
 tests.test_observation_engine.ObservationEngineTests.test_bounded_adapter_collection_keeps_observed_only_matches	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_bounds_publish_only_visible_refs_and_reserve_hidden_numbers	broker-core	broker-boundary	open	
@@ -208,19 +220,19 @@ tests.test_observation_engine.ObservationEngineTests.test_find_url_output_obeys_
 tests.test_observation_engine.ObservationEngineTests.test_full_snapshot_renders_ordered_nodes_and_refs	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_in_memory_find_reports_closed_failures	broker-core	dropped	open	tests the in-memory Python adapter fake, which the scripted fake adapter (#612) replaces
 tests.test_observation_engine.ObservationEngineTests.test_later_observations_keep_unlisted_refs_and_relist_held_ones	broker-core	broker-boundary	open	
-tests.test_observation_engine.ObservationEngineTests.test_lifecycle_change_prevents_publication	broker-core	rust-unit	open	
+tests.test_observation_engine.ObservationEngineTests.test_lifecycle_change_prevents_publication	broker-core	dropped	open	pins the engine's internal prepare-then-publish step; the refs an agent keeps after a failed or superseded read are pinned by tests.test_ref_lifecycle and this module's boundary cases
 tests.test_observation_engine.ObservationEngineTests.test_malformed_capture_is_sanitized_and_preserves_prior_refs	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_name_mismatch_rows_never_receive_refs	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_near_names_rank_containing_names_first_and_stop_at_five	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_only_the_latest_superseded_refs_are_kept	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_overlong_first_snapshot_line_returns_no_partial_line_or_ref	broker-core	broker-boundary	open	
-tests.test_observation_engine.ObservationEngineTests.test_prepare_snapshot_does_not_publish_until_publish	broker-core	rust-unit	open	
-tests.test_observation_engine.ObservationEngineTests.test_publish_rejects_a_prepared_result_after_lifecycle_invalidation	broker-core	rust-unit	open	
+tests.test_observation_engine.ObservationEngineTests.test_prepare_snapshot_does_not_publish_until_publish	broker-core	dropped	open	pins the engine's internal prepare-then-publish step; the refs an agent keeps after a failed or superseded read are pinned by tests.test_ref_lifecycle and this module's boundary cases
+tests.test_observation_engine.ObservationEngineTests.test_publish_rejects_a_prepared_result_after_lifecycle_invalidation	broker-core	dropped	open	pins the engine's internal prepare-then-publish step; the refs an agent keeps after a failed or superseded read are pinned by tests.test_ref_lifecycle and this module's boundary cases
 tests.test_observation_engine.ObservationEngineTests.test_refs_beyond_the_kept_limit_record_what_superseded_them	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_replacement_and_detachment_keep_exact_ref_identity	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_role_and_label_rows_have_no_text_column	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_snapshot_uses_shared_line_and_utf8_output_bound	broker-core	broker-boundary	open	
-tests.test_observation_engine.ObservationEngineTests.test_tab_document_invalidation_covers_every_workspace_key	broker-core	rust-unit	open	
+tests.test_observation_engine.ObservationEngineTests.test_tab_document_invalidation_covers_every_workspace_key	broker-core	dropped	open	pins the engine's internal per-workspace keys; refs a navigation invalidates are pinned by tests.test_ref_lifecycle
 tests.test_observation_engine.ObservationEngineTests.test_targetless_find_matches_are_omitted_without_consuming_ref_numbers	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_targetless_nodes_and_unavailable_frames_follow_mode_rules	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_text_find_rows_carry_an_excerpt_around_the_first_match	broker-core	broker-boundary	open	
@@ -238,18 +250,60 @@ tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open
 tests.test_private_firefox_driver	firefox-adapter	rust-unit	open	
 tests.test_profile_lock	install-supervision	rust-unit	open	
 tests.test_protected_fs	install-supervision	rust-unit	open	
-tests.test_protocol_compatibility	cli	rust-unit	open	
+tests.test_protocol_compatibility.CompatibilityTests.test_deferred_v1_operations_are_unsupported	cli	dropped	open	duplicates the operations/deferred-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_compatibility.CompatibilityTests.test_operation_available_at_its_introduced_minor	cli	rust-unit	open	
+tests.test_protocol_compatibility.CompatibilityTests.test_operation_introduced_after_negotiated_minor_is_unsupported	cli	dropped	open	duplicates the operations/newer-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_compatibility.CompatibilityTests.test_operation_table_covers_every_registry_operation_at_minor_zero	cli	rust-unit	open	
+tests.test_protocol_compatibility.CompatibilityTests.test_unknown_operation_is_unsupported	cli	rust-unit	open	
+tests.test_protocol_compatibility.CompatibilityTests.test_unsupported_operation_error_carries_stable_code	cli	rust-unit	open	
+tests.test_protocol_compatibility.CompatibilityTests.test_v1_operation_is_available_at_negotiated_minor_zero	cli	dropped	open	duplicates the operations/shipped-operation-available fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
 tests.test_protocol_fixtures	cli	rust-unit	open	
-tests.test_protocol_framing	cli	rust-unit	open	
-tests.test_protocol_handshake	cli	rust-unit	open	
-tests.test_protocol_negotiation	cli	rust-unit	open	
-tests.test_protocol_requests	cli	rust-unit	open	
+tests.test_protocol_framing.FrameCodecTests.test_decoder_closes_after_a_violation	cli	rust-unit	open	
+tests.test_protocol_framing.FrameCodecTests.test_encoding_is_compact_utf8_json	cli	rust-unit	open	
+tests.test_protocol_framing.FrameCodecTests.test_rejects_duplicate_keys	cli	dropped	open	duplicates the frames/duplicate-key fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_framing.FrameCodecTests.test_rejects_incomplete_or_misaligned_frame_as_malformed_frame	cli	dropped	open	duplicates the frames/incomplete-prefix, payload-too-short and trailing-bytes fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_framing.FrameCodecTests.test_rejects_invalid_utf8_payload	cli	dropped	open	duplicates the frames/invalid-utf8 fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_framing.FrameCodecTests.test_rejects_malformed_json	cli	dropped	open	duplicates the frames/malformed-json fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_framing.FrameCodecTests.test_rejects_non_finite_number_literals	cli	dropped	open	duplicates the frames/non-finite-number fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_framing.FrameCodecTests.test_rejects_non_object_messages	cli	dropped	open	duplicates the frames/not-an-object fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_framing.FrameCodecTests.test_rejects_numbers_that_overflow_to_infinity	cli	rust-unit	open	
+tests.test_protocol_framing.FrameCodecTests.test_rejects_oversized_frame_declaration_without_reading_body	cli	rust-unit	open	
+tests.test_protocol_framing.FrameCodecTests.test_round_trip_encodes_one_json_object_behind_big_endian_length	cli	rust-unit	open	
+tests.test_protocol_framing.FrameCodecTests.test_streaming_decoder_reassembles_partial_and_multiple_frames	cli	rust-unit	open	
+tests.test_protocol_framing.FrameCodecTests.test_violation_becomes_typed_protocol_error_frame	cli	rust-unit	open	
+tests.test_protocol_handshake.HandshakeResultTests.test_invalid_welcome_is_rejected	cli	rust-unit	open	
+tests.test_protocol_handshake.HandshakeResultTests.test_parses_welcome	cli	dropped	open	duplicates the handshake/welcome fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_handshake.HandshakeResultTests.test_unknown_optional_welcome_fields_are_ignored	cli	dropped	open	duplicates the handshake/welcome-with-unknown-optional-field fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_handshake.HandshakeTests.test_invalid_session_values_fail_with_the_stable_code	cli	rust-unit	open	
+tests.test_protocol_handshake.HandshakeTests.test_optional_client_diagnostics_are_kept	cli	rust-unit	open	
+tests.test_protocol_handshake.HandshakeTests.test_parses_a_named_session	cli	rust-unit	open	
+tests.test_protocol_handshake.HandshakeTests.test_parses_command_and_event_hello	cli	dropped	open	duplicates the handshake/command-hello and events-hello fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_handshake.HandshakeTests.test_structurally_invalid_hello_is_rejected	cli	rust-unit	open	
+tests.test_protocol_handshake.HandshakeTests.test_unknown_optional_hello_fields_are_ignored	cli	rust-unit	open	
+tests.test_protocol_handshake.HandshakeTests.test_wrong_message_type_is_rejected	cli	rust-unit	open	
+tests.test_protocol_negotiation.NegotiationTests.test_empty_minor_intersection_is_incompatible	cli	dropped	open	duplicates the negotiation/rejects-empty-minor-intersection fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_negotiation.NegotiationTests.test_handshake_negotiates_before_any_request	cli	rust-unit	open	
+tests.test_protocol_negotiation.NegotiationTests.test_incompatible_handshake_fails_before_any_request	cli	rust-unit	open	
+tests.test_protocol_negotiation.NegotiationTests.test_incompatible_protocol_error_carries_detail	cli	rust-unit	open	
+tests.test_protocol_negotiation.NegotiationTests.test_major_mismatch_is_incompatible	cli	dropped	open	duplicates the negotiation/rejects-major-mismatch fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_negotiation.NegotiationTests.test_older_client_is_accepted_at_its_own_minor	cli	dropped	open	duplicates the negotiation/accepts-older-client fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_negotiation.NegotiationTests.test_selects_highest_common_minor	cli	dropped	open	duplicates the negotiation/selects-highest-common-minor fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_negotiation.NegotiationTests.test_shipped_broker_range_is_v1	cli	rust-unit	open	
+tests.test_protocol_requests.RequestMessageTests.test_acceptance_and_success_result_keep_the_request_id	cli	dropped	open	duplicates the requests/accepted and succeeded fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_requests.RequestMessageTests.test_debug_trace_ignores_unknown_content_without_reemitting_it	cli	rust-unit	open	
+tests.test_protocol_requests.RequestMessageTests.test_debug_trace_rejects_undeclared_error_codes	cli	rust-unit	open	
+tests.test_protocol_requests.RequestMessageTests.test_failed_result_carries_a_typed_error	cli	dropped	open	duplicates the requests/failed fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_requests.RequestMessageTests.test_request_carries_an_id_semantic_operation_and_typed_arguments	cli	dropped	open	duplicates the requests/request fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures
+tests.test_protocol_requests.RequestMessageTests.test_request_carries_debug_as_opt_in_presentation_metadata	cli	rust-unit	open	
+tests.test_protocol_requests.RequestMessageTests.test_request_id_is_bounded_by_utf8_bytes	cli	rust-unit	open	
+tests.test_protocol_requests.RequestMessageTests.test_terminal_result_preserves_a_bounded_typed_debug_trace	cli	rust-unit	open	
+tests.test_protocol_requests.RequestMessageTests.test_terminal_result_preserves_structured_warnings	cli	rust-unit	open	
 tests.test_read_refs.MainTextWaitTests	broker-core	broker-boundary	open	
 tests.test_read_refs.ReadRefContractTests	broker-core	broker-boundary	open	
 tests.test_read_refs.RenderedControlMarkTests	broker-core	rust-unit	open	
 tests.test_recent_pages	broker-core	rust-unit	open	
 tests.test_records_stay_local.OutboundTrapTests	journal	dropped	open	tests the in-process socket trap, which cannot watch a broker running as its own process
-tests.test_records_stay_local.RecordsStayLocalTests	journal	broker-boundary	open	needs the boundary runner to catch any outbound connection or lookup the broker process attempts
+tests.test_records_stay_local.RecordsStayLocalTests	journal	driven	open	on each binary, start a scratch broker with its own BETAKE_SOCKET_PATH and data directory, run a few commands and betake logs export under a network monitor (nettop on macOS, strace -f -e trace=network on Linux), and compare: no outbound connection or DNS lookup
 tests.test_ref_lifecycle	broker-core	broker-boundary	open	
 tests.test_registry	cli	rust-unit	open	
 tests.test_rendered_reads	broker-core	broker-boundary	open	
@@ -309,7 +363,11 @@ tests.test_uploads.ReadUploadTests	cli	cli-boundary	open
 tests.test_usage_journal	journal	rust-unit	open	
 tests.test_usage_tracker	journal	rust-unit	open	
 tests.test_usage_uniqueness	journal	rust-unit	open	
-tests.test_view_setup	cli	cli-boundary	open	needs the boundary runner to give the binary a terminal or withhold one
+tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	open	
+tests.test_view_setup.SetupTests.test_setup_refuses_without_terminals	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
+tests.test_view_setup.SetupTests.test_setup_without_a_helper_says_how_to_configure_one	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
+tests.test_view_setup.SetupTests.test_tailnet_setup_runs_the_helper_on_the_terminal	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
+tests.test_view_setup.SetupTests.test_the_machine_identity_report_needs_no_terminal	cli	cli-boundary	open	
 tests.test_wait_and_inspect	broker-core	broker-boundary	open	
 tests.test_web_addresses	broker-core	rust-unit	open	the Python urllib cross-check becomes one against the URL parser the Rust broker uses
 tests.test_web_addresses_broker.CliAddressTests	cli	cli-boundary	open	

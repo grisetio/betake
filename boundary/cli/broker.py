@@ -80,6 +80,7 @@ class FakeBroker:
         self._stopped = threading.Event()
         self._threads: list[threading.Thread] = []
         self._accepting = threading.Thread(target=self._accept, daemon=True)
+        self.hanging = threading.Event()
         self.connections: list[list[bytes | str]] = []
 
     def __enter__(self) -> Self:
@@ -142,6 +143,7 @@ class FakeBroker:
                         connection.sendall(piece)
                     if step.hang:
                         hanging = True
+                        self.hanging.set()
                         break
                 if not hanging:
                     with contextlib.suppress(OSError):

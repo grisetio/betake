@@ -14,7 +14,7 @@ CASES_DIRECTORY: Final = HERE / "cases"
 SKILL_PATH: Final = HERE / "skill.md"
 CASE_FILE: Final = "case.json"
 STREAMS: Final = ("stdout", "stderr")
-STREAM_MODES: Final = ("pipe", "devnull", "closed")
+STREAM_MODES: Final = ("pipe", "devnull", "closed", "broken")
 PLATFORMS: Final = ("darwin", "linux")
 SOCKET_MODES: Final = ("listening", "absent", "refusing")
 FILE_KINDS: Final = ("directory", "fifo")
@@ -34,6 +34,8 @@ CASE_KEYS: Final = frozenset(
         "connections",
         "timeout",
         "exit",
+        "terminal",
+        "signal",
     }
 )
 STEP_KEYS: Final = frozenset({"receive", "send", "chunks", "hang"})
@@ -83,6 +85,8 @@ class Case:
     connections: tuple[tuple[Step, ...], ...]
     timeout: float
     exit: int | str
+    terminal: bool = False
+    signal: int | None = None
 
     def stream_path(self, stream: str) -> Path:
         specific = self.directory / f"{stream}.{sys.platform}"
@@ -275,6 +279,26 @@ def load(name: str) -> Case:
         and 0 < cast("float", timeout) <= MAX_TIMEOUT_SECONDS,
         f"timeout must be seconds above 0 and at most {MAX_TIMEOUT_SECONDS:g}",
     )
+    terminal = fields.get("terminal", False)
+    reader.require(type(terminal) is bool, "terminal must be true or false")
+    reader.require(
+        not terminal or (stdin == "" and streams.get("stdout", "pipe") == "pipe"),
+        "a terminal case has no stdin and a piped stdout",
+    )
+    signal = fields.get("signal")
+    reader.require(
+        signal is None or (type(signal) is int and 0 < signal < 32),
+        "signal must be a signal number",
+    )
+    reader.require(
+        signal is None
+        or any(
+            isinstance(step, dict) and step.get("hang") is True
+            for steps in cast("list[list[object]]", connections)
+            for step in steps
+        ),
+        "a signal is sent when the broker reaches a step that sets hang, so the case needs one",
+    )
     exit_code = fields.get("exit")
     reader.require(
         (type(exit_code) is int and 0 <= exit_code <= 255)
@@ -303,6 +327,8 @@ def load(name: str) -> Case:
         ),
         timeout=float(cast("float", timeout)),
         exit=cast("int | str", exit_code),
+        terminal=cast("bool", terminal),
+        signal=cast("int | None", signal),
     )
 
 

@@ -257,6 +257,7 @@ tests.test_private_browsing.PrivateBrokerTests	broker-core	broker-boundary	open
 tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit	open	
 tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open	
 tests.test_private_firefox_driver	firefox-adapter	rust-unit	open	
+tests.test_private_fs_vectors	install-supervision	dropped	open	records what betake.protected_fs does in fixtures/private-fs/checks.json, which crates/betake-private-fs replays; goes with betake.protected_fs, and the file stays as the record
 tests.test_profile_lock	install-supervision	rust-unit	open	
 tests.test_protected_fs	install-supervision	rust-unit	open	
 tests.test_protocol_compatibility.CompatibilityTests.test_deferred_v1_operations_are_unsupported	cli	dropped	open	duplicates the operations/deferred-operation-unsupported fixture under fixtures/protocol, which a Rust unit replays through tests.test_protocol_fixtures

@@ -6,6 +6,14 @@ import unicodedata
 import unittest
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from urllib.parse import (
+    parse_qs,
+    quote_plus,
+    unquote,
+    unquote_to_bytes,
+    urljoin,
+    urlparse,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS_DIRECTORY = ROOT / "fixtures" / "core" / "wording"
@@ -244,9 +252,114 @@ def text_vectors() -> dict[str, Json]:
     }
 
 
+URLS = (
+    "https://journal.test/papers/tidewater.pdf?x=1#top",
+    "HTTPS://User:Pw@Example.COM:8443/a;b/c;d?q=1&r=2#f",
+    "  \x00https://a.test/x",
+    "ht\ttp://a.\rtest/\nx",
+    "http://[::1]:80/",
+    "http://[fe80::822a:a8ff:fe49:470c%tESt]:1234/keys",
+    "http://[::ffff:192.0.2.1]/",
+    "http://[1:2:3:4:5:6:7:8]/",
+    "http://[1:2:3:4:5:6:7:8:9]/",
+    "http://[1::2::3]/",
+    "http://[::]/",
+    "http://[:1]/",
+    "http://[1:]/",
+    "http://[12345::]/",
+    "http://[::1.2.3.04]/",
+    "http://[192.0.2.1]/",
+    "http://[v1.fe]/",
+    "http://[v1.]/",
+    "http://[vz.1]/",
+    "http://[bad",
+    "http://bad]/",
+    "http://x[::1]/",
+    "http://[::1]x/",
+    "http://user@[::1]@host/",
+    "http://[::1%]/",
+    "http://[::1%a%b]/",
+    "http://[0000:0000:0000:0000:0000:0000:0000:0000:]/",
+    "http://exa\u2100mple.com/",
+    "http://exa\uff0fmple.com/",
+    "http://bücher.example/",
+    "http://\u212aelvin.example/",
+    "http://İ.example/",
+    "javascript:void(0)",
+    "mailto:a@example.org",
+    "1http://a.test/",
+    "a+b-c.d:rest",
+    "//cdn.test/a.png",
+    "data:image/png;base64,iVBORw==",
+    "path/only;p?q#f",
+    "",
+    "http:",
+    "http://",
+)
+JOINS = (
+    ("https://shop.test/gallery/", "photo.jpg"),
+    ("https://shop.test/gallery/index.html", "../a/./b/../c.png"),
+    ("https://shop.test/gallery/", "/abs/./x/../y"),
+    ("https://shop.test/a/b", "../../../../c"),
+    ("https://shop.test/a/b", "."),
+    ("https://shop.test/a/b", ".."),
+    ("https://shop.test/a/b?q=1", ""),
+    ("https://shop.test/a/b?q=1", "#frag"),
+    ("https://shop.test/a/b?q=1", "?r=2"),
+    ("https://shop.test/a//b/", "c//d"),
+    ("https://shop.test/a;p", ";q"),
+    ("https://shop.test/", "https://img.test/a@3x.png"),
+    ("https://shop.test/", "//cdn.test/x.png"),
+    ("https://shop.test/", "blob:x"),
+    ("https://shop.test/", "data:image/png,abc"),
+    ("https://shop.test/", "HTTPS:rel"),
+    ("", "x.png"),
+    ("https://shop.test/", "http://[bad/x.png"),
+    ("http://[bad/", "x.png"),
+    ("mailto:a@b", "c"),
+)
+UNQUOTED = (
+    "plain",
+    "a%20b%2",
+    "%E2%82%AC%e2%82%ac",
+    "%C3%A9é%C3",
+    "%F0%80%80%ED%A0%80%C0%AF%FF",
+    "%%41%4",
+    "a+b%2Bc",
+)
+QUERIES = (
+    "uddg=https%3A%2F%2Fexample.org%2Fdocs%3Fa%3D1%26b%3D2&rut=9",
+    "!&&p=abc&u=a1aHR0cHM6Ly9leGFtcGxlLm9yZw&ntb=1",
+    "a=1&a=2&b=&=x&c&d=%ZZ+y",
+    "",
+    "&&",
+)
+QUOTED = ("c++ & rust", "x", "", "a/b?c=d", "é 中 ~_.-", "  ")
+
+
+def split_parts(url: str) -> Json:
+    parts = urlparse(url)
+    return [*parts, parts.hostname]
+
+
+def url_vectors() -> dict[str, Json]:
+    return {
+        "urlparse": [[url, outcome(lambda url=url: split_parts(url))] for url in URLS],
+        "urljoin": [
+            [base, url, outcome(lambda base=base, url=url: urljoin(base, url))]
+            for base, url in JOINS
+        ],
+        "unquote": [[text, unquote(text)] for text in UNQUOTED],
+        "unquote_to_bytes": [[text, unquote_to_bytes(text).hex()] for text in UNQUOTED],
+        "parse_qs": [[query, list(parse_qs(query).items())] for query in QUERIES],
+        "quote_plus": [[text, quote_plus(text)] for text in QUOTED],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "python-text.json": text_vectors(),
+        "python-url.json": url_vectors(),
     }
 
 

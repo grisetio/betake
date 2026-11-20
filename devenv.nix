@@ -79,9 +79,14 @@ in
     PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH" ci/tier1 typecheck "$@"
   '';
 
-  enterShell = lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
-    export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
-  '';
+  enterShell =
+    lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
+      export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
+    ''
+    + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+      export BETAKE_BUBBLEWRAP="''${BETAKE_BUBBLEWRAP:-${lib.getExe pkgs.bubblewrap}}"
+      export BETAKE_LAB_SANDBOX_REQUIRED="''${BETAKE_LAB_SANDBOX_REQUIRED:-1}"
+    '';
 
   enterTest = ''
     uv lock --check

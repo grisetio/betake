@@ -313,10 +313,7 @@ def comparable(text: str) -> str:
         return text
     if not isinstance(message, dict) or frame_text(message) != text:
         return f"not compact ASCII JSON: {text}"
-    arguments = message.get("arguments")
-    if message.get("type") == "request" and isinstance(arguments, dict):
-        message["arguments"] = dict(sorted(arguments.items()))
-    return frame_text(message)
+    return text
 
 
 def received_lines(connections: tuple[tuple[str, ...], ...]) -> list[str]:

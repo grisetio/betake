@@ -2506,23 +2506,25 @@ class Broker:
                 and self._browser_state is BrowserState.RUNNING
             ):
 
-                async def snapshot_fallback() -> tuple[bytes, str]:
+                async def snapshot_fallback() -> bytes | None:
                     async with self._browser_request_turn(command, caller.workspace_id):
                         _, tab = await self._workspace_tab(
                             caller, arguments.get("tab_id")
                         )
+                        if not self._tabs.is_public(caller.workspace_id, tab.tab_id):
+                            return None
                         prepared = await self._observations.prepare_snapshot(
                             caller.workspace_id,
                             tab.tab_id,
                             interactive_only=False,
                         )
-                        return prepared.content.encode("utf-8"), tab.tab_id
+                        return prepared.content.encode("utf-8")
 
                 snapshot_call = snapshot_fallback()
                 if execution_deadline is None:
-                    candidate, _ = await snapshot_call
+                    candidate = await snapshot_call
                 else:
-                    candidate, _ = await execution_deadline.run(snapshot_call)
+                    candidate = await execution_deadline.run(snapshot_call)
             if candidate is None or len(candidate) > 25 * 1024 * 1024 or store is None:
                 self._capture_event(operation, CapturePhase.FAILED)
                 return
@@ -3573,8 +3575,12 @@ class Broker:
                 execution = await execution_deadline.run(execution_call)
             if isinstance(execution, (PreparedSnapshot, PreparedFind)):
                 prepared_observation = execution
-                if self._capture_operation == request.operation and isinstance(
-                    prepared_observation, PreparedSnapshot
+                if (
+                    self._capture_operation == request.operation
+                    and isinstance(prepared_observation, PreparedSnapshot)
+                    and self._tabs.is_public(
+                        prepared_observation.workspace_id, prepared_observation.tab_id
+                    )
                 ):
                     capture_candidate = prepared_observation.content.encode("utf-8")
                 result = self._prepared_result(

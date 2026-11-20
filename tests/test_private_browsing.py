@@ -4,25 +4,35 @@ import asyncio
 import json
 import shutil
 import tempfile
+import time
 import unittest
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
 from betake.broker import Broker
 from betake.driver import (
+    DriverAccessibilityNode,
     DriverPageLoad,
     DriverPageOpened,
+    DriverPageSnapshot,
     DriverRenderedText,
+    DriverSnapshotDocument,
     DriverTab,
     DriverTextChunk,
     LoadState,
 )
 from betake.journal import (
+    CaptureEvent,
+    CapturePhase,
+    EventOutcome,
     JournalQuery,
     PageLoadEvent,
     QueryScope,
+    RequestEvent,
+    RequestPhase,
     SQLiteJournal,
     project_record,
 )
@@ -39,14 +49,17 @@ from betake.tab_state import TabLoad, TabState
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    bytes_under,
     run_cli,
 )
+from tests.test_capture_broker import stored_events
 
 IDLE: float = 0.05
 FIRST_PRIVATE_TAB: int = 101
 SECRET_URL = "https://www.secret-host.example/private/path?token=abc"
 SECRET_TITLE = "Just a moment..."
 SECRET_BODY = "private body words"
+SECRET_HEADING = "private heading words"
 VOLATILE_RECORD_KEYS = frozenset(
     {"sequence", "timestamp", "broker_instance_id", "trace_id"}
 )
@@ -59,6 +72,13 @@ async def secret_signals(load: DriverPageLoad) -> PageSignals:
 
 
 class LoadingDriver(FakeDriver):
+    title_fails = False
+
+    async def get_title(self, tab_id: str) -> str:
+        if self.title_fails:
+            raise RuntimeError("the page title could not be read")
+        return await super().get_title(tab_id)
+
     async def navigate(
         self, tab_id: str, url: str, *, wait_until: LoadState
     ) -> DriverTab:
@@ -415,7 +435,7 @@ class PrivateBrokerTests(unittest.TestCase):
         self._temporary.cleanup()
 
     @contextmanager
-    def running(self, *, journaled: bool = False) -> Iterator[None]:
+    def running(self, *, journaled: bool = False) -> Iterator[RunningBroker]:
         broker = Broker(
             self.root / "broker.sock",
             driver=PrivateBrowsing(self.main, self.private, idle_stop_seconds=IDLE),
@@ -425,8 +445,88 @@ class PrivateBrokerTests(unittest.TestCase):
                 else None
             ),
         )
-        with RunningBroker(broker):
-            yield
+        with RunningBroker(broker) as running:
+            yield running
+
+    def arm_capture(self, operation: str) -> None:
+        self.result(
+            "diagnostics",
+            "capture",
+            "start",
+            "--operation",
+            operation,
+            "--duration",
+            "60s",
+            "--next-failure",
+        )
+
+    def show_secret_page(self, driver: FakeDriver) -> None:
+        driver.page_snapshot = DriverPageSnapshot(
+            SECRET_URL,
+            DriverSnapshotDocument(
+                (DriverAccessibilityNode("heading", SECRET_HEADING, target=object()),)
+            ),
+        )
+
+    def captures(self) -> list[bytes]:
+        return [path.read_bytes() for path in (self.root / "capture").iterdir()]
+
+    def fail_observed_snapshot(self, *, private: bool) -> None:
+        driver = self.private if private else self.main
+        self.show_secret_page(driver)
+        with self.running(journaled=True) as running:
+            self.result("tab", "new", *(("--private",) if private else ()), SECRET_URL)
+            self.arm_capture("page.snapshot")
+            gate = driver.block_snapshot()
+            with ThreadPoolExecutor(1) as pool:
+                snapshot = pool.submit(
+                    run_cli, self.root, ("snapshot", "--json"), session="agent"
+                )
+                self.assertTrue(gate.entered.wait(5))
+                stopping = asyncio.run_coroutine_threadsafe(
+                    running.broker._stop_browser(None), running.loop
+                )
+                deadline = time.monotonic() + 2
+                while running.broker._browser_state.value != "stopped":
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.005)
+                gate.release()
+                completed = snapshot.result(10)
+                stopping.result(5)
+        self.assertEqual(
+            "browser_state_changed", json.loads(completed.stdout)["error"]["code"]
+        )
+
+    def assert_no_secret_stored(self) -> None:
+        stored = bytes_under(self.root)
+        for needle in (SECRET_HEADING, "/private/path", "token=abc"):
+            with self.subTest(stored=needle):
+                self.assertNotIn(needle.encode(), stored)
+
+    def assert_failure_journaled_without_artifact(self, operation: str) -> None:
+        events = stored_events(self.root / "journal")
+        self.assertIn(
+            (RequestPhase.TERMINAL, EventOutcome.FAILED),
+            [
+                (event.phase, event.outcome)
+                for event in events
+                if isinstance(event, RequestEvent) and event.operation == operation
+            ],
+        )
+        self.assertEqual(
+            [(CapturePhase.FAILED, None), (CapturePhase.ARMED, None)],
+            [
+                (event.phase, event.artifact_id)
+                for event in events
+                if isinstance(event, CaptureEvent)
+            ],
+        )
+
+    def assert_secret_captured(self) -> None:
+        (capture,) = self.captures()
+        for needle in (SECRET_HEADING, "/private/path", "token=abc"):
+            with self.subTest(captured=needle):
+                self.assertIn(needle.encode(), capture)
 
     def result(self, *arguments: str) -> dict[str, object]:
         completed = run_cli(self.root, (*arguments, "--json"), session="agent")
@@ -553,6 +653,66 @@ class PrivateBrokerTests(unittest.TestCase):
             ["https://a.test/"],
             [url for _, url, _ in self.main.navigation_calls],
         )
+
+    def test_a_failure_in_a_private_tab_leaves_its_page_in_no_capture(self) -> None:
+        self.private.page_snapshot = DriverPageSnapshot(
+            SECRET_URL,
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "heading", "private heading words", target=object()
+                    ),
+                )
+            ),
+        )
+        with self.running(journaled=True):
+            self.result("tab", "new", "--private", SECRET_URL)
+            run_cli(
+                self.root,
+                (
+                    "diagnostics",
+                    "capture",
+                    "start",
+                    "--operation",
+                    "page.get_title",
+                    "--duration",
+                    "60s",
+                    "--next-failure",
+                ),
+            )
+            self.private.title_fails = True
+            run_cli(self.root, ("get", "title"), session="agent")
+        stored = bytes_under(self.root)
+        for needle in ("private heading words", "/private/path", "token=abc"):
+            with self.subTest(stored=needle):
+                self.assertNotIn(needle.encode(), stored)
+        self.assert_failure_journaled_without_artifact("page.get_title")
+
+    def test_a_failure_in_a_signed_in_tab_still_captures_its_page(self) -> None:
+        self.show_secret_page(self.main)
+        with self.running(journaled=True):
+            self.result("tab", "new", SECRET_URL)
+            self.arm_capture("page.get_title")
+            self.main.title_fails = True
+            completed = run_cli(self.root, ("get", "title"), session="agent")
+
+        self.assertNotEqual(0, completed.returncode)
+        self.assert_secret_captured()
+
+    def test_a_failed_private_snapshot_leaves_what_it_observed_in_no_capture(
+        self,
+    ) -> None:
+        self.fail_observed_snapshot(private=True)
+
+        self.assert_no_secret_stored()
+        self.assert_failure_journaled_without_artifact("page.snapshot")
+
+    def test_a_failed_signed_in_snapshot_still_captures_what_it_observed(
+        self,
+    ) -> None:
+        self.fail_observed_snapshot(private=False)
+
+        self.assert_secret_captured()
 
 
 if __name__ == "__main__":

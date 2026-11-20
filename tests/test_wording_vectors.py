@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import unicodedata
@@ -356,8 +357,54 @@ def url_vectors() -> dict[str, Json]:
     }
 
 
+ENCODED = (
+    "",
+    "iVBORw==",
+    "iVBORw",
+    "iVBORw=",
+    "aHR0cHM6Ly9leGFtcGxlLm9yZw",
+    "a-_b",
+    "a+/b",
+    "ab=c=",
+    "a=b=",
+    "abc=d",
+    "ab==cd",
+    "ab=*=",
+    "abc=*",
+    "a",
+    "abcde",
+    "abcdef",
+    "***",
+    "***=",
+    "=abc",
+    "ab\ncd\t==",
+    "YWJj\u00e9",
+    "\u00e9",
+)
+
+
+def decoded(decode: Callable[[str], bytes], text: str) -> Json:
+    try:
+        return {"value": decode(text).hex()}
+    except Exception as error:  # noqa: BLE001
+        return {"error": type(error).__name__, "reason": str(error).split(":")[0]}
+
+
+def base64_vectors() -> dict[str, Json]:
+    return {
+        "b64decode": [
+            [text, decoded(lambda text: base64.b64decode(text, validate=False), text)]
+            for text in ENCODED
+        ],
+        "urlsafe_b64decode": [
+            [text, decoded(base64.urlsafe_b64decode, text)] for text in ENCODED
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
+        "python-base64.json": base64_vectors(),
         "python-text.json": text_vectors(),
         "python-url.json": url_vectors(),
     }

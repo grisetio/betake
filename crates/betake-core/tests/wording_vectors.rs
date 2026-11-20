@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use betake_core::python::base64::{self, Alphabet, Base64Error};
 use betake_core::python::{text, url};
 use serde_json::Value;
 
@@ -180,5 +181,34 @@ fn python_urls_match_python() {
             url::quote_plus(string(&entry[0])),
             "{entry}"
         );
+    }
+}
+
+fn python_error(error: Base64Error) -> Value {
+    let (kind, reason) = match error {
+        Base64Error::NotAscii => (
+            "ValueError",
+            "string argument should contain only ASCII characters",
+        ),
+        Base64Error::InvalidLength => ("Error", "Invalid base64-encoded string"),
+        Base64Error::IncorrectPadding => ("Error", "Incorrect padding"),
+    };
+    serde_json::json!({"error": kind, "reason": reason})
+}
+
+#[test]
+fn python_base64_matches_python() {
+    let vectors = vectors("python-base64.json").unwrap();
+    for (section, alphabet) in [
+        ("b64decode", Alphabet::Standard),
+        ("urlsafe_b64decode", Alphabet::UrlSafe),
+    ] {
+        for entry in entries(&vectors, section).unwrap() {
+            let actual = match base64::b64decode(string(&entry[0]), alphabet) {
+                Ok(bytes) => serde_json::json!({"value": hex(&bytes)}),
+                Err(error) => python_error(error),
+            };
+            assert_eq!(&entry[1], &actual, "{section} {entry}");
+        }
     }
 }

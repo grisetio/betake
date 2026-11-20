@@ -1,0 +1,71 @@
+{
+  "type": "NavigationFailed",
+  "cases": [
+    {
+      "value": {
+        "reason": "name_not_resolved"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "connection_refused"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "connection_reset"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "connection_timed_out"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "connection_failed"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "tls_failed"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "aborted"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "redirect_loop"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "blocked"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "download_started"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "reason": "failed"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

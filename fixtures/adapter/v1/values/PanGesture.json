@@ -1,0 +1,47 @@
+{
+  "type": "PanGesture",
+  "cases": [
+    {
+      "value": {
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "phase": "begin",
+        "delta": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "point": {
+          "x": -12.25,
+          "y": -12.25
+        },
+        "phase": "update",
+        "delta": {
+          "x": -12.25,
+          "y": -12.25
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "phase": "end",
+        "delta": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "attachments_hex": []
+    }
+  ]
+}

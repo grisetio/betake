@@ -1,0 +1,81 @@
+{
+  "type": "PageSignals",
+  "cases": [
+    {
+      "value": {
+        "url": "text",
+        "title": "text",
+        "status": null,
+        "frame_urls": [],
+        "cookie_names": [],
+        "abck_state": "absent",
+        "body_prefix": "text",
+        "body_length": 0,
+        "link_count": 0,
+        "control_count": 0,
+        "content_type": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "title": "é ✓",
+        "status": 0,
+        "frame_urls": [
+          "text",
+          "é ✓"
+        ],
+        "cookie_names": [
+          "text",
+          "é ✓"
+        ],
+        "abck_state": "valid",
+        "body_prefix": "é ✓",
+        "body_length": 7,
+        "link_count": 7,
+        "control_count": 7,
+        "content_type": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "text",
+        "title": "text",
+        "status": 7,
+        "frame_urls": [],
+        "cookie_names": [],
+        "abck_state": "invalid",
+        "body_prefix": "text",
+        "body_length": 0,
+        "link_count": 0,
+        "control_count": 0,
+        "content_type": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "title": "é ✓",
+        "status": null,
+        "frame_urls": [
+          "text",
+          "é ✓"
+        ],
+        "cookie_names": [
+          "text",
+          "é ✓"
+        ],
+        "abck_state": "unknown",
+        "body_prefix": "é ✓",
+        "body_length": 7,
+        "link_count": 7,
+        "control_count": 7,
+        "content_type": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

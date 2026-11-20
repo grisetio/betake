@@ -1,0 +1,29 @@
+{
+  "type": "FilledLogin",
+  "cases": [
+    {
+      "value": {
+        "username": null,
+        "password": null,
+        "code": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "username": "text",
+        "password": "text",
+        "code": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "username": "é ✓",
+        "password": "é ✓",
+        "code": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

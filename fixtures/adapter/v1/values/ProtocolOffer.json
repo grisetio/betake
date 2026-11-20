@@ -1,0 +1,24 @@
+{
+  "type": "ProtocolOffer",
+  "cases": [
+    {
+      "value": {
+        "name": "text",
+        "major": 0,
+        "minors": []
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "name": "é ✓",
+        "major": 7,
+        "minors": [
+          0,
+          7
+        ]
+      },
+      "attachments_hex": []
+    }
+  ]
+}

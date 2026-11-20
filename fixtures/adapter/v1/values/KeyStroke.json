@@ -1,0 +1,19 @@
+{
+  "type": "KeyStroke",
+  "cases": [
+    {
+      "value": {
+        "key": "text",
+        "count": 0
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "key": "é ✓",
+        "count": 7
+      },
+      "attachments_hex": []
+    }
+  ]
+}

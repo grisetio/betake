@@ -1,0 +1,66 @@
+{
+  "vectors": [
+    {
+      "name": "hello",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "name": "betake-adapter",
+          "major": 1,
+          "minors": [
+            0
+          ]
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000004c7b2274797065223a2268656c6c6f222c2270726f746f636f6c223a7b226e616d65223a22626574616b652d61646170746572222c226d616a6f72223a312c226d696e6f7273223a5b305d7d7d"
+    },
+    {
+      "name": "welcome",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "name": "betake-adapter",
+          "major": 1,
+          "minor": 0
+        },
+        "engine": {
+          "name": "firefox-patched",
+          "version": "150.0.1-20261101"
+        },
+        "capabilities": [
+          "core",
+          "observe",
+          "page_script",
+          "page_data",
+          "page_signals",
+          "page_activity",
+          "view",
+          "input",
+          "uploads",
+          "dialogs",
+          "downloads",
+          "frame_stream",
+          "encoded_stream",
+          "handoff_input",
+          "window",
+          "private_jars"
+        ]
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000015e7b2274797065223a2277656c636f6d65222c2270726f746f636f6c223a7b226e616d65223a22626574616b652d61646170746572222c226d616a6f72223a312c226d696e6f72223a307d2c22656e67696e65223a7b226e616d65223a2266697265666f782d70617463686564222c2276657273696f6e223a223135302e302e312d3230323631313031227d2c226361706162696c6974696573223a5b22636f7265222c226f627365727665222c22706167655f736372697074222c22706167655f64617461222c22706167655f7369676e616c73222c22706167655f6163746976697479222c2276696577222c22696e707574222c2275706c6f616473222c226469616c6f6773222c22646f776e6c6f616473222c226672616d655f73747265616d222c22656e636f6465645f73747265616d222c2268616e646f66665f696e707574222c2277696e646f77222c22707269766174655f6a617273225d7d"
+    },
+    {
+      "name": "refused",
+      "message": {
+        "type": "refused",
+        "error": {
+          "code": "incompatible_protocol",
+          "detail": "the adapter speaks major 1, the broker offered major 2"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000007d7b2274797065223a2272656675736564222c226572726f72223a7b22636f6465223a22696e636f6d70617469626c655f70726f746f636f6c222c2264657461696c223a22746865206164617074657220737065616b73206d616a6f7220312c207468652062726f6b6572206f666665726564206d616a6f722032227d7d"
+    }
+  ]
+}

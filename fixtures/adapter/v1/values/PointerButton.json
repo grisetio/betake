@@ -1,0 +1,17 @@
+{
+  "type": "PointerButton",
+  "cases": [
+    {
+      "value": "left",
+      "attachments_hex": []
+    },
+    {
+      "value": "middle",
+      "attachments_hex": []
+    },
+    {
+      "value": "right",
+      "attachments_hex": []
+    }
+  ]
+}

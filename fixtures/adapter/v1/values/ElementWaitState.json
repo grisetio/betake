@@ -1,0 +1,13 @@
+{
+  "type": "ElementWaitState",
+  "cases": [
+    {
+      "value": "visible",
+      "attachments_hex": []
+    },
+    {
+      "value": "hidden",
+      "attachments_hex": []
+    }
+  ]
+}

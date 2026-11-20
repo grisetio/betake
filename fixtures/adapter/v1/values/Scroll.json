@@ -1,0 +1,33 @@
+{
+  "type": "Scroll",
+  "cases": [
+    {
+      "value": {
+        "moved": 0,
+        "stop": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "moved": 7,
+        "stop": "edge"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "moved": 0,
+        "stop": "stalled"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "moved": 7,
+        "stop": "unscrollable"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

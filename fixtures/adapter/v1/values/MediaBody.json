@@ -1,0 +1,32 @@
+{
+  "type": "MediaBody",
+  "cases": [
+    {
+      "value": {
+        "content": 0,
+        "declared_type": null
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "content": 0,
+        "declared_type": "text"
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    },
+    {
+      "value": {
+        "content": 0,
+        "declared_type": "é ✓"
+      },
+      "attachments_hex": [
+        ""
+      ]
+    }
+  ]
+}

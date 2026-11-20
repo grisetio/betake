@@ -1,0 +1,27 @@
+{
+  "type": "JsonResponse",
+  "cases": [
+    {
+      "value": {
+        "sequence": 0,
+        "url": "text",
+        "size": 0,
+        "content": 0
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "sequence": 7,
+        "url": "é ✓",
+        "size": 7,
+        "content": 0
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    }
+  ]
+}

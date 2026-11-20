@@ -1,0 +1,23 @@
+{
+  "vectors": [
+    {
+      "name": "cancel",
+      "message": {
+        "type": "cancel",
+        "request_id": 9
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000207b2274797065223a2263616e63656c222c22726571756573745f6964223a397d"
+    },
+    {
+      "name": "violation",
+      "message": {
+        "type": "violation",
+        "reason": "invalid_message",
+        "detail": "the request names an unknown operation"
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000617b2274797065223a2276696f6c6174696f6e222c22726561736f6e223a22696e76616c69645f6d657373616765222c2264657461696c223a227468652072657175657374206e616d657320616e20756e6b6e6f776e206f7065726174696f6e227d"
+    }
+  ]
+}

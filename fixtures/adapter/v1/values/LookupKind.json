@@ -1,0 +1,17 @@
+{
+  "type": "LookupKind",
+  "cases": [
+    {
+      "value": "role",
+      "attachments_hex": []
+    },
+    {
+      "value": "label",
+      "attachments_hex": []
+    },
+    {
+      "value": "text",
+      "attachments_hex": []
+    }
+  ]
+}

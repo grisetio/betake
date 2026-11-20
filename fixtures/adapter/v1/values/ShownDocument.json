@@ -1,0 +1,65 @@
+{
+  "type": "ShownDocument",
+  "cases": [
+    {
+      "value": {
+        "url": "text",
+        "state": "kept",
+        "body": null,
+        "file_name": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "state": "web_page",
+        "body": {
+          "content": 0,
+          "declared_type": null
+        },
+        "file_name": "é ✓"
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "url": "text",
+        "state": "loading",
+        "body": {
+          "content": 0,
+          "declared_type": "text"
+        },
+        "file_name": "text"
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    },
+    {
+      "value": {
+        "url": "é ✓",
+        "state": "too_large",
+        "body": {
+          "content": 0,
+          "declared_type": "é ✓"
+        },
+        "file_name": "é ✓"
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "url": "text",
+        "state": "unkept",
+        "body": null,
+        "file_name": "text"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

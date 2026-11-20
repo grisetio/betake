@@ -1,0 +1,19 @@
+{
+  "type": "EngineInfo",
+  "cases": [
+    {
+      "value": {
+        "name": "text",
+        "version": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "name": "é ✓",
+        "version": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

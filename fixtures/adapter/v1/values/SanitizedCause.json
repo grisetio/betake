@@ -1,0 +1,57 @@
+{
+  "type": "SanitizedCause",
+  "cases": [
+    {
+      "value": "invalid_line_shape",
+      "attachments_hex": []
+    },
+    {
+      "value": "invalid_string_escape",
+      "attachments_hex": []
+    },
+    {
+      "value": "orphan_indentation",
+      "attachments_hex": []
+    },
+    {
+      "value": "missing_frame_ref",
+      "attachments_hex": []
+    },
+    {
+      "value": "unresolved_frame",
+      "attachments_hex": []
+    },
+    {
+      "value": "unresolved_target",
+      "attachments_hex": []
+    },
+    {
+      "value": "engine_transport_failure",
+      "attachments_hex": []
+    },
+    {
+      "value": "engine_page_failure",
+      "attachments_hex": []
+    },
+    {
+      "value": "navigation_failure",
+      "attachments_hex": []
+    },
+    {
+      "value": "invalid_target",
+      "attachments_hex": []
+    },
+    {
+      "value": "deadline_expired",
+      "attachments_hex": []
+    },
+    {
+      "value": "output_limit_exceeded",
+      "attachments_hex": []
+    },
+    {
+      "value": "recovery_failure",
+      "attachments_hex": []
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "type": "ControlMark",
+  "cases": [
+    {
+      "value": {
+        "target": "e1",
+        "value": null,
+        "placeholder": null,
+        "shown_text": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "target": "e2",
+        "value": "text",
+        "placeholder": "text",
+        "shown_text": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "target": "e1",
+        "value": "é ✓",
+        "placeholder": "é ✓",
+        "shown_text": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 
 from .cases import (
@@ -15,6 +16,7 @@ from .cases import (
     comparable,
     frame_text,
     load,
+    local_today,
 )
 from .run import BinaryMissing, Outcome, binary, recorded, run
 
@@ -73,8 +75,11 @@ def _recorded_connections(
     return rewritten
 
 
-def record(name: str, executable: Path) -> list[str]:
+def record(name: str, executable: Path) -> list[str] | date:
     case = load(name)
+    waiting = case.waits_until(local_today())
+    if waiting is not None:
+        return waiting
     outcome: Outcome = run(case, executable)
     changed = [
         stream
@@ -121,6 +126,9 @@ def main(arguments: Sequence[str]) -> int:
         except CaseError as error:
             print(error, file=sys.stderr)
             failed += 1
+            continue
+        if isinstance(changed, date):
+            print(f"{name}: runs from {changed.isoformat()}, so it was not recorded")
             continue
         if changed:
             rewritten += 1

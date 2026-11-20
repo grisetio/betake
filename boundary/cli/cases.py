@@ -5,6 +5,7 @@ import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
@@ -34,6 +35,7 @@ CASE_KEYS: Final = frozenset(
         "connections",
         "timeout",
         "exit",
+        "from",
     }
 )
 STEP_KEYS: Final = frozenset({"receive", "send", "chunks", "hang"})
@@ -46,6 +48,7 @@ CASE_FILES: Final = frozenset(
     }
 )
 LONE_SURROGATE: Final = re.compile("[\ud800-\udfff]")
+ISO_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 class CaseError(ValueError):
@@ -83,14 +86,24 @@ class Case:
     connections: tuple[tuple[Step, ...], ...]
     timeout: float
     exit: int | str
+    runs_from: date | None = None
 
     def stream_path(self, stream: str) -> Path:
         specific = self.directory / f"{stream}.{sys.platform}"
         return specific if specific.exists() else self.directory / stream
 
+    def waits_until(self, today: date) -> date | None:
+        if self.runs_from is None or today >= self.runs_from:
+            return None
+        return self.runs_from
+
     def expected(self, stream: str) -> bytes:
         path = self.stream_path(stream)
         return path.read_bytes() if path.exists() else b""
+
+
+def local_today() -> date:
+    return datetime.now().astimezone().date()
 
 
 def relative(path: Path) -> str:
@@ -143,6 +156,19 @@ class _Reader:
             f"{label} must be a list of strings",
         )
         return cast("list[str]", value)
+
+    def day(self, value: object, label: str) -> date | None:
+        if value is None:
+            return None
+        problem = f"{label} must be a date such as 2026-11-26"
+        self.require(
+            isinstance(value, str) and ISO_DATE.fullmatch(value) is not None, problem
+        )
+        try:
+            return date.fromisoformat(cast("str", value))
+        except ValueError:
+            self.require(False, problem)
+            raise
 
     def raw(self, text: str, label: str) -> bytes:
         try:
@@ -282,6 +308,7 @@ def load(name: str) -> Case:
         or (isinstance(exit_code, str) and SIGNALLED.fullmatch(exit_code) is not None),
         f"exit must be 0 to 255, {TIMED_OUT!r} or 'signal N'",
     )
+    runs_from = reader.day(fields.get("from"), "from")
     return Case(
         name=name,
         directory=directory,
@@ -303,6 +330,7 @@ def load(name: str) -> Case:
         ),
         timeout=float(cast("float", timeout)),
         exit=cast("int | str", exit_code),
+        runs_from=runs_from,
     )
 
 

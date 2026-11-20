@@ -1,0 +1,1 @@
+betake: broker sent an invalid protocol message: frame_too_large: declared frame of 67108865 bytes exceeds the 67108864-byte limit

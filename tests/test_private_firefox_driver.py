@@ -26,6 +26,7 @@ from betake.firefox_media_plugins import OPENH264
 from betake.firefox_private import PrivateFirefoxDriver
 from betake.private_browsing import PrivateBrowsing, firefox_browsing
 from betake.protocol import ProtocolError
+from betake.tab_state import TabLoad, TabState
 from tests.test_firefox_media_plugins import (
     OPENH264_DIR,
     OPENH264_VERSION_LINE,
@@ -344,6 +345,52 @@ class PrivateFirefoxJarTests(unittest.IsolatedAsyncioTestCase):
 
         await self.driver.create_tab(jar="session")
         self.assertEqual({"jar": 7}, self.driver.calls_to("open_jar_tab")[-1])
+
+    async def session_tabs(self) -> TabState:
+        tabs = TabState(
+            self.driver, workspace_limit=8, on_tab_invalidated=lambda _owner, _tab: None
+        )
+        await tabs.open()
+        return tabs
+
+    async def test_reclaiming_a_session_discards_its_private_jar(self) -> None:
+        tabs = await self.session_tabs()
+        await tabs.create("session", private=True)
+        await tabs.create("session", private=True)
+
+        await tabs.reclaim("session")
+        await self.settled()
+
+        self.assertEqual([{"jar": 6}], self.driver.calls_to("close_jar"))
+        self.assertEqual((), self.driver.private_jars())
+
+    async def test_forgetting_a_session_discards_its_private_jar(self) -> None:
+        tabs = await self.session_tabs()
+        await tabs.create("session", private=True)
+
+        await tabs.forget("session")
+        await self.settled()
+
+        self.assertEqual([{"jar": 6}], self.driver.calls_to("close_jar"))
+        self.assertEqual((), self.driver.private_jars())
+        self.assertEqual({}, await tabs.remembered())
+
+    async def test_a_private_tab_reopened_after_reclamation_opens_a_fresh_jar(
+        self,
+    ) -> None:
+        tabs = await self.session_tabs()
+        tab = await tabs.create("session", private=True)
+        await tabs.reclaim("session")
+        await self.settled()
+
+        reopened = await tabs.resolve("session", tab.tab_id, load=TabLoad.BLANK)
+
+        self.assertEqual(tab.tab_id, reopened.tab_id)
+        self.assertEqual(
+            [{"jar": 6}, {"jar": 7}],
+            [{"jar": call["jar"]} for call in self.driver.calls_to("open_jar_tab")],
+        )
+        self.assertEqual(("session",), self.driver.private_jars())
 
     async def test_a_pop_up_joins_its_jar_and_holds_it_open(self) -> None:
         async def opened(event: DriverPageOpened) -> None:

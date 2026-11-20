@@ -8,8 +8,8 @@ shift
 case "$step" in
 lint)
   status=0
-  ruff format --check --output-format concise src tests engine || status=$?
-  ruff check --output-format concise src tests engine || status=$?
+  ruff format --check --output-format concise src tests engine boundary || status=$?
+  ruff check --output-format concise src tests engine boundary || status=$?
   exit "$status"
   ;;
 typecheck)

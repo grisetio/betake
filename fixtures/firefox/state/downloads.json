@@ -1,0 +1,1697 @@
+{
+ "reading": "Each step is one extension event or one call, with what the Python adapter did: events are the adapter events the broker must receive to keep what the driver would have answered, commands are the requests sent to the extension, read is the body handed to redaction with what redaction returned, and tabs holds each tab's state where it is not empty. A download that was taken carries the path the adapter went on to read, or the failure it reported without reading. Absent keys mean none.",
+ "sequences": [
+  {
+   "name": "the wait asks the browser only when nothing has started",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-1",
+     "since_ms": 40,
+     "timeout_ms": 900,
+     "reply": {
+      "started": false,
+      "loading": null
+     },
+     "expect": {
+      "result": {
+       "started": true,
+       "loading": null
+      }
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-2",
+     "since_ms": -5,
+     "timeout_ms": -1,
+     "reply": {
+      "started": false,
+      "loading": null
+     },
+     "expect": {
+      "result": {
+       "started": false,
+       "loading": null
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h2",
+         "sinceMs": 0,
+         "waitMs": 0
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-2",
+     "since_ms": 40,
+     "timeout_ms": 900,
+     "reply": {
+      "started": false,
+      "loading": null
+     },
+     "during": [
+      {
+       "op": "event",
+       "message": {
+        "name": "download_started",
+        "tab": "h2",
+        "download": "2",
+        "filename": "report.csv",
+        "declared": "text/csv"
+       },
+       "expect": {
+        "events": [
+         {
+          "event": "download_started",
+          "tab": "tab-2"
+         }
+        ]
+       }
+      }
+     ],
+     "expect": {
+      "result": {
+       "started": true,
+       "loading": null
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h2",
+         "sinceMs": 40,
+         "waitMs": 900
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "the wait passes on a page load still pending and nothing else",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-1",
+     "since_ms": 0,
+     "timeout_ms": 10,
+     "reply": {
+      "started": false,
+      "loading": "http://127.0.0.1:9/slow"
+     },
+     "expect": {
+      "result": {
+       "started": false,
+       "loading": "http://127.0.0.1:9/slow"
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h1",
+         "sinceMs": 0,
+         "waitMs": 10
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-1",
+     "since_ms": 0,
+     "timeout_ms": 10,
+     "reply": {
+      "started": false,
+      "loading": null
+     },
+     "expect": {
+      "result": {
+       "started": false,
+       "loading": null
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h1",
+         "sinceMs": 0,
+         "waitMs": 10
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-1",
+     "since_ms": 0,
+     "timeout_ms": 10,
+     "reply": {
+      "started": false,
+      "loading": 7
+     },
+     "expect": {
+      "result": {
+       "started": false,
+       "loading": null
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h1",
+         "sinceMs": 0,
+         "waitMs": 10
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-1",
+     "since_ms": 0,
+     "timeout_ms": 10,
+     "reply": {
+      "started": false
+     },
+     "expect": {
+      "result": {
+       "started": false,
+       "loading": null
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h1",
+         "sinceMs": 0,
+         "waitMs": 10
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-1",
+     "since_ms": 0,
+     "timeout_ms": 10,
+     "reply": null,
+     "expect": {
+      "result": {
+       "started": false,
+       "loading": null
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h1",
+         "sinceMs": 0,
+         "waitMs": 10
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "finished downloads are handed over in the order they started",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "C:\\reports\\Q3 report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "2",
+      "filename": "",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "2",
+      "path": "{downloads}/download-2"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "path": "{downloads}/download-1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "C:\\reports\\Q3 report.csv",
+        "declared": "text/csv",
+        "read": "{downloads}/download-1"
+       },
+       {
+        "download": "2",
+        "filename": "",
+        "declared": "text/csv",
+        "read": "{downloads}/download-2"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "2"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": []
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "each download reports its own outcome",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "2",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "3",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "4",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "5",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "6",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "7",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "8",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "failure": "too_large"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "2",
+      "failure": "disk"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "3",
+      "failure": 7
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "4"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "5",
+      "path": 7
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "6",
+      "path": "{profile}/elsewhere/download-6"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "7",
+      "path": "{downloads}/download-7"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "7",
+      "failure": "too_large"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 0,
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "too_large"
+       },
+       {
+        "download": "2",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "failed"
+       },
+       {
+        "download": "3",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "failed"
+       },
+       {
+        "download": "4",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "failed"
+       },
+       {
+        "download": "5",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "failed"
+       },
+       {
+        "download": "6",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "read": "{profile}/elsewhere/download-6"
+       },
+       {
+        "download": "7",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "read": "{downloads}/download-7"
+       },
+       {
+        "download": "8",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "2"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "3"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "4"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "5"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "6"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "7"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "8"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a tab holds eight pending downloads and discards the rest",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "2",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "3",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "4",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "5",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "6",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "7",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "8",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "9",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "9"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h2",
+      "download": "10",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-2"
+       }
+      ]
+     }
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 0,
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "2",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "3",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "4",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "5",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "6",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "7",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "8",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "2"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "3"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "4"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "5"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "6"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "7"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "8"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "11",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a download that starts twice keeps its place",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "first.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "2",
+      "filename": "second.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "path": "{downloads}/download-1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "again.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "2",
+      "path": "{downloads}/download-2"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 0,
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "again.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       },
+       {
+        "download": "2",
+        "filename": "second.csv",
+        "declared": "text/csv",
+        "read": "{downloads}/download-2"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ],
+       [
+        "download_discard",
+        {
+         "download": "2"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a download that finishes during the take is collected",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 5000,
+     "during": [
+      {
+       "op": "event",
+       "message": {
+        "name": "download_finished",
+        "tab": "h1",
+        "download": "1",
+        "path": "{downloads}/download-1"
+       },
+       "expect": {}
+      }
+     ],
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "read": "{downloads}/download-1"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a download that finishes before its tab closes waits for its collector",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "path": "{downloads}/download-1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_closed",
+      "tab": "h1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 1000,
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "read": "{downloads}/download-1"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a download that finishes after its tab closed is handed over unfinished",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_closed",
+      "tab": "h1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "path": "{downloads}/download-1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 20,
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "stopping the browser drops the downloads nobody took",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "reset",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "path": "{downloads}/download-1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 0,
+     "expect": {
+      "result": []
+     }
+    },
+    {
+     "op": "await_download",
+     "tab": "tab-1",
+     "since_ms": 0,
+     "timeout_ms": 0,
+     "reply": {
+      "started": false,
+      "loading": null
+     },
+     "expect": {
+      "result": {
+       "started": false,
+       "loading": null
+      },
+      "commands": [
+       [
+        "download_await",
+        {
+         "tab": "h1",
+         "sinceMs": 0,
+         "waitMs": 0
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a take the browser stopped under waits out its time",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 20,
+     "during": [
+      {
+       "op": "reset",
+       "expect": {}
+      },
+      {
+       "op": "open",
+       "handle": "h1",
+       "tab": "tab-1",
+       "expect": {}
+      },
+      {
+       "op": "event",
+       "message": {
+        "name": "download_finished",
+        "tab": "h1",
+        "download": "1",
+        "path": "{downloads}/download-1"
+       },
+       "expect": {}
+      }
+     ],
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       }
+      ],
+      "commands": [
+       [
+        "download_discard",
+        {
+         "download": "1"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a malformed download is ignored",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": null,
+      "declared": "text/csv"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": 2,
+      "filename": "a",
+      "declared": "b"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "3",
+      "filename": "a",
+      "declared": null
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": 1,
+      "failure": "too_large"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "unknown",
+      "failure": "too_large"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 0,
+     "expect": {
+      "result": []
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  }
+ ]
+}

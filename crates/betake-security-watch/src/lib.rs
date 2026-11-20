@@ -5,3 +5,4 @@ pub mod pynum;
 mod pytext;
 mod python_tables;
 pub mod version;
+pub mod yaml;

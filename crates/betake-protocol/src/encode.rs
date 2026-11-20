@@ -126,6 +126,14 @@ fn write_float(out: &mut Vec<u8>, float: FiniteF64) {
     }
 }
 
+impl std::fmt::Display for FiniteF64 {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut text = Vec::new();
+        write_float(&mut text, *self);
+        formatter.write_str(&String::from_utf8_lossy(&text))
+    }
+}
+
 fn shortest_digits(value: f64) -> (Vec<u8>, i32) {
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
@@ -219,6 +227,7 @@ mod tests {
             (2.0_f64.powi(-24), "5.960464477539063e-08"),
         ] {
             assert_eq!(text, float_text(value), "{value:e}");
+            assert_eq!(text, FiniteF64::new(value).unwrap().to_string());
         }
     }
 

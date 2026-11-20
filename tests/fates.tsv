@@ -49,7 +49,7 @@ tests.test_browser_supervision.FailFastTests	install-supervision	broker-boundary
 tests.test_browser_supervision.HealthGatedRecoveryTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.JournalAccuracyTests	journal	broker-boundary	open	
 tests.test_browser_supervision.StoppedBrowserTests	install-supervision	broker-boundary	open	
-tests.test_browser_supervision.SupervisionPolicyTests	install-supervision	rust-unit	open	
+tests.test_browser_supervision.SupervisionPolicyTests	install-supervision	rust-unit	open	covered by crates/betake-core/tests/supervision_vectors.rs on fixtures/core/supervision.json
 tests.test_capture_broker	broker-core	broker-boundary	open	
 tests.test_capture_store	broker-core	rust-unit	open	
 tests.test_challenge_input	firefox-adapter	rust-unit	open	
@@ -69,6 +69,7 @@ tests.test_coordination	broker-core	broker-boundary	open
 tests.test_core_deadline_vectors	broker-core	dropped	open	records how Python's Deadline expires, pauses and wakes in fixtures/core/deadlines.json, which crates/betake-core replays; goes with betake.deadlines, and the file stays as the record
 tests.test_core_error_vectors	broker-core	dropped	open	records the code and detail text of each error Python raises in fixtures/core/errors.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
 tests.test_core_session_vectors	broker-core	dropped	open	records Python's session ids and text rules in fixtures/core/, which crates/betake-core replays; goes with betake.session, and the files stay as the record
+tests.test_core_supervision_vectors	broker-core	dropped	open	records the restart delays, retry hints and failure streaks Python decides in fixtures/core/supervision.json, which crates/betake-core replays; goes with betake.supervision, and the file stays as the record
 tests.test_data_broker	broker-core	broker-boundary	open	
 tests.test_date_keys	broker-core	rust-unit	open	
 tests.test_deadlines.ControllableClockTests	broker-core	rust-unit	open	

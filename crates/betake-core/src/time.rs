@@ -23,8 +23,18 @@ impl Span {
         Self(seconds.saturating_mul(MICROS_PER_SECOND))
     }
 
+    pub fn from_secs_f64(seconds: f64) -> Option<Self> {
+        let micros = (seconds * MICROS_PER_SECOND as f64).round_ties_even();
+        (micros.is_finite() && micros >= 0.0 && micros < u64::MAX as f64)
+            .then_some(Self(micros as u64))
+    }
+
     pub const fn as_micros(self) -> u64 {
         self.0
+    }
+
+    pub fn as_secs_f64(self) -> f64 {
+        self.0 as f64 / MICROS_PER_SECOND as f64
     }
 
     pub const fn saturating_add(self, other: Self) -> Self {

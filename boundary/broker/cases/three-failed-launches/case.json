@@ -1,0 +1,1303 @@
+{
+  "launch": {
+    "clock": true,
+    "adapter": [
+      {
+        "replies": [
+          {
+            "operation": "start",
+            "error": {
+              "kind": "launch_failed",
+              "cause": "file_missing",
+              "detail": "the browser executable is missing"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "recover",
+            "error": {
+              "kind": "launch_failed",
+              "cause": "file_missing",
+              "detail": "the browser executable is missing"
+            },
+            "repeat": true
+          },
+          {
+            "operation": "stop",
+            "result": null,
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "send": "wall",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "wall",
+      "frame": {
+        "type": "request",
+        "request_id": "c1",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": 4102444800000000
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "wall",
+      "frame": {
+        "type": "result",
+        "request_id": "c1",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": []
+        }
+      }
+    },
+    {
+      "closed": "wall"
+    },
+    {
+      "send": "first",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "first",
+      "frame": {
+        "type": "request",
+        "request_id": "r1",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "first",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "first",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r1"
+      }
+    },
+    {
+      "receive": "first",
+      "frame": {
+        "type": "result",
+        "request_id": "r1",
+        "status": "failed",
+        "error": {
+          "code": "browser_unavailable",
+          "detail": "the browser is restarting; retry in about 6 seconds"
+        }
+      }
+    },
+    {
+      "closed": "first"
+    },
+    {
+      "send": "failed",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "failed",
+      "frame": {
+        "type": "request",
+        "request_id": "c2",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": 1000000
+        }
+      }
+    },
+    {
+      "receive": "failed",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "failed",
+      "frame": {
+        "type": "result",
+        "request_id": "c2",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 0,
+          "wall_us": 4102444800000000,
+          "waits_us": [
+            1000000,
+            86400000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "failed"
+    },
+    {
+      "send": "second-launch",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "second-launch",
+      "frame": {
+        "type": "request",
+        "request_id": "c3",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 1000000
+        }
+      }
+    },
+    {
+      "receive": "second-launch",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "second-launch",
+      "frame": {
+        "type": "result",
+        "request_id": "c3",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 1000000,
+          "wall_us": 4102444801000000,
+          "waits_us": [
+            3000000,
+            86400000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "second-launch"
+    },
+    {
+      "send": "second",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "second",
+      "frame": {
+        "type": "request",
+        "request_id": "r2",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "second",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "second",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r2"
+      }
+    },
+    {
+      "receive": "second",
+      "frame": {
+        "type": "result",
+        "request_id": "r2",
+        "status": "failed",
+        "error": {
+          "code": "browser_unavailable",
+          "detail": "the browser is restarting; retry in about 7 seconds"
+        }
+      }
+    },
+    {
+      "closed": "second"
+    },
+    {
+      "send": "third-launch",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "third-launch",
+      "frame": {
+        "type": "request",
+        "request_id": "c4",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 2000000
+        }
+      }
+    },
+    {
+      "receive": "third-launch",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "third-launch",
+      "frame": {
+        "type": "result",
+        "request_id": "c4",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 3000000,
+          "wall_us": 4102444803000000,
+          "waits_us": [
+            7000000,
+            86401000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "third-launch"
+    },
+    {
+      "send": "third",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "third",
+      "frame": {
+        "type": "request",
+        "request_id": "r3",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "third",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "third",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r3"
+      }
+    },
+    {
+      "receive": "third",
+      "frame": {
+        "type": "result",
+        "request_id": "r3",
+        "status": "failed",
+        "error": {
+          "code": "browser_cannot_start",
+          "detail": "the browser cannot start (file_missing, 3 failed launches); the user must fix this computer before browsing works"
+        }
+      }
+    },
+    {
+      "closed": "third"
+    },
+    {
+      "send": "other",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "other"
+      }
+    },
+    {
+      "send": "other",
+      "frame": {
+        "type": "request",
+        "request_id": "o1",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "other",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d9298a10d1b0735837dc4bd85dac641b",
+        "session": {
+          "id": "session-d9298a10d1b0735837dc4bd85dac641b"
+        }
+      }
+    },
+    {
+      "receive": "other",
+      "frame": {
+        "type": "accepted",
+        "request_id": "o1"
+      }
+    },
+    {
+      "receive": "other",
+      "frame": {
+        "type": "result",
+        "request_id": "o1",
+        "status": "failed",
+        "error": {
+          "code": "browser_cannot_start",
+          "detail": "the browser cannot start (file_missing, 3 failed launches); the user must fix this computer before browsing works"
+        }
+      }
+    },
+    {
+      "closed": "other"
+    },
+    {
+      "send": "fourth-launch",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "clock",
+        "session": "clock"
+      }
+    },
+    {
+      "send": "fourth-launch",
+      "frame": {
+        "type": "request",
+        "request_id": "c5",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 4000000
+        }
+      }
+    },
+    {
+      "receive": "fourth-launch",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d8198efa3604d164853468608c55efa1",
+        "session": {
+          "id": "session-d8198efa3604d164853468608c55efa1"
+        }
+      }
+    },
+    {
+      "receive": "fourth-launch",
+      "frame": {
+        "type": "result",
+        "request_id": "c5",
+        "status": "succeeded",
+        "result": {
+          "monotonic_us": 7000000,
+          "wall_us": 4102444807000000,
+          "waits_us": [
+            15000000,
+            86403000000
+          ]
+        }
+      }
+    },
+    {
+      "closed": "fourth-launch"
+    },
+    {
+      "send": "fourth",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "fourth",
+      "frame": {
+        "type": "request",
+        "request_id": "r4",
+        "operation": "page.get_url",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "fourth",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "fourth",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r4"
+      }
+    },
+    {
+      "receive": "fourth",
+      "frame": {
+        "type": "result",
+        "request_id": "r4",
+        "status": "failed",
+        "error": {
+          "code": "browser_cannot_start",
+          "detail": "the browser cannot start (file_missing, 4 failed launches); the user must fix this computer before browsing works"
+        }
+      }
+    },
+    {
+      "closed": "fourth"
+    },
+    {
+      "signal": "TERM"
+    },
+    {
+      "exit": 0
+    },
+    {
+      "journal": "events",
+      "rows": [
+        {
+          "sequence": 2,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 3,
+          "timestamp_us": 4102444800000000,
+          "event_type": "retention",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 0,
+          "event_count": 1,
+          "record_bytes": 116
+        },
+        {
+          "sequence": 4,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 5,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 6,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.starting",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopped",
+          "state_to": "starting",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 7,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.starting",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopped",
+          "state_to": "starting",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 8,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 1,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "starting",
+          "state_to": "failed",
+          "record_bytes": 155
+        },
+        {
+          "sequence": 9,
+          "timestamp_us": 4102444800000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 1,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "starting",
+          "state_to": "failed",
+          "record_bytes": 198
+        },
+        {
+          "sequence": 10,
+          "timestamp_us": 4102444800000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 0,
+          "outcome": "failed",
+          "error_code": "browser_unavailable",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 264,
+          "hint_tags": "confirm_url,fresh_snapshot"
+        },
+        {
+          "sequence": 11,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 161
+        },
+        {
+          "sequence": 12,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 2,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 204
+        },
+        {
+          "sequence": 13,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 2,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 157
+        },
+        {
+          "sequence": 14,
+          "timestamp_us": 4102444801000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 2,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 200
+        },
+        {
+          "sequence": 15,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 2,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 16,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 2,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 17,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 2,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 18,
+          "timestamp_us": 4102444801000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-2>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 2,
+          "outcome": "failed",
+          "error_code": "browser_unavailable",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 268,
+          "hint_tags": "confirm_url,fresh_snapshot",
+          "gap_ms": 1000
+        },
+        {
+          "sequence": 19,
+          "timestamp_us": 4102444803000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 3,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 161
+        },
+        {
+          "sequence": 20,
+          "timestamp_us": 4102444803000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 3,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 204
+        },
+        {
+          "sequence": 21,
+          "timestamp_us": 4102444803000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 157
+        },
+        {
+          "sequence": 22,
+          "timestamp_us": 4102444803000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 200
+        },
+        {
+          "sequence": 23,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 24,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 25,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 26,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-3>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_cannot_start",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 243,
+          "gap_ms": 2000
+        },
+        {
+          "sequence": 27,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 28,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 29,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 30,
+          "timestamp_us": 4102444803000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-4>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "operation": "page.get_url",
+          "browser_generation": 3,
+          "outcome": "failed",
+          "error_code": "browser_cannot_start",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 239
+        },
+        {
+          "sequence": 31,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 161
+        },
+        {
+          "sequence": 32,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 204
+        },
+        {
+          "sequence": 33,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.recovery_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 4,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "failed",
+          "state_to": "recovering",
+          "record_bytes": 204
+        },
+        {
+          "sequence": 34,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 4,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 157
+        },
+        {
+          "sequence": 35,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 4,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 200
+        },
+        {
+          "sequence": 36,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.failed",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 4,
+          "outcome": "failed",
+          "error_code": "browser_crashed",
+          "state_domain": "browser",
+          "state_from": "recovering",
+          "state_to": "failed",
+          "record_bytes": 200
+        },
+        {
+          "sequence": 37,
+          "timestamp_us": 4102444807000000,
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 213
+        },
+        {
+          "sequence": 38,
+          "timestamp_us": 4102444807000000,
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "record_bytes": 211
+        },
+        {
+          "sequence": 39,
+          "timestamp_us": 4102444807000000,
+          "event_type": "request.execution_started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "queue_duration_us": 0,
+          "record_bytes": 222
+        },
+        {
+          "sequence": 40,
+          "timestamp_us": 4102444807000000,
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id-5>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "page.get_url",
+          "browser_generation": 4,
+          "outcome": "failed",
+          "error_code": "browser_cannot_start",
+          "queue_duration_us": 0,
+          "execution_duration_us": 0,
+          "record_bytes": 243,
+          "gap_ms": 4000
+        },
+        {
+          "sequence": 41,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 146
+        },
+        {
+          "sequence": 42,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 43,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.stopping",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "running",
+          "state_to": "stopping",
+          "record_bytes": 189
+        },
+        {
+          "sequence": 44,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 145
+        },
+        {
+          "sequence": 45,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 46,
+          "timestamp_us": 4102444807000000,
+          "event_type": "browser.stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d9298a10d1b0735837dc4bd85dac641b",
+          "browser_generation": 5,
+          "outcome": "succeeded",
+          "state_domain": "browser",
+          "state_from": "stopping",
+          "state_to": "stopped",
+          "record_bytes": 188
+        },
+        {
+          "sequence": 47,
+          "timestamp_us": 4102444807000000,
+          "event_type": "broker.clean_stopped",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "running",
+          "state_to": "stopped",
+          "record_bytes": 139
+        }
+      ]
+    },
+    {
+      "adapter": [
+        [
+          {
+            "type": "hello",
+            "protocol": {
+              "name": "betake-adapter",
+              "major": 1,
+              "minors": [
+                0
+              ]
+            }
+          },
+          {
+            "type": "request",
+            "request_id": 1,
+            "operation": "start",
+            "deadline_ms": null,
+            "arguments": {}
+          },
+          {
+            "type": "request",
+            "request_id": 2,
+            "operation": "recover",
+            "deadline_ms": null,
+            "arguments": {},
+            "times": 3
+          },
+          {
+            "type": "request",
+            "request_id": 5,
+            "operation": "stop",
+            "deadline_ms": null,
+            "arguments": {}
+          }
+        ]
+      ]
+    }
+  ]
+}

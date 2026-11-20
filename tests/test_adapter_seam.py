@@ -26,13 +26,16 @@ from betake.adapter.schema import (
 from betake.observation import ObservationFrame, ObservationNode
 
 SCHEMA = load_schema()
-NARROWED: Final[Mapping[tuple[str, str], TypeExpr]] = {
-    ("run_page_script", "argument"): Ref("json"),
-    ("run_page_script", "return"): Ref("json"),
-    ("stream_control", "crop"): Ref("CropChange"),
-    ("stream_control", "return"): Ref("StreamApplied"),
-    ("DriverDialog", "kind"): Ref("DialogKind"),
-    ("EncodedMessage", "header"): Ref("EncodedHeader"),
+NARROWED: Final[Mapping[tuple[str, str], tuple[object, TypeExpr]]] = {
+    ("run_page_script", "argument"): (object | None, Ref("json")),
+    ("run_page_script", "return"): (object, Ref("json")),
+    ("stream_control", "crop"): (
+        driver.Crop | driver.Unset | None,
+        Ref("CropChange"),
+    ),
+    ("stream_control", "return"): (Mapping[str, object], Ref("StreamApplied")),
+    ("DriverDialog", "kind"): (str, Ref("DialogKind")),
+    ("EncodedMessage", "header"): (Mapping[str, object], Ref("EncodedHeader")),
 }
 UNSERVED_REQUESTS: Final = frozenset({"sync"})
 UNSERVED_EVENTS: Final = frozenset({"stream_ended"})
@@ -130,7 +133,14 @@ def union_of(members: tuple[object, ...]) -> TypeExpr:
 
 
 def expect(owner: str, name: str, hint: object) -> TypeExpr:
-    return NARROWED.get((owner, name)) or translate(hint)
+    if (owner, name) not in NARROWED:
+        return translate(hint)
+    annotation, wire = NARROWED[owner, name]
+    if hint != annotation:
+        raise AssertionError(
+            f"{owner}.{name} is {hint!r}, not the {annotation!r} NARROWED narrows"
+        )
+    return wire
 
 
 def schema_type(value: object) -> TypeExpr:

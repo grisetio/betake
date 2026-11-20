@@ -1,0 +1,67 @@
+{
+  "args": [
+    "handoff",
+    "sign in"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "tab.handoff",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "reason": "sign in",
+            "timeout_ms": 3600000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "unsupported_operation",
+              "detail": "the live view opens only on betake's tailnet node, which is not set up; the person must run betake setup once at a terminal to put the live view on their tailnet"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

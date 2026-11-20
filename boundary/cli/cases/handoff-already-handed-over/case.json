@@ -1,0 +1,76 @@
+{
+  "args": [
+    "handoff",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "tab.handoff",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "timeout_ms": 3600000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "tab_id": "tab-1",
+              "ends_at": "2026-11-20T11:00:00Z",
+              "ends": "at 2026-11-20T11:00:00Z, in 1 minute",
+              "viewing": true,
+              "already_handed_over": true,
+              "link": "https://betake.tailnet.ts.net/v/abc",
+              "next": "put the link in your reply with what the person must do there, then end your turn and wait for their reply in chat; take the tab back only after they reply",
+              "take_back": "betake takeback",
+              "view_warning": "the tailnet node key expires on 2026-11-30, in 9 days; the person should run betake setup again or turn key expiry off for the node in the tailnet's admin console before then",
+              "view_fallback": "ice_timeout",
+              "view_fallback_detail": "the view fell back to frames over its WebSocket because the person's browser could not connect over WebRTC in time, as when a browser setting, extension, firewall or VPN blocks it; tell them that allowing WebRTC in that browser, in its settings or an extension that blocks it, makes the view sharper and quicker once they reload the link"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

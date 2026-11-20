@@ -63,6 +63,11 @@ class PrivateFirefoxDriver(FirefoxDriver):
         self._exit_watch: asyncio.Future[None] | None = None
 
     @property
+    def running(self) -> bool:
+        running = self._running
+        return running is not None and running.channel.is_open
+
+    @property
     def scratch(self) -> Path | None:
         return self._scratch
 

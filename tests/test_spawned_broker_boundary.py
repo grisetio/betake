@@ -31,10 +31,7 @@ IN_PROCESS_CASES: Mapping[str, str] = {
     "test_live_handoff_wheel.py": PENDING,
     "test_live_private_tabs.py": PENDING,
     "test_live_public_search.py": PENDING,
-    "test_live_recovery.py": PENDING,
     "test_live_search_fetch.py": PENDING,
-    "test_live_security_pause.py": PENDING,
-    "test_live_sessions.py": PENDING,
     "test_live_site_lock_popups.py": PENDING,
 }
 

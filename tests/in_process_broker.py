@@ -6,7 +6,6 @@ from datetime import datetime
 from betake.broker import Broker
 from betake.journal import SQLiteJournal
 from betake.registry import CHALLENGE_WAIT_SECONDS, SEARCH_ENGINES, SearchEngine
-from betake.security_hold import SecurityHold
 from tests.broker_test_support import RunningBroker
 from tests.live_support import BROWSER_TIMEOUT_SECONDS, LiveHarness
 
@@ -46,10 +45,6 @@ class InProcessLiveHarness(LiveHarness):
             search_engines=(
                 SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
-            security_hold=self.security_hold(),
             serve_view_on_loopback=True,
         )
         return self.in_process
-
-    def security_hold(self) -> SecurityHold | None:
-        return None

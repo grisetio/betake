@@ -30,6 +30,8 @@ from betake.page_media import (
 )
 from betake.protocol import encode_frame
 from betake.recent_pages import LoadedPage, RecentPages
+from betake.registry import SEARCH_ENGINES
+from betake.search_results import decode_result_url, parse_results, search_url
 from betake.shown_documents import document_file, is_page_type, shown_file_entry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -965,6 +967,276 @@ def recent_page_vectors() -> dict[str, Json]:
     return {"scripts": [page_script(*script) for script in PAGE_SCRIPTS]}
 
 
+ENGINES = {engine.name: engine for engine in SEARCH_ENGINES}
+SEARCH_TARGET = "https://example.org/docs?a=1&b=2"
+
+
+def bing_wrapped(target: str) -> str:
+    encoded = base64.urlsafe_b64encode(target.encode()).decode().rstrip("=")
+    return f"https://www.bing.com/ck/a?!&&p=abc&u=a1{encoded}&ntb=1"
+
+
+QUERIES_TO_SEARCH = ("c++ & rust", "x", "", "é 中/?", "  spaced  out  ")
+RESULT_HREFS = (
+    (
+        "duckduckgo",
+        "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fdocs%3Fa%3D1%26b%3D2&rut=9",
+    ),
+    ("bing", bing_wrapped(SEARCH_TARGET)),
+    ("duckduckgo", SEARCH_TARGET),
+    ("bing", SEARCH_TARGET),
+    ("bing", "https://www.bing.com/images/search?q=x"),
+    ("duckduckgo", "https://duckduckgo.com/?q=x&ia=web"),
+    (
+        "duckduckgo",
+        "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2F%3Fq%3Dx",
+    ),
+    ("duckduckgo", "https://duckduckgo.com/l/?rut=1"),
+    ("bing", "https://www.bing.com/ck/a?u=not-base64-marker"),
+    ("bing", "https://www.bing.com/ck/a?u=a1***"),
+    ("duckduckgo", "https://duckduckgo.com/l/?uddg=javascript%3Aalert(1)"),
+    ("duckduckgo", "javascript:void(0)"),
+    ("duckduckgo", "mailto:a@example.org"),
+    ("duckduckgo", "http://[bad"),
+    ("duckduckgo", "https://example.org/l/?uddg=https%3A%2F%2Fother.example%2F"),
+    ("duckduckgo", "https://html.duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F"),
+    ("duckduckgo", "https://notduckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F"),
+    ("duckduckgo", "HTTPS://DuckDuckGo.COM/l/?uddg=https%3A%2F%2Fa.example%2F"),
+    ("duckduckgo", "https://duckduckgo.com/l/?uddg="),
+    ("duckduckgo", "https://duckduckgo.com/l/?uddg=a&uddg=https%3A%2F%2Fa.example%2F"),
+    ("duckduckgo", "https://duckduckgo.com/l/?uddg=https%3A%2F%2F%5Bbad%2F"),
+    (
+        "duckduckgo",
+        "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fr%C3%A9sum%C3%A9.example%2F%E2%82%AC",
+    ),
+    ("duckduckgo", "https://duckduckgo.com/l/?uddg=%FF"),
+    ("duckduckgo", "https://duckduckgo.com/L/?uddg=https%3A%2F%2Fa.example%2F"),
+    ("bing", "https://bing.com/ck/a?u=a1aHR0cHM6Ly9hLmV4YW1wbGUv"),
+    ("bing", "https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9hLmV4YW1wbGUv=="),
+    ("bing", "https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9hLmV4YW1wbGUvP3g9Pz8-"),
+    ("bing", "https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9hLmV4YW1wbGUvP3g9Pz8_"),
+    ("bing", "https://www.bing.com/ck/a?u=a1_w"),
+    ("bing", "https://www.bing.com/ck/a?u=a1"),
+    ("bing", "https://www.bing.com/ck/a?u=a1a"),
+    ("bing", "https://www.bing.com/ck/a?u=A1aHR0cHM6Ly9hLmV4YW1wbGUv"),
+    ("bing", "https://www.bing.com/ck/a?u=a1aHR0cHM6Ly9zdWIuYmluZy5jb20v"),
+    ("bing", "https://www.bing.com/ck/a?u=a1%C3%A9"),
+    ("bing", "https://www.bing.com/ck/a?u=a1aHR0c%20HM6Ly9hLmV4YW1wbGUv"),
+    ("duckduckgo", "https://"),
+    ("duckduckgo", "https://user@/x"),
+    ("duckduckgo", "https://a.example:99999/x"),
+    ("duckduckgo", "ftp://a.example/x"),
+    ("duckduckgo", "//a.example/x"),
+    ("duckduckgo", "\x00 https://a.example/\tx"),
+)
+
+
+def numbered(count: int) -> list[Json]:
+    return [
+        {
+            "href": f"https://site{index}.example/",
+            "title": f"Title {index}",
+            "snippet": f"Snippet {index}",
+        }
+        for index in range(count)
+    ]
+
+
+def titled(*titles: Json) -> list[Json]:
+    return [
+        {"href": f"https://t{index}.example/", "title": title, "snippet": title}
+        for index, title in enumerate(titles)
+    ]
+
+
+def nested(depth: int) -> Json:
+    value: Json = "deep"
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+RAW_RESULTS = (
+    ("duckduckgo", numbered(10), 3),
+    ("duckduckgo", numbered(10), 0),
+    ("duckduckgo", numbered(3), -1),
+    ("duckduckgo", numbered(3), 3),
+    (
+        "duckduckgo",
+        [
+            {"href": "https://a.example/", "title": "A", "snippet": ""},
+            {"href": "https://a.example/", "title": "A again", "snippet": ""},
+            {"href": "https://b.example/", "title": "   ", "snippet": "x"},
+            {"href": "https://b.example/", "title": "B later", "snippet": "x"},
+            {"href": "https://duckduckgo.com/about", "title": "About", "snippet": ""},
+            {"href": 7, "title": "Bad", "snippet": ""},
+            {"href": None, "title": "None", "snippet": ""},
+            {"title": "Missing"},
+            "not a mapping",
+            ["https://x.example/", "list"],
+            {"href": "https://c.example/", "title": "C"},
+        ],
+        8,
+    ),
+    (
+        "duckduckgo",
+        [
+            {
+                "href": "https://a.example/",
+                "title": "  Many\n  spaces\t here ",
+                "snippet": "word " * 200,
+            }
+        ],
+        8,
+    ),
+    ("duckduckgo", None, 8),
+    ("duckduckgo", "text", 8),
+    ("duckduckgo", {"href": "https://a.example/", "title": "x"}, 8),
+    ("duckduckgo", 4, 8),
+    ("duckduckgo", [], 8),
+    (
+        "duckduckgo",
+        titled(
+            True,
+            False,
+            0,
+            1,
+            -5,
+            1.5,
+            1e16,
+            1e-7,
+            -0.0,
+            0.0,
+            100.0,
+            [],
+            {},
+            [1, "a'b", None, True, {"k": "v\n"}],
+            {"a": [1.0], "b\"'": "x"},
+            ["it's"],
+            ['say "hi"'],
+            ["both ' and \""],
+            ["tab\there", "nul\x00", "del\x7f"],
+            ["\x85\xa0\xad\u200b \U000e0001\U0001f600é中"],
+            ["back\\slash"],
+            [nested(50)],
+        ),
+        40,
+    ),
+    (
+        "duckduckgo",
+        titled(
+            "x\x00y",
+            "\x1c\x1d\x1e\x1f\x85\xa0　  ",
+            "a\x0bb\x0cc",
+            "\U0001f600 emoji é",
+            "\ud83d lone",
+            "lone end \udc00",
+            ["\ud83d"],
+            "😀 paired",
+        ),
+        40,
+    ),
+    (
+        "duckduckgo",
+        titled(
+            "t" * 160,
+            "t" * 161,
+            "word " * 40,
+            "w" * 156 + " " + "x" * 10,
+            "\ud83d" * 161,
+            "\U0001f600" * 161,
+            "a" + " " * 300 + "b",
+        ),
+        40,
+    ),
+    (
+        "bing",
+        [
+            {"href": bing_wrapped(SEARCH_TARGET), "title": "Docs", "snippet": "s"},
+            {"href": SEARCH_TARGET, "title": "Docs again", "snippet": "s"},
+            {
+                "href": "https://www.bing.com/ck/a?u=a1_w",
+                "title": "Bad",
+                "snippet": "s",
+            },
+        ],
+        8,
+    ),
+    (
+        "bing",
+        [
+            {"href": "https://a.example/", "title": "First", "snippet": "s"},
+            {
+                "href": "https://www.bing.com/ck/a?u=a1%C3%A9",
+                "title": "Crash",
+                "snippet": "",
+            },
+        ],
+        8,
+    ),
+    (
+        "bing",
+        [
+            {"href": "https://a.example/", "title": "First", "snippet": "s"},
+            {
+                "href": "https://www.bing.com/ck/a?u=a1%C3%A9",
+                "title": "Crash",
+                "snippet": "",
+            },
+        ],
+        1,
+    ),
+)
+
+
+def wire(value: Json) -> str:
+    return payload({"raw": value})
+
+
+def search_vectors() -> dict[str, Json]:
+    return {
+        "search_url": [
+            [engine.name, query, search_url(engine, query)]
+            for engine in SEARCH_ENGINES
+            for query in QUERIES_TO_SEARCH
+        ],
+        "decode_result_url": [
+            [
+                name,
+                href,
+                outcome(
+                    lambda name=name, href=href: decode_result_url(ENGINES[name], href)
+                ),
+            ]
+            for name, href in RESULT_HREFS
+        ],
+        "parse_results": [
+            [
+                name,
+                wire(raw),
+                limit,
+                outcome(
+                    lambda name=name, raw=raw, limit=limit: payload(
+                        {
+                            "results": [
+                                {
+                                    "title": result.title,
+                                    "url": result.url,
+                                    "snippet": result.snippet,
+                                }
+                                for result in parse_results(
+                                    ENGINES[name], json.loads(wire(raw))["raw"], limit
+                                )
+                            ]
+                        }
+                    )
+                ),
+            ]
+            for name, raw, limit in RAW_RESULTS
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "downloads.json": download_vectors(),
@@ -975,6 +1247,7 @@ def vector_files() -> dict[str, dict[str, Json]]:
         "shown-documents.json": shown_document_vectors(),
         "python-url.json": url_vectors(),
         "recent-pages.json": recent_page_vectors(),
+        "search-results.json": search_vectors(),
     }
 
 

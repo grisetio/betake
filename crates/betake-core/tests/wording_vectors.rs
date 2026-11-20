@@ -2,12 +2,14 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use betake_core::downloads::{self, DownloadName};
-use betake_core::inputs::{ByteCount, MediaBody, MediaKind, ShownFile};
+use betake_core::inputs::{
+    ByteCount, MediaBody, MediaKind, SEARCH_ENGINES, SearchEngine, ShownFile,
+};
 use betake_core::python::base64::{self, Alphabet, Base64Error};
 use betake_core::python::{mimetypes, text, url};
 use betake_core::recent_pages::RecentPages;
-use betake_core::{page_media, shown_documents};
-use betake_protocol::{FiniteF64, Object, encode_frame};
+use betake_core::{page_media, search_results, shown_documents};
+use betake_protocol::{FiniteF64, Object, Value as ProtocolValue, decode_payload, encode_frame};
 use serde_json::Value;
 
 fn vectors(name: &str) -> Option<Value> {
@@ -421,5 +423,54 @@ fn recent_pages_match_python() {
                 other => unreachable!("{other}"),
             }
         }
+    }
+}
+
+fn engine(name: &str) -> Option<&'static SearchEngine> {
+    SEARCH_ENGINES.iter().find(|engine| engine.name == name)
+}
+
+#[test]
+fn search_results_match_python() {
+    let vectors = vectors("search-results.json").unwrap();
+    for entry in entries(&vectors, "search_url").unwrap() {
+        let url = search_results::search_url(engine(string(&entry[0])).unwrap(), string(&entry[1]));
+        assert_eq!(string(&entry[2]), url, "{entry}");
+    }
+    for entry in entries(&vectors, "decode_result_url").unwrap() {
+        let decoded = search_results::decode_result_url(
+            engine(string(&entry[0])).unwrap(),
+            string(&entry[1]),
+        );
+        let produced = match decoded {
+            Ok(url) => serde_json::json!({"value": url}),
+            Err(_) => serde_json::json!({"error": "ValueError"}),
+        };
+        assert_eq!(entry[2], produced, "{entry}");
+    }
+    for entry in entries(&vectors, "parse_results").unwrap() {
+        let wire = decode_payload(string(&entry[1]).as_bytes()).unwrap();
+        let parsed = search_results::parse_results(
+            engine(string(&entry[0])).unwrap(),
+            wire.get("raw").unwrap(),
+            entry[2].as_i64().unwrap(),
+        );
+        let produced = match parsed {
+            Ok(results) => {
+                let mut message = Object::new();
+                message.insert(
+                    "results",
+                    ProtocolValue::Array(
+                        results
+                            .iter()
+                            .map(|result| ProtocolValue::Object(result.to_object()))
+                            .collect(),
+                    ),
+                );
+                serde_json::json!({"value": payload(&message)})
+            }
+            Err(_) => serde_json::json!({"error": "ValueError"}),
+        };
+        assert_eq!(entry[3], produced, "{}", string(&entry[1]));
     }
 }

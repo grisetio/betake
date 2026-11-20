@@ -19,6 +19,9 @@ from urllib.parse import (
 
 from betake.capture_store import ARTIFACT_NAME
 from betake.downloads import download_name, download_type
+from betake.driver import DriverShownFile
+from betake.protocol import encode_frame
+from betake.shown_documents import document_file, is_page_type, shown_file_entry
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS_DIRECTORY = ROOT / "fixtures" / "core" / "wording"
@@ -580,12 +583,80 @@ def download_vectors() -> dict[str, Json]:
     }
 
 
+FRAME_PREFIX_BYTES = 4
+SHOWN_URL = "https://journal.test/papers/tidewater.pdf"
+DOCUMENTS = (
+    (SHOWN_URL, "survey.pdf", "application/pdf"),
+    (SHOWN_URL + "?x=1", "", "application/pdf; qs=0.9"),
+    ("https://journal.test/download", "", "application/pdf"),
+    ("https://journal.test/", "", "application/pdf"),
+    (SHOWN_URL, "", "application/octet-stream"),
+    (SHOWN_URL, "", None),
+    ("https://journal.test/feed", "", "application/atom+xml"),
+    ("https://journal.test/song", "", "audio/midi"),
+    ("https://journal.test/photo", "", "IMAGE/JPEG"),
+    ("https://journal.test/notes", "", "text/plain; charset=utf-8"),
+    ("https://journal.test/blob", "", "application/octet-stream"),
+    ("https://journal.test/blob", "", "application/x-unknown-thing"),
+    ("https://journal.test/a%20b%2Fc%E2%82%AC.pdf", "", None),
+    ("https://journal.test/%2e%2e", "", "text/plain"),
+    ("https://journal.test/r%C3%A9sum%C3%A9", "", "application/pdf"),
+    ("https://journal.test/x", "Bericht Ü.PDF", None),
+    ("https://journal.test/x", "../../etc/passwd", "text/plain"),
+    ("file:///home/me/report", "", "application/pdf"),
+    ("http://[bad/x.pdf", "", "application/pdf"),
+    ("http://[bad/x.pdf", "named.pdf", "application/pdf"),
+    ("not a url at all", "", "text/csv"),
+)
+SHOWN_FILES = (
+    (SHOWN_URL, "application/pdf", "", 599),
+    (SHOWN_URL, "application/pdf", "survey", None),
+    (SHOWN_URL, "text/plain", "", 0),
+    ("https://journal.test/data", "application/json", "", 12),
+    ("http://[bad/x.pdf", "application/pdf", "", None),
+)
+PAGE_TYPES = (
+    "text/html; charset=utf-8",
+    "application/xhtml+xml",
+    " TEXT/HTML ",
+    "application/pdf",
+    "text/plain",
+    "image/png",
+    "",
+    None,
+)
+
+
+def payload(message: dict[str, object]) -> str:
+    return encode_frame(message)[FRAME_PREFIX_BYTES:].decode()
+
+
+def shown_document_vectors() -> dict[str, Json]:
+    return {
+        "document_file": [
+            [*document, outcome(lambda document=document: list(document_file(*document)))]
+            for document in DOCUMENTS
+        ],
+        "is_page_type": [[declared, is_page_type(declared)] for declared in PAGE_TYPES],
+        "shown_file_entry": [
+            [
+                *shown,
+                outcome(
+                    lambda shown=shown: payload(shown_file_entry(DriverShownFile(*shown)))
+                ),
+            ]
+            for shown in SHOWN_FILES
+        ],
+    }
+
+
 def vector_files() -> dict[str, dict[str, Json]]:
     return {
         "downloads.json": download_vectors(),
         "python-base64.json": base64_vectors(),
         "python-mimetypes.json": mime_vectors(),
         "python-text.json": text_vectors(),
+        "shown-documents.json": shown_document_vectors(),
         "python-url.json": url_vectors(),
     }
 

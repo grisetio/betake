@@ -9,8 +9,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Final, Self, cast
 
+from ..frames import FrameError, FrameReader, decode_payload, encode
 from .cases import Step
-from .frames import FrameError, FrameReader, decode_payload, encode
 
 REQUEST_ID: Final = "<request-id>"
 CHUNK_PAUSE_SECONDS: Final = 0.02

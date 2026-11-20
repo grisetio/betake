@@ -7,7 +7,7 @@ from typing import Final
 
 _IDENTIFIER: Final = re.compile(r"[A-Za-z_$][\w$]*")
 _PATH_STEP: Final = re.compile(
-    r"\.(?P<key>[A-Za-z_$][\w$]*)|\[(?P<index>\d+)\]|\[(?P<quoted>\"(?:[^\"\\]|\\.)*\")\]"
+    r"\.(?P<key>[A-Za-z_$][\w$]*)|\[(?P<index>[0-9]+)\]|\[(?P<quoted>\"(?:[^\"\\]|\\.)*\")\]"
 )
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final, cast
@@ -12,13 +12,83 @@ from .input_pace import PLAN_ADMIT_FACTOR, SHIFTED_CHARACTER_SECONDS
 from .uploads import is_upload
 from .web_addresses import UnsafeUrl, canonical_url
 
-_DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
-_REF = re.compile(r"@e[1-9]\d*")
+_NATURAL = re.compile(r"0|[1-9][0-9]*")
+_DURATION = re.compile(
+    r"(?P<whole>0|[1-9][0-9]*)(?:\.(?P<fraction>[0-9]+))?(?P<unit>ms|s|m|h)"
+)
+_DURATION_UNIT_MS: Final = {"ms": 1, "s": 1_000, "m": 60_000, "h": 3_600_000}
+_WHOLE_FRACTION_DIGITS: Final = len(str(max(_DURATION_UNIT_MS.values())))
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
-_POINT = re.compile(r"(?P<x>\d+),(?P<y>\d+)")
-_OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
-_BOX = re.compile(r"(?P<x>\d+),(?P<y>\d+),(?P<width>\d+),(?P<height>\d+)")
+REF_PREFIX: Final = "@e"
+WIRE_INTEGER_LIMIT: Final = 2**53 - 1
+BROWSER_TIMER_LIMIT_MS: Final = 2**31 - 1
 POINTER_COORDINATE_LIMIT: Final = 100_000
+
+
+class AboveMaximum(ValueError):
+    pass
+
+
+class FractionalMilliseconds(ValueError):
+    pass
+
+
+def natural_number(text: str, maximum: int = WIRE_INTEGER_LIMIT) -> int:
+    if _NATURAL.fullmatch(text) is None:
+        raise ValueError(text)
+    if len(text) > len(str(maximum)) or int(text) > maximum:
+        raise AboveMaximum(text)
+    return int(text)
+
+
+def signed_number(text: str, maximum: int) -> int:
+    if text.startswith("-") and text != "-0":
+        return -natural_number(text[1:], maximum)
+    return natural_number(text, maximum)
+
+
+def number_list(
+    text: str, count: int, parse: Callable[[str, int], int], maximum: int
+) -> list[int]:
+    parts = text.split(",")
+    if len(parts) != count:
+        raise ValueError(text)
+    return [parse(part, maximum) for part in parts]
+
+
+def is_ref(value: str) -> bool:
+    if not value.startswith(REF_PREFIX):
+        return False
+    try:
+        return natural_number(value[len(REF_PREFIX) :]) > 0
+    except ValueError:
+        return False
+
+
+def duration_ms(text: str, maximum: int) -> int:
+    match = _DURATION.fullmatch(text)
+    if match is None:
+        raise ValueError(text)
+    whole = match["whole"]
+    fraction = (match["fraction"] or "").rstrip("0")
+    if len(whole) > len(str(maximum)):
+        raise AboveMaximum(text)
+    if len(fraction) > _WHOLE_FRACTION_DIGITS:
+        raise FractionalMilliseconds(text)
+    scale = 10 ** len(fraction)
+    scaled = (int(whole) * scale + int(fraction or "0")) * _DURATION_UNIT_MS[
+        match["unit"]
+    ]
+    if scaled % scale:
+        raise FractionalMilliseconds(text)
+    milliseconds = scaled // scale
+    if milliseconds < 1:
+        raise FractionalMilliseconds(text)
+    if milliseconds > maximum:
+        raise AboveMaximum(text)
+    return milliseconds
+
+
 VIEW_SETUP_OPERATION: Final = "view.setup"
 HANDOFF_OPERATION: Final = "tab.handoff"
 TAKE_BACK_OPERATION: Final = "tab.take_back"
@@ -129,8 +199,8 @@ class Argument:
     required: bool = True
     choices: tuple[str, ...] = ()
     default: object | None = None
-    max_duration_ms: int | None = None
-    maximum: int | None = None
+    max_duration_ms: int = WIRE_INTEGER_LIMIT
+    maximum: int = WIRE_INTEGER_LIMIT
     max_items: int | None = None
 
     @property
@@ -165,7 +235,7 @@ class Argument:
                 raise ValueError(f"{label} must be a file path")
             return value
         if self.kind is ArgumentType.REF:
-            if not _REF.fullmatch(value):
+            if not is_ref(value):
                 raise ValueError(f"{label} must be a broker ref such as @e1")
             return value
         if self.kind is ArgumentType.URL:
@@ -176,40 +246,39 @@ class Argument:
             return value
         if self.kind is ArgumentType.POSITIVE_INTEGER:
             try:
-                number = int(value, 10)
-            except ValueError as error:
-                raise ValueError(f"{label} must be a positive integer") from error
+                number = natural_number(value, self.maximum)
+            except AboveMaximum:
+                raise ValueError(f"{label} must not exceed {self.maximum}") from None
+            except ValueError:
+                number = 0
             if number <= 0:
                 raise ValueError(f"{label} must be a positive integer")
-            if self.maximum is not None and number > self.maximum:
-                raise ValueError(f"{label} must not exceed {self.maximum}")
             return number
         if self.kind is ArgumentType.DURATION:
-            match = _DURATION.fullmatch(value)
-            if not match:
-                raise ValueError(
-                    f"{label} must be a positive duration with ms, s, m, or h units"
-                )
-            number = float(match.group("number"))
-            multiplier = {"ms": 1, "s": 1_000, "m": 60_000, "h": 3_600_000}[
-                match.group("unit")
-            ]
-            milliseconds = number * multiplier
-            if milliseconds < 1 or not milliseconds.is_integer():
-                raise ValueError(f"{label} must resolve to whole positive milliseconds")
-            if self.max_duration_ms is not None and milliseconds > self.max_duration_ms:
+            try:
+                return duration_ms(value, self.max_duration_ms)
+            except AboveMaximum:
                 raise ValueError(
                     f"{label} must not exceed {self.max_duration_ms} milliseconds"
-                )
-            return int(milliseconds)
+                ) from None
+            except FractionalMilliseconds:
+                raise ValueError(
+                    f"{label} must resolve to whole positive milliseconds"
+                ) from None
+            except ValueError:
+                raise ValueError(
+                    f"{label} must be a positive duration with ms, s, m, or h units"
+                ) from None
         if self.kind is ArgumentType.CHOICE:
             if value not in self.choices:
                 raise ValueError(f"{label} must be one of: {', '.join(self.choices)}")
             return value
         if self.kind in {ArgumentType.POINT, ArgumentType.OFFSET}:
-            pattern = _POINT if self.kind is ArgumentType.POINT else _OFFSET
-            match = pattern.fullmatch(value)
-            pair = None if match is None else [int(match["x"]), int(match["y"])]
+            parse = natural_number if self.kind is ArgumentType.POINT else signed_number
+            try:
+                pair = number_list(value, 2, parse, POINTER_COORDINATE_LIMIT)
+            except ValueError:
+                pair = None
             if pair is None or not self._is_valid_wire_item(pair):
                 raise ValueError(
                     f"{label} must be two whole pixel numbers such as 40,12"
@@ -218,8 +287,10 @@ class Argument:
                 )
             return pair
         if self.kind is ArgumentType.BOX:
-            match = _BOX.fullmatch(value)
-            box = None if match is None else [int(number) for number in match.groups()]
+            try:
+                box = number_list(value, 4, natural_number, POINTER_COORDINATE_LIMIT)
+            except ValueError:
+                box = None
             if box is None or not self._is_valid_wire_item(box):
                 raise ValueError(
                     f"{label} must be a pixel box X,Y,WIDTH,HEIGHT such as 40,12,200,80"
@@ -252,7 +323,7 @@ class Argument:
         if self.kind is ArgumentType.TEXT:
             valid = isinstance(value, str)
         elif self.kind is ArgumentType.REF:
-            valid = isinstance(value, str) and _REF.fullmatch(value) is not None
+            valid = isinstance(value, str) and is_ref(value)
         elif self.kind is ArgumentType.URL:
             if not isinstance(value, str):
                 valid = False
@@ -262,13 +333,12 @@ class Argument:
         elif self.kind is ArgumentType.IDENTIFIER:
             valid = isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
         elif self.kind in {ArgumentType.POSITIVE_INTEGER, ArgumentType.DURATION}:
-            valid = not isinstance(value, bool) and isinstance(value, int) and value > 0
-            if self.kind is ArgumentType.DURATION and self.max_duration_ms is not None:
-                valid = (
-                    valid and isinstance(value, int) and value <= self.max_duration_ms
-                )
-            if self.kind is ArgumentType.POSITIVE_INTEGER and self.maximum is not None:
-                valid = valid and isinstance(value, int) and value <= self.maximum
+            maximum = (
+                self.max_duration_ms
+                if self.kind is ArgumentType.DURATION
+                else self.maximum
+            )
+            valid = type(value) is int and 0 < value <= maximum
         elif self.kind is ArgumentType.CHOICE:
             valid = isinstance(value, str) and value in self.choices
         elif self.kind is ArgumentType.BOOLEAN:
@@ -321,6 +391,7 @@ COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
         "DURATION",
         flags=("--timeout",),
         required=False,
+        max_duration_ms=BROWSER_TIMER_LIMIT_MS,
     ),
     CommonOption.QUEUE_TIMEOUT: Argument(
         "queue_timeout_ms",
@@ -556,9 +627,7 @@ class Command:
                 )
         if self.operation == "page.click" and not ({"ref", "at"} & values.keys()):
             raise ValueError("click needs a @REF or --at X,Y")
-        if self.operation == "page.press" and _REF.fullmatch(
-            str(values.get("key", ""))
-        ):
+        if self.operation == "page.press" and is_ref(str(values.get("key", ""))):
             raise ValueError("KEY is missing after @REF")
         if self.operation == "page.drag" and values.get("release") is True:
             if values.get("hold") is True or _DRAG_ENDS & values.keys():

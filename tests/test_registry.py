@@ -437,6 +437,32 @@ class RegistryContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "click needs a @REF or --at X,Y"):
             click.validate_wire_arguments({})
 
+    def test_the_broker_refuses_the_values_the_cli_refuses(self) -> None:
+        refused = {
+            "page.type": {"ref": "@e1٣", "text": "hi"},
+            "page.scroll": {"direction": "down", "pixels": 10**23},
+            "page.click": {"ref": "@e1", "timeout_ms": 2**31},
+            "web.search": {"query": "news", "limit": True},
+        }
+        for operation, arguments in refused.items():
+            command = registry.command_for_operation(operation)
+            assert command is not None
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                command.validate_wire_arguments(arguments)
+        scroll = registry.command_for_operation("page.scroll")
+        assert scroll is not None
+        scroll.validate_wire_arguments(
+            {"direction": "down", "pixels": registry.WIRE_INTEGER_LIMIT}
+        )
+
+    def test_durations_resolve_exactly_to_whole_milliseconds(self) -> None:
+        timeout = registry.COMMON_ARGUMENTS[registry.CommonOption.TIMEOUT]
+        self.assertEqual(1_500, timeout.parse_cli_value("1.50s"))
+        self.assertEqual(9, timeout.parse_cli_value("0.0000025h"))
+        for text in ("1.0000001s", "0.5ms", ".5s", "5.s", "05s", "1s "):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                timeout.parse_cli_value(text)
+
     def test_a_look_region_is_a_box_with_a_visible_area(self) -> None:
         look = registry.command_for_operation("page.look")
         assert look is not None

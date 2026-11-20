@@ -8,7 +8,7 @@ import re
 import signal
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -33,7 +33,12 @@ from .firefox_releases import (
 )
 from .journal import JournalError, SQLiteJournal
 from .launch_failures import LaunchCheckError, LaunchFailureCause
-from .machine_identity import identity_path
+from .machine_identity import (
+    MachineIdentity,
+    MachineIdentityError,
+    identity_path,
+    load_machine_identity,
+)
 from .machine_measure import measure_machine
 from .machine_setup import MachineSetup, MachineSetupError
 from .page_classifier import registrable_site
@@ -42,6 +47,7 @@ from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
+from .registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
 from .security_hold import patched_build_hold
 from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings
 from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
@@ -69,6 +75,11 @@ ADDON_PATHS_ENV: Final = "BETAKE_ADDON_PATHS"
 DISABLE_ADDONS_ENV: Final = "BETAKE_DISABLE_ADDONS"
 SERVE_VIEW_ON_LOOPBACK_ENV: Final = "BETAKE_SERVE_VIEW_ON_LOOPBACK"
 PHISHING_LIST_ENV: Final = "BETAKE_UBLOCK_PHISHING_LIST"
+FIREFOX_PREFS_ENV: Final = "BETAKE_FIREFOX_PREFS"
+REFUSE_NONLOCAL_CONNECTIONS_ENV: Final = "BETAKE_REFUSE_NONLOCAL_CONNECTIONS"
+MACHINE_IDENTITY_ENV: Final = "BETAKE_MACHINE_IDENTITY"
+BROWSER_OUTPUT_ENV: Final = "BETAKE_BROWSER_OUTPUT"
+PRIVATE_IDLE_STOP_ENV: Final = "BETAKE_PRIVATE_IDLE_STOP_SECONDS"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 TAILNET_CAPS: Final = BitrateCaps(150_000, 2_500_000, 8_000_000)
 
@@ -89,6 +100,53 @@ def _parse_flag(name: str, value: str) -> bool:
     if value not in ("0", "1"):
         raise RuntimeError(f"{name} must be unset, '0', or '1'")
     return value == "1"
+
+
+def _optional_flag(environ: Mapping[str, str], name: str) -> bool:
+    return _parse_flag(name, environ[name]) if name in environ else False
+
+
+def _optional_path(environ: Mapping[str, str], name: str) -> Path | None:
+    value = environ.get(name)
+    return Path(value) if value else None
+
+
+def _parse_prefs(name: str, value: str | None) -> Mapping[str, object]:
+    if not value:
+        return {}
+    try:
+        prefs: object = json.loads(Path(value).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise RuntimeError(f"{name} must name a readable JSON file") from error
+    if not isinstance(prefs, dict) or not all(
+        isinstance(pref, bool | int | str)
+        for pref in cast("dict[str, object]", prefs).values()
+    ):
+        raise RuntimeError(
+            f"{name} must hold a JSON object of boolean, integer or string prefs"
+        )
+    return cast("dict[str, object]", prefs)
+
+
+def _parse_identity(name: str, value: str | None) -> MachineIdentity | None:
+    if not value:
+        return None
+    try:
+        return load_machine_identity(Path(value))
+    except MachineIdentityError as error:
+        raise RuntimeError(f"{name} names no usable identity: {error}") from error
+
+
+def _parse_seconds(name: str, value: str | None, default: float) -> float:
+    if not value:
+        return default
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = 0.0
+    if not 0 < seconds < float("inf"):
+        raise RuntimeError(f"{name} must be a positive number of seconds")
+    return seconds
 
 
 def _parse_engine(value: str | None) -> BrokerEngine:
@@ -136,6 +194,11 @@ class InstallationPaths:
     release_line: ReleaseLine = DEFAULT_RELEASE_LINE
     tailnet_helper: Path | None = None
     serve_view_on_loopback: bool = False
+    firefox_prefs: Mapping[str, object] = field(default_factory=dict)
+    refuse_nonlocal_connections: bool = False
+    machine_identity: MachineIdentity | None = None
+    browser_output: Path | None = None
+    private_idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
 
     @classmethod
     def from_environment(
@@ -161,30 +224,27 @@ class InstallationPaths:
             addon_paths=_parse_addon_paths(
                 ADDON_PATHS_ENV, environ.get(ADDON_PATHS_ENV, "")
             ),
-            disable_addons=(
-                _parse_flag(DISABLE_ADDONS_ENV, environ[DISABLE_ADDONS_ENV])
-                if DISABLE_ADDONS_ENV in environ
-                else False
-            ),
-            phishing_list=(
-                Path(environ[PHISHING_LIST_ENV])
-                if environ.get(PHISHING_LIST_ENV)
-                else None
-            ),
+            disable_addons=_optional_flag(environ, DISABLE_ADDONS_ENV),
+            phishing_list=_optional_path(environ, PHISHING_LIST_ENV),
             account_sites=_parse_account_sites(
                 environ.get("BETAKE_ACCOUNT_TIER_SITES")
             ),
-            tailnet_helper=(
-                Path(environ[TAILNET_HELPER_ENV])
-                if environ.get(TAILNET_HELPER_ENV)
-                else None
+            tailnet_helper=_optional_path(environ, TAILNET_HELPER_ENV),
+            serve_view_on_loopback=_optional_flag(environ, SERVE_VIEW_ON_LOOPBACK_ENV),
+            firefox_prefs=_parse_prefs(
+                FIREFOX_PREFS_ENV, environ.get(FIREFOX_PREFS_ENV)
             ),
-            serve_view_on_loopback=(
-                _parse_flag(
-                    SERVE_VIEW_ON_LOOPBACK_ENV, environ[SERVE_VIEW_ON_LOOPBACK_ENV]
-                )
-                if SERVE_VIEW_ON_LOOPBACK_ENV in environ
-                else False
+            refuse_nonlocal_connections=_optional_flag(
+                environ, REFUSE_NONLOCAL_CONNECTIONS_ENV
+            ),
+            machine_identity=_parse_identity(
+                MACHINE_IDENTITY_ENV, environ.get(MACHINE_IDENTITY_ENV)
+            ),
+            browser_output=_optional_path(environ, BROWSER_OUTPUT_ENV),
+            private_idle_stop_seconds=_parse_seconds(
+                PRIVATE_IDLE_STOP_ENV,
+                environ.get(PRIVATE_IDLE_STOP_ENV),
+                PRIVATE_BROWSER_IDLE_STOP_SECONDS,
             ),
         )
 
@@ -255,6 +315,10 @@ def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
         addon_paths=paths.addon_paths,
         disable_addons=paths.disable_addons,
         phishing_list=paths.phishing_list,
+        extra_prefs=paths.firefox_prefs,
+        refuse_nonlocal_connections=paths.refuse_nonlocal_connections,
+        browser_output=paths.browser_output,
+        machine_identity=paths.machine_identity,
     )
 
 
@@ -296,7 +360,9 @@ def check_patched_build(config: FirefoxDriverConfig, line: ReleaseLine) -> None:
 
 
 def setup_firefox_installation(
-    paths: InstallationPaths, config: FirefoxDriverConfig, machine: MachineSetup
+    paths: InstallationPaths,
+    config: FirefoxDriverConfig,
+    machine: MachineSetup | None,
 ) -> None:
     _check_addon_directories(paths)
     enabled_addons(config.addon_paths, disabled=config.disable_addons)
@@ -304,6 +370,8 @@ def setup_firefox_installation(
         paths.data_dir, paths.runtime_dir, paths.firefox_profile_dir
     )
     check_patched_build(config, paths.release_line)
+    if machine is None:
+        return
     try:
         machine.apply()
     except MachineSetupError as error:
@@ -370,12 +438,19 @@ def create_production_broker(
     clock_control: ControllableClock | None = None,
 ) -> Broker:
     machine = (
-        MachineSetup(paths.data_dir, measure=measure_machine)
+        None
+        if paths.machine_identity is not None
+        else MachineSetup(paths.data_dir, measure=measure_machine)
         if machine_setup is None
         else machine_setup
     )
     config = firefox_driver_config(paths)
-    driver = firefox_browsing(config, machine=machine, clock=clock_control)
+    driver = firefox_browsing(
+        config,
+        machine=machine,
+        clock=clock_control,
+        idle_stop_seconds=paths.private_idle_stop_seconds,
+    )
     tailnet = paths.tailnet
     tailnet_view = (
         TailnetView(

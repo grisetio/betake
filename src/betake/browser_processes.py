@@ -7,7 +7,7 @@ import os
 import signal
 import subprocess
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -37,6 +37,15 @@ class ProcessTable(Protocol):
 PROCESS_COLUMNS = "pid=,ppid=,lstart=,command="
 STATE_COLUMNS = "pid=,stat="
 _START_FIELDS = 5
+
+
+def start_time_stable_environment(environment: Mapping[str, str]) -> dict[str, str]:
+    stable = dict(environment)
+    every_category = stable.pop("LC_ALL", "")
+    if every_category:
+        stable["LC_CTYPE"] = every_category
+    stable["LC_TIME"] = "C"
+    return stable
 
 
 def parse_process_states(listing: str) -> dict[int, str]:
@@ -90,6 +99,7 @@ class PsProcessTable:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                env=start_time_stable_environment(os.environ),
             )
         except (OSError, subprocess.SubprocessError, UnicodeError) as error:
             raise ProcessTableError("the process table is unavailable") from error

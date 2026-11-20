@@ -5,6 +5,7 @@ pub mod page_content;
 pub mod page_data;
 pub mod pyre;
 pub mod redaction;
+pub mod response_bodies;
 pub mod text;
 mod unicode;
 #[rustfmt::skip]

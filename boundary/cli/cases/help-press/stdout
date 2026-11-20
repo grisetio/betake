@@ -1,0 +1,15 @@
+Usage:
+  betake press COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake press [@REF] KEY [--tab TAB_ID]
+      Press a key, such as Enter, on a ref or else the focused element.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

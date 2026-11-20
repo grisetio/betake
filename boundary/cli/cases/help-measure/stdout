@@ -1,0 +1,16 @@
+Usage:
+  betake measure COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake measure X,Y,W,H [--tab TAB_ID]
+      Report how box X,Y,W,H's content shifted and turned since the previous look showing it, in latest-look pixels and degrees clockwise.
+      The box counts pixels of the latest look of the page, region or plain. The shift fits content that slides; the turn fits roughly round content spinning about the box's centre. Each has a score up to 1, and a low score means that kind of change does not explain the difference. To learn how a control drives what it changes, as with sliders that pan, zoom or rotate something, look, move the control a known amount, look again and measure, then scale the remaining move.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

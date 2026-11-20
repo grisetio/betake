@@ -1,0 +1,16 @@
+Usage:
+  betake orient COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake orient X,Y,W,H [--tab TAB_ID]
+      Rank clockwise turns that make the round part in box X,Y,W,H continue the picture around it.
+      Box the round part snugly in a plain look; an enlarged region look makes it less reliable. It finds the part's edge within a few pixels, then compares the colours and grain just inside the edge with those just outside, across any plain ring between them. A leader that stands out is a good answer; on a close call, turn by it, look, and try the next if it does not fit. To turn the part, learn how far its control turns it: drag --hold the control a short way with --measure on the part's box, divide the remaining turn by the degrees each pixel gave, drag on by that, look, and run orient again: a leader near 0° means it fits. It needs picture around the part; a part alone cannot be set upright this way.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

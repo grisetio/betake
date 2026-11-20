@@ -10,6 +10,7 @@ from typing import ClassVar, Final
 from .cases import (
     CASE_FILE,
     CASES_DIRECTORY,
+    SKILL_PATH,
     CaseError,
     canonical,
     case_names,
@@ -20,6 +21,7 @@ from .run import Outcome, binary, failure, run
 
 __unittest = True
 
+HELP_CASE: Final = "help"
 RECORD_COMMAND: Final = "devenv shell -- uv run python -m boundary.cli.record"
 
 
@@ -79,6 +81,14 @@ class CaseFileTests(unittest.TestCase):
             [],
             drifted,
             f"rewrite them in canonical form with {RECORD_COMMAND} CASE...",
+        )
+
+    def test_the_skill_embeds_the_help_index(self) -> None:
+        index = (CASES_DIRECTORY / HELP_CASE / "stdout").read_text(encoding="utf-8")
+        self.assertIn(
+            f"```text\n{index}```\n",
+            SKILL_PATH.read_text(encoding="utf-8"),
+            f"{relative(SKILL_PATH)} does not embed the stdout of case {HELP_CASE}",
         )
 
 

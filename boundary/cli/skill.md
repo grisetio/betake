@@ -72,7 +72,7 @@ Commands:
   betake fill @REF TEXT [--tab TAB_ID]
       Replace a field's value; give dates and times as 2026-11-02T14:30.
   betake type @REF TEXT [--tab TAB_ID]
-      Type after a field's current value.
+      Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.
   betake press [@REF] KEY [--tab TAB_ID]
       Press a key, such as Enter, on a ref or else the focused element.
   betake drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] [--release] [--measure X,Y,W,H] [--tab TAB_ID]

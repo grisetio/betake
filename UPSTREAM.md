@@ -264,3 +264,62 @@ with its license, source repository, pinned version, and local changes.
   - Drops the WebSocket DERP handler, the listener address parameter and the
     debug logging; the relay always listens on 127.0.0.1 and discards its
     logs.
+
+## publicsuffix/list and ko-zu/psl public suffix lookup
+
+- Source repositories: https://github.com/publicsuffix/list and
+  https://github.com/ko-zu/psl
+- License: MPL-2.0 for both, copied at `licenses/firefox-MPL-2.0.txt`
+- Pinned version: the list bundled in the `publicsuffixlist` 1.1.2.20261023
+  wheel that `uv.lock` pins, list version 2026-10-22_08-36-41_UTC, commit
+  `8437e5262f13305f94087abe699b4fe2be1d1de8`
+- Copied unchanged: the bundled `public_suffix_list.dat` as
+  `crates/betake-classifier/data/public_suffix_list.dat`.
+  `tests/test_classifier_vectors.py` fails when the copy differs from the
+  bundled file.
+- Adapted: `PublicSuffixList._parse`, `_preparedomain`, `_countpublic` and
+  `privatesuffix` from `publicsuffixlist/__init__.py` as
+  `crates/betake-classifier/src/suffixes.rs`, with unknown suffixes accepted
+  and encoded IDN entries added.
+- Local changes: only `privatesuffix` on a `str` domain is ported; the ICANN
+  section filter, `bytes` domains and `keep_case` are dropped.
+
+## python/cpython URL, address, IDNA and normalization code
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, the CPython 3.12.14 `LICENSE` copied at
+  `licenses/cpython-PSF-2.0.txt`
+- Pinned version: 3.12.14, the interpreter `devenv.nix` provides
+- Adapted, as the Rust crate `crates/betake-classifier`:
+  - `urlsplit`, `_checknetloc`, `_check_bracketed_netloc`,
+    `_check_bracketed_host` and `SplitResult.hostname` from
+    `Lib/urllib/parse.py` as `src/url.rs`, for `http` and `https` URLs only.
+  - `ip_address`, the IPv4 and IPv6 string parsers, `_compress_hextets`, the
+    `is_loopback`, `is_private`, `is_link_local` and `is_unspecified`
+    properties and their network tables from `Lib/ipaddress.py` as `src/ip.rs`.
+  - `Codec.encode`, `ToASCII` and `nameprep` from `Lib/encodings/idna.py`, and
+    `punycode_encode` from `Lib/encodings/punycode.py`, as `src/idna.rs`.
+  - The NFKC decomposition, canonical ordering and composition loop of
+    `Modules/unicodedata.c`, including its Unicode 3.2 mode, and the final
+    sigma rule of `str.lower` from `Objects/unicodeobject.c`, as
+    `src/unicode.rs`.
+- Local changes: decoding, error messages, `bytes` inputs and every other
+  normalization form are dropped; the tables these functions read come from
+  `crates/betake-classifier/data/python-unicode.txt` instead of compiled
+  CPython data.
+
+## Unicode Character Database tables recorded from CPython
+
+- Source: the Unicode 15.0.0 Character Database and the Unicode 3.2.0
+  `stringprep` tables as CPython 3.12.14 compiles them into `unicodedata` and
+  `Lib/stringprep.py`
+- License: Unicode License v3, copied at `licenses/unicode-3.0.txt`, and
+  PSF-2.0 for `Lib/stringprep.py`
+- Derived: `crates/betake-classifier/data/python-unicode.txt`, which
+  `tests/test_classifier_vectors.py` writes from the running interpreter and
+  fails on when stale. It records lowercase mappings, case-ignorable and cased
+  code points, compatibility decompositions, combining classes, primary
+  compositions, the Unicode 3.2 assigned set and decomposition changes, the
+  nameprep mapping, prohibited and bidirectional tables, Python's decimal,
+  word and space classes, and the case variants `re.IGNORECASE` gives each
+  ASCII letter.

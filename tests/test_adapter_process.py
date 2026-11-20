@@ -17,8 +17,9 @@ from betake.adapter.process import (
     default_adapter_command,
 )
 from betake.adapter.proxy import AdapterProxy
+from betake.adapter.server import AdapterServer
 from betake.broker import Broker
-from betake.driver import DriverTab, LoadState
+from betake.driver import DriverPoint, DriverTab, LoadState
 from betake.firefox_channel import channel_lost
 from betake.installation import InstallationPaths, firefox_adapter_proxy
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
@@ -31,7 +32,12 @@ from betake.protocol.errors import (
 )
 from betake.protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL, MAX_FRAME_BYTES
 from tests import test_read_refs
-from tests.adapter_loopback import broker_through_loopback, loopback_proxy
+from tests.adapter_loopback import (
+    LOOPBACK_ENGINE,
+    Loopback,
+    broker_through_loopback,
+    loopback_proxy,
+)
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
 
@@ -244,6 +250,52 @@ class AdapterFailureTests(unittest.IsolatedAsyncioTestCase):
             (failed.exception.code, failed.exception.detail),
             (OUTPUT_TOO_LARGE, FRAME_OUTPUT_TOO_LARGE_DETAIL),
         )
+
+
+class _HeldClickDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__("https://example.test/")
+        self.release = asyncio.Event()
+
+    async def click_at(self, tab_id: str, point: DriverPoint, **options: Any) -> None:
+        await super().click_at(tab_id, point, **options)
+        if len(self.action_calls) == 1:
+            await self.release.wait()
+
+
+class SerialInputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_a_serial_input_adapter_gets_one_input_at_a_time(self) -> None:
+        for serial_input, started in ((True, ["tab-1"]), (False, ["tab-1", "tab-2"])):
+            driver = _HeldClickDriver()
+            proxy = AdapterProxy(
+                Loopback(
+                    lambda write, driver=driver, serial_input=serial_input: (
+                        AdapterServer(
+                            driver, write, LOOPBACK_ENGINE, serial_input=serial_input
+                        )
+                    )
+                )
+            )
+            self.addAsyncCleanup(proxy.aclose)
+            await proxy.start()
+            tabs = [(await proxy.create_tab()).tab_id for _ in range(2)]
+            clicks = [
+                asyncio.create_task(
+                    proxy.click_at(
+                        tab_id,
+                        DriverPoint(1, 1),
+                        scroll=DriverPoint(0, 0),
+                        mark_visible_input=lambda: None,
+                    )
+                )
+                for tab_id in tabs
+            ]
+            for _ in range(20):
+                await asyncio.sleep(0)
+            with self.subTest(serial_input=serial_input):
+                self.assertEqual([call[1] for call in driver.action_calls], started)
+            driver.release.set()
+            await asyncio.gather(*clicks)
 
 
 class ReadRefsThroughAnAdapterTests(test_read_refs.ReadRefContractTests):

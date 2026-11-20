@@ -13,6 +13,7 @@ PRIMITIVES: Final = frozenset(
 )
 SHAPES: Final = frozenset({"call", "handler", "mirror", "context", "stream"})
 MESSAGE_TYPES: Final = frozenset({"request", "cancel", "result", "event", "violation"})
+SERIAL_INPUT: Final = "serial_input"
 
 
 class SchemaError(ValueError):

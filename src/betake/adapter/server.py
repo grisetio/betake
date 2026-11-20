@@ -58,7 +58,7 @@ from .codec import (
     choose_minor,
 )
 from .framing import AdapterFrameDecoder
-from .schema import Schema, load_schema
+from .schema import SERIAL_INPUT, Schema, load_schema
 
 INVALID_HANDSHAKE: Final = "invalid_handshake"
 ALL_REQUESTS_MS: Final = 2**62
@@ -158,9 +158,15 @@ class AdapterServer:
         targets: TokenBinding | None = None,
         launch: LaunchPreparation | None = None,
         network_requests: Callable[[str], frozenset[str]] | None = None,
+        serial_input: bool = False,
         schema: Schema | None = None,
     ) -> None:
         self._schema = load_schema() if schema is None else schema
+        self._capabilities = tuple(
+            capability
+            for capability in self._schema.capabilities
+            if serial_input or capability != SERIAL_INPUT
+        )
         self._codec = AdapterCodec(
             self._schema,
             {**PYTHON_BINDINGS, "ElementTarget": targets or table_targets()},
@@ -334,7 +340,7 @@ class AdapterServer:
                 minor,
                 self._engine.name,
                 self._engine.version,
-                self._schema.capabilities,
+                self._capabilities,
                 self._schema.major,
             )
         )

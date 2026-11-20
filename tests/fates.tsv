@@ -29,6 +29,7 @@ tests.test_adapter_process.AdapterCrashTests	broker-core	broker-boundary	open	ne
 tests.test_adapter_process.AdapterFailureTests	firefox-adapter	rust-unit	open	
 tests.test_adapter_process.AdapterLaunchSettingTests	broker-core	broker-boundary	open	needs BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN
 tests.test_adapter_process.ReadRefsThroughAnAdapterTests	broker-core	dropped	open	runs the read contract through the Python adapter proxy; the Rust broker meets real targets only as tokens
+tests.test_adapter_process.SerialInputTests	broker-core	broker-boundary	open	needs the scripted fake adapter to hold a click open, with and without serial_input in its welcome
 tests.test_adapter_protocol	broker-core	rust-unit	open	
 tests.test_adapter_seam	broker-core	dropped	open	pins the Python SemanticDriver to schema/adapter.json and goes with it; the Rust adapter client is checked against the same schema
 tests.test_addon_support	stays-python	stays	open	tests the offline uBlock Origin copy in tests.addon_support; needs nothing from the binaries; loses betake.ublock_policy

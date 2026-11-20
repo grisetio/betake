@@ -81,6 +81,7 @@ class FirefoxAdapter:
             targets=FIREFOX_TARGETS,
             launch=self.launch,
             network_requests=self.network_requests,
+            serial_input=True,
         )
         self.main.set_report_handler(server.drain)
         self.private.set_report_handler(server.drain)

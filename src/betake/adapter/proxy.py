@@ -88,7 +88,7 @@ from .codec import (
     Welcome,
 )
 from .framing import AdapterFrameDecoder
-from .schema import Schema, load_schema
+from .schema import SERIAL_INPUT, Schema, load_schema
 
 if TYPE_CHECKING:
     from ..driver import DriverElementMatch, DriverPageSnapshot
@@ -545,6 +545,10 @@ class AdapterProxy:
 
     @contextlib.asynccontextmanager
     async def _exclusive(self, tab_id: str) -> AsyncIterator[None]:
+        welcome = self._welcome
+        if welcome is None or SERIAL_INPUT not in welcome.capabilities:
+            yield
+            return
         lock = self._input_lock(tab_id)
         with engine_deadline_paused():
             await lock.acquire()

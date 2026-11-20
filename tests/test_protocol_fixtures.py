@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -9,6 +10,7 @@ from betake import registry
 from betake.protocol import (
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID_BYTES,
+    OPERATION_INTRODUCED_MINOR,
     PROTOCOL_MAJOR,
     STABLE_ERROR_CODES,
     STABLE_WARNING_CODES,
@@ -118,6 +120,8 @@ class ProtocolFixtureTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError) as caught:
                         negotiate(client, broker)
                     self.assertEqual(caught.exception.code, expected["error"])
+                    if "detail" in expected:
+                        self.assertEqual(caught.exception.detail, expected["detail"])
 
     def test_error_code_fixtures_cover_every_stable_v1_code(self) -> None:
         seen: set[str] = set()
@@ -226,16 +230,53 @@ class ProtocolFixtureTests(unittest.TestCase):
             if fixture["kind"] != "operation":
                 continue
             with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                introduced = fixture.get("introduced", OPERATION_INTRODUCED_MINOR)
                 if fixture["expected"] == "available":
                     ensure_operation_available(
-                        fixture["operation"], fixture["negotiated_minor"]
+                        fixture["operation"], fixture["negotiated_minor"], introduced
                     )
                 else:
                     with self.assertRaises(ProtocolError) as caught:
                         ensure_operation_available(
-                            fixture["operation"], fixture["negotiated_minor"]
+                            fixture["operation"],
+                            fixture["negotiated_minor"],
+                            introduced,
                         )
                     self.assertEqual(caught.exception.code, fixture["expected"])
+                    self.assertEqual(caught.exception.detail, fixture["detail"])
+
+    def test_message_rejection_fixtures_refuse_with_the_recorded_error(self) -> None:
+        parsers: dict[str, Callable[[object], object]] = {
+            "hello": Handshake.parse,
+            "welcome": HandshakeResult.parse,
+            "request": Request.parse,
+            "accepted": Acceptance.parse,
+            "result": TerminalResult.parse,
+        }
+        seen: set[str] = set()
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "message-rejection":
+                continue
+            parse = parsers[fixture["parser"]]
+            seen.add(fixture["parser"])
+            for case in fixture["cases"]:
+                with self.subTest(
+                    fixture=path.relative_to(FIXTURE_ROOT).as_posix(), case=case["name"]
+                ):
+                    with self.assertRaises(
+                        (ProtocolViolation, ProtocolError)
+                    ) as caught:
+                        parse(case["message"])
+                    refused = caught.exception
+                    error = (
+                        refused.to_protocol_error()
+                        if isinstance(refused, ProtocolViolation)
+                        else refused
+                    )
+                    self.assertEqual(case["error"], error.to_message()["error"])
+
+        self.assertEqual(set(parsers), seen)
 
 
 if __name__ == "__main__":

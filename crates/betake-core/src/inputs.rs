@@ -100,3 +100,33 @@ pub const SEARCH_LIMITS: SearchLimits = SearchLimits {
     snippet_chars: 240,
     title_chars: 160,
 };
+
+pub const LOOK_MAX_EDGE: f64 = 1280.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+pub const PAGE_ORIGIN: Point = Point { x: 0.0, y: 0.0 };
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBox {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub page_box: PageBox,
+    pub view: Point,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Geometry {
+    pub placements: Vec<Option<Placement>>,
+    pub viewport: Option<Point>,
+}

@@ -1,14 +1,19 @@
 mod argument;
+mod checks;
 mod command;
 mod dump;
 mod named;
 mod operation;
+pub mod python_text;
 mod recovery;
 mod table;
 
 pub use argument::{
     Argument, ArgumentName, CommonOption, Count, Milliseconds, Need, POINTER_COORDINATE_LIMIT,
     Shape, ValueType,
+};
+pub use checks::{
+    Check, DataPathSyntax, HANDOFF_MAX_TIMEOUT_MS, HANDOFF_REASON_CHARS, Refusal, is_ref,
 };
 pub use command::{
     AfterHandoff, Audience, Command, CommandKind, Gate, InputLane, OutputBound, PlainResult,

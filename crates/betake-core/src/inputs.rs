@@ -45,3 +45,58 @@ pub struct MediaBody {
     pub content: Vec<u8>,
     pub declared_type: Option<String>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectEncoding {
+    Plain,
+    Base64A1,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RedirectWrapper {
+    pub path: &'static str,
+    pub parameter: &'static str,
+    pub encoding: RedirectEncoding,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchEngine {
+    pub name: &'static str,
+    pub host: &'static str,
+    pub url_template: &'static str,
+    pub wrappers: &'static [RedirectWrapper],
+}
+
+pub const SEARCH_ENGINES: [SearchEngine; 2] = [
+    SearchEngine {
+        name: "duckduckgo",
+        host: "duckduckgo.com",
+        url_template: "https://duckduckgo.com/?q={query}",
+        wrappers: &[RedirectWrapper {
+            path: "/l/",
+            parameter: "uddg",
+            encoding: RedirectEncoding::Plain,
+        }],
+    },
+    SearchEngine {
+        name: "bing",
+        host: "bing.com",
+        url_template: "https://www.bing.com/search?q={query}",
+        wrappers: &[RedirectWrapper {
+            path: "/ck/a",
+            parameter: "u",
+            encoding: RedirectEncoding::Base64A1,
+        }],
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchLimits {
+    pub snippet_chars: usize,
+    pub title_chars: usize,
+}
+
+pub const SEARCH_LIMITS: SearchLimits = SearchLimits {
+    snippet_chars: 240,
+    title_chars: 160,
+};

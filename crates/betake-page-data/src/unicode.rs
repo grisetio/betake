@@ -149,6 +149,10 @@ pub(crate) fn strip(points: &[u32]) -> &[u32] {
     points.get(start..end).unwrap_or(&[])
 }
 
+pub(crate) fn strip_str(text: &str) -> &str {
+    text.trim_matches(|character: char| is_space(u32::from(character)))
+}
+
 pub(crate) fn rstrip(points: &[u32]) -> &[u32] {
     let end = points
         .iter()

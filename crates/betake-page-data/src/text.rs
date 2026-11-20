@@ -2,6 +2,8 @@ use std::fmt;
 
 use betake_protocol::JsonString;
 
+use crate::unicode::is_printable;
+
 const SURROGATES: std::ops::RangeInclusive<u32> = 0xD800..=0xDFFF;
 const HIGH_SURROGATES: std::ops::RangeInclusive<u16> = 0xD800..=0xDBFF;
 const LOW_SURROGATES: std::ops::RangeInclusive<u16> = 0xDC00..=0xDFFF;
@@ -159,6 +161,35 @@ impl PyStr {
 
     pub fn starts_with(&self, prefix: &str) -> bool {
         self.0.starts_with(prefix.as_bytes())
+    }
+
+    pub fn repr(&self) -> PyStr {
+        let quote = if self.0.contains(&b'\'') && !self.0.contains(&b'"') {
+            u32::from(b'"')
+        } else {
+            u32::from(b'\'')
+        };
+        let mut out = PyStr::new();
+        out.push(quote);
+        for point in self.code_points() {
+            match point {
+                _ if point == quote || point == u32::from(b'\\') => {
+                    out.push(u32::from(b'\\'));
+                    out.push(point);
+                }
+                0x09 => out.push_str("\\t"),
+                0x0A => out.push_str("\\n"),
+                0x0D => out.push_str("\\r"),
+                0x00..=0x1F | 0x7F => out.push_str(&format!("\\x{point:02x}")),
+                0x20..=0x7E => out.push(point),
+                _ if is_printable(point) => out.push(point),
+                0x80..=0xFF => out.push_str(&format!("\\x{point:02x}")),
+                0x100..=0xFFFF => out.push_str(&format!("\\u{point:04x}")),
+                _ => out.push_str(&format!("\\U{point:08x}")),
+            }
+        }
+        out.push(quote);
+        out
     }
 }
 

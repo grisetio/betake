@@ -15,6 +15,8 @@ from tests.done import (
     DONE_COMMAND,
     LIVE_COMMAND,
     LIVE_GATE_PATHS,
+    PACKAGE_COMMAND,
+    PACKAGE_PATHS,
     REPOSITORY_ROOT,
     STEPS,
     Worktree,
@@ -117,7 +119,7 @@ class LiveGateTests(unittest.TestCase):
             live_gate_paths(changed),
         )
 
-    def test_every_live_gate_pattern_matches_a_tracked_path(self) -> None:
+    def test_every_live_gate_and_package_pattern_matches_a_tracked_path(self) -> None:
         tracked = subprocess.run(
             ["git", "ls-files"],
             cwd=REPOSITORY_ROOT,
@@ -125,7 +127,7 @@ class LiveGateTests(unittest.TestCase):
             capture_output=True,
             text=True,
         ).stdout.splitlines()
-        for pattern in LIVE_GATE_PATHS:
+        for pattern in (*LIVE_GATE_PATHS, *PACKAGE_PATHS):
             with self.subTest(pattern=pattern):
                 self.assertTrue(
                     any(fnmatch.fnmatchcase(path, pattern) for path in tracked)
@@ -197,6 +199,30 @@ class CheckTests(unittest.TestCase):
         self.assertIn(f"run {LIVE_COMMAND} on each engine", lines[1])
         self.assertEqual("ci/done cannot tell whether the live gate ran.", lines[2])
 
+    def test_passing_with_a_change_to_what_ships_names_the_package_step(
+        self,
+    ) -> None:
+        changed = frozenset(
+            {
+                "crates/betake-protocol/src/lib.rs",
+                "Cargo.lock",
+                "nix/package.nix",
+                "flake.nix",
+                "devenv.lock",
+                "src/betake/cli.py",
+                "tests/test_done.py",
+            }
+        )
+        status, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "package: Cargo.lock, crates/betake-protocol/src/lib.rs, devenv.lock "
+            "and 2 more change the packaged binaries; "
+            "run devenv shell -- ci/tier1 package, which needs the network.",
+            lines[1],
+        )
+        self.assertEqual(3, len(lines))
+
     def test_passing_without_a_base_says_the_live_gate_is_unknown(self) -> None:
         worktree = clean()
         unknown = Worktree(worktree.tracked, changed=None)
@@ -236,7 +262,7 @@ class StepTests(unittest.TestCase):
             for line in found.group(1).splitlines()
             if line.strip() and not line.strip().endswith("--version")
         }
-        self.assertEqual(checks, {step.command for step in STEPS})
+        self.assertEqual(checks, {step.command for step in STEPS} | {PACKAGE_COMMAND})
 
 
 def run_git(root: Path, *arguments: str) -> str:

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use betake_core::python::base64::{self, Alphabet, Base64Error};
-use betake_core::python::{text, url};
+use betake_core::python::{mimetypes, text, url};
 use serde_json::Value;
 
 fn vectors(name: &str) -> Option<Value> {
@@ -210,5 +210,18 @@ fn python_base64_matches_python() {
             };
             assert_eq!(&entry[1], &actual, "{section} {entry}");
         }
+    }
+}
+
+#[test]
+fn python_mimetypes_match_python() {
+    let vectors = vectors("python-mimetypes.json").unwrap();
+    for entry in entries(&vectors, "guess_file_type").unwrap() {
+        let guessed = mimetypes::guess_file_type(string(&entry[0]));
+        assert_eq!(entry[1].as_str(), guessed, "{entry}");
+    }
+    for entry in entries(&vectors, "guess_extension").unwrap() {
+        let guessed = mimetypes::guess_extension(string(&entry[0]));
+        assert_eq!(entry[1].as_str(), guessed, "{entry}");
     }
 }

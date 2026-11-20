@@ -8,6 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
 
+from betake.driver import BrowserMode, LaunchConfiguration
 from betake.journal import (
     _JOURNAL_COLUMNS,
     _USAGE_COLUMNS,
@@ -18,13 +19,17 @@ from betake.journal import (
     USAGE_FIELDS,
     USAGE_TABLES,
     VALUE_CHECKS,
+    CountBucket,
     EventContext,
     EventOutcome,
     EventScope,
     Export,
+    GapBucket,
     JournalError,
     JournalQuery,
     JournalValidationError,
+    LaunchEvent,
+    PageLoadEvent,
     QueryScope,
     RequestEvent,
     RequestPhase,
@@ -34,9 +39,11 @@ from betake.journal import (
     RollupColumn,
     RollupTable,
     SQLiteJournal,
+    UsageCount,
     UsageTable,
     ValueKind,
 )
+from betake.page_classifier import PageClass
 from betake.protocol import ProtocolViolation
 from betake.protocol.handshake import Handshake
 from tests.journal_schema_support import drop_usage_schema
@@ -44,6 +51,7 @@ from tests.usage_replay import (
     REPLAY_SESSION,
     REPLAY_START,
     REPLAY_TAB,
+    REPLAY_VERSION,
     ReplayClock,
     rendered_report,
     replay,
@@ -53,6 +61,12 @@ PAGE_TEXT = "Re: invoice for March, 3 unread"
 URL = "https://mail.example/inbox/42?q=secret"
 QUERY = "?q=secret&token=abc"
 CONTENT = (PAGE_TEXT, URL, QUERY)
+ROLLUP_TABLES = (
+    "launch_configurations",
+    "page_load_daily",
+    "pacing_wait_daily",
+    *USAGE_TABLES,
+)
 CONTEXT = EventContext(
     UUID("11111111-1111-4111-8111-111111111111"),
     EventScope.workspace("usage-session"),
@@ -109,6 +123,14 @@ def terminal(usage: RequestUsage | None) -> RequestEvent:
         outcome=EventOutcome.SUCCEEDED,
         usage=usage,
     )
+
+
+def rollup_rows(path: Path) -> dict[str, list[tuple[object, ...]]]:
+    with sqlite3.connect(path / "operational-journal.sqlite3") as database:
+        return {
+            table: sorted(database.execute(f"SELECT * FROM {table}").fetchall())
+            for table in ROLLUP_TABLES
+        }
 
 
 def stored_schema(path: Path) -> dict[str, set[str]]:
@@ -364,6 +386,57 @@ class UsageRollupTests(unittest.TestCase):
         self.assertIn("late download", report_before)
         self.assertTrue(report.sections)
         self.assertTrue(any(rows for rows in report.sections.values()))
+
+    def test_rollups_are_kept_for_years_after_the_raw_records_expire(self) -> None:
+        launch = LaunchConfiguration(BrowserMode.HEADED, "build-1", (), "0" * 16)
+        with tempfile.TemporaryDirectory() as directory:
+            clock = ReplayClock()
+            path = Path(directory) / "journal"
+            journal = SQLiteJournal.open(path, clock=clock)
+            replay(journal, clock)
+            journal.append(LaunchEvent(CONTEXT, launch))
+            journal.append(
+                PageLoadEvent(
+                    CONTEXT,
+                    "mail.example",
+                    PageClass.OK,
+                    launch_config=launch.config_id,
+                )
+            )
+            journal.record_pacing_wait("mail.example", 1_500)
+            journal.append(
+                terminal(None),
+                usage=(
+                    UsageCount(
+                        UsageTable.HANDOFF,
+                        (
+                            "page.click",
+                            GapBucket.UNDER_2M.value,
+                            CountBucket.TWO.value,
+                        ),
+                        REPLAY_VERSION,
+                        "0123456789abcdef",
+                    ),
+                ),
+            )
+            exported = journal.exportable_rollups(REPLAY_START.date())
+            journal.close()
+            kept = rollup_rows(path)
+            clock.now = REPLAY_START + timedelta(days=5 * 365)
+            journal = SQLiteJournal.open(path, clock=clock)
+            try:
+                journal.append(terminal(None))
+                retained = journal.query(
+                    QueryScope.workspace("usage-session"), JournalQuery()
+                ).records
+                exported_later = journal.exportable_rollups(REPLAY_START.date())
+            finally:
+                journal.close()
+            later = rollup_rows(path)
+        self.assertEqual([clock.now], [record.timestamp for record in retained])
+        self.assertTrue(all(kept.values()), kept)
+        self.assertEqual(kept, later)
+        self.assertEqual(exported, exported_later)
 
     def test_replaying_the_461_session_reports_the_loop_and_the_late_download(
         self,

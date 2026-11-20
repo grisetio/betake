@@ -28,7 +28,8 @@ from .protocol.errors import STABLE_ERROR_CODES
 from .registry import RECOVERY_ARGUMENTS, CommandKind, command_for_operation
 from .site_pacing import SiteBreaker
 
-SCHEMA_VERSION: Final[int] = 10
+SCHEMA_VERSION: Final[int] = 11
+CONSUMER_SCHEMA_VERSION: Final[int] = 10
 USAGE_SCHEMA_VERSION: Final[int] = 9
 SELF_MANAGED_SCHEMA_VERSION: Final[int] = 8
 CHALLENGE_SCHEMA_VERSION: Final[int] = 7
@@ -520,7 +521,6 @@ USAGE_FIELDS: Final[tuple[UsageField, ...]] = (
         "Ordering commands on one tab for every usage rollup",
         Export.LOCAL_ONLY,
     ),
-    UsageField("site", "Per-site friction in the usage report", Export.LOCAL_ONLY),
     UsageField(
         "ref_origin",
         "Tuning the post-handoff block and stale-ref rules",
@@ -570,7 +570,6 @@ USAGE_FIELDS: Final[tuple[UsageField, ...]] = (
 @dataclass(frozen=True, slots=True)
 class RequestUsage:
     tab: str | None = None
-    site: str | None = None
     ref_origin: str | None = None
     ref_age: int | None = None
     flags: frozenset[ResultFlag] = frozenset()
@@ -586,8 +585,6 @@ class RequestUsage:
             isinstance(self.tab, str) and _TAB_PSEUDONYM.fullmatch(self.tab)
         ):
             raise JournalValidationError("tab must be a session tab pseudonym")
-        if self.site is not None and not is_usage_site(self.site):
-            raise JournalValidationError("site must be a registrable domain")
         if self.ref_origin is not None and (
             not isinstance(self.ref_origin, str)
             or command_for_operation(self.ref_origin) is None
@@ -631,7 +628,6 @@ class RequestUsage:
     def columns(self) -> dict[str, object | None]:
         return {
             "usage_tab": self.tab,
-            "site": self.site,
             "ref_origin": self.ref_origin,
             "ref_age": self.ref_age,
             "result_flags": ",".join(sorted(self.flags)) or None,
@@ -652,7 +648,6 @@ class RequestUsage:
             return None
         return cls(
             tab=row["usage_tab"],
-            site=row["site"],
             ref_origin=row["ref_origin"],
             ref_age=row["ref_age"],
             flags=frozenset(
@@ -1200,7 +1195,7 @@ class CaptureEvent:
 @dataclass(frozen=True, slots=True)
 class PageLoadEvent:
     context: EventContext
-    site: str
+    site: str | None
     page_class: PageClass
     vendor: str | None = None
     rule: str | None = None
@@ -1212,7 +1207,7 @@ class PageLoadEvent:
     def __post_init__(self) -> None:
         if type(self.context) is not EventContext:
             raise JournalValidationError("event context must be typed")
-        if (
+        if self.site is not None and (
             not isinstance(self.site, str)
             or not 0 < len(self.site) <= MAX_SITE_LENGTH
             or any(character.isspace() for character in self.site)
@@ -1345,6 +1340,10 @@ _DETECTION_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("addons", "TEXT"),
     ("identity_digest", "TEXT"),
 )
+_UNREAD_EVENT_COLUMN: Final[str] = "site"
+_STORED_DETECTION_COLUMNS: Final[tuple[tuple[str, str], ...]] = tuple(
+    column for column in _DETECTION_COLUMNS if column[0] != _UNREAD_EVENT_COLUMN
+)
 _CHALLENGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("challenge_outcome", "TEXT"),
 )
@@ -1360,7 +1359,7 @@ _USAGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("stderr_discarded", "INTEGER"),
     ("skill_hash", "TEXT"),
 )
-_JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
+_PRE_SITE_DROP_COLUMNS: Final[tuple[str, ...]] = (
     "sequence",
     "timestamp_us",
     "event_type",
@@ -1386,7 +1385,12 @@ _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     *(name for name, _ in _CHALLENGE_COLUMNS),
     *(name for name, _ in _USAGE_COLUMNS),
 )
-_PRE_USAGE_COLUMNS: Final[tuple[str, ...]] = _JOURNAL_COLUMNS[: -len(_USAGE_COLUMNS)]
+_JOURNAL_COLUMNS: Final[tuple[str, ...]] = tuple(
+    name for name in _PRE_SITE_DROP_COLUMNS if name != _UNREAD_EVENT_COLUMN
+)
+_PRE_USAGE_COLUMNS: Final[tuple[str, ...]] = _PRE_SITE_DROP_COLUMNS[
+    : -len(_USAGE_COLUMNS)
+]
 _PRE_CHALLENGE_COLUMNS: Final[tuple[str, ...]] = _PRE_USAGE_COLUMNS[
     : -len(_CHALLENGE_COLUMNS)
 ]
@@ -1441,7 +1445,6 @@ _PACING_TABLES: Final[tuple[str, ...]] = (
     ) WITHOUT ROWID
     """,
 )
-_UNEXPORTED_FIELDS: Final[frozenset[str]] = frozenset({"site"})
 _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "operation",
     "outcome",
@@ -1455,10 +1458,15 @@ _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "sanitized_cause",
     "event_count",
     "artifact_id",
-    *(name for name, _ in _DETECTION_COLUMNS),
+    *(name for name, _ in _STORED_DETECTION_COLUMNS),
     *(name for name, _ in _CHALLENGE_COLUMNS),
     *(name for name, _ in _USAGE_COLUMNS),
 )
+_IMMUTABILITY_TRIGGER: Final[str] = """
+    CREATE TRIGGER journal_events_immutable
+        BEFORE UPDATE ON journal_events
+        BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END
+"""
 _USAGE_TABLE_STATEMENTS: Final[tuple[str, ...]] = tuple(
     table.statement() for table in USAGE_TABLES.values()
 )
@@ -1566,11 +1574,12 @@ JOURNAL_CONSUMERS: Final[Mapping[str, Mapping[str, str]]] = {
         "artifact_id": SHOWN_IN_LOGS,
         **{
             name: SHOWN_IN_LOGS
-            for name, _ in (*_DETECTION_COLUMNS, *_CHALLENGE_COLUMNS, *_USAGE_COLUMNS)
-            if name not in _UNEXPORTED_FIELDS
+            for name, _ in (
+                *_STORED_DETECTION_COLUMNS,
+                *_CHALLENGE_COLUMNS,
+                *_USAGE_COLUMNS,
+            )
         },
-        "site": "None: betake logs omits it, and reports count the site "
-        "from the event, not from this column",
     },
     "launch_configurations": {
         "config_id": f"{_DETECTION} --by-launch",
@@ -1806,7 +1815,6 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
     ),
     PageLoadEvent: _EventCodec[PageLoadEvent](
         fields=lambda event: {
-            "site": event.site,
             "page_class": event.page_class.value,
             "vendor": event.vendor,
             "rule": event.rule,
@@ -1820,7 +1828,6 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
             ),
         },
         payload=lambda event: (
-            event.site,
             event.page_class.value,
             event.vendor or "",
             event.rule or "",
@@ -1831,7 +1838,7 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         ),
         decode=lambda context, row, discriminator: PageLoadEvent(
             context=context,
-            site=row["site"],
+            site=None,
             page_class=PageClass(row["page_class"]),
             vendor=row["vendor"],
             rule=row["rule"],
@@ -2004,7 +2011,7 @@ def project_record(record: CommittedEvent) -> dict[str, object]:
         {
             name: value
             for name, value in _encoded_fields(event).items()
-            if value is not None and name not in _UNEXPORTED_FIELDS
+            if value is not None
         }
     )
     return document
@@ -2525,7 +2532,7 @@ class SQLiteJournal:
         added_columns = ", ".join(
             f"{name} {kind}"
             for name, kind in (
-                *_DETECTION_COLUMNS,
+                *_STORED_DETECTION_COLUMNS,
                 *_CHALLENGE_COLUMNS,
                 *_USAGE_COLUMNS,
             )
@@ -2567,9 +2574,7 @@ class SQLiteJournal:
                 ON journal_events(workspace_id, sequence DESC);
             CREATE INDEX journal_events_trace_sequence
                 ON journal_events(trace_id, sequence);
-            CREATE TRIGGER journal_events_immutable
-                BEFORE UPDATE ON journal_events
-                BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END;
+            {_IMMUTABILITY_TRIGGER};
             {";".join(_DETECTION_TABLES + _PACING_TABLES + _USAGE_TABLE_STATEMENTS)};
             COMMIT;
             """
@@ -2720,6 +2725,41 @@ class SQLiteJournal:
                 )
             connection.execute(
                 "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (CONSUMER_SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _migrate_pre_site_drop_schema(connection: sqlite3.Connection) -> None:
+        columns = tuple(
+            row[1] for row in connection.execute("PRAGMA table_info(journal_events)")
+        )
+        if columns not in {_JOURNAL_COLUMNS, _PRE_SITE_DROP_COLUMNS}:
+            raise JournalError("journal schema columns are missing or malformed")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            if columns != _JOURNAL_COLUMNS:
+                connection.execute("DROP TRIGGER journal_events_immutable")
+                connection.execute(
+                    f"""
+                    UPDATE journal_events
+                    SET record_bytes = record_bytes
+                        - length(CAST({_UNREAD_EVENT_COLUMN} AS BLOB))
+                    WHERE {_UNREAD_EVENT_COLUMN} IS NOT NULL
+                    """
+                )
+                connection.execute(
+                    f"ALTER TABLE journal_events DROP COLUMN {_UNREAD_EVENT_COLUMN}"
+                )
+                connection.execute(_IMMUTABILITY_TRIGGER)
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
                 (SCHEMA_VERSION,),
             )
             connection.execute("COMMIT")
@@ -2758,6 +2798,9 @@ class SQLiteJournal:
             row = (USAGE_SCHEMA_VERSION,)
         if row is not None and row[0] == USAGE_SCHEMA_VERSION:
             SQLiteJournal._migrate_pre_consumer_schema(connection)
+            row = (CONSUMER_SCHEMA_VERSION,)
+        if row is not None and row[0] == CONSUMER_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_site_drop_schema(connection)
             row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
@@ -2803,6 +2846,8 @@ class SQLiteJournal:
         _codec_for(event)
         if not all(type(count) is UsageCount for count in usage):
             raise JournalValidationError("usage rollups must be typed")
+        if isinstance(event, PageLoadEvent) and event.site is None:
+            raise JournalValidationError("a page load is recorded with its site")
         record_bytes = _event_size(event)
         if record_bytes > MAX_EVENT_BYTES:
             raise JournalValidationError(

@@ -10,27 +10,39 @@ from uuid import UUID
 
 from betake.driver import BrowserMode, LaunchConfiguration
 from betake.journal import (
+    CONSUMER_SCHEMA_VERSION,
     SCHEMA_VERSION,
     USAGE_SCHEMA_VERSION,
     CommittedEvent,
     EventContext,
+    EventOutcome,
     EventScope,
     JournalQuery,
     JournalValidationError,
     LaunchEvent,
     PacingRow,
     PageLoadEvent,
+    PageLoadReport,
     QueryScope,
     RequestEvent,
     RequestPhase,
+    RequestUsage,
     RetentionPolicy,
     SQLiteJournal,
+    UsageCount,
+    UsageReport,
+    UsageSection,
+    UsageTable,
     project_record,
     project_report,
 )
 from betake.page_classifier import ChallengeOutcome, PageClass
 from betake.site_pacing import SiteBreaker
-from tests.journal_schema_support import drop_usage_schema
+from tests.journal_schema_support import (
+    as_read_back,
+    drop_usage_schema,
+    restore_site_column,
+)
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
@@ -143,7 +155,7 @@ def write_version_five_journal(directory: Path, clock: Clock) -> CommittedEvent:
     journal.close()
     connection = sqlite3.connect(directory / "operational-journal.sqlite3")
     connection.execute("DROP TRIGGER journal_events_immutable")
-    drop_usage_schema(connection)
+    drop_usage_schema(connection, {old.sequence: "example.com"})
     connection.execute("ALTER TABLE journal_events DROP COLUMN challenge_outcome")
     connection.execute(
         "CREATE TRIGGER journal_events_immutable "
@@ -166,7 +178,7 @@ def write_version_six_journal(directory: Path, clock: Clock) -> CommittedEvent:
     journal.close()
     connection = sqlite3.connect(directory / "operational-journal.sqlite3")
     connection.execute("DROP TRIGGER journal_events_immutable")
-    drop_usage_schema(connection)
+    drop_usage_schema(connection, {old.sequence: "example.com"})
     connection.execute("ALTER TABLE journal_events DROP COLUMN challenge_outcome")
     connection.execute(
         "CREATE TRIGGER journal_events_immutable "
@@ -219,6 +231,95 @@ def write_version_nine_journal(directory: Path, clock: Clock) -> CommittedEvent:
     return old
 
 
+def request(usage: RequestUsage | None) -> RequestEvent:
+    return RequestEvent(
+        EventContext(BROKER_ID, EventScope.workspace(WORKSPACE_ID), TRACE_ID),
+        RequestPhase.TERMINAL,
+        "page.open",
+        EventOutcome.SUCCEEDED,
+        usage=usage,
+    )
+
+
+def write_version_ten_journal(
+    directory: Path, clock: Clock, sites: dict[int, str]
+) -> tuple[tuple[CommittedEvent, ...], PageLoadReport, UsageReport]:
+    journal = SQLiteJournal.open(directory, clock=clock)
+    site_count = UsageCount(
+        UsageTable.SITES,
+        ("mail.example", "page.open", "failed", "queue_timeout"),
+        "0.1.0",
+        "0123456789abcdef",
+    )
+    records = (
+        journal.append(LaunchEvent(CONTEXT, HEADED)),
+        journal.append(load("example.com", PageClass.CHALLENGE, status=403)),
+        journal.append(load("other.org")),
+        journal.append(request(RequestUsage(tab="t1")), usage=(site_count,)),
+        journal.append(request(None), usage=(site_count,)),
+    )
+    journal.record_pacing_wait("example.com", 1_500)
+    page_loads = journal.page_load_report(1, split_by_launch=True)
+    usage = journal.usage_report(1)
+    journal.close()
+    connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.execute("DROP TRIGGER journal_events_immutable")
+    restore_site_column(connection, sites)
+    connection.execute(
+        "CREATE TRIGGER journal_events_immutable "
+        "BEFORE UPDATE ON journal_events "
+        "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+    )
+    connection.execute(
+        "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+        (CONSUMER_SCHEMA_VERSION,),
+    )
+    connection.commit()
+    connection.close()
+    return records, page_loads, usage
+
+
+def rollups(database: Path) -> dict[str, list[tuple[object, ...]]]:
+    connection = sqlite3.connect(database)
+    try:
+        return {
+            table: sorted(connection.execute(f"SELECT * FROM {table}").fetchall())
+            for table in (
+                "launch_configurations",
+                "page_load_daily",
+                "pacing_wait_daily",
+                UsageTable.SITES,
+            )
+        }
+    finally:
+        connection.close()
+
+
+def stored_rows(database: Path) -> list[dict[str, object]]:
+    connection = sqlite3.connect(database)
+    connection.row_factory = sqlite3.Row
+    try:
+        return [
+            dict(row)
+            for row in connection.execute(
+                "SELECT * FROM journal_events ORDER BY sequence"
+            )
+        ]
+    finally:
+        connection.close()
+
+
+def stored_schema_objects(database: Path) -> list[tuple[str, str]]:
+    connection = sqlite3.connect(database)
+    try:
+        return connection.execute(
+            "SELECT type, name FROM sqlite_master "
+            "WHERE tbl_name = 'journal_events' ORDER BY type, name"
+        ).fetchall()
+    finally:
+        connection.close()
+
+
 class PageLoadJournalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -233,7 +334,9 @@ class PageLoadJournalTests(unittest.TestCase):
         self.addCleanup(journal.close)
         return journal
 
-    def test_page_loads_round_trip_with_their_context(self) -> None:
+    def test_page_loads_read_back_with_their_context_but_not_their_site(
+        self,
+    ) -> None:
         journal = self.open()
         event = PageLoadEvent(
             CONTEXT,
@@ -246,8 +349,17 @@ class PageLoadJournalTests(unittest.TestCase):
         )
         committed = journal.append(event)
         page = journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
-        self.assertEqual((committed,), page.records)
-        self.assertEqual(event, page.records[0].event)
+        self.assertEqual((as_read_back(committed),), page.records)
+        self.assertIsNone(cast("PageLoadEvent", page.records[0].event).site)
+
+    def test_a_page_load_without_its_site_is_not_recorded(self) -> None:
+        journal = self.open()
+        with self.assertRaises(JournalValidationError):
+            journal.append(PageLoadEvent(CONTEXT, None, PageClass.OK))
+        self.assertEqual(
+            (),
+            journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery()).records,
+        )
 
     def test_an_unconfirmed_suspect_round_trips_as_a_flag_on_an_ok_load(
         self,
@@ -261,9 +373,9 @@ class PageLoadJournalTests(unittest.TestCase):
             flags=("cloudflare_blocked_text", "captcha_badge_or_form"),
             launch_config=HEADED.config_id,
         )
-        journal.append(event)
+        committed = journal.append(event)
         page = journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
-        self.assertEqual(event, page.records[0].event)
+        self.assertEqual(as_read_back(committed), page.records[0])
 
     def test_matched_classes_require_a_vendor_and_declared_rule(self) -> None:
         with self.assertRaises(JournalValidationError):
@@ -377,17 +489,13 @@ class PageLoadJournalTests(unittest.TestCase):
         journal.append(load("example.com", PageClass.BLOCKED, status=403))
         journal.append(load("example.com"))
         self.clock.now = NOW + timedelta(days=5)
-        journal.append(load("other.org"))
+        kept = journal.append(load("other.org"))
         retained = journal.query(
             QueryScope.workspace(WORKSPACE_ID), JournalQuery()
         ).records
-        self.assertNotIn(
-            "example.com",
-            [
-                record.event.site
-                for record in retained
-                if isinstance(record.event, PageLoadEvent)
-            ],
+        self.assertEqual(
+            [as_read_back(kept)],
+            [record for record in retained if isinstance(record.event, PageLoadEvent)],
         )
         report = journal.page_load_report(30)
         self.assertEqual(
@@ -481,7 +589,7 @@ class PageLoadJournalTests(unittest.TestCase):
         retained = migrated.query(
             QueryScope.workspace(WORKSPACE_ID), JournalQuery()
         ).records
-        self.assertEqual((old,), retained)
+        self.assertEqual((as_read_back(old),), retained)
         self.assertEqual({}, migrated.breaker_states())
         migrated.save_breaker("example.com", SiteBreaker(1, 1_800_000_600))
         self.assertEqual(1, migrated.page_load_report(1).rows[0].loads)
@@ -508,7 +616,7 @@ class PageLoadJournalTests(unittest.TestCase):
                 ).records
             )
         )
-        self.assertEqual(old, retained[0])
+        self.assertEqual(as_read_back(old), retained[0])
         self.assertIsNone(cast("PageLoadEvent", retained[0].event).challenge_outcome)
         self.assertEqual(
             ChallengeOutcome.CLEARED_BY_CLICK,
@@ -553,11 +661,83 @@ class PageLoadJournalTests(unittest.TestCase):
         self.assertEqual(SCHEMA_VERSION, version)
         self.assertNotIn("first_seen_us", columns)
 
+    def test_version_ten_journal_stops_collecting_the_event_site(self) -> None:
+        sites = {2: "example.com", 3: "other.org", 4: "mail.example", 5: "mail.example"}
+        current = SQLiteJournal.open(self.directory, clock=self.clock)
+        current.close()
+        database = self.directory / "operational-journal.sqlite3"
+        current_objects = stored_schema_objects(database)
+        for path in self.directory.iterdir():
+            path.unlink()
+        written, page_loads, usage = write_version_ten_journal(
+            self.directory, self.clock, sites
+        )
+        before = stored_rows(database)
+        before_rollups = rollups(database)
+
+        migrated = SQLiteJournal.open(self.directory, clock=self.clock)
+        self.addCleanup(migrated.close)
+        retained = tuple(
+            reversed(
+                migrated.query(
+                    QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+                ).records
+            )
+        )
+        migrated_page_loads = migrated.page_load_report(1, split_by_launch=True)
+        migrated_usage = migrated.usage_report(1)
+        migrated_rollups = rollups(database)
+        appended = migrated.append(load("example.com"))
+        migrated.close()
+        after = stored_rows(database)
+        connection = sqlite3.connect(database)
+        version = connection.execute(
+            "SELECT schema_version FROM journal_metadata"
+        ).fetchone()[0]
+        with self.assertRaises(sqlite3.IntegrityError):
+            connection.execute("UPDATE journal_events SET record_bytes = 0")
+        connection.close()
+
+        self.assertEqual(SCHEMA_VERSION, version)
+        self.assertEqual(sites, {row["sequence"]: row["site"] for row in before[1:]})
+        self.assertNotIn("site", after[0])
+        self.assertEqual(
+            [
+                {
+                    **{key: value for key, value in row.items() if key != "site"},
+                    "record_bytes": cast("int", row["record_bytes"])
+                    - len(cast("str | None", row["site"]) or ""),
+                }
+                for row in before
+            ],
+            after[:-1],
+        )
+        self.assertEqual(current_objects, stored_schema_objects(database))
+        self.assertEqual(before_rollups, migrated_rollups)
+        self.assertEqual(page_loads, migrated_page_loads)
+        self.assertEqual(usage, migrated_usage)
+        self.assertEqual(
+            (*(as_read_back(record) for record in written[:4]), written[4]),
+            retained,
+        )
+        self.assertEqual(
+            {("example.com", 1), ("other.org", 1)},
+            {(row.site, row.loads) for row in migrated_page_loads.rows},
+        )
+        self.assertEqual(
+            (PacingRow("example.com", 1, 1_500),), migrated_page_loads.pacing
+        )
+        self.assertEqual(
+            {"mail.example"},
+            {row["site"] for row in migrated_usage.sections[UsageSection.SITES]},
+        )
+        self.assertEqual(len(written) + 1, appended.sequence)
+
     def test_each_challenge_outcome_round_trips(self) -> None:
         journal = self.open()
-        events = [challenge_load(outcome) for outcome in ChallengeOutcome]
-        for event in events:
-            journal.append(event)
+        committed = [
+            journal.append(challenge_load(outcome)) for outcome in ChallengeOutcome
+        ]
 
         records = tuple(
             reversed(
@@ -567,7 +747,7 @@ class PageLoadJournalTests(unittest.TestCase):
             )
         )
 
-        self.assertEqual(events, [record.event for record in records])
+        self.assertEqual(tuple(as_read_back(record) for record in committed), records)
         self.assertEqual(
             [outcome.value for outcome in ChallengeOutcome],
             [project_record(record)["challenge_outcome"] for record in records],

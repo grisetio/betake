@@ -2630,8 +2630,10 @@ class Broker:
             self._latch_journal_failure()
 
     def _record_page_load(self, event: JournalEvent) -> None:
-        if isinstance(event, PageLoadEvent) and opens_breaker(
-            event.page_class, event.challenge_outcome
+        if (
+            isinstance(event, PageLoadEvent)
+            and event.site is not None
+            and opens_breaker(event.page_class, event.challenge_outcome)
         ):
             self._pacing.challenged(event.site)
         self._record_event(event)

@@ -407,7 +407,7 @@ class BrokerPageLoadTests(unittest.TestCase):
         loads = [r.event for r in records if isinstance(r.event, PageLoadEvent)]
         self.assertEqual(1, len(loads))
         self.assertEqual(
-            ("secret-host.example", PageClass.CHALLENGE, "cloudflare", 403),
+            (None, PageClass.CHALLENGE, "cloudflare", 403),
             (loads[0].site, loads[0].page_class, loads[0].vendor, loads[0].http_status),
         )
         self.assertEqual(HEADED.config_id, loads[0].launch_config)

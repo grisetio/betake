@@ -110,12 +110,9 @@ pub struct Request {
     pub operation: NonEmptyText,
     pub arguments: Object,
     pub debug: bool,
-    pub extra: Object,
 }
 
 impl Request {
-    const FIELDS: [&str; 5] = ["type", "request_id", "operation", "arguments", "debug"];
-
     pub fn parse(fields: &Object) -> Result<Self, RequestError> {
         require_type(fields, "request", RequestError::NotRequest)?;
         let arguments = fields
@@ -141,7 +138,6 @@ impl Request {
             operation,
             arguments: arguments.clone(),
             debug,
-            extra: fields.without(&Self::FIELDS),
         })
     }
 }
@@ -156,7 +152,6 @@ impl Message for Request {
         if self.debug {
             object.insert("debug", Value::Bool(true));
         }
-        object.extend(&self.extra.without(&Self::FIELDS));
         object
     }
 }
@@ -164,24 +159,17 @@ impl Message for Request {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Accepted {
     pub request_id: RequestId,
-    pub extra: Object,
 }
 
 impl Accepted {
-    const FIELDS: [&str; 2] = ["type", "request_id"];
-
     pub fn new(request_id: RequestId) -> Self {
-        Self {
-            request_id,
-            extra: Object::new(),
-        }
+        Self { request_id }
     }
 
     pub fn parse(fields: &Object) -> Result<Self, RequestError> {
         require_type(fields, "accepted", RequestError::NotAccepted)?;
         Ok(Self {
             request_id: RequestId::field(fields)?,
-            extra: fields.without(&Self::FIELDS),
         })
     }
 }
@@ -191,7 +179,6 @@ impl Message for Accepted {
         let mut object = Object::new();
         object.insert("type", Value::String(JsonString::from("accepted")));
         object.insert("request_id", self.request_id.to_value());
-        object.extend(&self.extra.without(&Self::FIELDS));
         object
     }
 }
@@ -204,8 +191,6 @@ pub struct Warning {
 }
 
 impl Warning {
-    const FIELDS: [&str; 2] = ["code", "detail"];
-
     fn parse(value: &Value) -> Result<Self, RequestError> {
         let Value::Object(warning) = value else {
             return Err(RequestError::WarningNotObject);
@@ -219,15 +204,21 @@ impl Warning {
         Ok(Self {
             code,
             detail,
-            fields: warning.without(&Self::FIELDS),
+            fields: warning.clone(),
         })
     }
 
     fn to_value(&self) -> Value {
+        let code = Value::String(self.code.text());
+        let detail = Value::from(&self.detail);
         let mut object = Object::new();
-        object.insert("code", Value::String(self.code.text()));
-        object.insert("detail", Value::from(&self.detail));
-        object.extend(&self.fields.without(&Self::FIELDS));
+        if self.fields.get("code").is_none() {
+            object.insert("code", code.clone());
+            object.insert("detail", detail.clone());
+        }
+        object.extend(&self.fields);
+        object.insert("code", code);
+        object.insert("detail", detail);
         Value::Object(object)
     }
 }
@@ -279,27 +270,15 @@ pub struct TerminalResult {
     pub outcome: Outcome,
     pub warnings: Vec<Warning>,
     pub debug: Option<DebugTrace>,
-    pub extra: Object,
 }
 
 impl TerminalResult {
-    const FIELDS: [&str; 7] = [
-        "type",
-        "request_id",
-        "status",
-        "result",
-        "error",
-        "warnings",
-        "debug",
-    ];
-
     pub fn new(request_id: RequestId, outcome: Outcome) -> Self {
         Self {
             request_id,
             outcome,
             warnings: Vec::new(),
             debug: None,
-            extra: Object::new(),
         }
     }
 
@@ -341,7 +320,6 @@ impl TerminalResult {
             outcome,
             warnings,
             debug,
-            extra: fields.without(&Self::FIELDS),
         })
     }
 }
@@ -372,7 +350,6 @@ impl Message for TerminalResult {
         if let Some(debug) = &self.debug {
             object.insert("debug", debug.to_value());
         }
-        object.extend(&self.extra.without(&Self::FIELDS));
         object
     }
 }

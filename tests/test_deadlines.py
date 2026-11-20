@@ -184,6 +184,21 @@ class ControllableClockTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([100_000, 200_000, 300_000], woken)
         self.assertEqual((300_000, ()), (reading.monotonic_us, reading.waits_us))
 
+    async def test_a_woken_wait_reads_a_time_at_or_past_its_deadline(self) -> None:
+        clock = ControllableClock()
+        await clock.answer(AdvanceClock(us=11_768))
+        deadline = clock.time() + 60
+
+        async def wait() -> bool:
+            await clock.sleep_until(deadline)
+            return clock.time() >= deadline
+
+        waiting = asyncio.create_task(wait())
+        reading = await clock.answer(AdvanceClock(us=60_000_000))
+
+        self.assertEqual((60_011_768, ()), (reading.monotonic_us, reading.waits_us))
+        self.assertTrue(await waiting)
+
 
 class RunWithinTests(unittest.IsolatedAsyncioTestCase):
     async def test_work_that_answers_its_cancellation_keeps_its_answer(self) -> None:

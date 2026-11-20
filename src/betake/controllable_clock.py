@@ -32,6 +32,7 @@ class _ReadyCallbacks(Protocol):
 class _Wait:
     deadline_us: int
     order: int
+    deadline: float = field(compare=False)
     waiter: asyncio.Future[None] = field(compare=False)
 
 
@@ -84,6 +85,7 @@ class _TrackedExecutor(ThreadPoolExecutor):
 class ControllableClock:
     def __init__(self, wall: datetime | None = None) -> None:
         self._monotonic_us = 0
+        self._reached = 0.0
         self._wall_base = datetime.now(UTC) if wall is None else wall
         self._wall_since_us = 0
         self._waits: list[_Wait] = []
@@ -93,7 +95,7 @@ class ControllableClock:
         self._executor = _TrackedExecutor()
 
     def time(self) -> float:
-        return self._monotonic_us / 1_000_000
+        return max(self._monotonic_us / 1_000_000, self._reached)
 
     def now(self) -> datetime:
         return (
@@ -101,12 +103,14 @@ class ControllableClock:
         )
 
     async def sleep_until(self, deadline: float) -> None:
-        deadline_us = round(deadline * 1_000_000)
-        if deadline_us <= self._monotonic_us:
+        if deadline <= self.time():
             await asyncio.sleep(0)
             return
+        deadline_us = max(round(deadline * 1_000_000), self._monotonic_us)
         waiter = asyncio.get_running_loop().create_future()
-        heapq.heappush(self._waits, _Wait(deadline_us, next(self._order), waiter))
+        heapq.heappush(
+            self._waits, _Wait(deadline_us, next(self._order), deadline, waiter)
+        )
         self._waits_changed.set()
         await waiter
 
@@ -156,9 +160,10 @@ class ControllableClock:
             deadline_us = self._waits[0].deadline_us
             self._monotonic_us = max(self._monotonic_us, deadline_us)
             while self._waits and self._waits[0].deadline_us == deadline_us:
-                waiter = heapq.heappop(self._waits).waiter
-                if not waiter.done():
-                    waiter.set_result(None)
+                wait = heapq.heappop(self._waits)
+                if not wait.waiter.done():
+                    self._reached = max(self._reached, wait.deadline)
+                    wait.waiter.set_result(None)
             await self._settle()
         self._monotonic_us = target_us
 

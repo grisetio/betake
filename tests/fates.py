@@ -22,11 +22,12 @@ COMPONENTS = (
     "benchmarks",
     "stays-python",
 )
-FATES = ("cli-boundary", "broker-boundary", "rust-unit", "dropped", "stays")
+FATES = ("cli-boundary", "broker-boundary", "rust-unit", "driven", "dropped", "stays")
 OPEN = "open"
 DONE = "done"
 STATES = (OPEN, DONE)
 NOTE_NEEDS = {
+    "driven": "say what to run on both binaries and compare",
     "dropped": "say why it is dropped",
     "stays": "say what it needs from the Rust binaries",
 }

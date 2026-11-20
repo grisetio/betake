@@ -7,8 +7,18 @@
     "length_prefix_bytes": 4,
     "byte_order": "big",
     "max_frame_bytes": 67108864,
-    "payload": "A message frame is a frame of the client protocol: a UTF-8 JSON object with no duplicate keys and only finite numbers.",
+    "payload": "A message frame is a frame of the client protocol: a UTF-8 JSON object with no duplicate keys and only finite numbers. Every value in it, envelope fields, json values and object keys included, keeps within the primitive domains, and a decoder refuses a message that does not.",
     "attachments": "A message whose values hold bytes sets its top-level attachments member to the number of byte values it holds, and the raw frames follow it at once, one per byte value, in the order the values are first met when the message is read depth first in schema field order. A bytes value is written as the index of its frame. The attachments member is absent when there are none, and every attachment is referenced exactly once."
+  },
+
+  "primitives": {
+    "bool": "true or false.",
+    "int": "A signed 64-bit integer, from -9223372036854775808 to 9223372036854775807, written as a JSON number without fraction or exponent.",
+    "float": "A finite IEEE 754 double, written as a JSON number.",
+    "string": "A sequence of Unicode scalar values, so no lone surrogate, whether written raw or escaped. The sender replaces a lone surrogate in text it took from a page with U+FFFD before it encodes.",
+    "bytes": "Raw bytes, carried in an attachment frame and written as that frame's index.",
+    "json": "Any JSON value. A number without fraction or exponent is an int, any other number a float, and every string and object key a string, in the domains above.",
+    "unit": "null."
   },
 
   "rules": [

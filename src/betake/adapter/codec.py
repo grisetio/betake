@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -33,6 +34,7 @@ from .schema import (
 INVALID_MESSAGE: Final = "invalid_message"
 MAX_INT: Final = 2**63 - 1
 MIN_INT: Final = -(2**63)
+LONE_SURROGATE: Final = re.compile("[\ud800-\udfff]")
 
 
 class EncodeError(ValueError):
@@ -531,7 +533,7 @@ class AdapterCodec:
                 "reason": message.reason,
                 "detail": message.detail,
             }
-        return body, out
+        return cast("dict[str, object]", _portable(body)), out
 
     def encode(self, message: AdapterMessage) -> bytes:
         body, attachments = self.message(message)
@@ -540,6 +542,7 @@ class AdapterCodec:
     def decode(
         self, raw: RawMessage, operations: Mapping[int, str] = MappingProxyType({})
     ) -> AdapterMessage:
+        _check_domains(raw.message)
         reader = _Reader(raw.attachments)
         decoded = self._decode_message(raw.message, reader, operations)
         reader.finish()
@@ -679,6 +682,38 @@ def _check_json(value: object, where: str) -> None:
             stack.extend(cast("dict[str, object]", item).values())
             continue
         raise EncodeError(f"{where} holds a value JSON cannot carry")
+
+
+def _portable(value: object) -> object:
+    if type(value) is str:
+        return LONE_SURROGATE.sub("\ufffd", value)
+    if type(value) is int and not MIN_INT <= value <= MAX_INT:
+        raise EncodeError(f"{value} is beyond a 64-bit integer")
+    if isinstance(value, (list, tuple)):
+        return [_portable(item) for item in cast("Sequence[object]", value)]
+    if isinstance(value, dict):
+        return {
+            cast("str", _portable(key)): _portable(item)
+            for key, item in cast("dict[str, object]", value).items()
+        }
+    return value
+
+
+def _check_domains(message: Mapping[str, object]) -> None:
+    stack: list[object] = [message]
+    while stack:
+        item = stack.pop()
+        if type(item) is str:
+            if LONE_SURROGATE.search(item):
+                raise _invalid("a string holds a lone surrogate")
+        elif type(item) is int:
+            if not MIN_INT <= item <= MAX_INT:
+                raise _invalid("an integer is beyond 64 bits")
+        elif isinstance(item, list):
+            stack.extend(cast("list[object]", item))
+        elif isinstance(item, dict):
+            stack.extend(cast("dict[str, object]", item))
+            stack.extend(cast("dict[str, object]", item).values())
 
 
 def _check_id(value: int) -> None:

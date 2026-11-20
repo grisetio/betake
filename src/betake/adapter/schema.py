@@ -320,6 +320,10 @@ def parse_schema(text: str) -> Schema:
     minors = tuple(_list(version.get("minors"), "minors"))
     major = version.get("major")
     frame = _object(document.get("frame"), "frame")
+    if set(_object(document.get("primitives"), "primitives")) != PRIMITIVES:
+        raise SchemaError(
+            "the primitives must be exactly " + ", ".join(sorted(PRIMITIVES))
+        )
     if (
         type(major) is not int
         or not minors

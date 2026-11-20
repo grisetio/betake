@@ -406,6 +406,32 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
                 ),
                 "invalid_message",
             ),
+            _invalid(
+                "integer_beyond_64_bits",
+                _frame('{"type":"cancel","request_id":9223372036854775808}'),
+                "invalid_message",
+            ),
+            _invalid(
+                "json_integer_beyond_64_bits",
+                _frame(
+                    '{"type":"request","request_id":1,"operation":"run_page_script","deadline_ms":5,"arguments":{"tab_id":"tab-1","script":"s","argument":[-9223372036854775809]}}'
+                ),
+                "invalid_message",
+            ),
+            _invalid(
+                "lone_surrogate_in_a_string",
+                _frame(
+                    '{"type":"request","request_id":1,"operation":"get_url","deadline_ms":5,"arguments":{"tab_id":"tab-\\ud800"}}'
+                ),
+                "invalid_message",
+            ),
+            _invalid(
+                "lone_surrogate_in_a_json_key",
+                _frame(
+                    '{"type":"request","request_id":1,"operation":"run_page_script","deadline_ms":5,"arguments":{"tab_id":"tab-1","script":"s","argument":{"\\udc00":1}}}'
+                ),
+                "invalid_message",
+            ),
         ]
     }
     files["manifest.json"] = {

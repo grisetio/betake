@@ -35,6 +35,7 @@ from betake.driver import (
 from betake.journal import SQLiteJournal
 from betake.protocol.errors import WAIT_TIMEOUT
 from betake.registry import DOWNLOAD_START_WAIT_MS
+from betake.uploads import UploadFile
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -374,6 +375,24 @@ class BrokerDownloadTests(unittest.TestCase):
 
         self.assertEqual(1, refused.returncode)
         self.assertIn("sensitive_input", refused.stderr)
+
+    def test_a_download_the_agent_copied_somewhere_of_its_own_can_be_uploaded(
+        self,
+    ) -> None:
+        with self.running():
+            self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
+            report = self.result("click", "@e1")
+            (download,) = cast("list[dict[str, object]]", report["downloads"])
+            copy = self.root / "mine" / NAME
+            copy.parent.mkdir()
+            copy.write_bytes(Path(cast("str", download["path"])).read_bytes())
+            uploaded = run_cli(self.root, ("upload", "@e1", str(copy)))
+
+        self.assertEqual(0, uploaded.returncode, uploaded.stdout + uploaded.stderr)
+        self.assertEqual(
+            [("upload", "tab-1", self.target, UploadFile(NAME, SENTINEL))],
+            [call for call in self.driver.action_calls if call[0] == "upload"],
+        )
 
     def test_the_wait_for_downloads_takes_at_most_half_the_time_left(self) -> None:
         with self.running():

@@ -73,6 +73,8 @@ Rejected:
 - Porting without boundary tests (2026-11-20, user), because they are the only parity oracle.
 - clap (2026-11-20, user), because its help and error text cannot match the text the registry generates.
 - A rust-toolchain.toml (2026-11-20, user), because devenv.lock already pins the toolchain, and a second pin would drift from it.
+- A nixpkgs input or a lock file for `flake.nix` (2026-11-20, #620), for the same reason: the flake fetches the nixpkgs that `devenv.lock` pins, so the compiler the checks run is the compiler that builds what ships.
+- crane or a vendored crate directory for the Nix package (2026-11-20, #620), because `Cargo.lock` already carries each crate's checksum and `deny.toml` forbids the git dependencies that would need a hash kept by hand.
 
 ## Performance (2026-11-15, user)
 

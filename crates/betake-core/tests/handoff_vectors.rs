@@ -4,7 +4,7 @@ mod vectors {
     use std::path::PathBuf;
 
     use betake_core::handoff::adapter::{
-        FocusedField, ForwardedInput, LoginRole, Point, Rect, WindowRoom, WindowSize,
+        FocusedField, ForwardedInput, LoginRole, Point, PointerButton, Rect, WindowRoom, WindowSize,
     };
     use betake_core::handoff::merge::{
         FAST_POINTER_GAP_MS, MAX_PATH_SPAN_MS, Pressed, Step, answers_press, moves_focus, next_step,
@@ -443,6 +443,19 @@ mod vectors {
             format!("{input:?} {:?}", Step::from(input.clone()))
         })
         .collect::<String>();
+        let mut pressed = Pressed::default();
+        pressed.note(&ForwardedInput::KeyPress {
+            key: "Q".to_owned(),
+            pressed: true,
+        });
+        pressed.note(&ForwardedInput::PointerPress {
+            point: Point { x: 1.0, y: 2.0 },
+            button: PointerButton::Left,
+            pressed: true,
+            clicks: 1,
+        });
+        let shown = format!("{shown} {pressed:?}");
+        assert!(shown.contains("Left"), "{shown}");
         assert!(!shown.contains("hunter2"), "{shown}");
         assert!(!shown.contains("\"Q\""), "{shown}");
     }

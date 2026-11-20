@@ -7,7 +7,7 @@ pub(crate) enum LoadError {
     TooDeep,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum Json {
     Null,
     Bool(bool),

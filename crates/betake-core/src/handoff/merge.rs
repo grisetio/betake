@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::fmt;
 
 use super::adapter::{ForwardedInput, HistoryDirection, PanPhase, PathPoint, Point, PointerButton};
 use super::message::{Delta, PasteMiss, Path, Position, ViewerInput};
@@ -379,10 +380,19 @@ pub fn answers_press(input: &ForwardedInput) -> bool {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Pressed {
     keys: Vec<String>,
     buttons: Vec<(PointerButton, Point)>,
+}
+
+impl fmt::Debug for Pressed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Pressed")
+            .field("buttons", &self.buttons)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Pressed {

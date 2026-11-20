@@ -16,12 +16,17 @@ INSTRUCTIONS_NAME = "AGENTS.md"
 DECISIONS_INDEX = "docs/decisions.md"
 DECISIONS_DIRECTORY = "docs/decisions"
 CODE_SUFFIXES = frozenset(
-    {".go", ".js", ".json", ".mjs", ".nix", ".py", ".sh", ".toml", ".ts"}
+    {".go", ".js", ".json", ".mjs", ".nix", ".py", ".rs", ".sh", ".toml", ".ts"}
 )
 OWN_FILES = frozenset(
     {"tests/instruction_claims.py", "tests/test_instruction_claims.py"}
 )
 EXTERNAL_TOOLS = frozenset({"gh"})
+CARGO_LOCK = "Cargo.lock"
+CARGO_SUBCOMMANDS = frozenset(
+    {"build", "check", "clippy", "deny", "fmt", "machete", "nextest", "test", "tree"}
+)
+CARGO_PACKAGE_OPTIONS = frozenset({"-p", "--package"})
 EXECUTABLE_MODE = "100755"
 DEFAULT_DISCOVER_PATTERN = "test*.py"
 
@@ -49,6 +54,8 @@ class Repository:
     devenv_test: bool = False
     console_scripts: frozenset[str] = frozenset()
     extras: frozenset[str] = frozenset()
+    crates: frozenset[str] = frozenset()
+    workspace_crates: frozenset[str] = frozenset()
     code: str = ""
     sources: Mapping[str, str] = field(default_factory=dict)
 
@@ -70,6 +77,13 @@ class Repository:
 
     def top_level_directories(self) -> frozenset[str]:
         return frozenset(name.split("/", 1)[0] for name in self.tracked if "/" in name)
+
+
+def locked_packages(root: Path) -> list[dict[str, object]]:
+    lock = root / CARGO_LOCK
+    if not lock.exists():
+        return []
+    return tomllib.loads(lock.read_text(encoding="utf-8")).get("package", [])
 
 
 @dataclass(frozen=True)
@@ -94,6 +108,7 @@ def load_repository(root: Path = REPOSITORY_ROOT) -> Repository:
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]
+    packages = locked_packages(root)
     return Repository(
         tracked=frozenset(modes),
         executables=executables,
@@ -106,6 +121,10 @@ def load_repository(root: Path = REPOSITORY_ROOT) -> Repository:
         devenv_test=DEVENV_TEST in devenv,
         console_scripts=frozenset(project.get("scripts", {})),
         extras=frozenset(project.get("optional-dependencies", {})),
+        crates=frozenset(str(package["name"]) for package in packages),
+        workspace_crates=frozenset(
+            str(package["name"]) for package in packages if "source" not in package
+        ),
         code="\n".join(
             (root / name).read_text(encoding="utf-8", errors="replace")
             for name in sorted(modes)
@@ -164,6 +183,8 @@ def word_problem(word: str, repository: Repository) -> str | None:
         return None if repository.names(word) else f"no code defines {word}"
     if TEST_NAME.fullmatch(word):
         return unittest_name_problem(word, repository)
+    if word in repository.crates:
+        return None
     if looks_like_path(word, repository):
         return path_problem(word, repository)
     return None if repository.names(word) else f"no code names {word}"
@@ -301,6 +322,18 @@ def go_problem(words: Sequence[str], repository: Repository) -> str | None:
     return None if module in repository.tracked else f"{module} is not tracked"
 
 
+def cargo_problem(words: Sequence[str], repository: Repository) -> str | None:
+    if not words or words[0] not in CARGO_SUBCOMMANDS:
+        return f"cargo {' '.join(words[:1])} is not a checked command"
+    options = iter(words[1:])
+    for option in options:
+        if option in CARGO_PACKAGE_OPTIONS:
+            package = next(options, "")
+            if package not in repository.workspace_crates:
+                return f"the workspace has no crate {package}"
+    return None
+
+
 def paths_problem(words: Sequence[str], repository: Repository) -> str | None:
     for word in words:
         if word.startswith("-"):
@@ -331,6 +364,8 @@ def command_problem(words: Sequence[str], repository: Repository) -> str | None:
         return module_problem(rest, repository)
     if head == "go":
         return go_problem(rest, repository)
+    if head == "cargo":
+        return cargo_problem(rest, repository)
     if head == "gofmt":
         return paths_problem(rest, repository)
     if head == "ruff":

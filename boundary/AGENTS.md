@@ -15,4 +15,4 @@
    - `connections`: one list of steps per connection the binary opens. After reading one frame, a step writes its `send` items, objects as frames and strings as raw bytes (one character per byte), split by `chunks` when given. After the last step the broker closes its side, unless the step sets `hang`.
 2. Run `devenv shell -- uv run python -m boundary.cli.record <case>`. It fills each step's `receive`, the exit code, and the `stdout` and `stderr` files from the binary. Review the diff: it is what every binary must reproduce byte for byte.
 
-In messages, `<request-id>` stands for the request id the binary sent and `<skill-hash>` for the skill's hash; `<socket>` stands for the broker's socket path in `env` and output. Output that differs by platform goes in per-platform files, as in `boundary/cli/cases/socket-refusing/`.
+In messages, `<request-id>` stands for the request id the binary sent and `<skill-hash>` for the skill's hash; `<socket>` stands for the broker's socket path in `env` and output. Output that differs by platform goes in a per-platform file named for the stream and the platform.

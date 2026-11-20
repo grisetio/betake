@@ -1,0 +1,286 @@
+#![cfg(test)]
+
+use betake_adapter_protocol::types::{
+    AdapterError, Capabilities, Capability, EngineInfo, ErrorCode, Frame, LoadState, PlainFailure,
+    Tab,
+};
+use betake_adapter_protocol::{
+    AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Completion, DeadlineMs,
+    Event, FromAdapter, FromBroker, MINORS, Operation, Received, Reply, Request, RequestId,
+    SendError, StreamId, TabId, ops,
+};
+
+fn deadline() -> DeadlineMs {
+    DeadlineMs::new(30_000).unwrap()
+}
+
+fn tab() -> TabId {
+    TabId::new("tab-1")
+}
+
+fn adapter(capabilities: &[Capability]) -> AdapterSession {
+    let engine = EngineInfo {
+        name: "fake".into(),
+        version: "0".into(),
+    };
+    AdapterSession::new(
+        engine,
+        Capabilities::new(capabilities.iter().copied()).unwrap(),
+        MINORS.to_vec(),
+    )
+}
+
+fn to_adapter(broker: &mut BrokerSession, adapter: &mut AdapterSession) {
+    while let Some(encoded) = broker.poll_transmit() {
+        encoded.chunks().for_each(|chunk| adapter.extend(chunk));
+    }
+}
+
+fn to_broker(adapter: &mut AdapterSession, broker: &mut BrokerSession) -> Vec<FromAdapter> {
+    while let Some(encoded) = adapter.poll_transmit() {
+        encoded.chunks().for_each(|chunk| broker.extend(chunk));
+    }
+    std::iter::from_fn(|| broker.poll_message().unwrap()).collect()
+}
+
+fn received(adapter: &mut AdapterSession) -> Vec<FromBroker> {
+    std::iter::from_fn(|| adapter.poll_message().unwrap()).collect()
+}
+
+fn connected(capabilities: &[Capability]) -> (BrokerSession, AdapterSession) {
+    let mut broker = BrokerSession::new(MINORS.to_vec()).unwrap();
+    let mut adapter = adapter(capabilities);
+    to_adapter(&mut broker, &mut adapter);
+    assert!(matches!(
+        received(&mut adapter).as_slice(),
+        [FromBroker::Welcomed(_)]
+    ));
+    assert!(matches!(
+        to_broker(&mut adapter, &mut broker).as_slice(),
+        [FromAdapter::Welcomed(_)]
+    ));
+    (broker, adapter)
+}
+
+fn completion(message: FromAdapter) -> Completion {
+    let FromAdapter::Completed(completion) = message else {
+        panic!("{message:?} is not a completion");
+    };
+    completion
+}
+
+#[test]
+fn events_precede_the_result_they_belong_to_and_streams_cancels_and_sync_keep_order() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let navigate = broker
+        .send(
+            ops::Navigate {
+                tab_id: tab(),
+                url: "https://example.test/".into(),
+                wait_until: LoadState::Domcontentloaded,
+            },
+            deadline(),
+        )
+        .unwrap();
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    let settle = broker
+        .send(
+            ops::Settle {
+                tab_id: tab(),
+                quiet_ms: 500,
+                timeout_ms: 5_000,
+            },
+            deadline(),
+        )
+        .unwrap();
+    assert_eq!(broker.cancel(settle.id()), Ok(true));
+    assert_eq!(broker.cancel(settle.id()), Ok(false));
+    let sync = broker.send(ops::Sync {}, deadline()).unwrap();
+    to_adapter(&mut broker, &mut adapter);
+
+    let jpeg = Bytes::from_static(b"\xff\xd8\xff\xe0frame");
+    let stream = StreamId::from(open.id());
+    for message in received(&mut adapter) {
+        match message {
+            FromBroker::Call(Received::Navigate(incoming)) => {
+                adapter
+                    .event(Event::TabNavigated {
+                        tab_id: tab(),
+                        url: incoming.call.url.clone(),
+                    })
+                    .unwrap();
+                let tab = Tab {
+                    tab_id: tab(),
+                    url: incoming.call.url,
+                    title: "Example".into(),
+                };
+                adapter.answer(incoming.responder, Ok(tab)).unwrap();
+            }
+            FromBroker::Call(Received::StreamFramesOpen(incoming)) => {
+                let early = Event::StreamFrame {
+                    stream,
+                    frame: Frame {
+                        jpeg: jpeg.clone(),
+                        width: 1,
+                        height: 1,
+                    },
+                };
+                assert_eq!(adapter.event(early), Err(SendError::StreamNotOpen(stream)));
+                adapter.answer(incoming.responder, Ok(())).unwrap();
+            }
+            FromBroker::Call(Received::Settle(incoming)) => {
+                assert_eq!(incoming.responder.id(), settle.id());
+            }
+            FromBroker::Cancel(id) => {
+                assert_eq!(id, settle.id());
+                assert!(adapter.is_cancelled(id));
+            }
+            FromBroker::Call(Received::Sync(incoming)) => {
+                adapter
+                    .event(Event::StreamFrame {
+                        stream,
+                        frame: Frame {
+                            jpeg: jpeg.clone(),
+                            width: 1,
+                            height: 1,
+                        },
+                    })
+                    .unwrap();
+                adapter.answer(incoming.responder, Ok(())).unwrap();
+            }
+            FromBroker::Welcomed(_)
+            | FromBroker::Refused(_)
+            | FromBroker::Violation(_)
+            | FromBroker::Call(_) => panic!("unexpected {message:?}"),
+        }
+    }
+
+    let mut arrived = to_broker(&mut adapter, &mut broker).into_iter();
+    assert!(matches!(
+        arrived.next(),
+        Some(FromAdapter::Event(Event::TabNavigated { .. }))
+    ));
+    let navigated = navigate
+        .claim(completion(arrived.next().unwrap()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(navigated.title, "Example");
+    let opened = completion(arrived.next().unwrap());
+    let opened = navigate.claim(opened).unwrap_err();
+    assert_eq!(open.claim(opened), Ok(Ok(())));
+    assert!(broker.is_stream_open(stream));
+    match arrived.next() {
+        Some(FromAdapter::Event(Event::StreamFrame { frame, .. })) => assert_eq!(frame.jpeg, jpeg),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(sync.claim(completion(arrived.next().unwrap())), Ok(Ok(())));
+    assert!(arrived.next().is_none());
+
+    let lost = broker.connection_lost();
+    assert_eq!(lost.requests, vec![(settle.id(), Operation::Settle)]);
+    assert_eq!(lost.streams, vec![stream]);
+}
+
+#[test]
+fn a_cancelled_stream_open_leaves_no_stream_behind() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    broker.cancel(open.id()).unwrap();
+    to_adapter(&mut broker, &mut adapter);
+    let mut messages = received(&mut adapter).into_iter();
+    let Some(FromBroker::Call(Received::StreamFramesOpen(incoming))) = messages.next() else {
+        panic!("no stream open");
+    };
+    assert!(matches!(messages.next(), Some(FromBroker::Cancel(_))));
+    assert_eq!(
+        adapter.answer(incoming.responder, Ok(())),
+        Err(SendError::CancelledStreamOpen(open.id()))
+    );
+    let [answer] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert_eq!(
+        open.claim(completion(answer)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+    assert!(!broker.is_stream_open(StreamId::from(open.id())));
+}
+
+#[test]
+fn each_side_refuses_what_the_peer_may_not_send() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    assert_eq!(
+        broker
+            .send(ops::GetUrl { tab_id: tab() }, deadline())
+            .map(|ticket| ticket.id()),
+        Ok(RequestId::MIN)
+    );
+    assert!(matches!(
+        broker.send(
+            ops::Capture {
+                tab_id: tab(),
+                target: None
+            },
+            deadline()
+        ),
+        Err(SendError::Unsupported(_))
+    ));
+    to_adapter(&mut broker, &mut adapter);
+    assert!(matches!(
+        received(&mut adapter).as_slice(),
+        [FromBroker::Call(Received::GetUrl(_))]
+    ));
+
+    let undeclared = Request {
+        id: RequestId::new(2).unwrap(),
+        deadline: deadline(),
+        call: ops::AnyCall::Capture(ops::Capture {
+            tab_id: tab(),
+            target: None,
+        }),
+    };
+    adapter.extend(&undeclared.encode().unwrap().to_vec());
+    assert!(received(&mut adapter).is_empty());
+    let refusal = adapter.poll_transmit().unwrap().to_vec();
+    let unsupported = AdapterError::Failed(PlainFailure {
+        code: ErrorCode::UnsupportedOperation,
+        detail: "this adapter does not support capture".into(),
+    });
+    let expected = AdapterMessage::Reply(Reply {
+        id: RequestId::new(2).unwrap(),
+        outcome: Operation::Capture.failed(unsupported),
+    });
+    assert_eq!(refusal, expected.encode().unwrap().to_vec());
+
+    adapter.extend(
+        &BrokerMessage::Request(undeclared)
+            .encode()
+            .unwrap()
+            .to_vec(),
+    );
+    let violation = adapter.poll_message().unwrap_err();
+    assert_eq!(violation.reason(), "invalid_message");
+    assert!(adapter.poll_transmit().is_some());
+
+    let frame = Event::StreamFrame {
+        stream: StreamId::from(RequestId::MIN),
+        frame: Frame {
+            jpeg: Bytes::new(),
+            width: 0,
+            height: 0,
+        },
+    };
+    broker.extend(&frame.encode().unwrap().to_vec());
+    assert_eq!(
+        broker
+            .poll_message()
+            .map_err(|violation| violation.reason()),
+        Err("invalid_message")
+    );
+    assert_eq!(
+        broker.send(ops::Sync {}, deadline()).map(|_| ()),
+        Err(SendError::Closed)
+    );
+}

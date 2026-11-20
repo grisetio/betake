@@ -69,7 +69,7 @@ impl FiniteF64 {
 pub struct JsonString(Vec<u16>);
 
 impl JsonString {
-    pub(crate) fn from_units(units: Vec<u16>) -> Self {
+    pub fn from_units(units: Vec<u16>) -> Self {
         Self(units)
     }
 

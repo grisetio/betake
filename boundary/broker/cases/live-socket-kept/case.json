@@ -1,0 +1,19 @@
+{
+  "place": {
+    "run/broker.sock": {
+      "kind": "live-socket"
+    }
+  },
+  "steps": [
+    {
+      "exit": 1
+    },
+    {
+      "files": {
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "run/broker.sock": "socket 0600"
+      }
+    }
+  ]
+}

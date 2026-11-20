@@ -1,0 +1,8 @@
+{
+  "args": [
+    "help",
+    "security",
+    "status"
+  ],
+  "exit": 0
+}

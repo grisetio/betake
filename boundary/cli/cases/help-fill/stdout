@@ -1,0 +1,15 @@
+Usage:
+  betake fill COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake fill @REF TEXT [--tab TAB_ID]
+      Replace a field's value; give dates and times as 2026-11-02T14:30.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

@@ -1,0 +1,6 @@
+tab_id: tab-1
+link: https://viewer.example/abc
+ends: in 30 minutes
+view open: no
+Next: send the person the link.
+Only after the person replies: betake takeback

@@ -1,0 +1,7 @@
+Usage:
+  betake diagnostics capture status COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake diagnostics capture status [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Show whether a diagnostics capture is active.

@@ -1,0 +1,15 @@
+Usage:
+  betake read COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake read [@REF] [--full] [--tab TAB_ID]
+      Read the page, a PDF, or a ref as text, with refs on its links, buttons, form controls, and the named images and figures that save keeps.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

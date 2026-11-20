@@ -1,0 +1,15 @@
+Usage:
+  betake upload COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake upload @REF FILE [--tab TAB_ID]
+      Give a file input, or the control that opens its file chooser, the file at FILE.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

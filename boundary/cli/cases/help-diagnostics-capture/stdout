@@ -1,0 +1,13 @@
+Usage:
+  betake diagnostics capture COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake diagnostics capture start --operation OPERATION --duration DURATION --next-failure [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Start a one-failure capture for at most one hour. Artifacts may contain authenticated page data.
+  betake diagnostics capture status [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Show whether a diagnostics capture is active.
+  betake diagnostics capture stop [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Stop the active diagnostics capture.
+  betake diagnostics capture purge [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Purge stored diagnostics artifacts.

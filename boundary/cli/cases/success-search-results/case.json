@@ -1,0 +1,86 @@
+{
+  "args": [
+    "search",
+    "example domain"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "web.search",
+          "arguments": {
+            "limit": 8,
+            "private": false,
+            "query": "example domain",
+            "queue_timeout_ms": 120000,
+            "timeout_ms": 60000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "engine": "duckduckgo",
+              "skipped": [
+                {
+                  "engine": "google",
+                  "reason": "cooling down"
+                }
+              ],
+              "results": [
+                {
+                  "title": "Example Domain",
+                  "url": "https://example.com/",
+                  "snippet": "This domain is for use in examples."
+                },
+                {
+                  "title": "IANA",
+                  "url": "https://www.iana.org/",
+                  "snippet": ""
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

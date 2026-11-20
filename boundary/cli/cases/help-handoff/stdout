@@ -1,0 +1,15 @@
+Usage:
+  betake handoff COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake handoff REASON [--tab TAB_ID]
+      Give the tab to the person and print at once its link, or why the view cannot open; REASON says what to do in at most 200 characters. It ends at takeback, at --timeout (60 minutes by default) or if the tab closes.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

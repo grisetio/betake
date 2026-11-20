@@ -1,0 +1,16 @@
+Usage:
+  betake drag COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] [--release] [--measure X,Y,W,H] [--tab TAB_ID]
+      Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y or --by DX,DY, in latest-look pixels. --hold keeps the button down for later drag --to or --by steps until drag --release. --measure X,Y,W,H reports that box's shift and turn.
+      --from, --to and --by count pixels of the latest look, as click --at does; after look --region they count the region image's pixels, so the same --by moves a shorter way on the page. To place something where it must line up by eye: drag --from X,Y --to X,Y --hold presses, moves and keeps the button down; look, or look --region on the part that must line up; drag --by DX,DY --hold or drag --to X,Y --hold corrects while holding; drag --release lets go, which is when most pages act on the drop, and says whether the page's pixels changed in the moment after. While the button is down, other input is refused. Each move glides like a hand and lands on whole page pixels; a step under one page pixel moves one. --measure X,Y,W,H, a box of the latest look, compares that box before and after the drag, as measure does between looks, so a held step shows what it changed even where no ref changes: move a control a known amount, read the shift or turn it caused, and scale the remaining move.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

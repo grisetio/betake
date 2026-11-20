@@ -1,0 +1,16 @@
+Usage:
+  betake look COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake look [@REF] [--region X,Y,W,H] [--tab TAB_ID]
+      Save an image of the page or a ref, print its path, and list its visible refs with boxes in its pixels. --region X,Y,W,H enlarges that box of the latest plain look.
+      A plain look, without --region, images the page or the ref and sets the pixels that every later --region counts. A region box always counts pixels of that plain look, even right after another region, so move from one region to the next without looking again. The image line names the space: the plain look, or the region's box in the plain look and how many times the region image enlarges it. Points given after a look count pixels of that look's image, region or plain, until the next look. Looking keeps a held drag held.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

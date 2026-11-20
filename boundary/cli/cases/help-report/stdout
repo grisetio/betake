@@ -1,0 +1,7 @@
+Usage:
+  betake report COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake report usage [--since DURATION] [--timeout DURATION] [--queue-timeout DURATION] [--json]
+      Report how agents move between commands: retry loops, what follows each error, late downloads, the first action after a handoff, and which observation minted the refs used. Local only.

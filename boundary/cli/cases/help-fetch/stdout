@@ -1,0 +1,16 @@
+Usage:
+  betake fetch COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]
+      Read up to eight pages in parallel; each returns at most 12 KB of main content, and a longer page ends with the command that continues it. For specific facts, --find PATTERN returns only the lines around those matching PATTERN, a case-insensitive regular expression such as 'price|cost', or the page itself when no line matches. --private reads through private tabs.
+      Fetching a page again within 2 minutes, to continue or try another pattern, reuses that load unless the session has since acted on a page.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

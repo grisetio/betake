@@ -1,4 +1,5 @@
 target	component	fate	state	note
+tests.adapter_loopback	broker-core	dropped	open	runs the broker-free suites through the Python adapter proxy and server in one process; goes with them
 tests.adapter_vectors	broker-core	dropped	open	writes fixtures/adapter/v1 from the Python codec; the checked-in vectors stay as the Rust codec's contract and the generator goes with the Python codec
 tests.broker_test_support	broker-core	dropped	open	its fake driver gives way to the scripted fake adapter (#612) and its socket helpers to the frame codec the boundary runner carries (#608); goes with its last user
 tests.browser_process_fakes	firefox-adapter	dropped	open	fakes the process table for the tests ported to Rust units; goes with its last user
@@ -24,6 +25,9 @@ tests.test_action_changes.ReplacementTests	broker-core	broker-boundary	open
 tests.test_action_changes.ReporterTests	broker-core	broker-boundary	open	
 tests.test_action_report_rendering	cli	cli-boundary	open	
 tests.test_action_reports	broker-core	broker-boundary	open	
+tests.test_adapter_process.AdapterCrashTests	broker-core	broker-boundary	open	needs two scripted fake adapters under one broker
+tests.test_adapter_process.AdapterLaunchSettingTests	broker-core	broker-boundary	open	needs BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN
+tests.test_adapter_process.ReadRefsThroughAnAdapterTests	broker-core	dropped	open	runs the read contract through the Python adapter proxy; the Rust broker meets real targets only as tokens
 tests.test_adapter_protocol	broker-core	rust-unit	open	
 tests.test_adapter_seam	broker-core	dropped	open	pins the Python SemanticDriver to schema/adapter.json and goes with it; the Rust adapter client is checked against the same schema
 tests.test_addon_support	stays-python	stays	open	tests the offline uBlock Origin copy in tests.addon_support; needs nothing from the binaries; loses betake.ublock_policy

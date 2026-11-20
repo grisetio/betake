@@ -40,8 +40,8 @@
           "request_id": "<request-id>",
           "operation": "usage.report",
           "arguments": {
-            "since_ms": 604800000,
-            "queue_timeout_ms": 120000
+            "queue_timeout_ms": 120000,
+            "since_ms": 604800000
           }
         },
         "send": [

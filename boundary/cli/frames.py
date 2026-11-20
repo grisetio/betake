@@ -82,7 +82,7 @@ class FrameReader:
             self._buffer.extend(data)
         return True
 
-    def read(self) -> dict[str, object] | None:
+    def read(self) -> bytes | None:
         if not self._fill(LENGTH_PREFIX.size):
             if self._buffer:
                 raise FrameError("connection closed inside a length prefix")
@@ -93,6 +93,6 @@ class FrameReader:
         end = LENGTH_PREFIX.size + length
         if not self._fill(end):
             raise FrameError("connection closed inside a frame")
-        frame = bytes(self._buffer[:end])
+        payload = bytes(self._buffer[LENGTH_PREFIX.size : end])
         del self._buffer[:end]
-        return decode(frame)
+        return payload

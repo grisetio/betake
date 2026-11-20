@@ -40,10 +40,10 @@
           "request_id": "<request-id>",
           "operation": "detection.report",
           "arguments": {
-            "since_ms": 604800000,
             "by_launch": false,
+            "full": false,
             "queue_timeout_ms": 120000,
-            "full": false
+            "since_ms": 604800000
           }
         },
         "send": [

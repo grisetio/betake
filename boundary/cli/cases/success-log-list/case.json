@@ -40,8 +40,8 @@
           "operation": "logs.list",
           "arguments": {
             "failed": false,
-            "queue_timeout_ms": 120000,
-            "full": false
+            "full": false,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

@@ -1,7 +1,8 @@
 {
   "args": [
-    "get",
-    "title"
+    "click",
+    "@e1",
+    "--json"
   ],
   "connections": [
     [
@@ -38,9 +39,11 @@
         "receive": {
           "type": "request",
           "request_id": "<request-id>",
-          "operation": "page.get_title",
+          "operation": "page.click",
           "arguments": {
-            "queue_timeout_ms": 120000
+            "queue_timeout_ms": 120000,
+            "ref": "@e1",
+            "timeout_ms": 10000
           }
         },
         "send": [
@@ -51,14 +54,15 @@
           {
             "type": "result",
             "request_id": "<request-id>",
-            "status": "succeeded",
-            "result": {
-              "title": "Example Domain"
+            "status": "failed",
+            "error": {
+              "code": "stale_ref",
+              "detail": "@e1 is not on the current page"
             }
           }
         ]
       }
     ]
   ],
-  "exit": 0
+  "exit": 1
 }

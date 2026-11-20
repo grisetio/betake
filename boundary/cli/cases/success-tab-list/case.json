@@ -40,8 +40,8 @@
           "request_id": "<request-id>",
           "operation": "tab.list",
           "arguments": {
-            "queue_timeout_ms": 120000,
-            "full": false
+            "full": false,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

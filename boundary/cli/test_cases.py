@@ -6,6 +6,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar, Final
+from unittest import mock
 
 from .cases import (
     CASE_FILE,
@@ -17,7 +18,7 @@ from .cases import (
     load,
     relative,
 )
-from .run import Outcome, binary, failure, run
+from .run import SOCKET_VARIABLE, Outcome, Places, binary, environment, failure, run
 
 __unittest = True
 
@@ -67,6 +68,23 @@ def _case_test(name: str):
 
 for _name in case_names():
     setattr(CliCases, f"test_{_name.replace('-', '_')}", _case_test(_name))
+
+
+class EnvironmentTests(unittest.TestCase):
+    def test_the_binary_sees_only_the_case_environment(self) -> None:
+        places = Places.under(Path("/nonexistent/scratch"))
+        inherited = {SOCKET_VARIABLE: "/real/broker.sock", "BETAKE_SESSION": "real"}
+        with mock.patch.dict(os.environ, inherited):
+            built = environment(load("session-named"), places)
+        self.assertEqual(
+            {
+                "PATH": "/usr/bin:/bin",
+                "HOME": str(places.home),
+                SOCKET_VARIABLE: str(places.socket),
+                "BETAKE_SESSION": "agent-7",
+            },
+            built,
+        )
 
 
 class CaseFileTests(unittest.TestCase):

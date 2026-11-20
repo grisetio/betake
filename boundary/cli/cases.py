@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, cast
 
 HERE: Final = Path(__file__).resolve().parent
@@ -13,10 +14,30 @@ CASES_DIRECTORY: Final = HERE / "cases"
 SKILL_PATH: Final = HERE / "skill.md"
 CASE_FILE: Final = "case.json"
 STREAMS: Final = ("stdout", "stderr")
+STREAM_MODES: Final = ("pipe", "devnull", "closed")
 PLATFORMS: Final = ("darwin", "linux")
 SOCKET_MODES: Final = ("listening", "absent", "refusing")
-CASE_KEYS: Final = frozenset({"args", "env", "stdin", "socket", "connections", "exit"})
-STEP_KEYS: Final = frozenset({"receive", "send"})
+FILE_KINDS: Final = ("directory", "fifo")
+TIMED_OUT: Final = "timed out"
+SIGNALLED: Final = re.compile(r"signal [1-9][0-9]?")
+DEFAULT_TIMEOUT_SECONDS: Final = 10.0
+MAX_TIMEOUT_SECONDS: Final = 60.0
+CASE_KEYS: Final = frozenset(
+    {
+        "args",
+        "name",
+        "env",
+        "stdin",
+        "streams",
+        "files",
+        "socket",
+        "connections",
+        "timeout",
+        "exit",
+    }
+)
+STEP_KEYS: Final = frozenset({"receive", "send", "chunks", "hang"})
+FILE_KEYS: Final = frozenset({"text", "bytes", "size", "kind", "symlink"})
 CASE_FILES: Final = frozenset(
     {
         CASE_FILE,
@@ -24,6 +45,7 @@ CASE_FILES: Final = frozenset(
         *(f"{stream}.{platform}" for stream in STREAMS for platform in PLATFORMS),
     }
 )
+LONE_SURROGATE: Final = re.compile("[\ud800-\udfff]")
 
 
 class CaseError(ValueError):
@@ -33,7 +55,18 @@ class CaseError(ValueError):
 @dataclass(frozen=True)
 class Step:
     receive: Mapping[str, object] | None
-    send: tuple[Mapping[str, object], ...]
+    send: tuple[bytes | Mapping[str, object], ...]
+    chunks: tuple[int, ...]
+    hang: bool
+
+
+@dataclass(frozen=True)
+class Fixture:
+    text: str | None = None
+    data: bytes | None = None
+    size: int | None = None
+    kind: str | None = None
+    symlink: str | None = None
 
 
 @dataclass(frozen=True)
@@ -41,11 +74,15 @@ class Case:
     name: str
     directory: Path
     args: tuple[str, ...]
+    program: str | None
     env: Mapping[str, str | None]
-    stdin: str
+    stdin: bytes
+    streams: Mapping[str, str]
+    files: Mapping[str, Fixture]
     socket: str
     connections: tuple[tuple[Step, ...], ...]
-    exit: int
+    timeout: float
+    exit: int | str
 
     def stream_path(self, stream: str) -> Path:
         specific = self.directory / f"{stream}.{sys.platform}"
@@ -67,133 +104,238 @@ def case_names() -> list[str]:
 
 
 def canonical(data: object) -> str:
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    return LONE_SURROGATE.sub(lambda found: f"\\u{ord(found[0]):04x}", text) + "\n"
 
 
-def _require(condition: bool, where: Path, problem: str) -> None:
-    if not condition:
-        raise CaseError(f"{relative(where)}: {problem}")
+def frame_text(message: Mapping[str, object]) -> str:
+    return json.dumps(message, separators=(",", ":"))
 
 
-def _is_object(value: object) -> bool:
-    return isinstance(value, dict) and all(isinstance(key, str) for key in value)
+def raw_bytes(text: str) -> bytes:
+    return text.encode("latin-1")
 
 
-def _step(value: object, where: Path, label: str) -> Step:
-    _require(_is_object(value), where, f"{label} must be an object")
-    fields = cast("dict[str, object]", value)
-    unknown = sorted(set(fields) - STEP_KEYS)
-    _require(not unknown, where, f"{label} has unknown keys {unknown}")
-    receive = fields.get("receive")
-    _require(
-        receive is None or _is_object(receive),
-        where,
-        f"{label}.receive must be an object",
-    )
-    send = fields.get("send", [])
-    _require(
-        isinstance(send, list) and all(_is_object(message) for message in send),
-        where,
-        f"{label}.send must be a list of objects",
-    )
-    return Step(
-        cast("Mapping[str, object] | None", receive),
-        tuple(cast("list[Mapping[str, object]]", send)),
-    )
+class _Reader:
+    def __init__(self, where: Path) -> None:
+        self.where = where
+
+    def require(self, condition: bool, problem: str) -> None:
+        if not condition:
+            raise CaseError(f"{relative(self.where)}: {problem}")
+
+    def mapping(self, value: object, label: str) -> dict[str, object]:
+        self.require(
+            isinstance(value, dict) and all(isinstance(key, str) for key in value),
+            f"{label} must be an object",
+        )
+        return cast("dict[str, object]", value)
+
+    def known(
+        self, fields: Mapping[str, object], keys: frozenset[str], label: str
+    ) -> None:
+        unknown = sorted(set(fields) - keys)
+        self.require(not unknown, f"{label} has unknown keys {unknown}")
+
+    def text_list(self, value: object, label: str) -> list[str]:
+        self.require(
+            isinstance(value, list) and all(isinstance(item, str) for item in value),
+            f"{label} must be a list of strings",
+        )
+        return cast("list[str]", value)
+
+    def raw(self, text: str, label: str) -> bytes:
+        try:
+            return raw_bytes(text)
+        except UnicodeEncodeError:
+            self.require(False, f"{label} holds a character above \\u00ff")
+            raise
+
+    def step(self, value: object, label: str) -> Step:
+        fields = self.mapping(value, label)
+        self.known(fields, STEP_KEYS, label)
+        receive = fields.get("receive")
+        if receive is not None:
+            self.mapping(receive, f"{label}.receive")
+        send = fields.get("send", [])
+        self.require(isinstance(send, list), f"{label}.send must be a list")
+        replies = tuple(
+            self.raw(item, f"{label}.send[{number}]")
+            if isinstance(item, str)
+            else self.mapping(item, f"{label}.send[{number}]")
+            for number, item in enumerate(cast("list[object]", send))
+        )
+        chunks = fields.get("chunks", [])
+        self.require(
+            isinstance(chunks, list)
+            and all(type(size) is int and size > 0 for size in chunks),
+            f"{label}.chunks must be a list of positive byte counts",
+        )
+        hang = fields.get("hang", False)
+        self.require(type(hang) is bool, f"{label}.hang must be true or false")
+        return Step(
+            cast("Mapping[str, object] | None", receive),
+            replies,
+            tuple(cast("list[int]", chunks)),
+            cast("bool", hang),
+        )
+
+    def fixture(self, path: str, value: object) -> Fixture:
+        label = f"files[{path!r}]"
+        pure = PurePosixPath(path)
+        self.require(
+            bool(path) and not pure.is_absolute() and ".." not in pure.parts,
+            f"{label} must name a path inside the fixture directory",
+        )
+        if isinstance(value, str):
+            return Fixture(text=value)
+        fields = self.mapping(value, label)
+        self.known(fields, FILE_KEYS, label)
+        self.require(len(fields) == 1, f"{label} takes one of {sorted(FILE_KEYS)}")
+        if "text" in fields:
+            text = fields["text"]
+            self.require(isinstance(text, str), f"{label}.text must be a string")
+            return Fixture(text=cast("str", text))
+        if "bytes" in fields:
+            data = fields["bytes"]
+            self.require(isinstance(data, str), f"{label}.bytes must be a string")
+            return Fixture(data=self.raw(cast("str", data), f"{label}.bytes"))
+        if "size" in fields:
+            size = fields["size"]
+            self.require(
+                type(size) is int and size >= 0, f"{label}.size must be a byte count"
+            )
+            return Fixture(size=cast("int", size))
+        if "kind" in fields:
+            kind = fields["kind"]
+            self.require(
+                kind in FILE_KINDS, f"{label}.kind must be one of {FILE_KINDS}"
+            )
+            return Fixture(kind=cast("str", kind))
+        target = fields["symlink"]
+        self.require(isinstance(target, str), f"{label}.symlink must be a string")
+        return Fixture(symlink=cast("str", target))
 
 
 def load(name: str) -> Case:
     directory = CASES_DIRECTORY / name
     where = directory / CASE_FILE
+    reader = _Reader(where)
     try:
         data = json.loads(where.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise CaseError(f"{relative(where)}: {error}") from error
-    _require(_is_object(data), where, "a case must be a JSON object")
-    fields = cast("dict[str, object]", data)
-    unknown = sorted(set(fields) - CASE_KEYS)
-    _require(not unknown, where, f"unknown keys {unknown}")
+    fields = reader.mapping(data, "a case")
+    reader.known(fields, CASE_KEYS, "the case")
     stray = sorted(
         path.name for path in directory.iterdir() if path.name not in CASE_FILES
     )
-    _require(not stray, directory, f"holds files no case reads: {stray}")
-    args = fields.get("args")
-    _require(
-        isinstance(args, list) and all(isinstance(arg, str) for arg in args),
-        where,
-        "args must be a list of strings",
+    reader.require(not stray, f"its directory holds files no case reads: {stray}")
+    args = reader.text_list(fields.get("args"), "args")
+    program = fields.get("name")
+    reader.require(
+        program is None
+        or (isinstance(program, str) and program != "" and "/" not in program),
+        "name must be a file name",
     )
-    env = fields.get("env", {})
-    _require(
-        _is_object(env)
-        and all(
-            value is None or isinstance(value, str)
-            for value in cast("dict[str, object]", env).values()
-        ),
-        where,
+    env = reader.mapping(fields.get("env", {}), "env")
+    reader.require(
+        all(value is None or isinstance(value, str) for value in env.values()),
         "env must map names to strings or null",
     )
     stdin = fields.get("stdin", "")
-    _require(isinstance(stdin, str), where, "stdin must be a string")
+    reader.require(isinstance(stdin, str), "stdin must be a string")
+    streams = reader.mapping(fields.get("streams", {}), "streams")
+    reader.require(
+        set(streams) <= set(STREAMS)
+        and all(mode in STREAM_MODES for mode in streams.values()),
+        f"streams must map stdout or stderr to one of {STREAM_MODES}",
+    )
+    for stream, mode in streams.items():
+        reader.require(
+            mode == "pipe" or not any(directory.glob(f"{stream}*")),
+            f"a {mode} {stream} captures nothing, so the case has no {stream} file",
+        )
+    files = reader.mapping(fields.get("files", {}), "files")
     socket = fields.get("socket", "listening")
-    _require(socket in SOCKET_MODES, where, f"socket must be one of {SOCKET_MODES}")
+    reader.require(socket in SOCKET_MODES, f"socket must be one of {SOCKET_MODES}")
     connections = fields.get("connections", [])
-    _require(
+    reader.require(
         isinstance(connections, list)
         and all(isinstance(steps, list) for steps in connections),
-        where,
         "connections must be a list of step lists",
     )
-    _require(
+    reader.require(
         socket == "listening" or not connections,
-        where,
         f"a {socket} socket takes no connections",
     )
+    timeout = fields.get("timeout", DEFAULT_TIMEOUT_SECONDS)
+    reader.require(
+        type(timeout) in (int, float)
+        and 0 < cast("float", timeout) <= MAX_TIMEOUT_SECONDS,
+        f"timeout must be seconds above 0 and at most {MAX_TIMEOUT_SECONDS:g}",
+    )
     exit_code = fields.get("exit")
-    _require(
-        type(exit_code) is int and 0 <= exit_code <= 255,
-        where,
-        "exit must be an integer from 0 to 255",
+    reader.require(
+        (type(exit_code) is int and 0 <= exit_code <= 255)
+        or exit_code == TIMED_OUT
+        or (isinstance(exit_code, str) and SIGNALLED.fullmatch(exit_code) is not None),
+        f"exit must be 0 to 255, {TIMED_OUT!r} or 'signal N'",
     )
     return Case(
         name=name,
         directory=directory,
-        args=tuple(cast("list[str]", args)),
+        args=tuple(args),
+        program=cast("str | None", program),
         env=cast("dict[str, str | None]", env),
-        stdin=cast("str", stdin),
+        stdin=cast("str", stdin).encode("utf-8", "surrogateescape"),
+        streams={
+            stream: cast("str", streams.get(stream, "pipe")) for stream in STREAMS
+        },
+        files={path: reader.fixture(path, value) for path, value in files.items()},
         socket=cast("str", socket),
         connections=tuple(
             tuple(
-                _step(step, where, f"connections[{index}][{number}]")
+                reader.step(step, f"connections[{index}][{number}]")
                 for number, step in enumerate(steps)
             )
             for index, steps in enumerate(cast("list[list[object]]", connections))
         ),
-        exit=cast("int", exit_code),
+        timeout=float(cast("float", timeout)),
+        exit=cast("int | str", exit_code),
     )
 
 
-def received_text(connections: Sequence[Sequence[object]]) -> list[str]:
+def comparable(text: str) -> str:
+    try:
+        message = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(message, dict) or frame_text(message) != text:
+        return f"not compact ASCII JSON: {text}"
+    arguments = message.get("arguments")
+    if message.get("type") == "request" and isinstance(arguments, dict):
+        message["arguments"] = dict(sorted(arguments.items()))
+    return frame_text(message)
+
+
+def received_lines(connections: tuple[tuple[str, ...], ...]) -> list[str]:
     return [
-        f"connection {index}: "
-        + (
-            json.dumps(message, sort_keys=True, ensure_ascii=False)
-            if isinstance(message, dict)
-            else str(message)
-        )
-        + "\n"
+        f"connection {index}: {comparable(message)}\n"
         for index, messages in enumerate(connections, start=1)
         for message in messages
     ]
 
 
 def expected_received(case: Case) -> list[str]:
-    return received_text(
-        [
-            [
-                "nothing recorded yet" if step.receive is None else dict(step.receive)
+    return received_lines(
+        tuple(
+            tuple(
+                "nothing recorded yet"
+                if step.receive is None
+                else frame_text(step.receive)
                 for step in steps
-            ]
+            )
             for steps in case.connections
-        ]
+        )
     )

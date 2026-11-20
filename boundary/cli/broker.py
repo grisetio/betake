@@ -3,37 +3,18 @@ from __future__ import annotations
 import contextlib
 import socket
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import TracebackType
 from typing import Final, Self, cast
 
 from .cases import Step
-from .frames import FrameError, FrameReader, encode
+from .frames import FrameError, FrameReader, decode_payload, encode
 
 REQUEST_ID: Final = "<request-id>"
-CONNECTION_TIMEOUT_SECONDS: Final = 15.0
+CHUNK_PAUSE_SECONDS: Final = 0.02
 ACCEPT_POLL_SECONDS: Final = 0.05
-
-type Received = dict[str, object] | str
-
-
-def _substitute(value: object, request_id: str) -> object:
-    if value == REQUEST_ID:
-        return request_id
-    if isinstance(value, Mapping):
-        return substitute(cast("Mapping[str, object]", value), request_id)
-    if isinstance(value, list):
-        return [_substitute(item, request_id) for item in value]
-    return value
-
-
-def substitute(
-    message: Mapping[str, object], request_id: str | None
-) -> dict[str, object]:
-    if request_id is None:
-        return dict(message)
-    return {key: _substitute(item, request_id) for key, item in message.items()}
 
 
 def refuse_at(path: Path) -> None:
@@ -41,15 +22,65 @@ def refuse_at(path: Path) -> None:
         unbound.bind(str(path))
 
 
+def _request_id(payload: bytes) -> str | None:
+    try:
+        named = decode_payload(payload).get("request_id")
+    except FrameError:
+        return None
+    return named if isinstance(named, str) else None
+
+
+def _substituted(value: object, request_id: str) -> object:
+    if value == REQUEST_ID:
+        return request_id
+    if isinstance(value, Mapping):
+        return {
+            key: _substituted(item, request_id)
+            for key, item in cast("Mapping[str, object]", value).items()
+        }
+    if isinstance(value, list):
+        return [_substituted(item, request_id) for item in value]
+    return value
+
+
+def reply_stream(
+    replies: Sequence[bytes | Mapping[str, object]], request_id: str | None
+) -> bytes:
+    stream = bytearray()
+    for reply in replies:
+        if isinstance(reply, bytes):
+            stream.extend(reply)
+            continue
+        message = reply if request_id is None else _substituted(reply, request_id)
+        stream.extend(encode(cast("Mapping[str, object]", message)))
+    return bytes(stream)
+
+
+def _chunks(stream: bytes, sizes: Sequence[int]) -> list[bytes]:
+    pieces: list[bytes] = []
+    offset = 0
+    for size in sizes:
+        if offset >= len(stream):
+            break
+        pieces.append(stream[offset : offset + size])
+        offset += size
+    if offset < len(stream):
+        pieces.append(stream[offset:])
+    return pieces
+
+
 class FakeBroker:
-    def __init__(self, path: Path, script: Sequence[Sequence[Step]]) -> None:
+    def __init__(
+        self, path: Path, script: Sequence[Sequence[Step]], timeout: float
+    ) -> None:
         self._path = path
         self._script = script
+        self._timeout = timeout
         self._listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._stopped = threading.Event()
         self._threads: list[threading.Thread] = []
         self._accepting = threading.Thread(target=self._accept, daemon=True)
-        self.connections: list[list[Received]] = []
+        self.connections: list[list[bytes | str]] = []
 
     def __enter__(self) -> Self:
         self._listener.bind(str(self._path))
@@ -68,7 +99,7 @@ class FakeBroker:
         self._accepting.join()
         self._listener.close()
         for thread in self._threads:
-            thread.join(CONNECTION_TIMEOUT_SECONDS)
+            thread.join(self._timeout)
 
     def _accept(self) -> None:
         while not self._stopped.is_set():
@@ -76,7 +107,7 @@ class FakeBroker:
                 connection, _ = self._listener.accept()
             except TimeoutError:
                 continue
-            received: list[Received] = []
+            received: list[bytes | str] = []
             index = len(self.connections)
             steps = self._script[index] if index < len(self._script) else ()
             self.connections.append(received)
@@ -87,29 +118,42 @@ class FakeBroker:
             thread.start()
 
     def _converse(
-        self, connection: socket.socket, steps: Sequence[Step], received: list[Received]
+        self,
+        connection: socket.socket,
+        steps: Sequence[Step],
+        received: list[bytes | str],
     ) -> None:
         with connection:
-            connection.settimeout(CONNECTION_TIMEOUT_SECONDS)
+            connection.settimeout(self._timeout + 5)
             reader = FrameReader(connection)
             request_id: str | None = None
+            hanging = False
             try:
                 for step in steps:
-                    message = reader.read()
-                    if message is None:
+                    payload = reader.read()
+                    if payload is None:
                         return
-                    received.append(message)
-                    named = message.get("request_id")
-                    if isinstance(named, str):
-                        request_id = named
-                    for reply in step.send:
-                        connection.sendall(encode(substitute(reply, request_id)))
-                with contextlib.suppress(OSError):
-                    connection.shutdown(socket.SHUT_WR)
-                while (message := reader.read()) is not None:
-                    received.append(message)
+                    received.append(payload)
+                    request_id = _request_id(payload) or request_id
+                    stream = reply_stream(step.send, request_id)
+                    for number, piece in enumerate(_chunks(stream, step.chunks)):
+                        if number:
+                            time.sleep(CHUNK_PAUSE_SECONDS)
+                        connection.sendall(piece)
+                    if step.hang:
+                        hanging = True
+                        break
+                if not hanging:
+                    with contextlib.suppress(OSError):
+                        connection.shutdown(socket.SHUT_WR)
+                while (payload := reader.read()) is not None:
+                    received.append(payload)
             except FrameError as error:
                 received.append(f"invalid frame: {error}")
+            except TimeoutError:
+                received.append(
+                    "the binary kept the connection open past the time limit"
+                )
             except OSError as error:
                 received.append(
                     f"connection failed: {error.strerror or type(error).__name__}"

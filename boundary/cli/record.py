@@ -5,7 +5,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .broker import Received
 from .cases import (
     CASE_FILE,
     STREAMS,
@@ -13,6 +12,8 @@ from .cases import (
     CaseError,
     canonical,
     case_names,
+    comparable,
+    frame_text,
     load,
 )
 from .run import BinaryMissing, Outcome, binary, run
@@ -31,20 +32,34 @@ def _write_stream(case: Case, stream: str, data: bytes) -> bool:
     return True
 
 
+def _recorded(case: Case, index: int, number: int, text: str) -> dict[str, object]:
+    where = f"{case.name}: frame {number + 1} on connection {index + 1}"
+    try:
+        message = json.loads(text)
+    except ValueError:
+        raise CaseError(f"{where} cannot be recorded: {text}") from None
+    if not isinstance(message, dict) or frame_text(message) != text:
+        raise CaseError(
+            f"{where} is not compact ASCII JSON, so no receive object reproduces it: {text}"
+        )
+    return json.loads(comparable(text))
+
+
 def _recorded_connections(
-    data: dict[str, object], actual: Sequence[Sequence[Received]]
+    case: Case, data: dict[str, object], actual: Sequence[Sequence[str]]
 ) -> list[list[dict[str, object]]]:
     scripted = data.get("connections", [])
     assert isinstance(scripted, list)
     recorded: list[list[dict[str, object]]] = []
     for index, messages in enumerate(actual):
         steps = list(scripted[index]) if index < len(scripted) else []
-        for number, message in enumerate(messages):
+        for number, text in enumerate(messages):
             if number == len(steps):
                 steps.append({"send": []})
-            step = dict(steps[number])
-            step["receive"] = message
-            steps[number] = {"receive": step.pop("receive"), **step}
+            step = {
+                key: value for key, value in steps[number].items() if key != "receive"
+            }
+            steps[number] = {"receive": _recorded(case, index, number, text), **step}
         recorded.append(steps)
     recorded.extend(scripted[len(actual) :])
     return recorded
@@ -56,13 +71,14 @@ def record(name: str, executable: Path) -> list[str]:
     changed = [
         stream
         for stream in STREAMS
-        if _write_stream(case, stream, getattr(outcome, stream))
+        if case.streams[stream] == "pipe"
+        and _write_stream(case, stream, getattr(outcome, stream))
     ]
     where = case.directory / CASE_FILE
     data = json.loads(where.read_text(encoding="utf-8"))
     data["exit"] = outcome.exit
     if outcome.connections or "connections" in data:
-        data["connections"] = _recorded_connections(data, outcome.connections)
+        data["connections"] = _recorded_connections(case, data, outcome.connections)
     text = canonical(data)
     if text != where.read_text(encoding="utf-8"):
         where.write_text(text, encoding="utf-8")
@@ -82,19 +98,21 @@ def main(arguments: Sequence[str]) -> int:
         print(f"no such cases: {', '.join(unknown)}", file=sys.stderr)
         return 2
     rewritten = 0
+    failed = 0
     for name in names:
         try:
             changed = record(name, executable)
         except CaseError as error:
             print(error, file=sys.stderr)
-            return 1
+            failed += 1
+            continue
         if changed:
             rewritten += 1
             print(f"{name}: rewrote {', '.join(changed)}")
     print(
         f"recorded {len(names)} cases from {executable}; {rewritten} changed; review with git diff"
     )
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

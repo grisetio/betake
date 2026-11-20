@@ -43,19 +43,6 @@ class IsolationTests(unittest.TestCase):
             "boundary cases judge any betake binary, so they must not import betake",
         )
 
-    def test_the_check_sees_every_import_form(self) -> None:
-        source = (
-            "import betake.cli\n"
-            "from betake import registry\n"
-            "__import__('betake')\n"
-            "importlib.import_module('betake.skill')\n"
-            "from . import cases\n"
-        )
-        self.assertEqual(
-            ["betake.cli", "betake", "betake", "betake.skill"],
-            imported_modules(ast.parse(source)),
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

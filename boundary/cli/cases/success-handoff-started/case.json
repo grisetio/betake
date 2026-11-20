@@ -40,8 +40,8 @@
           "request_id": "<request-id>",
           "operation": "tab.handoff",
           "arguments": {
-            "reason": "sign in to example.com",
             "queue_timeout_ms": 120000,
+            "reason": "sign in to example.com",
             "timeout_ms": 3600000
           }
         },

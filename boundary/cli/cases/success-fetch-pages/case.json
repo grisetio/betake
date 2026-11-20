@@ -41,14 +41,14 @@
           "request_id": "<request-id>",
           "operation": "web.fetch",
           "arguments": {
+            "full": false,
+            "private": false,
+            "queue_timeout_ms": 120000,
+            "timeout_ms": 90000,
             "urls": [
               "https://example.com/",
               "https://example.org/"
-            ],
-            "private": false,
-            "queue_timeout_ms": 120000,
-            "full": false,
-            "timeout_ms": 90000
+            ]
           }
         },
         "send": [

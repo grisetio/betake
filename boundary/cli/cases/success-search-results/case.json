@@ -40,9 +40,9 @@
           "request_id": "<request-id>",
           "operation": "web.search",
           "arguments": {
-            "query": "example domain",
             "limit": 8,
             "private": false,
+            "query": "example domain",
             "queue_timeout_ms": 120000,
             "timeout_ms": 60000
           }

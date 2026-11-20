@@ -13,19 +13,30 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from .broker import REQUEST_ID, FakeBroker, Received, refuse_at
-from .cases import SKILL_PATH, Case, expected_received, received_text
+from .broker import REQUEST_ID, FakeBroker, refuse_at
+from .cases import (
+    SKILL_PATH,
+    STREAMS,
+    TIMED_OUT,
+    Case,
+    Fixture,
+    expected_received,
+    received_lines,
+)
 
 BINARY_VARIABLE: Final = "BETAKE_BIN"
 SOCKET_VARIABLE: Final = "BETAKE_SOCKET_PATH"
+SEARCH_PATH: Final = "/usr/bin:/bin"
 SOCKET: Final = "<socket>"
+FILES: Final = "<files>"
 SKILL_HASH: Final = "<skill-hash>"
 SKILL_HASH_HEX: Final = 16
-RUN_TIMEOUT_SECONDS: Final = 10.0
 SHOWN_DIFF_LINES: Final = 12
+SHELL: Final = "/bin/sh"
 GENERATED_REQUEST_ID: Final = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 )
+REDIRECTIONS: Final = {"stdout": "1>&-", "stderr": "2>&-"}
 
 
 class BinaryMissing(RuntimeError):
@@ -51,114 +62,172 @@ def skill_hash() -> str:
 
 @dataclass(frozen=True)
 class Outcome:
-    exit: int
+    exit: int | str
     stdout: bytes
     stderr: bytes
-    connections: tuple[tuple[Received, ...], ...]
+    connections: tuple[tuple[str, ...], ...]
 
 
-def _environment(case: Case, home: Path, socket_path: Path) -> dict[str, str]:
-    environment = {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "HOME": str(home),
+@dataclass(frozen=True)
+class Places:
+    root: Path
+    home: Path
+    files: Path
+    socket: Path
+
+    @classmethod
+    def under(cls, root: Path) -> Places:
+        resolved = root.resolve()
+        return cls(
+            resolved, resolved / "home", resolved / "files", resolved / "broker.sock"
+        )
+
+    def substituted(self, text: str) -> str:
+        return text.replace(SOCKET, str(self.socket)).replace(FILES, str(self.files))
+
+
+def environment(case: Case, places: Places) -> dict[str, str]:
+    built = {
+        "PATH": SEARCH_PATH,
+        "HOME": str(places.home),
         SOCKET_VARIABLE: SOCKET,
     }
     for name, value in case.env.items():
         if value is None:
-            environment.pop(name, None)
+            built.pop(name, None)
         else:
-            environment[name] = value
-    return {
-        name: value.replace(SOCKET, str(socket_path))
-        for name, value in environment.items()
-    }
+            built[name] = value
+    return {name: places.substituted(value) for name, value in built.items()}
 
 
-def _normalized(value: object, replacements: Mapping[str, str]) -> object:
-    if isinstance(value, str):
-        return replacements.get(value, value)
-    if isinstance(value, dict):
-        return {key: _normalized(item, replacements) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_normalized(item, replacements) for item in value]
-    return value
+def make_fixture(root: Path, path: str, fixture: Fixture) -> None:
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if fixture.text is not None:
+        target.write_text(fixture.text, encoding="utf-8")
+    elif fixture.data is not None:
+        target.write_bytes(fixture.data)
+    elif fixture.size is not None:
+        with target.open("wb") as handle:
+            handle.truncate(fixture.size)
+    elif fixture.kind == "directory":
+        target.mkdir(exist_ok=True)
+    elif fixture.kind == "fifo":
+        os.mkfifo(target)
+    elif fixture.symlink is not None:
+        target.symlink_to(fixture.symlink)
 
 
-def _normalized_message(message: Received, replacements: Mapping[str, str]) -> Received:
-    if isinstance(message, str):
-        return message
-    return {key: _normalized(item, replacements) for key, item in message.items()}
-
-
-def _request_ids(connections: Sequence[Sequence[Received]]) -> list[str]:
-    return [
-        named
-        for messages in connections
-        for message in messages
-        if isinstance(message, dict)
-        and isinstance(named := message.get("request_id"), str)
-        and GENERATED_REQUEST_ID.fullmatch(named)
+def command(case: Case, executable: Path, places: Places) -> list[str]:
+    program = str(executable)
+    if case.program is not None:
+        sibling = executable.parent / case.program
+        if sibling.is_file():
+            program = str(sibling)
+        else:
+            named = places.root / "bin" / case.program
+            named.parent.mkdir(exist_ok=True)
+            named.symlink_to(executable.resolve())
+            program = str(named)
+    arguments = [program, *(places.substituted(arg) for arg in case.args)]
+    closed = [
+        REDIRECTIONS[stream] for stream in STREAMS if case.streams[stream] == "closed"
     ]
+    if not closed:
+        return arguments
+    return [SHELL, "-c", f'exec "$0" "$@" {" ".join(closed)}', *arguments]
 
 
-def _stream(data: bytes, replacements: Mapping[str, str]) -> bytes:
-    for actual, placeholder in replacements.items():
-        data = data.replace(actual.encode(), placeholder.encode())
-    return data
+def _destination(mode: str) -> int:
+    return subprocess.DEVNULL if mode == "devnull" else subprocess.PIPE
+
+
+def _run_binary(
+    case: Case, arguments: list[str], places: Places
+) -> tuple[int | str, bytes, bytes]:
+    with subprocess.Popen(
+        arguments,
+        stdin=subprocess.PIPE,
+        stdout=_destination(case.streams["stdout"]),
+        stderr=_destination(case.streams["stderr"]),
+        env=environment(case, places),
+        cwd=places.files,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(case.stdin, timeout=case.timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            stdout, stderr = process.communicate()
+            return TIMED_OUT, stdout or b"", stderr or b""
+    status: int | str = (
+        process.returncode
+        if process.returncode >= 0
+        else f"signal {-process.returncode}"
+    )
+    return status, stdout or b"", stderr or b""
+
+
+def _request_ids(connections: Sequence[Sequence[bytes | str]]) -> list[str]:
+    found: list[str] = []
+    for messages in connections:
+        for message in messages:
+            if not isinstance(message, bytes):
+                continue
+            try:
+                named = json.loads(message).get("request_id")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(named, str) and GENERATED_REQUEST_ID.fullmatch(named):
+                found.append(named)
+    return found
+
+
+def _replaced(text: str, replacements: Mapping[str, str]) -> str:
+    for actual in sorted(replacements, key=len, reverse=True):
+        text = text.replace(actual, replacements[actual])
+    return text
 
 
 def run(case: Case, executable: Path) -> Outcome:
     with tempfile.TemporaryDirectory(prefix="betake-boundary-") as scratch:
-        root = Path(scratch)
-        socket_path = root / "broker.sock"
-        home = root / "home"
-        home.mkdir()
-        environment = _environment(case, home, socket_path)
-        command = [str(executable), *case.args]
-        stdin = case.stdin.encode()
+        places = Places.under(Path(scratch))
+        places.home.mkdir()
+        places.files.mkdir()
+        for path, fixture in case.files.items():
+            make_fixture(places.files, path, fixture)
+        arguments = command(case, executable, places)
         if case.socket == "listening":
-            with FakeBroker(socket_path, case.connections) as broker:
-                completed = _run_binary(command, environment, stdin)
+            with FakeBroker(places.socket, case.connections, case.timeout) as broker:
+                status, stdout, stderr = _run_binary(case, arguments, places)
             connections = [list(messages) for messages in broker.connections]
         else:
             if case.socket == "refusing":
-                refuse_at(socket_path)
-            completed = _run_binary(command, environment, stdin)
+                refuse_at(places.socket)
+            status, stdout, stderr = _run_binary(case, arguments, places)
             connections = []
+    paths = {
+        str(places.socket): SOCKET,
+        str(places.files): FILES,
+        scratch.rstrip("/") + "/files": FILES,
+        scratch.rstrip("/") + "/broker.sock": SOCKET,
+    }
     request_ids = dict.fromkeys(_request_ids(connections), REQUEST_ID)
-    in_messages = {**request_ids, skill_hash(): SKILL_HASH}
-    in_streams = {**request_ids, str(socket_path): SOCKET}
+    in_messages = {**paths, **request_ids, skill_hash(): SKILL_HASH}
+    in_streams = {**paths, **request_ids}
     return Outcome(
-        completed.returncode,
-        _stream(completed.stdout, in_streams),
-        _stream(completed.stderr, in_streams),
+        status,
+        _replaced(stdout.decode("latin-1"), in_streams).encode("latin-1"),
+        _replaced(stderr.decode("latin-1"), in_streams).encode("latin-1"),
         tuple(
-            tuple(_normalized_message(message, in_messages) for message in messages)
+            tuple(
+                _replaced(message.decode("utf-8", "backslashreplace"), in_messages)
+                if isinstance(message, bytes)
+                else message
+                for message in messages
+            )
             for messages in connections
         ),
     )
-
-
-def _run_binary(
-    command: list[str], environment: dict[str, str], stdin: bytes
-) -> subprocess.CompletedProcess[bytes]:
-    try:
-        return subprocess.run(
-            command,
-            input=stdin,
-            capture_output=True,
-            env=environment,
-            check=False,
-            timeout=RUN_TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired as error:
-        return subprocess.CompletedProcess(
-            command,
-            -1,
-            error.stdout or b"",
-            (error.stderr or b"")
-            + f"\n[killed after {RUN_TIMEOUT_SECONDS:g} s]\n".encode(),
-        )
 
 
 def _shown_lines(data: bytes) -> list[str]:
@@ -184,16 +253,16 @@ def differences(case: Case, outcome: Outcome) -> list[str]:
     found: list[str] = []
     if outcome.exit != case.exit:
         found.append(f"exit: expected {case.exit}, got {outcome.exit}")
-    for stream in ("stdout", "stderr"):
+    for stream in STREAMS:
         expected = case.expected(stream)
         actual = outcome.stdout if stream == "stdout" else outcome.stderr
         if actual != expected:
             found.append(_diff(stream, _shown_lines(expected), _shown_lines(actual)))
     expected_messages = expected_received(case)
-    actual_messages = received_text(outcome.connections)
+    actual_messages = received_lines(outcome.connections)
     if actual_messages != expected_messages:
         found.append(
-            _diff("messages sent to the broker", expected_messages, actual_messages)
+            _diff("frames sent to the broker", expected_messages, actual_messages)
         )
     return found
 

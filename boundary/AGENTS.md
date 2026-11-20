@@ -7,7 +7,11 @@
 
 ## Add a CLI case
 
-1. Make a directory under `boundary/cli/cases/` named for what it pins, holding `boundary/cli/cases/<case>/case.json` with `args` and `exit`. Add `env` (null unsets a variable), `stdin`, `socket` (`absent` or `refusing` instead of the fake broker), and `connections`: one list of steps per connection the binary opens, each step's `send` being the replies the broker writes after it reads one message. Copy a neighbour such as `boundary/cli/cases/success-tab-list/case.json`.
+1. Make a directory under `boundary/cli/cases/` named for what it pins, holding `boundary/cli/cases/<case>/case.json` with `args` and `exit`. Copy a neighbour such as `boundary/cli/cases/success-tab-list/case.json`, and add only what the case needs:
+   - `env`: the binary gets only `PATH`, `HOME`, `BETAKE_SOCKET_PATH` and these; null unsets one. Nothing is inherited, so no case reaches a real broker.
+   - `stdin`, `name` (start the binary under another file name), `streams` (`devnull` or `closed` for stdout or stderr), `files` (fixtures in the working directory, `<files>` in arguments and output), `timeout` (seconds; exit "timed out" when the binary outlives it).
+   - `socket`: `absent` or `refusing` instead of the fake broker.
+   - `connections`: one list of steps per connection the binary opens. After reading one frame, a step writes its `send` items, objects as frames and strings as raw bytes (one character per byte), split by `chunks` when given. After the last step the broker closes its side, unless the step sets `hang`.
 2. Run `devenv shell -- uv run python -m boundary.cli.record <case>`. It fills each step's `receive`, the exit code, and the `stdout` and `stderr` files from the binary. Review the diff: it is what every binary must reproduce byte for byte.
 
 In messages, `<request-id>` stands for the request id the binary sent and `<skill-hash>` for the skill's hash; `<socket>` stands for the broker's socket path in `env` and output. Output that differs by platform goes in per-platform files, as in `boundary/cli/cases/socket-refusing/`.

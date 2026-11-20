@@ -4,6 +4,8 @@
 
 Records exist to make betake better, so every recorded field has a named consumer, such as a benchmark, a regression test, solver training or the detection report, and a field nothing uses is not collected. Raw records roll up into long-lived daily summaries so that the product's evolution stays measurable after the detail expires.
 
+What counts as a consumer (2026-11-20, user): for raw event records, `betake logs` showing a column to diagnose a failure counts as its consumer, because an agent reads the cause, status and state change there to choose its next command, and raw records are short-lived and stay on this machine. Daily summaries, which are long-lived, and the upload list keep the strict rule: a field needs a named use, such as a filter, a grouping, a benchmark or the detection report, and being visible is not one. The strict rule for raw records too was rejected, because it would drop most of what agents read to diagnose a failure.
+
 ## What pages and the user say is not recorded (2026-10-31)
 
 A page's content is more sensitive than any single secret and other people's messages are theirs, so the journal, usage records and their exports leave out what a page or the user says. A diagnostics capture is the exception: it is started explicitly for one failure, and its artifact holds that page's data, stays on this machine readable only by the user, and expires.

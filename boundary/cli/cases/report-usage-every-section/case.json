@@ -1,0 +1,219 @@
+{
+  "args": [
+    "report",
+    "usage",
+    "--since",
+    "720h"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "usage.report",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "since_ms": 2592000000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "days": 30,
+              "sections": [
+                {
+                  "name": "loops",
+                  "rows": [
+                    {
+                      "kind": "action",
+                      "error_code": "stale_ref",
+                      "count": 4
+                    },
+                    {
+                      "kind": "observation",
+                      "error_code": "",
+                      "count": 1
+                    }
+                  ]
+                },
+                {
+                  "name": "after_error",
+                  "rows": [
+                    {
+                      "operation": "page.click",
+                      "error_code": "stale_ref",
+                      "next_operation": "page.read",
+                      "next_outcome": "succeeded",
+                      "next_error_code": "",
+                      "hint_followed": "yes",
+                      "count": 9
+                    },
+                    {
+                      "operation": "page.open",
+                      "error_code": "navigation_failed",
+                      "next_operation": "page.open",
+                      "next_outcome": "failed",
+                      "next_error_code": "navigation_failed",
+                      "hint_followed": "no",
+                      "count": 2
+                    },
+                    {
+                      "operation": "tab.new",
+                      "error_code": "tab_limit_reached",
+                      "next_operation": "tab.close",
+                      "next_outcome": "succeeded",
+                      "next_error_code": "",
+                      "hint_followed": "n/a",
+                      "count": 1
+                    }
+                  ]
+                },
+                {
+                  "name": "recovery",
+                  "rows": [
+                    {
+                      "kind": "action",
+                      "error_code": "stale_ref",
+                      "tries": "2",
+                      "recovered_by": "page.click",
+                      "preceded_by": "page.find_role",
+                      "count": 3
+                    }
+                  ]
+                },
+                {
+                  "name": "flags",
+                  "rows": [
+                    {
+                      "operation": "page.click",
+                      "flag": "late_download",
+                      "count": 2
+                    },
+                    {
+                      "operation": "",
+                      "flag": "no_effect",
+                      "count": 1
+                    }
+                  ]
+                },
+                {
+                  "name": "handoff",
+                  "rows": [
+                    {
+                      "first_action": "page.click",
+                      "gap": "30s-2m",
+                      "refused": "1",
+                      "count": 2
+                    },
+                    {
+                      "first_action": "page.read",
+                      "gap": "<1s",
+                      "refused": "3-5",
+                      "count": 1
+                    }
+                  ]
+                },
+                {
+                  "name": "refs",
+                  "rows": [
+                    {
+                      "operation": "page.click",
+                      "ref_origin": "page.read",
+                      "ref_age": "1",
+                      "outcome": "succeeded",
+                      "error_code": "",
+                      "count": 12
+                    },
+                    {
+                      "operation": "page.fill",
+                      "ref_origin": "page.snapshot",
+                      "ref_age": "6-10",
+                      "outcome": "failed",
+                      "error_code": "stale_ref",
+                      "count": 2
+                    }
+                  ]
+                },
+                {
+                  "name": "sites",
+                  "rows": [
+                    {
+                      "site": "example.com",
+                      "operation": "page.open",
+                      "outcome": "failed",
+                      "error_code": "site_blocked",
+                      "count": 3
+                    }
+                  ]
+                },
+                {
+                  "name": "gaps",
+                  "rows": [
+                    {
+                      "gap": "first",
+                      "stderr_discarded": "yes",
+                      "count": 5
+                    },
+                    {
+                      "gap": "10m+",
+                      "stderr_discarded": "unknown",
+                      "count": 1
+                    }
+                  ]
+                },
+                {
+                  "name": "skills",
+                  "rows": [
+                    {
+                      "betake_version": "0.1.0",
+                      "skill_hash": "0123456789abcdef",
+                      "count": 40
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

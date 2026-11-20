@@ -1,0 +1,11 @@
+line: esr
+running_version: 140.4.0esr
+newest_version: 140.5.0esr
+behind_since: 2026-11-17T08:00:00+00:00
+hours_behind: 74.5
+tolerance_hours_left: 0.0
+paused: yes
+pause_reason: tolerance_spent
+exploited: CVE-2026-0001, CVE-2026-0002
+unknown: advisories, releases
+checked_at: unknown

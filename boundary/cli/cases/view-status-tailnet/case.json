@@ -1,0 +1,70 @@
+{
+  "args": [
+    "view",
+    "status"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "view.status",
+          "arguments": {
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "mode": "tailnet",
+              "node": "running",
+              "tagged": false,
+              "host": "betake.tailnet.ts.net",
+              "key_expiry": "2026-11-30T08:00:00+00:00",
+              "warning": "the tailnet node key expires on 2026-11-30, in 9 days; the person should run betake setup again or turn key expiry off for the node in the tailnet's admin console before then",
+              "report": "mode: tailnet\nnode: running\ntagged: no\nhost: betake.tailnet.ts.net\nkey_expiry: 2026-11-30T08:00:00+00:00\nwarning: the tailnet node key expires on 2026-11-30, in 9 days; the person should run betake setup again or turn key expiry off for the node in the tailnet's admin console before then"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

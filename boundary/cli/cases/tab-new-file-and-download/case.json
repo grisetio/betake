@@ -1,0 +1,90 @@
+{
+  "args": [
+    "tab",
+    "new",
+    "https://a.test/report.pdf",
+    "--timeout",
+    "30s"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "tab.new",
+          "arguments": {
+            "private": false,
+            "queue_timeout_ms": 120000,
+            "timeout_ms": 30000,
+            "url": "https://a.test/report.pdf"
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "tab_id": "tab-2",
+              "url": "https://a.test/report.pdf",
+              "title": "report.pdf",
+              "file": {
+                "name": "report.pdf",
+                "type": "application/pdf",
+                "size": 599
+              },
+              "downloads": [
+                {
+                  "path": "/data/downloads/0123-report.pdf",
+                  "name": "report.pdf",
+                  "type": "application/pdf",
+                  "size": 2215244
+                },
+                {
+                  "name": "big.bin",
+                  "type": "application/octet-stream",
+                  "error": "too_large"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

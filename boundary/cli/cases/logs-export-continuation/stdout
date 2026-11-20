@@ -1,0 +1,1 @@
+{"sequence":9,"timestamp":"2026-11-20T10:00:09.000000Z","event_type":"request.terminal","broker_instance_id":"broker-1","scope_kind":"session","operation":"page.open","outcome":"failed","error_code":"navigation_failed"}

@@ -1,0 +1,66 @@
+{
+  "args": [
+    "machine",
+    "identity"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "machine.setup",
+          "arguments": {
+            "queue_timeout_ms": 120000,
+            "timeout_ms": 10000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "identity_incompatible",
+              "detail": "the data directory lies inside the betake repository, so the identity could enter version control; set BETAKE_DATA_DIR elsewhere, then run betake machine identity"
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

@@ -1,0 +1,5 @@
+outcome: closed
+tab_id: tab-1
+detail: the tab closed or the browser stopped during the handoff
+Next:
+  betake tab list

@@ -1,0 +1,9 @@
+{
+  "args": [
+    "tab",
+    "new",
+    "https://a.example/",
+    "https://b.example/"
+  ],
+  "exit": 2
+}

@@ -1,0 +1,116 @@
+{
+  "args": [
+    "detection",
+    "report",
+    "--since",
+    "48h",
+    "--by-launch",
+    "--full"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "detection.report",
+          "arguments": {
+            "by_launch": true,
+            "full": true,
+            "queue_timeout_ms": 120000,
+            "since_ms": 172800000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "days": 2,
+              "rows": [
+                {
+                  "site": "example.com",
+                  "loads": 7,
+                  "non_ok_rate": 0.4286,
+                  "classes": {
+                    "challenge": 2,
+                    "blocked": 1
+                  },
+                  "vendors": {
+                    "cloudflare": 2,
+                    "akamai": 1
+                  },
+                  "launch": 3
+                },
+                {
+                  "site": "example.org",
+                  "loads": 1,
+                  "non_ok_rate": 0.0,
+                  "classes": {},
+                  "vendors": {},
+                  "launch": 4
+                }
+              ],
+              "launches": [
+                {
+                  "launch": 3,
+                  "browser_mode": "patched",
+                  "browser_build": "145.0",
+                  "addons": [
+                    "ublock-origin",
+                    "consent-o-matic"
+                  ],
+                  "identity_digest": "abc123"
+                },
+                {
+                  "launch": 4,
+                  "browser_mode": "stock",
+                  "browser_build": "145.0.1",
+                  "addons": [],
+                  "identity_digest": "def456"
+                }
+              ],
+              "pacing": [],
+              "cooldowns": []
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

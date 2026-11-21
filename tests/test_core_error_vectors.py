@@ -223,8 +223,8 @@ def gate_error(**state: object) -> ProtocolError:
     )
     for name, value in state.items():
         setattr(fake, name, value)
-    fake._restart_guidance = lambda: Broker._restart_guidance(fake)
-    return Broker._browser_gate_error(fake)
+    fake._restart_guidance = lambda: Broker._restart_guidance(cast("Broker", fake))
+    return Broker._browser_gate_error(cast("Broker", fake))
 
 
 def gate() -> list[dict[str, object]]:
@@ -310,10 +310,12 @@ def tab_limit(limit: int) -> dict[str, object]:
         _reserved_creations={},
         _workspace_limit=limit,
     )
-    fake._owned_count = lambda workspace: TabState._owned_count(fake, workspace)
+    fake._owned_count = lambda workspace: TabState._owned_count(
+        cast("TabState", fake), workspace
+    )
     return raised(
         "TabError::LimitReached",
-        lambda: TabState._require_capacity(fake, WORKSPACE),
+        lambda: TabState._require_capacity(cast("TabState", fake), WORKSPACE),
         limit=limit,
     )
 
@@ -337,7 +339,10 @@ def tabs() -> list[dict[str, object]]:
 
 def outcomes() -> list[dict[str, object]]:
     return [
-        returned("OutcomeError::TimedOut", Broker._deadline_error(None, None)),
+        returned(
+            "OutcomeError::TimedOut",
+            Broker._deadline_error(None, broker._VisibleInputState()),
+        ),
         entry(
             "OutcomeError::TimedOutAfterInput",
             UNKNOWN_OUTCOME,

@@ -68,6 +68,8 @@ pub enum EncodeError {
     Frame(#[from] betake_protocol::EncodeError),
     #[error("attachment of {bytes} bytes exceeds the {limit}-byte limit")]
     AttachmentTooLarge { bytes: usize, limit: usize },
+    #[error("message of {bytes} bytes exceeds the {limit}-byte limit")]
+    MessageTooLarge { bytes: usize, limit: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -106,9 +108,11 @@ impl SendError {
             Self::NotPending(_) => "not_pending",
             Self::ForeignSession(_) => "foreign_session",
             Self::CancelledStreamOpen(_) => "cancelled_stream_open",
-            Self::Encode(EncodeError::Frame(_) | EncodeError::AttachmentTooLarge { .. }) => {
-                "output_too_large"
-            }
+            Self::Encode(
+                EncodeError::Frame(_)
+                | EncodeError::AttachmentTooLarge { .. }
+                | EncodeError::MessageTooLarge { .. },
+            ) => "output_too_large",
         }
     }
 }

@@ -223,7 +223,18 @@ impl Encoded {
                 let length = u32::try_from(payload.len()).map_err(|_| too_large)?;
                 Ok((length.to_be_bytes(), payload))
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        let bytes = attachments
+            .iter()
+            .fold(head.len() - PREFIX_BYTES, |total, (_, payload)| {
+                total.saturating_add(payload.len())
+            });
+        if bytes > MAX_MESSAGE_BYTES {
+            return Err(EncodeError::MessageTooLarge {
+                bytes,
+                limit: MAX_MESSAGE_BYTES,
+            });
+        }
         Ok(Self { head, attachments })
     }
 

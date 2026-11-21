@@ -264,7 +264,7 @@ impl AdapterSession {
                     id,
                     outcome: C::wrap(Err(AdapterError::Failed(PlainFailure {
                         code: ErrorCode::OutputTooLarge,
-                        detail: "the result exceeds the adapter frame limit".into(),
+                        detail: "the result exceeds the adapter frame or message limit".into(),
                     }))),
                 })
                 .encode()

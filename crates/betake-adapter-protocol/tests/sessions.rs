@@ -1,13 +1,13 @@
 #![cfg(test)]
 
 use betake_adapter_protocol::types::{
-    AdapterError, Capabilities, Capability, EngineInfo, ErrorCode, Frame, LoadState, PlainFailure,
-    StreamEndReason, Tab,
+    AdapterError, Capabilities, Capability, EngineInfo, ErrorCode, Frame, JsonResponse, LoadState,
+    PageData, PlainFailure, StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Cleanup, Completion,
-    DeadlineMs, Event, FromAdapter, FromBroker, MINORS, Operation, Received, Reply, Request,
-    RequestId, SendError, StreamId, TabId, ops,
+    DeadlineMs, Event, FromAdapter, FromBroker, MAX_FRAME_BYTES, MINORS, Operation, Received,
+    Reply, Request, RequestId, SendError, StreamId, TabId, ops,
 };
 
 fn deadline() -> DeadlineMs {
@@ -395,6 +395,48 @@ fn cancelled_stream_opens_hold_only_their_cleanups_in_flight() {
     assert_eq!(broker.expire(oldest), Ok(true));
     broker.connection_lost();
     assert_eq!(broker.pending_requests(), 0);
+}
+
+#[test]
+fn a_result_whose_attachments_pass_the_message_limit_is_answered_as_too_large() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::PageData]);
+    let ticket = broker
+        .send(ops::PageData { tab_id: tab() }, deadline())
+        .unwrap();
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::PageData(incoming))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no page data request");
+    };
+    let content = Bytes::from(vec![b'0'; MAX_FRAME_BYTES]);
+    let page = PageData {
+        responses: (0..4)
+            .map(|sequence| JsonResponse {
+                sequence,
+                url: "https://example.test/data.json".into(),
+                size: i64::try_from(MAX_FRAME_BYTES).unwrap(),
+                content: content.clone(),
+            })
+            .collect(),
+        embedded: Vec::new(),
+        loading: 0,
+        meta: Vec::new(),
+    };
+    assert_eq!(
+        adapter
+            .answer(incoming.responder, Ok(page))
+            .map_err(|error| error.reason()),
+        Err("output_too_large")
+    );
+    let [answer] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert!(matches!(
+        ticket.claim(completion(answer)),
+        Ok(Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::OutputTooLarge,
+            ..
+        })))
+    ));
 }
 
 #[test]

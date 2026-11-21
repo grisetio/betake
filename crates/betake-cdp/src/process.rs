@@ -26,6 +26,7 @@ pub const LAUNCH_FLAGS: &[&str] = &[
     "--disable-component-extensions-with-background-pages",
     "--disable-default-apps",
     "--disable-breakpad",
+    "--disable-crashpad-for-testing",
     "--no-service-autorun",
     "--use-mock-keychain",
     "--password-store=basic",

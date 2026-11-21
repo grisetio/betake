@@ -690,4 +690,87 @@ mod replay {
             assert_eq!(case["collected"], json!(collected), "{case}");
         }
     }
+
+    fn node(depth: i64, role: &str, name: Option<&str>, target: Option<&str>) -> SnapshotEntry {
+        SnapshotEntry::Node(SnapshotNode {
+            depth,
+            role: role.to_owned(),
+            name: name.map(str::to_owned),
+            states: Vec::new(),
+            target: target.and_then(ElementTarget::new),
+            interactive: target.is_some(),
+        })
+    }
+
+    fn observed(entries: Vec<SnapshotEntry>) -> ObservedPage {
+        ObservedPage::check(PageSnapshot {
+            url: "https://example.test/".to_owned(),
+            document: SnapshotDocument { entries },
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn survey_paths_follow_nested_named_ancestors() {
+        let long = "n".repeat(4096);
+        let mut entries = vec![node(0, "document", Some("Doc"), None)];
+        entries.extend((1..=40).map(|depth| node(depth, "group", Some(&long), None)));
+        entries.extend([
+            node(41, "button", Some("Deep"), Some("t0")),
+            node(1, "group", Some("Outer"), None),
+            node(2, "group", Some("Inner"), None),
+            node(3, "button", Some("Save"), Some("t1")),
+            node(3, "text", Some("hello"), None),
+            node(4, "button", Some("Hidden"), Some("t9")),
+            node(3, "button", Some("Save"), Some("t2")),
+            node(2, "group", None, None),
+            node(3, "link", Some("Go"), Some("t3")),
+            SnapshotEntry::Frame(SnapshotFrame {
+                depth: 1,
+                loaded: true,
+                target: None,
+                url: Some("https://frame.test/".to_owned()),
+            }),
+            node(2, "button", Some("Save"), Some("t4")),
+            node(1, "dialog", Some("Confirm"), None),
+            node(2, "button", Some("Save"), Some("t5")),
+            node(1, "button", Some("Save"), Some("t6")),
+        ]);
+        let surveyed = survey(RefTable::default().token(), &observed(entries), Scope::Page);
+        let described: Vec<Value> = surveyed.elements.iter().map(element_json).collect();
+        let deep: Vec<Value> = (0..40).map(|_| json!(["group", long])).collect();
+        let element = |name: &str, target: &str, path: Value, unique: bool| {
+            json!({
+                "descriptor": {"role": "button", "name": name, "path": path, "unique": unique},
+                "target": target,
+                "reportable": true,
+                "states": [],
+            })
+        };
+        let inner = json!([["group", "Outer"], ["group", "Inner"]]);
+        assert_eq!(
+            json!(described),
+            json!([
+                element("Deep", "t0", json!(deep), true),
+                element("Save", "t1", inner.clone(), false),
+                element("Save", "t2", inner, false),
+                {
+                    "descriptor": {"role": "link", "name": "Go", "path": [["group", "Outer"]], "unique": true},
+                    "target": "t3",
+                    "reportable": true,
+                    "states": [],
+                },
+                element("Save", "t4", json!([["iframe", "0"]]), true),
+                {
+                    "descriptor": {"role": "dialog", "name": "Confirm", "path": [], "unique": true},
+                    "target": null,
+                    "reportable": true,
+                    "states": [],
+                },
+                element("Save", "t5", json!([["dialog", "Confirm"]]), true),
+                element("Save", "t6", json!([]), true),
+            ])
+        );
+        assert_eq!(surveyed.frame_urls, ["https://frame.test/"]);
+    }
 }

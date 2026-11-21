@@ -59,7 +59,8 @@ pub fn survey(token: LifecycleToken, page: &ObservedPage, scope: Scope) -> PageS
 
 pub(crate) fn describe(page: &ObservedPage, scope: Scope) -> Vec<DescribedElement> {
     let mut collected = Vec::new();
-    let mut paths: Vec<Vec<PathStep>> = Vec::new();
+    let mut path: Vec<PathStep> = Vec::new();
+    let mut ends: Vec<usize> = Vec::new();
     let mut frames = 0_usize;
     let mut text_at: Option<usize> = None;
     for entry in page.entries() {
@@ -68,8 +69,8 @@ pub(crate) fn describe(page: &ObservedPage, scope: Scope) -> Vec<DescribedElemen
             Some(text) if depth > text => continue,
             Some(_) | None => text_at = None,
         }
-        paths.truncate(depth);
-        let mut path = paths.last().cloned().unwrap_or_default();
+        ends.truncate(depth);
+        path.truncate(ends.last().copied().unwrap_or_default());
         match entry {
             Entry::Frame(_) => {
                 path.push(PathStep {
@@ -94,7 +95,7 @@ pub(crate) fn describe(page: &ObservedPage, scope: Scope) -> Vec<DescribedElemen
                 }
             }
         }
-        paths.push(path);
+        ends.push(path.len());
     }
     let mut counts: HashMap<(&Role, Option<&str>, &[PathStep]), usize> = HashMap::new();
     for (node, path) in &collected {
@@ -102,15 +103,22 @@ pub(crate) fn describe(page: &ObservedPage, scope: Scope) -> Vec<DescribedElemen
             .entry((&node.role, node.name.as_deref(), path.as_slice()))
             .or_default() += 1;
     }
-    collected
+    let unique: Vec<bool> = collected
         .iter()
-        .map(|(node, path)| DescribedElement {
+        .map(|(node, path)| {
+            scope == Scope::Page
+                && counts.get(&(&node.role, node.name.as_deref(), path.as_slice())) == Some(&1)
+        })
+        .collect();
+    collected
+        .into_iter()
+        .zip(unique)
+        .map(|((node, path), unique)| DescribedElement {
             descriptor: ElementDescriptor {
                 role: node.role.clone(),
                 name: node.name.clone(),
-                path: Some(path.clone()),
-                unique: scope == Scope::Page
-                    && counts.get(&(&node.role, node.name.as_deref(), path.as_slice())) == Some(&1),
+                path: Some(path),
+                unique,
             },
             target: node.target.clone(),
             reportable: node.interactive || node.role.is_dialog(),

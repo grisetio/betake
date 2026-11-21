@@ -17,7 +17,7 @@ mod wire;
 
 pub use adapter::{AdapterSession, FromBroker};
 pub use betake_protocol::{FiniteF64, MAX_FRAME_BYTES, Object, Value};
-pub use broker::{BrokerSession, Completion, FromAdapter, Lost, Ticket};
+pub use broker::{BrokerSession, Cleanup, Completion, FromAdapter, Lost, Ticket};
 pub use bytes::{Bytes, BytesMut};
 pub use error::{EncodeError, SendError, Violation};
 pub use events::{Event, EventName};

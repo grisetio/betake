@@ -5,9 +5,9 @@ use betake_adapter_protocol::types::{
     StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{
-    AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Completion, DeadlineMs,
-    Event, FromAdapter, FromBroker, MINORS, Operation, Received, Reply, Request, RequestId,
-    SendError, StreamId, TabId, ops,
+    AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Cleanup, Completion,
+    DeadlineMs, Event, FromAdapter, FromBroker, MINORS, Operation, Received, Reply, Request,
+    RequestId, SendError, StreamId, TabId, ops,
 };
 
 fn deadline() -> DeadlineMs {
@@ -290,6 +290,111 @@ fn a_stream_open_that_succeeds_across_its_cancel_is_cancelled_and_closed_by_the_
     );
     let lost = broker.connection_lost();
     assert!(lost.requests.is_empty() && lost.streams.is_empty());
+}
+
+fn cancelled_across_its_open(
+    broker: &mut BrokerSession,
+    adapter: &mut AdapterSession,
+) -> (StreamId, Cleanup, ops::Incoming<ops::StreamClose>) {
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    to_adapter(broker, adapter);
+    let Ok([FromBroker::Call(Received::StreamFramesOpen(incoming))]) =
+        <[_; 1]>::try_from(received(adapter))
+    else {
+        panic!("no stream open");
+    };
+    adapter.answer(incoming.responder, Ok(())).unwrap();
+    assert_eq!(broker.cancel(&open), Ok(true));
+    let [answer] = to_broker(adapter, broker).try_into().unwrap();
+    let answer = completion(answer);
+    let cleanup = answer.cleanup().unwrap();
+    assert_eq!(open.claim(answer), Ok(Err(AdapterError::Cancelled)));
+    to_adapter(broker, adapter);
+    let Ok([FromBroker::Call(Received::StreamClose(close))]) =
+        <[_; 1]>::try_from(received(adapter))
+    else {
+        panic!("no stream close");
+    };
+    (StreamId::from(open.id()), cleanup, close)
+}
+
+#[test]
+fn a_cleanup_the_adapter_leaves_unanswered_past_its_deadline_closes_the_connection() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let (stream, cleanup, close) = cancelled_across_its_open(&mut broker, &mut adapter);
+    assert_eq!(cleanup.deadline(), deadline());
+    assert_eq!(close.responder.deadline(), cleanup.deadline());
+    assert_eq!(close.call.stream, stream);
+    adapter.event(frame(stream)).unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+
+    assert_eq!(broker.expire(&cleanup), Ok(true));
+    assert_eq!(
+        broker
+            .poll_message()
+            .map_err(|violation| violation.reason()),
+        Err("unanswered_request")
+    );
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Violation(notice)]) = <[_; 1]>::try_from(received(&mut adapter)) else {
+        panic!("no violation");
+    };
+    assert_eq!(notice.reason, "unanswered_request");
+    assert_eq!(
+        broker
+            .send(ops::Sync {}, deadline())
+            .map(|ticket| ticket.id()),
+        Err(SendError::Closed)
+    );
+    assert_eq!(broker.expire(&cleanup), Ok(false));
+    let lost = broker.connection_lost();
+    assert!(lost.requests.is_empty() && lost.streams.is_empty());
+    assert_eq!(broker.pending_requests(), 0);
+}
+
+#[test]
+fn cancelled_stream_opens_hold_only_their_cleanups_in_flight() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let rounds = 200;
+    let (mut answered, mut withheld) = (Vec::new(), Vec::new());
+    for round in 0..rounds {
+        let (stream, cleanup, close) = cancelled_across_its_open(&mut broker, &mut adapter);
+        if round % 2 == 0 {
+            adapter.answer(close.responder, Ok(())).unwrap();
+            assert!(to_broker(&mut adapter, &mut broker).is_empty());
+            answered.push(cleanup);
+        } else {
+            adapter.event(frame(stream)).unwrap();
+            assert!(to_broker(&mut adapter, &mut broker).is_empty());
+            withheld.push((stream, cleanup, close));
+        }
+        assert_eq!(broker.pending_requests(), withheld.len());
+    }
+    for cleanup in &answered {
+        assert_eq!(broker.expire(cleanup), Ok(false));
+    }
+    assert_eq!(broker.poll_message(), Ok(None));
+
+    let (stream, cleanup, close) = withheld.remove(0);
+    adapter
+        .event(Event::StreamEnded {
+            stream,
+            reason: StreamEndReason::TabClosed,
+        })
+        .unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+    assert_eq!(broker.pending_requests(), withheld.len() + 1);
+    adapter.answer(close.responder, Ok(())).unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+    assert_eq!(broker.expire(&cleanup), Ok(false));
+    assert_eq!(broker.pending_requests(), withheld.len());
+
+    let (_, oldest, _) = &withheld[0];
+    assert_eq!(broker.expire(oldest), Ok(true));
+    broker.connection_lost();
+    assert_eq!(broker.pending_requests(), 0);
 }
 
 #[test]

@@ -22,11 +22,16 @@ pub struct Completion {
     id: RequestId,
     session: SessionKey,
     outcome: Box<AnyOutcome>,
+    cleanup: Option<Cleanup>,
 }
 
 impl Completion {
     pub fn id(&self) -> RequestId {
         self.id
+    }
+
+    pub fn cleanup(&self) -> Option<Cleanup> {
+        self.cleanup
     }
 
     pub fn operation(&self) -> Operation {
@@ -58,7 +63,25 @@ impl<C: Call> Ticket<C> {
             id: completion.id,
             session: completion.session,
             outcome,
+            cleanup: completion.cleanup,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cleanup {
+    id: RequestId,
+    session: SessionKey,
+    deadline: DeadlineMs,
+}
+
+impl Cleanup {
+    pub fn id(&self) -> RequestId {
+        self.id
+    }
+
+    pub fn deadline(&self) -> DeadlineMs {
+        self.deadline
     }
 }
 
@@ -169,6 +192,10 @@ impl BrokerSession {
         self.holds.values().any(|held| held == tab)
     }
 
+    pub fn pending_requests(&self) -> usize {
+        self.pending.len()
+    }
+
     pub fn send<C: Call>(&mut self, call: C, deadline: DeadlineMs) -> Result<Ticket<C>, SendError> {
         let capabilities = match &self.state {
             State::Ready { capabilities, .. } => *capabilities,
@@ -247,17 +274,40 @@ impl BrokerSession {
         Ok(true)
     }
 
+    pub fn expire(&mut self, cleanup: &Cleanup) -> Result<bool, SendError> {
+        if cleanup.session != self.key {
+            return Err(SendError::ForeignSession(cleanup.id));
+        }
+        if matches!(self.state, State::Closed(_)) {
+            return Ok(false);
+        }
+        let Some(pending) = self
+            .pending
+            .get(&cleanup.id)
+            .filter(|pending| pending.origin == Origin::Session)
+        else {
+            return Ok(false);
+        };
+        let violation = Violation::Unanswered {
+            request: cleanup.id,
+            operation: pending.operation,
+        };
+        self.refuse(&violation);
+        Ok(true)
+    }
+
     pub fn poll_message(&mut self) -> Result<Option<FromAdapter>, Violation> {
         if let State::Closed(Some(violation)) = &self.state {
             return Err(violation.clone());
         }
-        self.read().inspect_err(|violation| {
-            if let Ok(notice) = BrokerMessage::Violation(ViolationNotice::from(violation)).encode()
-            {
-                self.outbox.push_back(notice);
-            }
-            self.close(Some(violation.clone()));
-        })
+        self.read().inspect_err(|violation| self.refuse(violation))
+    }
+
+    fn refuse(&mut self, violation: &Violation) {
+        if let Ok(notice) = BrokerMessage::Violation(ViolationNotice::from(violation)).encode() {
+            self.outbox.push_back(notice);
+        }
+        self.close(Some(violation.clone()));
     }
 
     fn read(&mut self) -> Result<Option<FromAdapter>, Violation> {
@@ -341,6 +391,7 @@ impl BrokerSession {
             ))
         })?;
         let mut outcome = reply.outcome;
+        let mut cleanup = None;
         if let (SessionEffect::ClosesStream(stream), Origin::Session) =
             (&pending.effect, pending.origin)
         {
@@ -350,13 +401,18 @@ impl BrokerSession {
             match pending.effect {
                 SessionEffect::OpensStream(_) if pending.cancelled => {
                     let stream = StreamId::from(reply.id);
-                    self.closing.insert(stream);
-                    self.issue(
+                    if let Ok(id) = self.issue(
                         ops::StreamClose { stream },
                         pending.deadline,
                         Origin::Session,
-                    )
-                    .ok();
+                    ) {
+                        self.closing.insert(stream);
+                        cleanup = Some(Cleanup {
+                            id,
+                            session: self.key,
+                            deadline: pending.deadline,
+                        });
+                    }
                     outcome = pending.operation.failed(AdapterError::Cancelled);
                 }
                 SessionEffect::OpensStream(tab) => {
@@ -374,6 +430,7 @@ impl BrokerSession {
             id: reply.id,
             session: self.key,
             outcome: Box::new(outcome),
+            cleanup,
         }))
     }
 

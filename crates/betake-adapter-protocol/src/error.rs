@@ -23,6 +23,11 @@ pub enum Violation {
     InvalidHandshake { detail: String },
     #[error("{detail}")]
     InvalidMessage { detail: String },
+    #[error("{operation} request {request} is unanswered past its deadline")]
+    Unanswered {
+        request: RequestId,
+        operation: Operation,
+    },
 }
 
 impl Violation {
@@ -33,6 +38,7 @@ impl Violation {
             Self::MessageTooLarge { .. } => "frame_too_large",
             Self::InvalidHandshake { .. } => "invalid_handshake",
             Self::InvalidMessage { .. } => "invalid_message",
+            Self::Unanswered { .. } => "unanswered_request",
         }
     }
 
@@ -44,7 +50,8 @@ impl Violation {
             other @ (Self::Frame(_)
             | Self::InvalidAttachments
             | Self::MessageTooLarge { .. }
-            | Self::InvalidHandshake { .. }) => other,
+            | Self::InvalidHandshake { .. }
+            | Self::Unanswered { .. }) => other,
         }
     }
 }

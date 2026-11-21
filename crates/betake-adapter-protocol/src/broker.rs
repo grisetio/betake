@@ -9,7 +9,7 @@ use bytes::BytesMut;
 use crate::error::{SendError, Violation, invalid};
 use crate::events::Event;
 use crate::framing::{Encoded, FrameReader};
-use crate::ids::{DeadlineMs, HoldId, RequestId, StreamId, TabId};
+use crate::ids::{DeadlineMs, HoldId, RequestId, SessionKey, StreamId, TabId};
 use crate::message::{
     AdapterMessage, BrokerMessage, Cancel, Hello, MAJOR, Refused, Reply, Request, ViolationNotice,
     Welcome, decode_from_adapter,
@@ -20,6 +20,7 @@ use crate::types::{AdapterError, Capabilities, EngineInfo};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Completion {
     id: RequestId,
+    session: SessionKey,
     outcome: Box<AnyOutcome>,
 }
 
@@ -40,6 +41,7 @@ impl Completion {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Ticket<C> {
     id: RequestId,
+    session: SessionKey,
     call: PhantomData<fn() -> C>,
 }
 
@@ -49,11 +51,12 @@ impl<C: Call> Ticket<C> {
     }
 
     pub fn claim(&self, completion: Completion) -> Result<Outcome<C::Output>, Completion> {
-        if completion.id != self.id {
+        if completion.id != self.id || completion.session != self.session {
             return Err(completion);
         }
         C::claim(completion.outcome).map_err(|outcome| Completion {
             id: completion.id,
+            session: completion.session,
             outcome,
         })
     }
@@ -103,6 +106,7 @@ enum State {
 
 #[derive(Debug)]
 pub struct BrokerSession {
+    key: SessionKey,
     reader: FrameReader,
     outbox: VecDeque<Encoded>,
     offered: Vec<i64>,
@@ -118,6 +122,7 @@ impl BrokerSession {
     pub fn new(minors: Vec<i64>) -> Result<Self, SendError> {
         let hello = BrokerMessage::Hello(Hello::new(minors.clone())).encode()?;
         Ok(Self {
+            key: SessionKey::fresh(),
             reader: FrameReader::default(),
             outbox: VecDeque::from([hello]),
             offered: minors,
@@ -176,6 +181,7 @@ impl BrokerSession {
         let id = self.issue(call, deadline, Origin::Caller)?;
         Ok(Ticket {
             id,
+            session: self.key,
             call: PhantomData,
         })
     }
@@ -223,7 +229,11 @@ impl BrokerSession {
         Ok(id)
     }
 
-    pub fn cancel(&mut self, id: RequestId) -> Result<bool, SendError> {
+    pub fn cancel<C: Call>(&mut self, ticket: &Ticket<C>) -> Result<bool, SendError> {
+        let id = ticket.id;
+        if ticket.session != self.key {
+            return Err(SendError::ForeignSession(id));
+        }
         let Some(pending) = self
             .pending
             .get_mut(&id)
@@ -362,6 +372,7 @@ impl BrokerSession {
         }
         Ok((pending.origin == Origin::Caller).then(|| Completion {
             id: reply.id,
+            session: self.key,
             outcome: Box::new(outcome),
         }))
     }

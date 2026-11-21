@@ -95,8 +95,8 @@ fn events_precede_the_result_they_belong_to_and_streams_cancels_and_sync_keep_or
             deadline(),
         )
         .unwrap();
-    assert_eq!(broker.cancel(settle.id()), Ok(true));
-    assert_eq!(broker.cancel(settle.id()), Ok(false));
+    assert_eq!(broker.cancel(&settle), Ok(true));
+    assert_eq!(broker.cancel(&settle), Ok(false));
     let sync = broker.send(ops::Sync {}, deadline()).unwrap();
     to_adapter(&mut broker, &mut adapter);
 
@@ -189,7 +189,7 @@ fn a_cancelled_stream_open_leaves_no_stream_behind() {
     let open = broker
         .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
         .unwrap();
-    broker.cancel(open.id()).unwrap();
+    broker.cancel(&open).unwrap();
     to_adapter(&mut broker, &mut adapter);
     let mut messages = received(&mut adapter).into_iter();
     let Some(FromBroker::Call(Received::StreamFramesOpen(incoming))) = messages.next() else {
@@ -236,8 +236,8 @@ fn a_stream_open_that_succeeds_across_its_cancel_is_cancelled_and_closed_by_the_
         };
         adapter.answer(incoming.responder, Ok(())).unwrap();
     }
-    assert_eq!(broker.cancel(framing.id()), Ok(true));
-    assert_eq!(broker.cancel(ending.id()), Ok(true));
+    assert_eq!(broker.cancel(&framing), Ok(true));
+    assert_eq!(broker.cancel(&ending), Ok(true));
     adapter.event(frame(framed)).unwrap();
     adapter
         .event(Event::StreamEnded {
@@ -290,6 +290,47 @@ fn a_stream_open_that_succeeds_across_its_cancel_is_cancelled_and_closed_by_the_
     );
     let lost = broker.connection_lost();
     assert!(lost.requests.is_empty() && lost.streams.is_empty());
+}
+
+#[test]
+fn a_responder_or_ticket_from_another_session_leaves_the_pending_request_in_place() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core]);
+    let (mut other_broker, mut other_adapter) = connected(&[Capability::Core]);
+    let sync = broker.send(ops::Sync {}, deadline()).unwrap();
+    let other_sync = other_broker.send(ops::Sync {}, deadline()).unwrap();
+    assert_eq!(sync.id(), other_sync.id());
+    to_adapter(&mut broker, &mut adapter);
+    to_adapter(&mut other_broker, &mut other_adapter);
+    let Ok([FromBroker::Call(Received::Sync(incoming))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no sync");
+    };
+    let Ok([FromBroker::Call(Received::Sync(other_incoming))]) =
+        <[_; 1]>::try_from(received(&mut other_adapter))
+    else {
+        panic!("no sync");
+    };
+
+    assert_eq!(
+        other_adapter.answer(incoming.responder, Ok(())),
+        Err(SendError::ForeignSession(sync.id()))
+    );
+    assert!(other_adapter.poll_transmit().is_none());
+    assert_eq!(
+        other_broker.cancel(&sync),
+        Err(SendError::ForeignSession(sync.id()))
+    );
+    assert!(other_broker.poll_transmit().is_none());
+
+    other_adapter
+        .answer(other_incoming.responder, Ok(()))
+        .unwrap();
+    let [answer] = to_broker(&mut other_adapter, &mut other_broker)
+        .try_into()
+        .unwrap();
+    let answer = sync.claim(completion(answer)).unwrap_err();
+    assert_eq!(other_sync.claim(answer), Ok(Ok(())));
 }
 
 #[test]

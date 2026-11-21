@@ -7,7 +7,7 @@ use bytes::BytesMut;
 use crate::error::{SendError, Violation, invalid};
 use crate::events::Event;
 use crate::framing::{Encoded, FrameReader};
-use crate::ids::{HoldId, RequestId, StreamId, TabId};
+use crate::ids::{HoldId, RequestId, SessionKey, StreamId, TabId};
 use crate::message::{
     AdapterMessage, BrokerMessage, Refused, Reply, Request, ViolationNotice, Welcome,
     decode_from_broker, negotiate,
@@ -41,6 +41,7 @@ enum State {
 
 #[derive(Debug)]
 pub struct AdapterSession {
+    key: SessionKey,
     reader: FrameReader,
     outbox: VecDeque<Encoded>,
     engine: EngineInfo,
@@ -56,6 +57,7 @@ pub struct AdapterSession {
 impl AdapterSession {
     pub fn new(engine: EngineInfo, capabilities: Capabilities, minors: Vec<i64>) -> Self {
         Self {
+            key: SessionKey::fresh(),
             reader: FrameReader::default(),
             outbox: VecDeque::new(),
             engine,
@@ -210,9 +212,11 @@ impl AdapterSession {
                 cancelled: false,
             },
         );
-        Ok(Some(FromBroker::Call(
-            request.call.receive(request.id, request.deadline),
-        )))
+        Ok(Some(FromBroker::Call(request.call.receive(
+            request.id,
+            request.deadline,
+            self.key,
+        ))))
     }
 
     pub fn answer<C: Call>(
@@ -221,6 +225,9 @@ impl AdapterSession {
         outcome: Outcome<C::Output>,
     ) -> Result<(), SendError> {
         let id = responder.id();
+        if responder.session != self.key {
+            return Err(SendError::ForeignSession(id));
+        }
         let pending = self.pending.remove(&id).ok_or(SendError::NotPending(id))?;
         let mut refusal = None;
         let outcome = match (&pending.effect, outcome) {

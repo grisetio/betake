@@ -79,6 +79,8 @@ pub enum SendError {
     StreamNotOpen(StreamId),
     #[error("request {0} is not pending")]
     NotPending(RequestId),
+    #[error("request {0} belongs to another session")]
+    ForeignSession(RequestId),
     #[error("stream open {0} was cancelled and must not leave a stream behind")]
     CancelledStreamOpen(RequestId),
     #[error(transparent)]
@@ -95,6 +97,7 @@ impl SendError {
             Self::EventNotDeclared(_) => "event_not_declared",
             Self::StreamNotOpen(_) => "stream_not_open",
             Self::NotPending(_) => "not_pending",
+            Self::ForeignSession(_) => "foreign_session",
             Self::CancelledStreamOpen(_) => "cancelled_stream_open",
             Self::Encode(EncodeError::Frame(_) | EncodeError::AttachmentTooLarge { .. }) => {
                 "output_too_large"

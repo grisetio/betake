@@ -1,5 +1,6 @@
 use alloc::string::String;
 use core::fmt;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use betake_protocol::{Integer, MAX_FRAME_BYTES, Value};
 
@@ -46,6 +47,16 @@ macro_rules! positive_int {
             }
         }
     };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SessionKey(u64);
+
+impl SessionKey {
+    pub(crate) fn fresh() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 positive_int!(RequestId, "a request id must be a positive 64-bit integer");

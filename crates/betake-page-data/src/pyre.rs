@@ -1644,6 +1644,7 @@ impl Compiler<'_> {
 pub struct Regex {
     ops: Vec<Op>,
     marks: usize,
+    min_width: usize,
 }
 
 #[derive(Debug)]
@@ -1691,6 +1692,7 @@ fn compile_points(source: &[u32], flags: u32) -> Result<Regex, Fail> {
     {
         return Err(Fail::Syntax);
     }
+    let (min_width, _) = width_of(&nodes, &parser.widths);
     let mut compiler = Compiler {
         ops: Vec::new(),
         widths: &parser.widths,
@@ -1700,6 +1702,7 @@ fn compile_points(source: &[u32], flags: u32) -> Result<Regex, Fail> {
     Ok(Regex {
         ops: compiler.ops,
         marks: parser.widths.len().saturating_sub(1) * 2,
+        min_width: usize::try_from(min_width.min(MAXCODE)).unwrap_or(usize::MAX),
     })
 }
 
@@ -2396,6 +2399,9 @@ impl<'a> Machine<'a> {
 
 impl Regex {
     pub fn search(&self, text: &[u32]) -> bool {
+        let Some(last_start) = text.len().checked_sub(self.min_width) else {
+            return false;
+        };
         let mut machine = Machine {
             ops: &self.ops,
             text,
@@ -2406,7 +2412,7 @@ impl Regex {
             stack: Vec::new(),
             success_ptr: 0,
         };
-        (0..=text.len()).any(|start| {
+        (0..=last_start).any(|start| {
             machine.lastmark = -1;
             machine.repeat = None;
             machine.repeats.clear();
@@ -2434,6 +2440,12 @@ mod tests {
         assert!(found("(?:a|b)*$", &text));
         assert!(found("(a|b)+?$", &text));
         assert!(!found("(?:ab)*c", &"ab".repeat(2_000)));
+    }
+
+    #[test]
+    fn subjects_shorter_than_the_pattern_minimum_are_not_searched() {
+        assert!(!found("(?:ab){12001}", &"ab".repeat(12_000)));
+        assert!(found("(?:ab){12000}$", &"ab".repeat(12_000)));
     }
 
     #[test]

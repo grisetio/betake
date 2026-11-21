@@ -264,3 +264,21 @@ with its license, source repository, pinned version, and local changes.
   - Drops the WebSocket DERP handler, the listener address parameter and the
     debug logging; the relay always listens on 127.0.0.1 and discards its
     logs.
+
+## python/cpython difflib ratio and Unicode case tables
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-observation/src/difflib.rs`:
+  `SequenceMatcher(None, a, b).ratio()` from `Lib/difflib.py`, over
+  characters. It keeps the autojunk rule and drops junk callbacks, the cached
+  tables and the opcode methods, since only the ratio is used.
+- Generated: `crates/betake-observation/src/unicode_tables.rs`, written by
+  `tests/test_observation_vectors.py` from that interpreter's `str.isalnum`,
+  `str.casefold`, `_sre.unicode_tolower` and `re._casefix._EXTRA_CASES`.
+  `crates/betake-observation/src/python.rs` matches characters under
+  `re.IGNORECASE` the way `Modules/_sre/sre_lib.h` does for literals.

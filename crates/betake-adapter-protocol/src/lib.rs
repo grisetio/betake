@@ -25,7 +25,7 @@ pub use framing::{Encoded, FrameReader, MAX_MESSAGE_BYTES, RawMessage};
 pub use ids::{
     DeadlineMs, ElementTarget, FrameLimit, HoldId, MessageLimit, RequestId, StreamId, TabId,
 };
-pub use json::{IntegerBeyond64Bits, Json, JsonObject};
+pub use json::{IntegerBeyond64Bits, Json, JsonArray, JsonObject};
 pub use message::{
     AdapterMessage, BrokerMessage, Cancel, Hello, INCOMPATIBLE_PROTOCOL, MAJOR, MINORS, PROTOCOL,
     Refused, Reply, Request, ViolationNotice, Welcome, decode_from_adapter, decode_from_broker,

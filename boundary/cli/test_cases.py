@@ -20,7 +20,14 @@ from .cases import (
     load,
     relative,
 )
-from .pending import RUST_PENDING_PATH, listed, pending_list, verdict
+from .pending import (
+    RUST_PENDING_PATH,
+    UNFINISHED_LINE,
+    listed,
+    pending_list,
+    unfinished,
+    verdict,
+)
 from .run import (
     SOCKET_VARIABLE,
     Outcome,
@@ -72,12 +79,13 @@ class CliCases(unittest.TestCase):
         outcome = self.outcomes[name]
         if isinstance(outcome, CaseError):
             self.fail(str(outcome))
+        case = load(name)
+        pending = self.pending if name in self.pending_names else None
         problem = verdict(
-            name,
-            failure(load(name), outcome, self.executable),
-            self.executable,
-            self.pending if name in self.pending_names else None,
+            name, failure(case, outcome, self.executable), self.executable, pending
         )
+        if problem is None and pending is not None:
+            problem = unfinished(case, outcome, self.executable, pending)
         if problem is not None:
             self.fail(problem)
 
@@ -148,6 +156,10 @@ class PlaceholderTests(unittest.TestCase):
         self.assertIn("stdout differs", found)
 
 
+def _said(status: int | str, stderr: bytes) -> Outcome:
+    return Outcome(status, b"", stderr, (), {})
+
+
 class PendingTests(unittest.TestCase):
     def test_a_listed_case_must_fail_and_an_unlisted_case_must_pass(self) -> None:
         binary_path = Path("target/debug/betake")
@@ -162,6 +174,32 @@ class PendingTests(unittest.TestCase):
             "remove its line from boundary/cli/rust-pending.txt",
             verdict("help", None, binary_path, pending),
         )
+
+    def test_a_listed_case_fails_unless_the_binary_says_it_cannot_send_yet(
+        self,
+    ) -> None:
+        binary_path = Path("target/debug/betake")
+        pending = Path(relative(RUST_PENDING_PATH))
+        piped = load("success-tab-list")
+        discarded = load("stderr-devnull")
+        self.assertIsNone(
+            unfinished(piped, _said(1, UNFINISHED_LINE), binary_path, pending)
+        )
+        self.assertIsNone(unfinished(discarded, _said(1, b""), binary_path, pending))
+        for case, outcome in (
+            (piped, _said(2, b"betake: error: a command is required\n")),
+            (piped, _said(101, UNFINISHED_LINE)),
+            (piped, _said("timed out", b"")),
+            (discarded, _said(1, UNFINISHED_LINE)),
+            (piped, Outcome(1, b"", UNFINISHED_LINE, (("hello",),), {})),
+        ):
+            with self.subTest(case=case.name, outcome=outcome):
+                problem = unfinished(case, outcome, binary_path, pending)
+                self.assertIsNotNone(problem)
+                self.assertIn(
+                    f"case {case.name} is listed in boundary/cli/rust-pending.txt",
+                    problem or "",
+                )
 
     def test_the_rust_list_names_existing_cases_once_in_order(self) -> None:
         names = listed(RUST_PENDING_PATH)

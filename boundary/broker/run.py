@@ -365,13 +365,18 @@ def _readiness(
                     time.sleep(POLL_SECONDS)
                 continue
             try:
-                probe.recv(1)
+                received = probe.recv(1)
             except TimeoutError:
                 continue
             except OSError:
                 probe.close()
                 probe = None
                 continue
+            if received:
+                return (
+                    "the broker answered a connection that sent no hello "
+                    "instead of closing it"
+                )
             return None
         return None
     finally:

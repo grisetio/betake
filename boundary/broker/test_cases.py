@@ -134,12 +134,14 @@ while True:
         if {exit_status} is not None:
             os._exit({exit_status})
     else:
+        connection.sendall({greeting!r})
         time.sleep({linger})
     connection.close()
 """
 STAND_IN_PAUSE_SECONDS: Final = 2.0
 STAND_IN_LINGER_SECONDS: Final = 1.2
 STAND_IN_READY_SECONDS: Final = 6.0
+STAND_IN_HANG_SECONDS: Final = 3600.0
 HELLO: Final = {"type": "hello"}
 STARTED_TREE: Final = {
     "home": "directory 0700",
@@ -154,13 +156,16 @@ def _stand_in_differences(
     pause: float = 0.0,
     exit_status: int | None = None,
     linger: float = 0.0,
+    greeting: bytes = b"",
 ) -> list[str]:
     case = Case("stand-in", CASES_DIRECTORY, False, {}, steps, DEFAULT_TIMEOUT_SECONDS)
     with tempfile.TemporaryDirectory() as scratch:
         stand_in = Path(scratch) / "betake-broker"
         stand_in.write_text(
             f"#!{sys.executable}\n"
-            + STAND_IN.format(pause=pause, exit_status=exit_status, linger=linger)
+            + STAND_IN.format(
+                pause=pause, exit_status=exit_status, linger=linger, greeting=greeting
+            )
         )
         stand_in.chmod(0o755)
         return differences(case, run(case, stand_in))
@@ -224,6 +229,19 @@ class StandInTests(unittest.TestCase):
                     (Files(STARTED_TREE),), linger=STAND_IN_LINGER_SECONDS
                 ),
             )
+
+    def test_a_broker_that_answers_an_ended_connection_fails(self) -> None:
+        self.assertEqual(
+            [
+                (
+                    "the broker answered a connection that sent no hello "
+                    "instead of closing it"
+                )
+            ],
+            _stand_in_differences(
+                (Files(STARTED_TREE),), linger=STAND_IN_HANG_SECONDS, greeting=b"x"
+            ),
+        )
 
 
 class CaseFileTests(unittest.TestCase):

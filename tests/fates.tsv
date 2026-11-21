@@ -98,7 +98,7 @@ tests.test_firefox_media_plugins	firefox-adapter	rust-unit	open
 tests.test_firefox_opened_tabs	firefox-adapter	rust-unit	open	
 tests.test_firefox_page	firefox-adapter	rust-unit	open	
 tests.test_firefox_patchset	stays-python	stays	open	tests the engine/ patch series and build scripts; needs the patch manifest name the Firefox adapter reads and the platform names; loses betake.firefox_driver, betake.firefox_install
-tests.test_firefox_release_lines	stays-python	stays	open	tests engine/firefox/release_lines.py, which itself imports betake.firefox_releases and betake.security_advisories; needs the release line and advisory parsing outside src/betake/; loses betake.firefox_releases, betake.security_advisories
+tests.test_firefox_release_lines	stays-python	stays	done	tests engine/firefox/release_lines.py, which reads releases and advisories through engine/firefox/release_data.py; needs nothing from the binaries
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals	firefox-adapter	rust-unit	open	
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	

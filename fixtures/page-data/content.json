@@ -1,0 +1,1601 @@
+{
+ "passages": [
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "POPULATION (",
+   "context": 1,
+   "passages": "## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497",
+   "matches": 1
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "population",
+   "context": 1,
+   "passages": "## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2026\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "matches": 2
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "3,477",
+   "context": 2,
+   "passages": "## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one",
+   "matches": 1
+  },
+  {
+   "text": "Releases\n\nPick a version\n\n158.0\n\n158.0.1\n157.0",
+   "pattern": "pick",
+   "context": 2,
+   "passages": "Releases\nPick a version\n158.0\n158.0.1",
+   "matches": 1
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "area 6[0-9]+|gross PRODUCT",
+   "context": 0,
+   "passages": "## Demographics\nArea 604 km2\n\u2026\n## Economy\nGross product",
+   "matches": 2
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "Population (2025)",
+   "context": 0,
+   "passages": "## Demographics\n\u2026\nPopulation (2025)",
+   "matches": 1
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "\u2022 City 3,477,497",
+   "context": 0,
+   "passages": "## Demographics\n\u2026\n\u2022 City 3,477,497",
+   "matches": 1
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "Population (20",
+   "context": 0,
+   "passages": "## Demographics\n\u2026\nPopulation (2025)",
+   "matches": 1
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "absent",
+   "context": 2,
+   "passages": "",
+   "matches": 0
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "e",
+   "context": 0,
+   "passages": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\n\u2026\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\n\u2026\nTourism grew, as did the population of visitors",
+   "matches": 10
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "e",
+   "context": 100,
+   "passages": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "matches": 10
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "^#",
+   "context": 0,
+   "passages": "# Madrid\n\u2026\n## Demographics\n\u2026\n## Economy",
+   "matches": 3
+  },
+  {
+   "text": "# Madrid\nIntro line\n## Demographics\nArea 604 km2\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "pattern": "Filler",
+   "context": 3,
+   "passages": "## Demographics\n\u2026\nPopulation (2025)\n\u2022 City 3,477,497\n\u2022 Metro 6,125,583\nFiller one\nFiller two\nFiller three\nFiller four\n## Economy\nGross product\nTourism grew, as did the population of visitors",
+   "matches": 4
+  },
+  {
+   "text": "a\nb\rc\r\nd\u000be\ff\u001cg\u001dh\u001ei\u0085j\u2028k\u2029l",
+   "pattern": "[a-l]",
+   "context": 0,
+   "passages": "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl",
+   "matches": 12
+  },
+  {
+   "text": "a\nb\rc\r\nd\u000be\ff\u001cg\u001dh\u001ei\u0085j\u2028k\u2029l",
+   "pattern": "f",
+   "context": 1,
+   "passages": "e\nf\ng",
+   "matches": 1
+  },
+  {
+   "text": "x\n \u00a0\n\u001c\ny",
+   "pattern": "y",
+   "context": 1,
+   "passages": "x\ny",
+   "matches": 1
+  },
+  {
+   "text": "# h\nbody",
+   "pattern": "h",
+   "context": 0,
+   "passages": "# h",
+   "matches": 1
+  },
+  {
+   "text": "#a\n#b\nc\nd\ne\nf",
+   "pattern": "f",
+   "context": 0,
+   "passages": "#b\n\u2026\nf",
+   "matches": 1
+  },
+  {
+   "text": "\u00df\nSS",
+   "pattern": "ss",
+   "context": 0,
+   "passages": "\u00df\nSS",
+   "matches": 2
+  },
+  {
+   "text": {
+    "surrogatepass_hex": "eda0800a61"
+   },
+   "pattern": "a",
+   "context": 1,
+   "passages": {
+    "surrogatepass_hex": "eda0800a61"
+   },
+   "matches": 1
+  },
+  {
+   "text": "",
+   "pattern": "",
+   "context": 0,
+   "passages": "",
+   "matches": 0
+  },
+  {
+   "text": "a\n\nb",
+   "pattern": "",
+   "context": 0,
+   "passages": "a\nb",
+   "matches": 2
+  }
+ ],
+ "compact": [
+  {
+   "text": "\n\na   \n\n\n\n\nb\nc  \n\n",
+   "compact": "a\n\nb\nc"
+  },
+  {
+   "text": "a\r\n\r\n\r\n\r\nb",
+   "compact": "a\n\nb"
+  },
+  {
+   "text": "a\u2028\u2028\u2028b",
+   "compact": "a\n\nb"
+  },
+  {
+   "text": "a \u00a0\n\u001c\n\n\nb\u3000",
+   "compact": "a\n\nb"
+  },
+  {
+   "text": "\u00a0\u00a0",
+   "compact": ""
+  },
+  {
+   "text": "",
+   "compact": ""
+  },
+  {
+   "text": "x\n\n\ny\n\nz",
+   "compact": "x\n\ny\n\nz"
+  },
+  {
+   "text": {
+    "surrogatepass_hex": "eda080200a0a0a0a62"
+   },
+   "compact": {
+    "surrogatepass_hex": "eda0800a0a62"
+   }
+  }
+ ],
+ "windows": [
+  {
+   "text": "hello",
+   "start": 0,
+   "limit": 100,
+   "content": "hello",
+   "begin": 0,
+   "end": 5,
+   "total_bytes": 5,
+   "truncated": false
+  },
+  {
+   "text": "a\u2713b",
+   "start": 2,
+   "limit": 100,
+   "content": "b",
+   "begin": 4,
+   "end": 5,
+   "total_bytes": 5,
+   "truncated": false
+  },
+  {
+   "text": "abc",
+   "start": 99,
+   "limit": 100,
+   "content": "",
+   "begin": 3,
+   "end": 3,
+   "total_bytes": 3,
+   "truncated": false
+  },
+  {
+   "text": "a\u2713b",
+   "start": 1,
+   "limit": 100,
+   "content": "\u2713b",
+   "begin": 1,
+   "end": 5,
+   "total_bytes": 5,
+   "truncated": false
+  },
+  {
+   "text": "a\u2713b",
+   "start": 0,
+   "limit": 2,
+   "content": "a",
+   "begin": 0,
+   "end": 1,
+   "total_bytes": 5,
+   "truncated": true
+  },
+  {
+   "text": "a\u2713b",
+   "start": 0,
+   "limit": 3,
+   "content": "a",
+   "begin": 0,
+   "end": 1,
+   "total_bytes": 5,
+   "truncated": true
+  },
+  {
+   "text": "a\u2713b",
+   "start": 0,
+   "limit": 4,
+   "content": "a\u2713",
+   "begin": 0,
+   "end": 4,
+   "total_bytes": 5,
+   "truncated": true
+  },
+  {
+   "text": "line 1\nline 2\nline 3",
+   "start": 0,
+   "limit": 10,
+   "content": "line 1\n",
+   "begin": 0,
+   "end": 7,
+   "total_bytes": 20,
+   "truncated": true
+  },
+  {
+   "text": "line 1\nline 2\nline 3",
+   "start": 7,
+   "limit": 10,
+   "content": "line 2\n",
+   "begin": 7,
+   "end": 14,
+   "total_bytes": 20,
+   "truncated": true
+  },
+  {
+   "text": "\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "start": 0,
+   "limit": 5,
+   "content": "\ud83d\ude00",
+   "begin": 0,
+   "end": 4,
+   "total_bytes": 12,
+   "truncated": true
+  },
+  {
+   "text": "\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "start": 1,
+   "limit": 5,
+   "content": "\ud83d\ude00",
+   "begin": 4,
+   "end": 8,
+   "total_bytes": 12,
+   "truncated": true
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "start": 0,
+   "limit": 10,
+   "content": "xxxxxxxxxx",
+   "begin": 0,
+   "end": 10,
+   "total_bytes": 30,
+   "truncated": true
+  },
+  {
+   "text": "",
+   "start": 0,
+   "limit": 10,
+   "content": "",
+   "begin": 0,
+   "end": 0,
+   "total_bytes": 0,
+   "truncated": false
+  },
+  {
+   "text": "abc",
+   "start": 0,
+   "limit": 0,
+   "content": "",
+   "begin": 0,
+   "end": 0,
+   "total_bytes": 3,
+   "truncated": true
+  },
+  {
+   "text": "ab\ncd",
+   "start": 0,
+   "limit": 2,
+   "content": "ab",
+   "begin": 0,
+   "end": 2,
+   "total_bytes": 5,
+   "truncated": true
+  },
+  {
+   "text": "\n\n\n",
+   "start": 0,
+   "limit": 1,
+   "content": "\n",
+   "begin": 0,
+   "end": 1,
+   "total_bytes": 3,
+   "truncated": true
+  }
+ ],
+ "articles": [
+  {
+   "raw": {
+    "title": " T ",
+    "text": "body",
+    "coverage": 0.5
+   },
+   "article": {
+    "title": "T",
+    "text": "body",
+    "coverage": 0.5
+   }
+  },
+  {
+   "raw": {
+    "title": "\u00a0T\u001c",
+    "text": "b",
+    "coverage": 1
+   },
+   "article": {
+    "title": "T",
+    "text": "b",
+    "coverage": 1.0
+   }
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": "b",
+    "coverage": 1e+16
+   },
+   "article": {
+    "title": "T",
+    "text": "b",
+    "coverage": 1e+16
+   }
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": "b",
+    "coverage": 123456789012345678901234567890
+   },
+   "article": {
+    "title": "T",
+    "text": "b",
+    "coverage": 1.2345678901234568e+29
+   }
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": "b",
+    "coverage": -0.0
+   },
+   "article": {
+    "title": "T",
+    "text": "b",
+    "coverage": -0.0
+   }
+  },
+  {
+   "raw": {
+    "title": "",
+    "text": "",
+    "coverage": 0
+   },
+   "article": {
+    "title": "",
+    "text": "",
+    "coverage": 0.0
+   }
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": "b",
+    "coverage": 0.1,
+    "extra": 1
+   },
+   "article": {
+    "title": "T",
+    "text": "b",
+    "coverage": 0.1
+   }
+  },
+  {
+   "raw": null,
+   "article": null
+  },
+  {
+   "raw": "x",
+   "article": null
+  },
+  {
+   "raw": {
+    "title": "T"
+   },
+   "article": null
+  },
+  {
+   "raw": {
+    "title": 1,
+    "text": "b"
+   },
+   "article": null
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": "b"
+   },
+   "article": null
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": "b",
+    "coverage": true
+   },
+   "article": null
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": "b",
+    "coverage": "1"
+   },
+   "article": null
+  },
+  {
+   "raw": {
+    "title": "T",
+    "text": null,
+    "coverage": 1
+   },
+   "article": null
+  },
+  {
+   "raw": [],
+   "article": null
+  }
+ ],
+ "page_texts": [
+  {
+   "text": "",
+   "measured": null,
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": [],
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {},
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": false
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 5,
+    "main": 0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 5,
+    "main": 1,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": true,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 5,
+    "main": false,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 5.0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": 1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "main": 3
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "main": -1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "main": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "main": 2.0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "changed": true,
+    "loadedMs": 50
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "loading": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "changed": 1,
+    "loadedMs": 7
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "loadedMs": 0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "loadedMs": -1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "loadedMs": 12.5
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "loadedMs": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "loadedMs": 123456789012345678901234567890
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "",
+   "measured": {
+    "changed": false,
+    "loading": false,
+    "loadedMs": 3
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": null,
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": [],
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {},
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": false
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 5,
+    "main": 0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 5,
+    "main": 1,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": true,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 5,
+    "main": false,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 5.0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": 1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "main": 3
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "main": -1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "main": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "main": 2.0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "changed": true,
+    "loadedMs": 50
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "loading": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "changed": 1,
+    "loadedMs": 7
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "loadedMs": 0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "loadedMs": -1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "loadedMs": 12.5
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "loadedMs": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "loadedMs": 123456789012345678901234567890
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": " \n\u00a0",
+   "measured": {
+    "changed": false,
+    "loading": false,
+    "loadedMs": 3
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": null,
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": [],
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {},
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": false
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 5,
+    "main": 0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 5,
+    "main": 1,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": true,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 5,
+    "main": false,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 5.0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": 1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "main": 3
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "main": -1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "main": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "main": 2.0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "changed": true,
+    "loadedMs": 50
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "loading": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "changed": 1,
+    "loadedMs": 7
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "loadedMs": 0
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "loadedMs": -1
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "loadedMs": 12.5
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "loadedMs": true
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "loadedMs": 123456789012345678901234567890
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "\u001c",
+   "measured": {
+    "changed": false,
+    "loading": false,
+    "loadedMs": 3
+   },
+   "page_text": "empty"
+  },
+  {
+   "text": "body",
+   "measured": null,
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": [],
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {},
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": "chrome_only"
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": false
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 5,
+    "main": 0
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 5,
+    "main": 1,
+    "complete": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": true,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 5,
+    "main": false,
+    "complete": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 5.0,
+    "main": 0,
+    "complete": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": 1
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "main": 3
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "main": -1
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "main": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "main": 2.0
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "changed": true,
+    "loadedMs": 50
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "loading": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "changed": 1,
+    "loadedMs": 7
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "loadedMs": 0
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "loadedMs": -1
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "loadedMs": 12.5
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "loadedMs": true
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "loadedMs": 123456789012345678901234567890
+   },
+   "page_text": null
+  },
+  {
+   "text": "body",
+   "measured": {
+    "changed": false,
+    "loading": false,
+    "loadedMs": 3
+   },
+   "page_text": null
+  }
+ ],
+ "shows_main_text": [
+  {
+   "measured": null,
+   "shows": false
+  },
+  {
+   "measured": [],
+   "shows": false
+  },
+  {
+   "measured": {},
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": false
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 1,
+    "complete": true
+   },
+   "shows": true
+  },
+  {
+   "measured": {
+    "text": 0,
+    "main": 0,
+    "complete": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": true,
+    "main": 0,
+    "complete": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": false,
+    "complete": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": 5.0,
+    "main": 0,
+    "complete": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": 1
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "main": 3
+   },
+   "shows": true
+  },
+  {
+   "measured": {
+    "main": -1
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "main": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "main": 2.0
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "changed": true,
+    "loadedMs": 50
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "loading": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "changed": 1,
+    "loadedMs": 7
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "loadedMs": 0
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "loadedMs": -1
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "loadedMs": 12.5
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "loadedMs": true
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "loadedMs": 123456789012345678901234567890
+   },
+   "shows": false
+  },
+  {
+   "measured": {
+    "changed": false,
+    "loading": false,
+    "loadedMs": 3
+   },
+   "shows": false
+  }
+ ],
+ "quiet_ms": [
+  {
+   "measured": null,
+   "quiet_ms": null
+  },
+  {
+   "measured": [],
+   "quiet_ms": null
+  },
+  {
+   "measured": {},
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": false
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 1,
+    "complete": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 0,
+    "main": 0,
+    "complete": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": true,
+    "main": 0,
+    "complete": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": false,
+    "complete": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 5.0,
+    "main": 0,
+    "complete": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "text": 5,
+    "main": 0,
+    "complete": 1
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "main": 3
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "main": -1
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "main": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "main": 2.0
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "changed": true,
+    "loadedMs": 50
+   },
+   "quiet_ms": 0
+  },
+  {
+   "measured": {
+    "loading": true
+   },
+   "quiet_ms": 0
+  },
+  {
+   "measured": {
+    "changed": 1,
+    "loadedMs": 7
+   },
+   "quiet_ms": 7
+  },
+  {
+   "measured": {
+    "loadedMs": 0
+   },
+   "quiet_ms": 0
+  },
+  {
+   "measured": {
+    "loadedMs": -1
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "loadedMs": 12.5
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "loadedMs": true
+   },
+   "quiet_ms": null
+  },
+  {
+   "measured": {
+    "loadedMs": 123456789012345678901234567890
+   },
+   "quiet_ms": 123456789012345678901234567890
+  },
+  {
+   "measured": {
+    "changed": false,
+    "loading": false,
+    "loadedMs": 3
+   },
+   "quiet_ms": 3
+  }
+ ]
+}

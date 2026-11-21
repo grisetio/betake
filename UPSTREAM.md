@@ -373,3 +373,27 @@ with its license, source repository, pinned version, and local changes.
     recursion up to `MAX_JSON_NESTING`, and dumps only the options
     `DumpOptions` names.
   - `urllib.parse` handles `str` only and drops the fragment.
+
+## python/cpython str rules, int and UUID parsing in protocol messages
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-protocol/src/python.rs`: `str` repr from
+  `unicode_repr` in `Objects/unicodeobject.c`, and `str.isprintable`,
+  `str.isspace` and `unicodedata.decimal` from `_PyUnicode_IsPrintable`,
+  `_PyUnicode_IsWhitespace` and `_PyUnicode_ToDecimalDigit` in
+  `Objects/unicodectype.c`.
+- Adapted into `crates/betake-protocol/src/debug.rs`: the `uuid.UUID(hex)`
+  check from `Lib/uuid.py`, and `int(text, 16)` from `PyLong_FromUnicodeObject`
+  and `_PyUnicode_TransformDecimalAndSpaceToASCII` in `Objects/longobject.c`
+  and `Objects/unicodeobject.c`.
+- Local changes:
+  - Characters are classed by the `unicode-general-category` crate's Unicode
+    15.0.0 tables instead of CPython's generated tables, and a digit's value
+    is its offset in its run of decimal digits.
+  - The UUID and integer checks only answer whether CPython would parse the
+    text; they build no value.

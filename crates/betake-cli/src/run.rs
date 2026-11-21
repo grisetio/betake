@@ -24,16 +24,19 @@ fn decoded(arguments: &[OsString]) -> Result<Vec<String>, UsageError> {
         .collect()
 }
 
-pub fn print(out: &mut dyn Write, text: &str) -> u8 {
+fn written(out: &mut dyn Write, text: &str, status: u8) -> u8 {
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        Ok(()) => 0,
+        Ok(()) => status,
         Err(_) => FAILURE_STATUS,
     }
 }
 
+pub fn print(out: &mut dyn Write, text: &str) -> u8 {
+    written(out, text, 0)
+}
+
 fn fail(err: &mut dyn Write, line: &str, status: u8) -> u8 {
-    let _ = writeln!(err, "{line}");
-    status
+    written(err, &format!("{line}\n"), status)
 }
 
 fn refuse(err: &mut dyn Write, error: &UsageError) -> u8 {

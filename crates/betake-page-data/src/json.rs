@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use betake_protocol::{FiniteF64, float_repr};
 
 use crate::text::{PyStr, is_surrogate};
@@ -23,7 +25,10 @@ impl JsonValue {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct JsonObject(Vec<(PyStr, JsonValue)>);
+pub struct JsonObject {
+    entries: Vec<(PyStr, JsonValue)>,
+    positions: HashMap<PyStr, usize>,
+}
 
 impl JsonObject {
     pub fn new() -> Self {
@@ -31,34 +36,35 @@ impl JsonObject {
     }
 
     pub fn insert(&mut self, key: PyStr, value: JsonValue) {
-        match self.0.iter_mut().find(|(name, _)| *name == key) {
-            Some((_, held)) => *held = value,
-            None => self.0.push((key, value)),
+        match self.positions.get(&key) {
+            Some(&position) => self.entries[position].1 = value,
+            None => {
+                self.positions.insert(key.clone(), self.entries.len());
+                self.entries.push((key, value));
+            }
         }
     }
 
     pub fn get(&self, key: &PyStr) -> Option<&JsonValue> {
-        self.0
-            .iter()
-            .find_map(|(name, value)| (name == key).then_some(value))
+        let &position = self.positions.get(key)?;
+        Some(&self.entries[position].1)
     }
 
     pub fn get_mut(&mut self, key: &PyStr) -> Option<&mut JsonValue> {
-        self.0
-            .iter_mut()
-            .find_map(|(name, value)| (name == key).then_some(value))
+        let &position = self.positions.get(key)?;
+        Some(&mut self.entries[position].1)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&PyStr, &JsonValue)> {
-        self.0.iter().map(|(name, value)| (name, value))
+        self.entries.iter().map(|(name, value)| (name, value))
     }
 
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.entries.is_empty()
     }
 }
 

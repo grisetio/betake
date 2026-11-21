@@ -148,3 +148,21 @@ pub fn safe_url(url: &str) -> String {
         .join("&");
     urlunsplit(&parts.scheme, &netloc, &parts.path, &query)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::redacted_json;
+
+    #[test]
+    fn objects_with_many_distinct_keys_redact_in_linear_time() {
+        let members = (0..60_000)
+            .map(|index| format!("\"n{index}\":{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let body = format!("{{{members}}}");
+        assert_eq!(
+            Ok(body.clone().into_bytes()),
+            redacted_json(body.as_bytes())
+        );
+    }
+}

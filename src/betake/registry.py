@@ -415,6 +415,7 @@ COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
         flags=("--queue-timeout",),
         required=False,
         default=120_000,
+        max_duration_ms=BROWSER_TIMER_LIMIT_MS,
     ),
     CommonOption.JSON: Argument(
         "json", ArgumentType.BOOLEAN, flags=("--json",), required=False, default=False

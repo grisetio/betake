@@ -282,3 +282,40 @@ with its license, source repository, pinned version, and local changes.
   `str.casefold`, `_sre.unicode_tolower` and `re._casefix._EXTRA_CASES`.
   `crates/betake-observation/src/python.rs` matches characters under
   `re.IGNORECASE` the way `Modules/_sre/sre_lib.h` does for literals.
+
+## python/cpython re search, json, URL parsing and Unicode tables
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-page-data/src/pyre.rs`: `re.search` from
+  `Lib/re/_parser.py` (parsing and `getwidth`), `Lib/re/_compiler.py`
+  (`_compile`, `_optimize_charset`, `_simple`, `_compile_info`'s minimum
+  width capped at `MAXCODE`) and `Modules/_sre/sre_lib.h` (the matcher, and
+  the search that skips starts shorter than that minimum).
+- Adapted into `crates/betake-page-data/src/json.rs`: `json.loads` from
+  `Lib/json/__init__.py` (`detect_encoding`), `Lib/json/decoder.py` and
+  `Modules/_json.c` (`scanstring_unicode`, `_match_number_unicode`), and
+  `json.dumps` from `Lib/json/encoder.py`.
+- Adapted into `crates/betake-page-data/src/url.rs`: `urlsplit`,
+  `urlunsplit`, `hostname`, `port`, `parse_qsl`, `unquote_plus` and `quote`
+  from `Lib/urllib/parse.py`, with the IPv4 and IPv6 address checks from
+  `Lib/ipaddress.py`.
+- Adapted into `crates/betake-page-data/src/text.rs`: `str` repr from
+  `unicode_repr` in `Objects/unicodeobject.c`.
+- Generated: `crates/betake-page-data/src/unicode_tables.rs`, written by
+  `tests/page_data_unicode.py` from that interpreter's `str` predicates,
+  `str.casefold`, `_sre.unicode_iscased`, `_sre.unicode_tolower`,
+  `_PyUnicode_ToUppercase`, `re._casefix._EXTRA_CASES`, and the NFKC check in
+  `urllib.parse._checknetloc`.
+- Local changes:
+  - `re` supports only the truth of a search under `re.IGNORECASE`, with no
+    match objects or other entry points, and refuses patterns nested deeper
+    than `MAX_PATTERN_NESTING` instead of raising `RecursionError`.
+  - `json` keeps integers as digit strings, decodes and nests without
+    recursion up to `MAX_JSON_NESTING`, and dumps only the options
+    `DumpOptions` names.
+  - `urllib.parse` handles `str` only and drops the fragment.

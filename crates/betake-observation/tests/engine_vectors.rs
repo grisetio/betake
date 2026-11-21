@@ -711,6 +711,58 @@ mod replay {
     }
 
     #[test]
+    fn publishing_into_another_table_is_refused() {
+        let page = observed(vec![
+            node(0, "document", None, None),
+            node(1, "button", Some("Save"), Some("t1")),
+        ]);
+        let mut issuer = RefTable::default();
+        let mut other = RefTable::default();
+        let mut numbers = RefNumbers::default();
+        let request = SnapshotRequest {
+            mode: Mode::All,
+            scope: Scope::Page,
+            extent: Extent::Full,
+        };
+        let prepared = prepare_snapshot(
+            issuer.token(),
+            TAB,
+            &page,
+            &HeldRefs::default(),
+            &mut numbers,
+            request,
+        )
+        .unwrap();
+        let [(reference, _)] = prepared.refs() else {
+            panic!("one ref expected");
+        };
+        let reference = *reference;
+        assert_eq!(
+            other.publish(prepared.clone()).unwrap_err(),
+            ObservationError::StateChanged
+        );
+        assert_eq!(
+            other.resolve(reference).unwrap_err(),
+            ObservationError::RefNotFound
+        );
+        let surveyed = survey(issuer.token(), &page, Scope::Page);
+        assert_eq!(
+            other
+                .attach(
+                    &mut numbers,
+                    surveyed.token,
+                    &surveyed.elements,
+                    &HeldRefs::default(),
+                    true
+                )
+                .unwrap_err(),
+            ObservationError::StateChanged
+        );
+        issuer.publish(prepared).unwrap();
+        assert_eq!(issuer.resolve(reference).unwrap().as_str(), "t1");
+    }
+
+    #[test]
     fn survey_paths_follow_nested_named_ancestors() {
         let long = "n".repeat(4096);
         let mut entries = vec![node(0, "document", Some("Doc"), None)];

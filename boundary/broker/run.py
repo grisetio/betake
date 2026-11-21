@@ -253,6 +253,7 @@ class _Conversation:
         self._placed = placed
         self._sockets: dict[str, socket.socket] = {}
         self._readers: dict[str, FrameReader] = {}
+        self.exited = False
 
     def close(self) -> None:
         for connection in self._sockets.values():
@@ -324,9 +325,11 @@ class _Conversation:
                 return None
             case Exit():
                 try:
-                    return _status(self._process.wait(self._case.timeout))
+                    status = _status(self._process.wait(self._case.timeout))
                 except subprocess.TimeoutExpired:
                     return "timed out"
+                self.exited = True
+                return status
             case _:
                 raise AssertionError(step)
 
@@ -340,9 +343,10 @@ def _listening(path: Path) -> bool:
         return True
 
 
-def _stop(process: subprocess.Popen[bytes]) -> int | str | None:
-    if process.poll() is not None:
-        return None
+def _stop(process: subprocess.Popen[bytes]) -> int | str:
+    code = process.poll()
+    if code is not None:
+        return _status(code)
     process.send_signal(signal.SIGTERM)
     try:
         return _status(process.wait(STOP_SECONDS))
@@ -397,15 +401,14 @@ def run(case: Case, executable: Path) -> Outcome:
         conversation = _Conversation(case, places, process, placed)
         outcome.observations = [conversation.step(step) for step in case.steps]
         conversation.close()
-        outcome.stopped = _stop(process)
+        stopped = _stop(process)
+        outcome.stopped = None if conversation.exited else stopped
         return outcome
     finally:
         if conversation is not None:
             conversation.close()
         if process is not None:
-            stopped = _stop(process)
-            if outcome.stopped is None:
-                outcome.stopped = stopped
+            _stop(process)
         for listener in held:
             listener.close()
         outcome.log = _tail(places.log)
@@ -530,7 +533,10 @@ def differences(case: Case, outcome: Outcome) -> list[str]:
     )
     found.extend(bindings.repeated_uuids())
     if outcome.stopped not in (None, 0):
-        found.append(f"the broker stopped after the last step with {outcome.stopped}")
+        found.append(
+            f"the broker ended with {outcome.stopped} after the last step, "
+            "and no exit step expects it"
+        )
     return found
 
 

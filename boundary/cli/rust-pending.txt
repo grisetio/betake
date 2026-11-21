@@ -6,6 +6,7 @@ error-instead-of-welcome-json
 failed-result
 failed-result-json
 handshake-malformed-welcome
+interrupt-while-waiting
 reply-chunked
 reply-cut-off
 session-empty
@@ -14,7 +15,9 @@ socket-absent
 socket-closed-after-hello
 socket-refusing
 socket-unset
+stderr-closed
 stderr-devnull
+stdout-reader-gone
 success-action-changes
 success-capture-status
 success-content

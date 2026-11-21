@@ -55,12 +55,25 @@ fn number_text(value: &Value) -> Option<Option<String>> {
     }
 }
 
-pub fn hashable(value: &Value) -> Result<&Value, Unhashable> {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PythonKey {
+    None,
+    Integral(String),
+    Fraction(u64),
+    Text(PythonText),
+}
+
+pub fn python_key(value: &Value) -> Result<PythonKey, Unhashable> {
     match value {
         Value::Array(_) | Value::Object(_) => Err(Unhashable),
-        Value::Null | Value::Bool(_) | Value::Integer(_) | Value::Float(_) | Value::String(_) => {
-            Ok(value)
+        Value::Null => Ok(PythonKey::None),
+        Value::String(text) => Ok(PythonKey::Text(PythonText::from_json(text))),
+        Value::Float(float) if float.get().fract() != 0.0 => {
+            Ok(PythonKey::Fraction(float.get().to_bits()))
         }
+        Value::Bool(_) | Value::Integer(_) | Value::Float(_) => Ok(PythonKey::Integral(
+            number_text(value).flatten().unwrap_or_default(),
+        )),
     }
 }
 

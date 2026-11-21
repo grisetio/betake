@@ -1,8 +1,11 @@
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+
 use betake_protocol::{JsonString, Object, Value};
 
 use crate::inputs::{Geometry, LOOK_MAX_EDGE, Placement, Point};
 use crate::python::number::{
-    RoundError, Unhashable, hashable, python_eq, python_max, round_half_even,
+    PythonKey, RoundError, Unhashable, python_key, python_max, round_half_even,
 };
 use crate::python::repr::{PythonText, python_display};
 use crate::python::text::{char_len, join_words, json_string, prefix, rstrip};
@@ -49,15 +52,21 @@ fn look_box(placement: &Placement, scale: f64, origin: Point) -> Result<LookBox,
 
 const NULL: Value = Value::Null;
 
-fn line(row: &Object) -> [&Value; 4] {
-    LINE_KEYS.map(|key| row.get(key).unwrap_or(&NULL))
+type Line = Vec<PythonKey>;
+
+fn line(row: &Object) -> Result<Line, Unhashable> {
+    LINE_KEYS
+        .iter()
+        .map(|key| python_key(row.get(key).unwrap_or(&NULL)))
+        .collect()
 }
 
-fn same_line(first: &Object, second: &Object) -> bool {
-    line(first)
-        .iter()
-        .zip(line(second))
-        .all(|(first, second)| python_eq(first, second))
+fn counts<K: Hash + Eq>(keys: impl IntoIterator<Item = K>) -> HashMap<K, usize> {
+    let mut counts = HashMap::new();
+    for key in keys {
+        *counts.entry(key).or_default() += 1;
+    }
+    counts
 }
 
 pub fn ref_key(row: &Object) -> String {
@@ -68,17 +77,14 @@ pub fn repeated(
     matches: &[Object],
     has_ref: impl Fn(&str) -> bool,
 ) -> Result<Vec<usize>, Unhashable> {
-    for row in matches {
-        for value in line(row) {
-            hashable(value)?;
-        }
-    }
+    let lines = matches.iter().map(line).collect::<Result<Vec<_>, _>>()?;
+    let counts = counts(&lines);
     Ok(matches
         .iter()
+        .zip(&lines)
         .enumerate()
-        .filter(|&(_, row)| {
-            matches.iter().filter(|other| same_line(row, other)).count() > 1
-                && has_ref(&ref_key(row))
+        .filter(|&(_, (row, line))| {
+            counts.get(line).is_some_and(|&count| count > 1) && has_ref(&ref_key(row))
         })
         .map(|(index, _)| index)
         .collect())
@@ -107,39 +113,29 @@ pub fn within(
     let Some(texts) = texts else {
         return Vec::new();
     };
-    let clipped: Vec<(usize, String)> = repeated
+    let clipped: Vec<(usize, (Line, String))> = repeated
         .iter()
         .zip(texts)
         .filter_map(|(&index, text)| {
-            text.as_deref()
-                .filter(|text| !text.is_empty())
-                .map(|text| (index, clip_words(text, ROW_TEXT_CHARS)))
+            let text = text.as_deref().filter(|text| !text.is_empty())?;
+            let line = line(matches.get(index)?).ok()?;
+            Some((index, (line, clip_words(text, ROW_TEXT_CHARS))))
         })
         .collect();
-    let row = |index: usize| matches.get(index);
+    let shared = counts(clipped.iter().map(|(_, key)| key));
     clipped
         .iter()
-        .filter(|(index, text)| {
-            clipped
-                .iter()
-                .filter(|(other, other_text)| {
-                    other_text == text
-                        && row(*index)
-                            .zip(row(*other))
-                            .is_some_and(|(first, second)| same_line(first, second))
-                })
-                .count()
-                == 1
-        })
-        .cloned()
+        .filter(|(_, key)| shared.get(key) == Some(&1))
+        .map(|(index, (_, text))| (*index, text.clone()))
         .collect()
 }
 
 pub fn unplaced(repeated: &[usize], within: &[(usize, String)]) -> Vec<usize> {
+    let placed: HashSet<usize> = within.iter().map(|&(index, _)| index).collect();
     repeated
         .iter()
         .copied()
-        .filter(|index| within.iter().all(|(placed, _)| placed != index))
+        .filter(|index| !placed.contains(index))
         .collect()
 }
 
@@ -175,14 +171,22 @@ pub fn told_rows(
     within: &[(usize, String)],
     boxes: &[(usize, LookBox)],
 ) -> Vec<Object> {
+    let mut placed_within = HashMap::new();
+    for (index, text) in within {
+        placed_within.entry(*index).or_insert(text);
+    }
+    let mut placed_boxes = HashMap::new();
+    for (index, found) in boxes {
+        placed_boxes.entry(*index).or_insert(found);
+    }
     matches
         .iter()
         .enumerate()
         .map(|(index, row)| {
             let mut told = row.clone();
-            if let Some((_, text)) = within.iter().find(|(placed, _)| *placed == index) {
+            if let Some(text) = placed_within.get(&index) {
                 told.insert("within", Value::String(JsonString::from(text.as_str())));
-            } else if let Some((_, found)) = boxes.iter().find(|(placed, _)| *placed == index) {
+            } else if let Some(found) = placed_boxes.get(&index) {
                 told.insert(
                     "box",
                     Value::Array(
@@ -221,5 +225,45 @@ pub fn told_apart_suffix(row: &Object) -> Result<String, MatchListError> {
             _ => Err(MatchListError::Invalid),
         },
         (Some(_), _) | (None, Some(_)) => Err(MatchListError::Invalid),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_protocol::{JsonString, Object, Value};
+
+    use super::{repeated, within};
+
+    const ROWS: usize = 4_000;
+
+    fn row(index: usize) -> Object {
+        let mut row = Object::new();
+        row.insert("role", Value::String(JsonString::from("link")));
+        row.insert(
+            "name",
+            Value::String(JsonString::from(format!("Row {}", index / 2).as_str())),
+        );
+        row.insert(
+            "ref",
+            Value::String(JsonString::from(format!("@e{index}").as_str())),
+        );
+        row
+    }
+
+    #[test]
+    fn thousands_of_rows_in_pairs_are_each_told_apart_by_their_own_text() {
+        let matches: Vec<Object> = (0..ROWS).map(row).collect();
+        let found = repeated(&matches, |_| true).unwrap();
+        assert_eq!((0..ROWS).collect::<Vec<_>>(), found);
+        let texts: Vec<Option<String>> = (0..ROWS)
+            .map(|index| Some(format!("Row text {index}")))
+            .collect();
+        let placed = within(&matches, &found, Some(&texts));
+        assert_eq!(
+            (0..ROWS)
+                .map(|index| (index, format!("Row text {index}")))
+                .collect::<Vec<_>>(),
+            placed
+        );
     }
 }

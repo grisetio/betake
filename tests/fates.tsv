@@ -75,8 +75,8 @@ tests.test_deadlines.RunWithinTests	broker-core	rust-unit	open
 tests.test_detection_journal	journal	rust-unit	open	
 tests.test_download_broker	broker-core	broker-boundary	open	
 tests.test_downloads.DownloadLimitTests	broker-core	dropped	open	pins that two limits are equal; the download limit an agent meets is pinned by tests.test_download_broker
-tests.test_downloads.DownloadNameTests	broker-core	rust-unit	open	
-tests.test_downloads.DownloadTypeTests	broker-core	rust-unit	open	
+tests.test_downloads.DownloadNameTests	broker-core	rust-unit	open	covered by fixtures/core/wording/downloads.json, which betake-core replays
+tests.test_downloads.DownloadTypeTests	broker-core	rust-unit	open	covered by fixtures/core/wording/downloads.json, which betake-core replays
 tests.test_driver_exit_confirmation.ExitConfirmationTests	firefox-adapter	rust-unit	open	
 tests.test_driver_exit_confirmation.LeftoverBrowserStartTests	firefox-adapter	rust-unit	open	
 tests.test_driver_exit_confirmation.SupervisedRecoveryTests	install-supervision	broker-boundary	open	
@@ -209,7 +209,7 @@ tests.test_machine_notices	install-supervision	broker-boundary	open
 tests.test_machine_setup	install-supervision	rust-unit	open	
 tests.test_modal_broker	broker-core	broker-boundary	open	
 tests.test_modals.ModalGuardTests	broker-core	broker-boundary	open	
-tests.test_modals.ModalNoticeTests	broker-core	rust-unit	open	
+tests.test_modals.ModalNoticeTests	broker-core	rust-unit	open	covered by fixtures/core/wording/modal-notices.json, which betake-core replays
 tests.test_navigation_tabs	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_a_browser_page_reaches_the_caller_with_its_own_code	broker-core	broker-boundary	open	
 tests.test_observation_engine.ObservationEngineTests.test_a_listing_beyond_the_kept_limit_keeps_all_it_lists	broker-core	broker-boundary	open	
@@ -253,7 +253,7 @@ tests.test_page_content	broker-core	rust-unit	open
 tests.test_page_data	broker-core	rust-unit	open	
 tests.test_page_data_vectors	broker-core	dropped	open	records what the Python page data modules produce in fixtures/page-data/, which the Rust crate replays; goes with betake.page_data, and the files stay as the record
 tests.test_page_loads	journal	broker-boundary	open	
-tests.test_page_media	broker-core	rust-unit	open	
+tests.test_page_media	broker-core	rust-unit	open	covered by fixtures/core/wording/page-media.json, which betake-core replays
 tests.test_page_settlement	firefox-adapter	rust-unit	open	
 tests.test_private_browsing.PrivateBrokerTests	broker-core	broker-boundary	open	
 tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit	open	
@@ -312,7 +312,7 @@ tests.test_protocol_requests.RequestMessageTests.test_terminal_result_preserves_
 tests.test_read_refs.MainTextWaitTests	broker-core	broker-boundary	open	
 tests.test_read_refs.ReadRefContractTests	broker-core	broker-boundary	open	
 tests.test_read_refs.RenderedControlMarkTests	broker-core	rust-unit	open	
-tests.test_recent_pages	broker-core	rust-unit	open	
+tests.test_recent_pages	broker-core	rust-unit	open	covered by fixtures/core/wording/recent-pages.json, which betake-core replays
 tests.test_records_stay_local.OutboundTrapTests	journal	dropped	open	tests the in-process socket trap, which cannot watch a broker running as its own process
 tests.test_records_stay_local.RecordsStayLocalTests	journal	driven	open	on each binary, start a scratch broker with its own BETAKE_SOCKET_PATH and data directory, run a few commands and betake logs export under a network monitor (nettop on macOS, strace -f -e trace=network on Linux), and compare: no outbound connection or DNS lookup
 tests.test_ref_lifecycle	broker-core	broker-boundary	open	
@@ -324,7 +324,7 @@ tests.test_response_bodies	firefox-adapter	rust-unit	open
 tests.test_restart_warning	broker-core	broker-boundary	open	
 tests.test_round_part	broker-core	rust-unit	open	
 tests.test_save_broker	broker-core	broker-boundary	open	
-tests.test_search_results	broker-core	rust-unit	open	
+tests.test_search_results	broker-core	rust-unit	open	covered by fixtures/core/wording/search-results.json, which betake-core replays
 tests.test_security_advisories	security-watch	rust-unit	open	
 tests.test_security_hold	security-watch	rust-unit	open	
 tests.test_security_pause_broker.OnlyThePromotedBuildLaunchesTests	security-watch	rust-unit	open	
@@ -336,9 +336,9 @@ tests.test_security_watch	security-watch	rust-unit	open
 tests.test_semantic_find	broker-core	broker-boundary	open	
 tests.test_session_reclaim	broker-core	broker-boundary	open	
 tests.test_sessions	broker-core	broker-boundary	open	
-tests.test_shown_documents.DocumentFileTests	broker-core	rust-unit	open	
+tests.test_shown_documents.DocumentFileTests	broker-core	rust-unit	open	covered by fixtures/core/wording/shown-documents.json, which betake-core replays
 tests.test_shown_documents.ShownDocumentReplyTests	firefox-adapter	rust-unit	open	
-tests.test_shown_documents.ShownFileTests	broker-core	rust-unit	open	
+tests.test_shown_documents.ShownFileTests	broker-core	rust-unit	open	covered by fixtures/core/wording/shown-documents.json, which betake-core replays
 tests.test_shown_file_broker	broker-core	broker-boundary	open	
 tests.test_site_pacing	broker-core	rust-unit	open	
 tests.test_site_pacing_broker	broker-core	broker-boundary	open	
@@ -367,7 +367,7 @@ tests.test_tailnet_view.GoldenFrameTests	broker-core	rust-unit	open
 tests.test_tailnet_view.TailnetHandoffCredentialTests	broker-core	broker-boundary	open	needs a scripted fake tailnet helper beside the fake adapter
 tests.test_tailnet_view.TailnetHandoffTests	broker-core	broker-boundary	open	needs a scripted fake tailnet helper beside the fake adapter
 tests.test_tailnet_view.TailnetViewTests	broker-core	rust-unit	open	
-tests.test_told_apart.FindLineTests	broker-core	rust-unit	open	
+tests.test_told_apart.FindLineTests	broker-core	rust-unit	open	the row texts, look boxes and line suffixes are covered by fixtures/core/wording/told-apart.json, which betake-core replays; the rest of each line is CLI rendering
 tests.test_told_apart.TellApartTests	broker-core	broker-boundary	open	
 tests.test_ublock_policy	firefox-adapter	rust-unit	open	
 tests.test_uploads.BrokerUploadTests	broker-core	broker-boundary	open	
@@ -391,6 +391,7 @@ tests.test_web_addresses_whatwg	broker-core	rust-unit	open	keeps node's WHATWG U
 tests.test_web_reader_broker	broker-core	broker-boundary	open	
 tests.test_windowed_diff	stays-python	stays	open	tests the windowed and headless comparison in tests.windowed_diff; needs the Firefox adapter to report its launch plan (arguments, prefs, environment, install) for a configuration; loses betake.firefox_driver, betake.firefox_identity, betake.firefox_install, betake.machine_identity
 tests.test_wording_evidence	broker-core	rust-unit	open	
+tests.test_wording_vectors	broker-core	dropped	open	records what the Python wording helpers, and the parts of the Python standard library they rely on, produce in fixtures/core/wording/, which betake-core replays; goes with the last module it records, and the files stay as the record
 tests.usage_replay	journal	rust-unit	open	its replay moves with tests.test_usage_journal
 tests.usage_uniqueness	journal	rust-unit	open	its measure moves with tests.test_usage_uniqueness
 tests.windowed_diff	stays-python	stays	open	compares windowed and headless Firefox; needs the Firefox adapter to report its launch plan for a configuration; loses betake.firefox_driver, betake.firefox_identity, betake.firefox_install, betake.machine_identity, betake.machine_measure, betake.protocol

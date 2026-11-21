@@ -265,6 +265,60 @@ with its license, source repository, pinned version, and local changes.
     debug logging; the relay always listens on 127.0.0.1 and discards its
     logs.
 
+## python/cpython URL parsing, MIME types, base64 and str rules in result wording
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-core/src/python/url.rs`: `urlsplit`,
+  `urlparse`, `urlunsplit`, `urlunparse`, `urljoin`, `hostname`, `unquote`,
+  `unquote_to_bytes`, `unquote_plus`, `parse_qs` and `quote_plus`, with the
+  `uses_relative`, `uses_netloc` and `uses_params` lists, from
+  `Lib/urllib/parse.py`, and the IPv4 and IPv6 address checks from
+  `Lib/ipaddress.py`.
+- Adapted into `crates/betake-core/src/python/base64.rs`: `b64decode` and
+  `urlsafe_b64decode` from `Lib/base64.py`, decoding as the non-strict
+  `binascii.a2b_base64` in `Modules/binascii.c` does.
+- Adapted into `crates/betake-core/src/python/mimetypes.rs`:
+  `MimeTypes.guess_type` and `guess_extension` from `Lib/mimetypes.py`, and
+  `_splitext` from `Lib/genericpath.py`.
+- Adapted into `crates/betake-core/src/python/repr.rs` and
+  `crates/betake-core/src/python/text.rs`: `str` repr from `unicode_repr` and
+  the `str.lower` special cases from `handle_capital_sigma` and
+  `_PyUnicode_ToLowerFull` in `Objects/unicodeobject.c`, and string escaping
+  from `py_encode_basestring` in `Lib/json/encoder.py`.
+- Generated: `crates/betake-core/src/python/tables.rs`, written by
+  `tests/test_wording_vectors.py` from that interpreter's `str.isspace`,
+  `str.lower`, `str.islower`, `str.isupper`, `str.isprintable`,
+  `str.isdecimal`, `unicodedata.category`, `unicodedata.decimal` and NFKD
+  `unicodedata.normalize`, and from the default `types_map`, `common_types`,
+  `suffix_map` and `encodings_map` of `Lib/mimetypes.py`.
+- Local changes:
+  - URL functions take `str` only, with fragments always split and no
+    cache; `parse_qs` drops blank values and has no other options.
+  - `_checknetloc` looks for delimiters in the NFKD ASCII fold of the netloc
+    instead of its NFKC form; both contain the same ASCII delimiters.
+  - `b64decode` takes `str` only, has no `validate` mode, and its errors drop
+    the character count and offending value.
+  - `guess_type` takes a file name, not a URL, and the tables are fixed when
+    generated rather than read at run time.
+
+## pagure.io/mailcap media type extensions
+
+- Source repository: https://pagure.io/mailcap
+- License: public domain; its `COPYING` says Red Hat disclaims any copyright
+  on the `mime.types` file.
+- Pinned version: 2.1.54, the `mime.types` that nixpkgs sets as the only
+  entry of `mimetypes.knownfiles` in the Devenv interpreter
+- Generated: the `MIME_EXTENSIONS` table in
+  `crates/betake-core/src/python/tables.rs`, written by
+  `tests/test_wording_vectors.py` as the first extension
+  `mimetypes.guess_extension` returns for each lower-case media type, from
+  that file together with the `Lib/mimetypes.py` defaults.
+
 ## python/cpython difflib ratio and Unicode case tables
 
 - Source repository: https://github.com/python/cpython

@@ -50,17 +50,23 @@ def assigned_strings(module: ModuleType) -> dict[str, str]:
 
 
 def script_constants() -> dict[str, str]:
-    shared = assigned_strings(page_scripts)
+    shared = {source: name for name, source in assigned_strings(page_scripts).items()}
     scripts: dict[str, str] = {}
     for path in sorted(PACKAGE_DIRECTORY.glob(ADAPTER_MODULES)):
         module = importlib.import_module(f"{PACKAGE}.{path.stem}")
         for name, source in vars(module).items():
-            if not isinstance(source, str) or name in STREAM_SOURCE_NAMES:
+            if not isinstance(source, str):
                 continue
-            if not name.endswith(LOCAL_SCRIPT_SUFFIX) and shared.get(name) != source:
-                continue
-            if scripts.setdefault(name, source) != source:
-                raise ValueError(f"{name} names two different scripts")
+            recorded = shared.get(source)
+            if recorded is None:
+                if (
+                    not name.endswith(LOCAL_SCRIPT_SUFFIX)
+                    or name in STREAM_SOURCE_NAMES
+                ):
+                    continue
+                recorded = name
+            if scripts.setdefault(recorded, source) != source:
+                raise ValueError(f"{recorded} names two different scripts")
     return dict(sorted(scripts.items()))
 
 

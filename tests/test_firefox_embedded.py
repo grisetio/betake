@@ -59,6 +59,19 @@ class EmbeddedFixtureTests(unittest.TestCase):
             {"scripts/MAIN_TEXT_SCRIPT.js", "scripts/ZOOM_SOURCE.js"}, missing
         )
 
+    def test_a_script_imported_under_another_name_keeps_its_shared_name(
+        self,
+    ) -> None:
+        with mock.patch.object(
+            firefox_viewer,
+            "ARTICLE_SCRIPT",
+            page_scripts.MAIN_TEXT_SCRIPT,
+            create=True,
+        ):
+            missing = fixtures().keys() - present().keys()
+
+        self.assertEqual({"scripts/MAIN_TEXT_SCRIPT.js"}, missing)
+
 
 class ArchiveComparisonTests(unittest.TestCase):
     def test_a_stored_archive_of_the_same_members_has_no_difference(self) -> None:

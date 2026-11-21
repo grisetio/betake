@@ -42,6 +42,7 @@ ROOT: Final = "<root>"
 READY_SECONDS: Final = 90.0
 STOP_SECONDS: Final = 30.0
 POLL_SECONDS: Final = 0.05
+PROBE_SECONDS: Final = 1.0
 LOG_TAIL_BYTES: Final = 3000
 PLACED_MARK: Final = " placed"
 STUB_RELEASE: Final = "[App]\nVersion=1.0\nBuildID=1\n"
@@ -334,10 +335,13 @@ class _Conversation:
                 raise AssertionError(step)
 
 
-def _listening(path: Path) -> bool:
+def _answered(path: Path, seconds: float) -> bool:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.settimeout(seconds)
         try:
             probe.connect(str(path))
+            probe.shutdown(socket.SHUT_WR)
+            probe.recv(1)
         except OSError:
             return False
         return True
@@ -391,10 +395,11 @@ def run(case: Case, executable: Path) -> Outcome:
                 umask=UMASK,
             )
         deadline = time.monotonic() + READY_SECONDS
-        while process.poll() is None and not _listening(places.socket):
+        while process.poll() is None and not _answered(places.socket, PROBE_SECONDS):
             if time.monotonic() > deadline:
                 outcome.problem = (
-                    f"the broker did not listen within {READY_SECONDS:g} s"
+                    "the broker did not close an ended connection within "
+                    f"{READY_SECONDS:g} s"
                 )
                 return outcome
             time.sleep(POLL_SECONDS)

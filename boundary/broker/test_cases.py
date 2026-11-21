@@ -135,6 +135,7 @@ while True:
             os._exit({exit_status})
     connection.close()
 """
+STAND_IN_PAUSE_SECONDS: Final = 2.0
 HELLO: Final = {"type": "hello"}
 STARTED_TREE: Final = {
     "home": "directory 0700",
@@ -181,6 +182,14 @@ class StandInTests(unittest.TestCase):
                 ),
                 exit_status=3,
             ),
+        )
+
+    def test_files_are_compared_once_the_broker_answers_not_once_it_listens(
+        self,
+    ) -> None:
+        self.assertEqual(
+            [],
+            _stand_in_differences((Files(STARTED_TREE),), pause=STAND_IN_PAUSE_SECONDS),
         )
 
 

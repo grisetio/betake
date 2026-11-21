@@ -148,7 +148,11 @@ class AdapterProtocolTests(unittest.TestCase):
     def test_a_frame_past_the_message_limit_is_refused_at_its_length(self) -> None:
         frame = {"jpeg": 0, "width": 1, "height": 1}
         data = encode_message(
-            {"type": "event", "event": "stream_frame", "data": {"stream": 7, "frame": frame}},
+            {
+                "type": "event",
+                "event": "stream_frame",
+                "data": {"stream": 7, "frame": frame},
+            },
             [b"jpeg"],
         )
         head = len(data) - 2 * 4 - len(b"jpeg")

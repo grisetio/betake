@@ -41,6 +41,7 @@ UMASK: Final = 0o022
 ROOT: Final = "<root>"
 READY_SECONDS: Final = 90.0
 STOP_SECONDS: Final = 30.0
+SETTLE_SECONDS: Final = 0.2
 POLL_SECONDS: Final = 0.05
 PROBE_SECONDS: Final = 1.0
 LOG_TAIL_BYTES: Final = 3000
@@ -231,6 +232,7 @@ class Seen:
 class Outcome:
     root: Path
     observations: list[object] = field(default_factory=list)
+    exited: int | str | None = None
     stopped: int | str | None = None
     problem: str | None = None
     log: str = ""
@@ -347,6 +349,13 @@ def _answered(path: Path, seconds: float) -> bool:
         return True
 
 
+def _ended(process: subprocess.Popen[bytes]) -> int | str | None:
+    try:
+        return _status(process.wait(SETTLE_SECONDS))
+    except subprocess.TimeoutExpired:
+        return None
+
+
 def _stop(process: subprocess.Popen[bytes]) -> int | str:
     code = process.poll()
     if code is not None:
@@ -406,8 +415,11 @@ def run(case: Case, executable: Path) -> Outcome:
         conversation = _Conversation(case, places, process, placed)
         outcome.observations = [conversation.step(step) for step in case.steps]
         conversation.close()
-        stopped = _stop(process)
-        outcome.stopped = None if conversation.exited else stopped
+        ended = _ended(process)
+        if ended is None:
+            outcome.stopped = _stop(process)
+        elif not conversation.exited:
+            outcome.exited = ended
         return outcome
     finally:
         if conversation is not None:
@@ -537,10 +549,15 @@ def differences(case: Case, outcome: Outcome) -> list[str]:
         for name in sorted(open_connections)
     )
     found.extend(bindings.repeated_uuids())
+    if outcome.exited is not None:
+        found.append(
+            f"the broker exited with {outcome.exited} before the runner stopped it, "
+            "and no exit step expects it"
+        )
     if outcome.stopped not in (None, 0):
         found.append(
-            f"the broker ended with {outcome.stopped} after the last step, "
-            "and no exit step expects it"
+            f"the broker ended with {outcome.stopped} when the runner stopped it "
+            "after the last step"
         )
     return found
 

@@ -169,7 +169,8 @@ class StandInTests(unittest.TestCase):
         self,
     ) -> None:
         expected = (
-            "the broker ended with 3 after the last step, and no exit step expects it"
+            "the broker exited with 3 before the runner stopped it, "
+            "and no exit step expects it"
         )
         self.assertEqual(
             [expected],
@@ -181,6 +182,19 @@ class StandInTests(unittest.TestCase):
                     Files(STARTED_TREE),
                 ),
                 exit_status=3,
+            ),
+        )
+
+    def test_a_broker_that_exits_0_on_its_own_fails(self) -> None:
+        self.assertEqual(
+            [
+                (
+                    "the broker exited with 0 before the runner stopped it, "
+                    "and no exit step expects it"
+                )
+            ],
+            _stand_in_differences(
+                (Send("a", HELLO), Receive("a", HELLO), Closed("a")), exit_status=0
             ),
         )
 

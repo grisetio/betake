@@ -43,7 +43,6 @@ READY_SECONDS: Final = 90.0
 STOP_SECONDS: Final = 30.0
 SETTLE_SECONDS: Final = 0.2
 POLL_SECONDS: Final = 0.05
-PROBE_SECONDS: Final = 1.0
 LOG_TAIL_BYTES: Final = 3000
 PLACED_MARK: Final = " placed"
 STUB_RELEASE: Final = "[App]\nVersion=1.0\nBuildID=1\n"
@@ -337,16 +336,47 @@ class _Conversation:
                 raise AssertionError(step)
 
 
-def _answered(path: Path, seconds: float) -> bool:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-        probe.settimeout(seconds)
-        try:
-            probe.connect(str(path))
-            probe.shutdown(socket.SHUT_WR)
-            probe.recv(1)
-        except OSError:
-            return False
-        return True
+def _ended_probe(path: Path) -> socket.socket | None:
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    probe.settimeout(POLL_SECONDS)
+    try:
+        probe.connect(str(path))
+        probe.shutdown(socket.SHUT_WR)
+    except OSError:
+        probe.close()
+        return None
+    return probe
+
+
+def _readiness(
+    path: Path, process: subprocess.Popen[bytes], deadline: float
+) -> str | None:
+    probe: socket.socket | None = None
+    try:
+        while process.poll() is None:
+            if time.monotonic() > deadline:
+                return (
+                    "the broker did not close an ended connection within "
+                    f"{READY_SECONDS:g} s"
+                )
+            if probe is None:
+                probe = _ended_probe(path)
+                if probe is None:
+                    time.sleep(POLL_SECONDS)
+                continue
+            try:
+                probe.recv(1)
+            except TimeoutError:
+                continue
+            except OSError:
+                probe.close()
+                probe = None
+                continue
+            return None
+        return None
+    finally:
+        if probe is not None:
+            probe.close()
 
 
 def _ended(process: subprocess.Popen[bytes]) -> int | str | None:
@@ -403,15 +433,11 @@ def run(case: Case, executable: Path) -> Outcome:
                 stderr=subprocess.STDOUT,
                 umask=UMASK,
             )
-        deadline = time.monotonic() + READY_SECONDS
-        while process.poll() is None and not _answered(places.socket, PROBE_SECONDS):
-            if time.monotonic() > deadline:
-                outcome.problem = (
-                    "the broker did not close an ended connection within "
-                    f"{READY_SECONDS:g} s"
-                )
-                return outcome
-            time.sleep(POLL_SECONDS)
+        outcome.problem = _readiness(
+            places.socket, process, time.monotonic() + READY_SECONDS
+        )
+        if outcome.problem is not None:
+            return outcome
         conversation = _Conversation(case, places, process, placed)
         outcome.observations = [conversation.step(step) for step in case.steps]
         conversation.close()

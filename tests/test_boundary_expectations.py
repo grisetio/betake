@@ -30,8 +30,10 @@ def help_topics() -> list[tuple[str, ...]]:
 def help_cases() -> dict[tuple[str, ...], Path]:
     found: dict[tuple[str, ...], Path] = {}
     for path in sorted(CASES.glob("*/case.json")):
-        args = json.loads(path.read_text(encoding="utf-8")).get("args", [])
-        if args[:1] == ["help"]:
+        case = json.loads(path.read_text(encoding="utf-8"))
+        args = case.get("args", [])
+        stdout = case.get("streams", {}).get("stdout", "pipe")
+        if args[:1] == ["help"] and stdout == "pipe":
             found[tuple(args[1:])] = path.parent
     return found
 

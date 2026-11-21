@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 BINARY_VARIABLE = "BETAKE_BROKER_BIN"
@@ -15,6 +16,21 @@ ARGUMENT_REFUSAL = (
     "betake-broker: the only argument is --controllable-clock; "
     "every setting is read from the environment\n"
 )
+FIREFOX_RELEASE = "[App]\nVersion=140.0\nBuildID=20260101000000\n"
+
+
+def place_firefox_build(browser_dir: Path) -> None:
+    app = browser_dir / "Firefox.app" if sys.platform == "darwin" else browser_dir
+    executable = (
+        app / "Contents" / "MacOS" / "firefox"
+        if sys.platform == "darwin"
+        else app / "firefox"
+    )
+    resources = app / "Contents" / "Resources" if sys.platform == "darwin" else app
+    executable.parent.mkdir(parents=True)
+    executable.write_text("")
+    resources.mkdir(parents=True, exist_ok=True)
+    (resources / "application.ini").write_text(FIREFOX_RELEASE)
 
 
 def broker_binary() -> Path:
@@ -26,10 +42,14 @@ def broker_binary() -> Path:
 
 class RefusedLaunchTests(unittest.TestCase):
     def refusal(
-        self, arguments: tuple[str, ...], changes: dict[str, str | None]
+        self,
+        arguments: tuple[str, ...],
+        changes: dict[str, str | None],
+        prepare: Callable[[Path], None] = lambda root: None,
     ) -> tuple[int, bytes, str, list[str]]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
+            prepare(root)
             environment: dict[str, str] = {
                 "PATH": SEARCH_PATH,
                 "HOME": str(root / "home"),
@@ -95,6 +115,27 @@ class RefusedLaunchTests(unittest.TestCase):
         for name, (arguments, changes, line) in cases.items():
             with self.subTest(name):
                 self.assertEqual((1, b"", line, []), self.refusal(arguments, changes))
+
+    def test_a_socket_path_holding_an_ordinary_file_is_refused_in_one_line(
+        self,
+    ) -> None:
+        def prepare(root: Path) -> None:
+            place_firefox_build(root / "browser")
+            (root / "broker.sock").write_text("not a socket")
+
+        status, output, error, _ = self.refusal((), {}, prepare)
+
+        self.assertEqual(
+            (
+                1,
+                b"",
+                (
+                    "betake-broker: BETAKE_SOCKET_PATH must hold a path where the "
+                    f"broker can create its socket: {ROOT}/broker.sock\n"
+                ),
+            ),
+            (status, output, error),
+        )
 
 
 if __name__ == "__main__":

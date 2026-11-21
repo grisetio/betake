@@ -408,6 +408,13 @@ def serve_installation_from_environment(argv: Sequence[str] | None = None) -> in
         return asyncio.run(_serve_broker(broker))
     except KeyboardInterrupt:
         return 0
+    except OSError as error:
+        if error is not broker.socket_failure:
+            raise
+        return _refuse_launch(
+            "BETAKE_SOCKET_PATH must hold a path where the broker can create "
+            f"its socket: {launch.socket_path}"
+        )
 
 
 def create_production_broker(

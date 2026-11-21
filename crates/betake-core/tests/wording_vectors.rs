@@ -610,10 +610,24 @@ fn find_lines_match_python() {
             panic!("{entry}");
         };
         let produced = match told_apart::told_apart_suffix(row) {
-            Ok(suffix) => serde_json::json!({"value": suffix}),
+            Ok(suffix) => {
+                serde_json::json!({"value": String::from_utf16(suffix.to_json().units()).unwrap()})
+            }
             Err(_) => serde_json::json!({"error": "RuntimeError"}),
         };
         assert_eq!(entry[1], produced, "{entry}");
+    }
+    for entry in entries(&vectors, "told_apart_suffix_wire").unwrap() {
+        let wire = decode_payload(string(&entry[0]).as_bytes()).unwrap();
+        let Some(ProtocolValue::Object(row)) = wire.get("raw") else {
+            panic!("{entry}");
+        };
+        let mut message = Object::new();
+        message.insert(
+            "suffix",
+            ProtocolValue::String(told_apart::told_apart_suffix(row).unwrap().to_json()),
+        );
+        assert_eq!(string(&entry[1]), payload(&message), "{entry}");
     }
 }
 

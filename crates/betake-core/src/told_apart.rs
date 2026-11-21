@@ -7,8 +7,8 @@ use crate::inputs::{Geometry, LOOK_MAX_EDGE, Placement, Point};
 use crate::python::number::{
     PythonKey, RoundError, Unhashable, python_key, python_max, round_half_even,
 };
-use crate::python::repr::{PythonText, python_display};
-use crate::python::text::{char_len, join_words, json_string, prefix, rstrip};
+use crate::python::repr::{PythonText, json_text, python_display};
+use crate::python::text::{char_len, join_words, prefix, rstrip};
 
 pub const ROW_TEXT_CHARS: usize = 40;
 const ELLIPSIS: &str = "…";
@@ -202,26 +202,31 @@ pub fn told_rows(
         .collect()
 }
 
-pub fn told_apart_suffix(row: &Object) -> Result<String, MatchListError> {
+pub fn told_apart_suffix(row: &Object) -> Result<PythonText, MatchListError> {
+    let mut suffix = PythonText::default();
     match (row.get("within"), row.get("box")) {
-        (Some(Value::Null) | None, Some(Value::Null) | None) => Ok(String::new()),
-        (Some(Value::String(within)), _) => Ok(format!(
-            "\tin {}",
-            json_string(&PythonText::from_json(within).to_string_lossy())
-        )),
+        (Some(Value::Null) | None, Some(Value::Null) | None) => Ok(suffix),
+        (Some(Value::String(within)), _) => {
+            suffix.push_str("\tin ");
+            suffix.append(&json_text(&PythonText::from_json(within)));
+            Ok(suffix)
+        }
         (Some(Value::Null) | None, Some(Value::Array(sides))) => match sides.as_slice() {
             [
                 Value::Integer(x),
                 Value::Integer(y),
                 Value::Integer(width),
                 Value::Integer(height),
-            ] => Ok(format!(
-                "\tat {},{} size {}x{}",
-                x.as_str(),
-                y.as_str(),
-                width.as_str(),
-                height.as_str()
-            )),
+            ] => {
+                suffix.push_str(&format!(
+                    "\tat {},{} size {}x{}",
+                    x.as_str(),
+                    y.as_str(),
+                    width.as_str(),
+                    height.as_str()
+                ));
+                Ok(suffix)
+            }
             _ => Err(MatchListError::Invalid),
         },
         (Some(_), _) | (None, Some(_)) => Err(MatchListError::Invalid),

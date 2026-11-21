@@ -1,11 +1,10 @@
-use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::{Path, PathBuf};
 
 use crate::command::{BrowserScope, Command, PageScope};
 use crate::connection::{Connection, Events};
 use crate::error::{Disconnect, Error};
 use crate::event::Event;
-use crate::process::{self, Executable, ProfileDir};
+use crate::process::{self, Executable, Owner};
 use crate::protocol::browser::{GetVersion, Version};
 use crate::protocol::target::{AttachToTarget, CreateTarget, SessionId, TargetId};
 
@@ -13,30 +12,26 @@ use crate::protocol::target::{AttachToTarget, CreateTarget, SessionId, TargetId}
 pub struct Browser {
     connection: Connection,
     events: Events,
-    process: Arc<Mutex<process::Process>>,
-    group: u32,
     version: Version,
-    profile: ProfileDir,
+    group: u32,
+    profile: PathBuf,
+    _owner: Owner,
 }
 
 impl Browser {
     pub async fn launch(executable: &Executable) -> Result<Self, Error> {
         let launched = process::launch(executable)?;
-        let group = launched.process.group();
-        let process = Arc::new(Mutex::new(launched.process));
         let (connection, events) =
-            Connection::start(launched.commands, launched.replies, Arc::clone(&process));
-        let version = connection.call(None, &GetVersion {}).await;
-        let mut browser = Self {
+            Connection::start(launched.commands, launched.replies, launched.owner.shared());
+        let version = connection.call(None, &GetVersion {}).await?;
+        Ok(Self {
             connection,
             events,
-            process,
-            group,
-            version: Version::default(),
+            version,
+            group: launched.group,
             profile: launched.profile,
-        };
-        browser.version = version?;
-        Ok(browser)
+            _owner: launched.owner,
+        })
     }
 
     pub fn version(&self) -> &Version {
@@ -48,7 +43,7 @@ impl Browser {
     }
 
     pub fn profile(&self) -> &Path {
-        self.profile.path()
+        &self.profile
     }
 
     pub async fn call<C: Command<Scope = BrowserScope>>(
@@ -81,11 +76,6 @@ impl Browser {
 impl Drop for Browser {
     fn drop(&mut self) {
         self.connection.end(Disconnect::Closed);
-        let _ = self
-            .process
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .terminate();
     }
 }
 

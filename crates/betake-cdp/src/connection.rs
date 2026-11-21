@@ -1,5 +1,8 @@
 use std::collections::HashMap;
+use std::io;
+use std::process::ExitStatus;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -10,10 +13,16 @@ use crate::command::Command;
 use crate::error::{Disconnect, Error, Malformed};
 use crate::event::Event;
 use crate::frame::{self, CallId, Incoming, MAX_MESSAGE_BYTES, ReplyError, Splitter};
-use crate::process::Process;
 use crate::protocol::target::{self, SessionId};
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
+const EXIT_GRACE: Duration = Duration::from_millis(500);
+const EXIT_POLL: Duration = Duration::from_millis(5);
+
+pub(crate) trait Peer: Send + 'static {
+    fn exited(&mut self) -> Option<Result<ExitStatus, io::ErrorKind>>;
+    fn release(&mut self) -> Result<ExitStatus, io::ErrorKind>;
+}
 
 pub(crate) type Events = mpsc::UnboundedReceiver<Event>;
 
@@ -93,10 +102,10 @@ impl Drop for Forget<'_> {
 }
 
 impl Connection {
-    pub(crate) fn start(
+    pub(crate) fn start<P: Peer>(
         commands: pipe::Sender,
         replies: pipe::Receiver,
-        process: Arc<Mutex<Process>>,
+        peer: Arc<Mutex<P>>,
     ) -> (Self, Events) {
         let (browser_sender, browser_events) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(State {
@@ -108,8 +117,8 @@ impl Connection {
             ended: None,
         }));
         let (outgoing, queued) = mpsc::unbounded_channel();
-        tokio::spawn(read(replies, Arc::clone(&state), Arc::clone(&process)));
-        tokio::spawn(write(commands, queued, process));
+        tokio::spawn(read(replies, Arc::clone(&state), Arc::clone(&peer)));
+        tokio::spawn(write(commands, queued, Arc::clone(&state), peer));
         (Self { state, outgoing }, browser_events)
     }
 
@@ -169,7 +178,7 @@ impl Connection {
     }
 }
 
-async fn read(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, process: Arc<Mutex<Process>>) {
+async fn read<P: Peer>(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, peer: Arc<Mutex<P>>) {
     let mut splitter = Splitter::new(MAX_MESSAGE_BYTES);
     let mut chunk = vec![0; READ_CHUNK_BYTES];
     let failure = loop {
@@ -190,22 +199,36 @@ async fn read(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, process: Ar
             break Some(Disconnect::Malformed(malformed));
         }
     };
-    let exit = lock(&process).terminate();
-    let reason = failure.unwrap_or(match exit {
-        Ok(status) => Disconnect::Exited(status),
-        Err(kind) => Disconnect::Unreaped(kind),
-    });
+    let reason = match failure {
+        Some(reason) => reason,
+        None => tokio::time::timeout(EXIT_GRACE, async {
+            loop {
+                if let Some(exit) = lock(&peer).exited() {
+                    return exit;
+                }
+                tokio::time::sleep(EXIT_POLL).await;
+            }
+        })
+        .await
+        .map_or(Disconnect::PipeClosed, |exit| match exit {
+            Ok(status) => Disconnect::Exited(status),
+            Err(kind) => Disconnect::Unreaped(kind),
+        }),
+    };
+    let _ = lock(&peer).release();
     lock(&state).end(reason);
 }
 
-async fn write(
+async fn write<P: Peer>(
     mut commands: pipe::Sender,
     mut queued: mpsc::UnboundedReceiver<Vec<u8>>,
-    process: Arc<Mutex<Process>>,
+    state: Arc<Mutex<State>>,
+    peer: Arc<Mutex<P>>,
 ) {
     while let Some(message) = queued.recv().await {
-        if commands.write_all(&message).await.is_err() {
-            let _ = lock(&process).terminate();
+        if let Err(error) = commands.write_all(&message).await {
+            let _ = lock(&peer).release();
+            lock(&state).end(Disconnect::Pipe(error.kind()));
             return;
         }
     }

@@ -1,6 +1,8 @@
 #[cfg(test)]
+mod support;
+
+#[cfg(test)]
 mod live {
-    use std::path::Path;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -16,6 +18,8 @@ mod live {
     use betake_cdp::{Browser, Disconnect, EXECUTABLE_VARIABLE, Error, Event, Executable, Page};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
+
+    use crate::support::{assert_gone, reaped, running};
 
     const LAB_PAGE: &str = include_str!("lab.html");
     const WAIT: Duration = Duration::from_secs(60);
@@ -141,39 +145,6 @@ mod live {
         assert_eq!(b"\x89PNG\r\n\x1a\n", &png[..8]);
         let word = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
         (word(16), word(20))
-    }
-
-    async fn processes_in(group: u32) -> Vec<u32> {
-        let listing = tokio::process::Command::new("/bin/ps")
-            .args(["-A", "-o", "pid=,pgid="])
-            .output()
-            .await
-            .unwrap();
-        String::from_utf8(listing.stdout)
-            .unwrap()
-            .lines()
-            .filter_map(|line| {
-                let mut fields = line
-                    .split_whitespace()
-                    .map(|field| field.parse::<u32>().unwrap());
-                let pid = fields.next()?;
-                (fields.next() == Some(group)).then_some(pid)
-            })
-            .collect()
-    }
-
-    async fn assert_gone(group: u32, profile: &Path) {
-        for _ in 0..600 {
-            if processes_in(group).await.is_empty() && !profile.exists() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!(
-            "processes {:?} of group {group} or profile {} outlived the client",
-            processes_in(group).await,
-            profile.display()
-        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -359,8 +330,9 @@ mod live {
         let page = browser.open_page().await.unwrap();
         let group = browser.process_group();
         let profile = browser.profile().to_owned();
-        assert!(!processes_in(group).await.is_empty() && profile.is_dir());
+        assert!(!running(group, &profile).await.is_empty() && profile.is_dir());
         drop(browser);
+        assert!(reaped(group).await);
         assert_eq!(
             Err(Error::Disconnected(Disconnect::Closed)),
             page.call(page::Enable {}).await

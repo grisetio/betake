@@ -49,6 +49,8 @@ pub enum Disconnect {
     Unreaped(io::ErrorKind),
     #[error("the browser pipe failed: {0}")]
     Pipe(io::ErrorKind),
+    #[error("the browser closed its pipe and was killed")]
+    PipeClosed,
     #[error("the browser sent a malformed message: {0}")]
     Malformed(Malformed),
     #[error("the client closed the browser")]

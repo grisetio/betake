@@ -3,16 +3,18 @@ from __future__ import annotations
 import io
 import unittest
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from unittest import mock
 
 from betake import firefox_viewer, page_scripts
 from betake.firefox_driver import EXPERIMENT_FILES, experiment_archive
+from tests import firefox_embedded
 from tests.firefox_embedded import (
     REGENERATE,
     archive_differences,
     fixtures,
     present,
+    script_constants,
 )
 
 
@@ -24,6 +26,15 @@ def repacked(members: Sequence[tuple[str, bytes]]) -> bytes:
                 zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), content
             )
     return buffer.getvalue()
+
+
+def with_source(stem: str, added: str) -> Callable[[str], str]:
+    read = firefox_embedded.module_source
+
+    def source(requested: str) -> str:
+        return read(requested) + (added if requested == stem else "")
+
+    return source
 
 
 def members() -> list[tuple[str, bytes]]:
@@ -71,6 +82,46 @@ class EmbeddedFixtureTests(unittest.TestCase):
             missing = fixtures().keys() - present().keys()
 
         self.assertEqual({"scripts/MAIN_TEXT_SCRIPT.js"}, missing)
+
+    def test_a_script_imported_or_reached_inside_a_function_needs_a_fixture(
+        self,
+    ) -> None:
+        local_use = (
+            "\n\ndef read_article():\n"
+            "    from .page_scripts import MAIN_TEXT_SCRIPT as ARTICLE\n"
+            "    from . import page_scripts as shared\n"
+            "    return ARTICLE, shared.SEARCH_RESULTS_SCRIPT\n"
+        )
+        with mock.patch.object(
+            firefox_embedded,
+            "module_source",
+            with_source("firefox_viewer", local_use),
+        ):
+            missing = fixtures().keys() - present().keys()
+
+        self.assertEqual(
+            {"scripts/MAIN_TEXT_SCRIPT.js", "scripts/SEARCH_RESULTS_SCRIPT.js"},
+            missing,
+        )
+
+    def test_two_shared_names_holding_the_same_text_are_refused(self) -> None:
+        with (
+            mock.patch.object(
+                firefox_embedded,
+                "module_source",
+                with_source("page_scripts", "\nCOPIED_SCRIPT = MAIN_TEXT_SCRIPT\n"),
+            ),
+            mock.patch.object(
+                page_scripts,
+                "COPIED_SCRIPT",
+                page_scripts.MAIN_TEXT_SCRIPT,
+                create=True,
+            ),
+            self.assertRaisesRegex(
+                ValueError, "MAIN_TEXT_SCRIPT and COPIED_SCRIPT in page_scripts"
+            ),
+        ):
+            script_constants()
 
 
 class ArchiveComparisonTests(unittest.TestCase):

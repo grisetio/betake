@@ -28,12 +28,13 @@ COMPARED_MEMBER_FIELDS: Final = ("date_time", "external_attr")
 REGENERATE: Final = "devenv shell -- uv run python -m tests.firefox_embedded"
 
 
+def module_source(stem: str) -> str:
+    return (PACKAGE_DIRECTORY / f"{stem}.py").read_text(encoding="utf-8")
+
+
 def assigned_strings(module: ModuleType) -> dict[str, str]:
-    source = (PACKAGE_DIRECTORY / f"{module.__name__.rpartition('.')[2]}.py").read_text(
-        encoding="utf-8"
-    )
     names: list[str] = []
-    for node in ast.parse(source).body:
+    for node in ast.parse(module_source(module.__name__.rpartition(".")[2])).body:
         match node:
             case (
                 ast.Assign(targets=[ast.Name(id=name)])
@@ -49,12 +50,67 @@ def assigned_strings(module: ModuleType) -> dict[str, str]:
     }
 
 
+def dotted(node: ast.expr) -> str | None:
+    match node:
+        case ast.Name(id=name):
+            return name
+        case ast.Attribute(value=value, attr=attribute):
+            parent = dotted(value)
+            return None if parent is None else f"{parent}.{attribute}"
+        case _:
+            return None
+
+
+def shared_names_used(source: str, shared: frozenset[str]) -> set[str]:
+    shared_module = page_scripts.__name__.rpartition(".")[2]
+    module_paths = {page_scripts.__name__}
+    found: set[str] = set()
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        match node:
+            case ast.ImportFrom(module=module, level=level, names=aliases):
+                package_import = (level == 1 and module is None) or module == PACKAGE
+                shared_import = (level == 1 and module == shared_module) or (
+                    module == page_scripts.__name__
+                )
+                for alias in aliases:
+                    if shared_import and alias.name in shared:
+                        found.add(alias.name)
+                    if package_import and alias.name == shared_module:
+                        module_paths.add(alias.asname or alias.name)
+            case ast.Import(names=aliases):
+                module_paths.update(
+                    alias.asname
+                    for alias in aliases
+                    if alias.name == page_scripts.__name__ and alias.asname
+                )
+            case _:
+                pass
+    for node in ast.walk(tree):
+        match node:
+            case ast.Attribute(value=value, attr=attribute) if (
+                attribute in shared and dotted(value) in module_paths
+            ):
+                found.add(attribute)
+            case _:
+                pass
+    return found
+
+
 def script_constants() -> dict[str, str]:
-    shared = {source: name for name, source in assigned_strings(page_scripts).items()}
+    shared_strings = assigned_strings(page_scripts)
+    shared: dict[str, str] = {}
+    for name, source in shared_strings.items():
+        if (first := shared.setdefault(source, name)) != name:
+            raise ValueError(f"{first} and {name} in page_scripts hold the same text")
     scripts: dict[str, str] = {}
     for path in sorted(PACKAGE_DIRECTORY.glob(ADAPTER_MODULES)):
         module = importlib.import_module(f"{PACKAGE}.{path.stem}")
-        for name, source in vars(module).items():
+        used = shared_names_used(module_source(path.stem), frozenset(shared_strings))
+        for name, source in [
+            *vars(module).items(),
+            *((name, shared_strings[name]) for name in sorted(used)),
+        ]:
             if not isinstance(source, str):
                 continue
             recorded = shared.get(source)

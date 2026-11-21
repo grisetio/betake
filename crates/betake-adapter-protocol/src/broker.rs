@@ -22,16 +22,11 @@ pub struct Completion {
     id: RequestId,
     session: SessionKey,
     outcome: Box<AnyOutcome>,
-    cleanup: Option<Cleanup>,
 }
 
 impl Completion {
     pub fn id(&self) -> RequestId {
         self.id
-    }
-
-    pub fn cleanup(&self) -> Option<Cleanup> {
-        self.cleanup
     }
 
     pub fn operation(&self) -> Operation {
@@ -63,25 +58,16 @@ impl<C: Call> Ticket<C> {
             id: completion.id,
             session: completion.session,
             outcome,
-            cleanup: completion.cleanup,
         })
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cleanup {
-    id: RequestId,
-    session: SessionKey,
-    deadline: DeadlineMs,
-}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MonotonicMs(pub i64);
 
-impl Cleanup {
-    pub fn id(&self) -> RequestId {
-        self.id
-    }
-
-    pub fn deadline(&self) -> DeadlineMs {
-        self.deadline
+impl MonotonicMs {
+    fn after(self, deadline: DeadlineMs) -> Self {
+        Self(self.0.saturating_add(deadline.get()))
     }
 }
 
@@ -102,9 +88,26 @@ pub struct Lost {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Timer {
+    Unarmed(DeadlineMs),
+    Due(MonotonicMs),
+}
+
+impl Timer {
+    fn arm(&mut self, now: MonotonicMs) -> MonotonicMs {
+        let due = match *self {
+            Self::Unarmed(deadline) => now.after(deadline),
+            Self::Due(due) => due,
+        };
+        *self = Self::Due(due);
+        due
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Origin {
     Caller,
-    Session,
+    Session(Timer),
 }
 
 #[derive(Debug)]
@@ -274,26 +277,32 @@ impl BrokerSession {
         Ok(true)
     }
 
-    pub fn expire(&mut self, cleanup: &Cleanup) -> Result<bool, SendError> {
-        if cleanup.session != self.key {
-            return Err(SendError::ForeignSession(cleanup.id));
-        }
+    fn arm_cleanups(&mut self, now: MonotonicMs) -> Option<(MonotonicMs, RequestId, Operation)> {
         if matches!(self.state, State::Closed(_)) {
-            return Ok(false);
+            return None;
         }
-        let Some(pending) = self
-            .pending
-            .get(&cleanup.id)
-            .filter(|pending| pending.origin == Origin::Session)
+        self.pending
+            .iter_mut()
+            .filter_map(|(id, pending)| match &mut pending.origin {
+                Origin::Session(timer) => Some((timer.arm(now), *id, pending.operation)),
+                Origin::Caller => None,
+            })
+            .min_by_key(|(due, id, _)| (*due, *id))
+    }
+
+    pub fn poll_deadline(&mut self, now: MonotonicMs) -> Option<MonotonicMs> {
+        self.arm_cleanups(now).map(|(due, _, _)| due)
+    }
+
+    pub fn expire_due(&mut self, now: MonotonicMs) -> Result<(), Violation> {
+        let Some((_, request, operation)) =
+            self.arm_cleanups(now).filter(|(due, _, _)| *due <= now)
         else {
-            return Ok(false);
+            return Ok(());
         };
-        let violation = Violation::Unanswered {
-            request: cleanup.id,
-            operation: pending.operation,
-        };
+        let violation = Violation::Unanswered { request, operation };
         self.refuse(&violation);
-        Ok(true)
+        Err(violation)
     }
 
     pub fn poll_message(&mut self) -> Result<Option<FromAdapter>, Violation> {
@@ -391,8 +400,7 @@ impl BrokerSession {
             ))
         })?;
         let mut outcome = reply.outcome;
-        let mut cleanup = None;
-        if let (SessionEffect::ClosesStream(stream), Origin::Session) =
+        if let (SessionEffect::ClosesStream(stream), Origin::Session(_)) =
             (&pending.effect, pending.origin)
         {
             self.closing.remove(stream);
@@ -401,17 +409,15 @@ impl BrokerSession {
             match pending.effect {
                 SessionEffect::OpensStream(_) if pending.cancelled => {
                     let stream = StreamId::from(reply.id);
-                    if let Ok(id) = self.issue(
-                        ops::StreamClose { stream },
-                        pending.deadline,
-                        Origin::Session,
-                    ) {
+                    if self
+                        .issue(
+                            ops::StreamClose { stream },
+                            pending.deadline,
+                            Origin::Session(Timer::Unarmed(pending.deadline)),
+                        )
+                        .is_ok()
+                    {
                         self.closing.insert(stream);
-                        cleanup = Some(Cleanup {
-                            id,
-                            session: self.key,
-                            deadline: pending.deadline,
-                        });
                     }
                     outcome = pending.operation.failed(AdapterError::Cancelled);
                 }
@@ -430,7 +436,6 @@ impl BrokerSession {
             id: reply.id,
             session: self.key,
             outcome: Box::new(outcome),
-            cleanup,
         }))
     }
 

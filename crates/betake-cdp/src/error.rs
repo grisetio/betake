@@ -51,6 +51,8 @@ pub enum Disconnect {
     Pipe(io::ErrorKind),
     #[error("the browser closed its pipe and was killed")]
     PipeClosed,
+    #[error("unread events exceeded {limit} bytes, so the browser was killed")]
+    Backlog { limit: usize },
     #[error("the browser sent a malformed message: {0}")]
     Malformed(Malformed),
     #[error("the client closed the browser")]

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::process::ExitStatus;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -10,12 +11,13 @@ use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::command::Command;
-use crate::error::{Disconnect, Error, Malformed};
+use crate::error::{Disconnect, Error};
 use crate::event::Event;
 use crate::frame::{self, CallId, Incoming, MAX_MESSAGE_BYTES, ReplyError, Splitter};
 use crate::protocol::target::{self, SessionId};
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
+pub(crate) const EVENT_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 const EXIT_POLL: Duration = Duration::from_millis(5);
 
@@ -24,15 +26,90 @@ pub(crate) trait Peer: Send + 'static {
     fn release(&mut self) -> Result<ExitStatus, io::ErrorKind>;
 }
 
-pub(crate) type Events = mpsc::UnboundedReceiver<Event>;
+#[derive(Debug)]
+struct Queued {
+    event: Event,
+    bytes: usize,
+}
+
+#[derive(Debug, Clone)]
+struct Backlog {
+    bytes: Arc<AtomicUsize>,
+    limit: usize,
+}
+
+impl Backlog {
+    fn channel(&self) -> (EventSender, Events) {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        (
+            EventSender {
+                sender,
+                backlog: self.clone(),
+            },
+            Events {
+                receiver,
+                backlog: self.clone(),
+            },
+        )
+    }
+}
+
+#[derive(Debug)]
+struct EventSender {
+    sender: mpsc::UnboundedSender<Queued>,
+    backlog: Backlog,
+}
+
+impl EventSender {
+    fn send(&self, event: Event, bytes: usize) -> Result<(), Disconnect> {
+        let limit = self.backlog.limit;
+        let queued = self.backlog.bytes.fetch_add(bytes, Ordering::Relaxed);
+        if queued.saturating_add(bytes) > limit {
+            self.backlog.bytes.fetch_sub(bytes, Ordering::Relaxed);
+            return Err(Disconnect::Backlog { limit });
+        }
+        if self.sender.send(Queued { event, bytes }).is_err() {
+            self.backlog.bytes.fetch_sub(bytes, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Events {
+    receiver: mpsc::UnboundedReceiver<Queued>,
+    backlog: Backlog,
+}
+
+impl Events {
+    pub(crate) async fn recv(&mut self) -> Option<Event> {
+        let queued = self.receiver.recv().await?;
+        self.backlog
+            .bytes
+            .fetch_sub(queued.bytes, Ordering::Relaxed);
+        Some(queued.event)
+    }
+}
+
+impl Drop for Events {
+    fn drop(&mut self) {
+        self.receiver.close();
+        while let Ok(queued) = self.receiver.try_recv() {
+            self.backlog
+                .bytes
+                .fetch_sub(queued.bytes, Ordering::Relaxed);
+        }
+    }
+}
 
 #[derive(Debug)]
 struct State {
     next_id: CallId,
     pending: HashMap<CallId, oneshot::Sender<Result<Value, ReplyError>>>,
-    sessions: HashMap<SessionId, mpsc::UnboundedSender<Event>>,
+    backlog: Backlog,
+    sessions: HashMap<SessionId, EventSender>,
     unclaimed: HashMap<SessionId, Events>,
-    browser_events: Option<mpsc::UnboundedSender<Event>>,
+    browser_events: Option<EventSender>,
     ended: Option<Disconnect>,
 }
 
@@ -45,36 +122,36 @@ impl State {
         self.browser_events = None;
     }
 
-    fn dispatch(&mut self, incoming: Incoming) {
+    fn dispatch(&mut self, incoming: Incoming, bytes: usize) -> Result<(), Disconnect> {
         match incoming {
             Incoming::Reply { id, outcome } => {
                 if let Some(reply) = self.pending.remove(&id) {
                     drop(reply.send(outcome));
                 }
+                Ok(())
             }
             Incoming::Event {
                 session: Some(session),
                 event,
-            } => {
-                if let Some(events) = self.sessions.get(&session) {
-                    drop(events.send(event));
-                }
-            }
+            } => self
+                .sessions
+                .get(&session)
+                .map_or(Ok(()), |events| events.send(event, bytes)),
             Incoming::Event {
                 session: None,
                 event,
             } => {
                 if let Event::Target(target::Event::AttachedToTarget(attached)) = &event {
-                    let (sender, receiver) = mpsc::unbounded_channel();
+                    let (sender, receiver) = self.backlog.channel();
                     self.sessions.insert(attached.session_id.clone(), sender);
                     self.unclaimed.insert(attached.session_id.clone(), receiver);
                 } else if let Event::Target(target::Event::DetachedFromTarget(detached)) = &event {
                     self.sessions.remove(&detached.session_id);
                     self.unclaimed.remove(&detached.session_id);
                 }
-                if let Some(events) = &self.browser_events {
-                    drop(events.send(event));
-                }
+                self.browser_events
+                    .as_ref()
+                    .map_or(Ok(()), |events| events.send(event, bytes))
             }
         }
     }
@@ -106,11 +183,17 @@ impl Connection {
         commands: pipe::Sender,
         replies: pipe::Receiver,
         peer: Arc<Mutex<P>>,
+        backlog_limit: usize,
     ) -> (Self, Events) {
-        let (browser_sender, browser_events) = mpsc::unbounded_channel();
+        let backlog = Backlog {
+            bytes: Arc::new(AtomicUsize::new(0)),
+            limit: backlog_limit,
+        };
+        let (browser_sender, browser_events) = backlog.channel();
         let state = Arc::new(Mutex::new(State {
             next_id: CallId::FIRST,
             pending: HashMap::new(),
+            backlog,
             sessions: HashMap::new(),
             unclaimed: HashMap::new(),
             browser_events: Some(browser_sender),
@@ -188,15 +271,17 @@ async fn read<P: Peer>(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, pe
             Err(error) => break Some(Disconnect::Pipe(error.kind())),
         };
         let received = chunk.get(..count).unwrap_or_default();
-        let handled = splitter.feed(received).and_then(|messages| {
-            messages.iter().try_for_each(|message| {
-                let incoming = Incoming::parse(message)?;
-                lock(&state).dispatch(incoming);
-                Ok::<(), Malformed>(())
-            })
-        });
-        if let Err(malformed) = handled {
-            break Some(Disconnect::Malformed(malformed));
+        let handled = splitter
+            .feed(received)
+            .map_err(Disconnect::Malformed)
+            .and_then(|messages| {
+                messages.iter().try_for_each(|message| {
+                    let incoming = Incoming::parse(message).map_err(Disconnect::Malformed)?;
+                    lock(&state).dispatch(incoming, message.len())
+                })
+            });
+        if let Err(reason) = handled {
+            break Some(reason);
         }
     };
     let reason = match failure {
@@ -231,5 +316,96 @@ async fn write<P: Peer>(
             lock(&state).end(Disconnect::Pipe(error.kind()));
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::os::fd::OwnedFd;
+    use std::process::ExitStatus;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::net::unix::pipe;
+
+    use super::{Connection, Peer, lock};
+    use crate::error::{Disconnect, Error};
+    use crate::event::Event;
+    use crate::protocol::browser::GetVersion;
+    use crate::protocol::page;
+
+    const LIMIT: usize = 1000;
+    const PROMPT: Duration = Duration::from_secs(5);
+    const EVENT: &[u8] = b"{\"method\":\"Page.loadEventFired\",\"params\":{\"timestamp\":1}}\0";
+
+    #[derive(Debug, Default)]
+    struct Fake {
+        released: bool,
+    }
+
+    impl Peer for Fake {
+        fn exited(&mut self) -> Option<Result<ExitStatus, io::ErrorKind>> {
+            None
+        }
+
+        fn release(&mut self) -> Result<ExitStatus, io::ErrorKind> {
+            self.released = true;
+            Err(io::ErrorKind::Unsupported)
+        }
+    }
+
+    fn reply(id: u64) -> Vec<u8> {
+        let mut reply = format!(
+            r#"{{"id":{id},"result":{{"protocolVersion":"1.3","product":"Fake/1","revision":"","userAgent":"","jsVersion":""}}}}"#
+        )
+        .into_bytes();
+        reply.push(0);
+        reply
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn unread_events_queue_up_to_a_byte_limit_without_stalling_replies_then_disconnect() {
+        let (_commands_read, commands_write) = io::pipe().unwrap();
+        let (replies_read, replies_write) = io::pipe().unwrap();
+        let mut browser = pipe::Sender::from_owned_fd(OwnedFd::from(replies_write)).unwrap();
+        let peer = Arc::new(Mutex::new(Fake::default()));
+        let (connection, mut events) = Connection::start(
+            pipe::Sender::from_owned_fd(OwnedFd::from(commands_write)).unwrap(),
+            pipe::Receiver::from_owned_fd(OwnedFd::from(replies_read)).unwrap(),
+            Arc::clone(&peer),
+            LIMIT,
+        );
+        let fits = LIMIT / EVENT.len();
+
+        for id in [1, 2] {
+            let mut sent = EVENT.repeat(fits);
+            sent.extend(reply(id));
+            let (answered, written) = tokio::join!(
+                connection.call(None, &GetVersion {}),
+                browser.write_all(&sent)
+            );
+            written.unwrap();
+            assert_eq!("Fake/1", answered.unwrap().product);
+            for _ in 0..fits {
+                assert!(matches!(
+                    events.recv().await,
+                    Some(Event::Page(page::Event::LoadEventFired(_)))
+                ));
+            }
+        }
+
+        let flood = EVENT.repeat(fits + 1);
+        let (failed, written) = tokio::join!(
+            tokio::time::timeout(PROMPT, connection.call(None, &GetVersion {})),
+            browser.write_all(&flood)
+        );
+        written.unwrap();
+        assert_eq!(
+            Err(Error::Disconnected(Disconnect::Backlog { limit: LIMIT })),
+            failed.unwrap().map(|_| ())
+        );
+        assert!(lock(&peer).released);
     }
 }

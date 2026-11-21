@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::command::{BrowserScope, Command, PageScope};
-use crate::connection::{Connection, Events};
+use crate::connection::{Connection, EVENT_BACKLOG_BYTES, Events};
 use crate::error::{Disconnect, Error};
 use crate::event::Event;
 use crate::process::{self, Executable, Owner};
@@ -21,8 +21,12 @@ pub struct Browser {
 impl Browser {
     pub async fn launch(executable: &Executable) -> Result<Self, Error> {
         let launched = process::launch(executable)?;
-        let (connection, events) =
-            Connection::start(launched.commands, launched.replies, launched.owner.shared());
+        let (connection, events) = Connection::start(
+            launched.commands,
+            launched.replies,
+            launched.owner.shared(),
+            EVENT_BACKLOG_BYTES,
+        );
         let version = connection.call(None, &GetVersion {}).await?;
         Ok(Self {
             connection,

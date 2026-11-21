@@ -2,7 +2,7 @@
 
 use betake_adapter_protocol::types::{
     AdapterError, Capabilities, Capability, EngineInfo, ErrorCode, Frame, LoadState, PlainFailure,
-    Tab,
+    StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Completion, DeadlineMs,
@@ -206,6 +206,90 @@ fn a_cancelled_stream_open_leaves_no_stream_behind() {
         Ok(Err(AdapterError::Cancelled))
     );
     assert!(!broker.is_stream_open(StreamId::from(open.id())));
+}
+
+fn frame(stream: StreamId) -> Event {
+    Event::StreamFrame {
+        stream,
+        frame: Frame {
+            jpeg: Bytes::from_static(b"\xff\xd8\xff\xe0frame"),
+            width: 1,
+            height: 1,
+        },
+    }
+}
+
+#[test]
+fn a_stream_open_that_succeeds_across_its_cancel_is_cancelled_and_closed_by_the_broker() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let framing = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    let ending = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    let (framed, ended) = (StreamId::from(framing.id()), StreamId::from(ending.id()));
+    to_adapter(&mut broker, &mut adapter);
+    for message in received(&mut adapter) {
+        let FromBroker::Call(Received::StreamFramesOpen(incoming)) = message else {
+            panic!("unexpected {message:?}");
+        };
+        adapter.answer(incoming.responder, Ok(())).unwrap();
+    }
+    assert_eq!(broker.cancel(framing.id()), Ok(true));
+    assert_eq!(broker.cancel(ending.id()), Ok(true));
+    adapter.event(frame(framed)).unwrap();
+    adapter
+        .event(Event::StreamEnded {
+            stream: ended,
+            reason: StreamEndReason::TabClosed,
+        })
+        .unwrap();
+
+    let [first, second] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert_eq!(
+        framing.claim(completion(first)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+    assert_eq!(
+        ending.claim(completion(second)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+    assert!(!broker.is_stream_open(framed) && !broker.is_stream_open(ended));
+
+    to_adapter(&mut broker, &mut adapter);
+    let closes: Vec<_> = received(&mut adapter)
+        .into_iter()
+        .map(|message| {
+            let FromBroker::Call(Received::StreamClose(incoming)) = message else {
+                panic!("unexpected {message:?}");
+            };
+            incoming
+        })
+        .collect();
+    assert_eq!(
+        closes
+            .iter()
+            .map(|close| close.call.stream)
+            .collect::<Vec<_>>(),
+        vec![framed, ended]
+    );
+    adapter.event(frame(framed)).unwrap();
+    for close in closes {
+        adapter.answer(close.responder, Ok(())).unwrap();
+    }
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+    assert!(!adapter.is_stream_open(framed));
+
+    broker.extend(&frame(framed).encode().unwrap().to_vec());
+    assert_eq!(
+        broker
+            .poll_message()
+            .map_err(|violation| violation.reason()),
+        Err("invalid_message")
+    );
+    let lost = broker.connection_lost();
+    assert!(lost.requests.is_empty() && lost.streams.is_empty());
 }
 
 #[test]

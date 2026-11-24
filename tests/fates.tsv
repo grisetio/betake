@@ -7,6 +7,7 @@ tests.firefox_embedded	firefox-adapter	dropped	open	writes fixtures/firefox/scri
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
 tests.firefox_lines	stays-python	stays	open	serves the release line comparison; needs the patch gates from the Firefox adapter; loses betake.browser_processes, betake.firefox_driver
 tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cases; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.launch_failures
+tests.firefox_wire_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/wire from the Python channel and stream checks; the checked-in vectors stay as the contract of the Rust wire and the generator goes with betake.firefox_channel
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
@@ -83,10 +84,26 @@ tests.test_driver_exit_confirmation.ExitConfirmationTests	firefox-adapter	rust-u
 tests.test_driver_exit_confirmation.LeftoverBrowserStartTests	firefox-adapter	rust-unit	open	
 tests.test_driver_exit_confirmation.SupervisedRecoveryTests	install-supervision	broker-boundary	open	
 tests.test_element_actions	broker-core	broker-boundary	open	
-tests.test_encoded_stream	firefox-adapter	rust-unit	open	
+tests.test_encoded_stream.EncodedStreamTests	firefox-adapter	rust-unit	open	the stream bookkeeping of the handoff, which waits for the streams slice of #619; its stream_start and stream_control requests are in fixtures/firefox/wire/requests.json
+tests.test_encoded_stream.WireFormatTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/stream-headers.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v1
 tests.test_firefox_addons	firefox-adapter	rust-unit	open	
-tests.test_firefox_channel	firefox-adapter	rust-unit	open	
+tests.test_firefox_channel.ChannelListenerTests	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619
+tests.test_firefox_channel.DriverErrorMappingTests.test_a_page_closed_to_content_scripts_is_a_browser_page	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_focus_that_moved_off_the_field_before_the_keys_is_an_invalid_target	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_keys_stopped_by_a_new_page_or_focus_keep_stable_codes	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_launch_check_errors_classify_by_their_cause	firefox-adapter	rust-unit	open	classifies launch failures, so it goes with the launch plan of #619
+tests.test_firefox_channel.DriverErrorMappingTests.test_navigation_statuses_map_to_navigation_failures	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_request_errors_keep_their_own_classes	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_unknown_errors_are_page_failures	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_a_closed_channel_fails_pending_and_later_requests	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619; the failure it raises is channel_lost in fixtures/firefox/wire/errors.json
+tests.test_firefox_channel.FirefoxChannelTests.test_a_hello_in_a_binary_frame_is_refused	firefox-adapter	rust-unit	open	fixtures/firefox/wire/handshake.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_an_error_response_raises_its_mapped_class	firefox-adapter	rust-unit	open	fixtures/firefox/wire/incoming.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_an_incompatible_hello_is_answered_with_a_refusal	firefox-adapter	rust-unit	open	fixtures/firefox/wire/handshake.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_an_unanswered_request_expires	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619
+tests.test_firefox_channel.FirefoxChannelTests.test_requests_resolve_by_id_and_events_reach_the_handler	firefox-adapter	rust-unit	open	fixtures/firefox/wire/requests.json and incoming.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FramingTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/frames.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.VersionNegotiationTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/handshake.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_firefox_data	firefox-adapter	rust-unit	open	
 tests.test_firefox_downloads	firefox-adapter	rust-unit	open	
 tests.test_firefox_embedded	firefox-adapter	dropped	open	keeps fixtures/firefox/scripts and fixtures/firefox/extension equal to the Python adapter's constants while both adapters exist; goes with the Python adapter
@@ -105,6 +122,7 @@ tests.test_firefox_release_lines	stays-python	stays	done	tests engine/firefox/re
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals	firefox-adapter	rust-unit	open	
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	
+tests.test_firefox_wire_vectors	firefox-adapter	dropped	open	checks that fixtures/firefox/wire is what Python does and pins the Python behaviour the Rust wire does not copy; goes with betake.firefox_channel, and the files stay as the record
 tests.test_frame_codec_vectors	cli	dropped	open	records what the Python codec does in fixtures/protocol/frame-codec.json, which the Rust frame codec replays; goes with betake.protocol, and the file stays as the record
 tests.test_get_url_contract	broker-core	broker-boundary	open	
 tests.test_handoff.ClosedWithoutReplyTests	stays-python	dropped	open	pins how the scripted viewer in tests.handoff_viewer_support meets a server that closes unanswered, not a betake behaviour

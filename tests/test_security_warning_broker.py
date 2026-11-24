@@ -531,6 +531,96 @@ class WarningBrowsingTests(_SecurityWarningTestCase):
         self.assertEqual("succeeded", second["status"], second)
         self.assertNotIn("warnings", second)
 
+    def test_a_failing_newer_standing_claim_does_not_overwrite_an_in_flight_claim(
+        self,
+    ) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver) as running:
+            original_send = running.broker._send_terminal
+            entered = threading.Event()
+            release: asyncio.Event | None = None
+            calls = 0
+
+            async def staged_send(
+                writer: asyncio.StreamWriter,
+                recorded: _EncodedTerminal,
+                *,
+                include_debug: bool,
+                workspace_id: str | None,
+            ) -> None:
+                nonlocal calls, release
+                calls += 1
+                if calls == 1:
+                    gate = asyncio.Event()
+                    release = gate
+                    original_drain = writer.drain
+
+                    async def paused_drain() -> None:
+                        entered.set()
+                        await gate.wait()
+                        await original_drain()
+
+                    with mock.patch.object(writer, "drain", side_effect=paused_drain):
+                        await original_send(
+                            writer,
+                            recorded,
+                            include_debug=include_debug,
+                            workspace_id=workspace_id,
+                        )
+                    return
+                if calls == 2:
+                    with (
+                        mock.patch.object(writer, "write"),
+                        mock.patch.object(
+                            writer,
+                            "drain",
+                            side_effect=ConnectionResetError("peer reset during drain"),
+                        ),
+                    ):
+                        await original_send(
+                            writer,
+                            recorded,
+                            include_debug=include_debug,
+                            workspace_id=workspace_id,
+                        )
+                    return
+                await original_send(
+                    writer,
+                    recorded,
+                    include_debug=include_debug,
+                    workspace_id=workspace_id,
+                )
+
+            with (
+                mock.patch.object(
+                    running.broker, "_send_terminal", side_effect=staged_send
+                ),
+                concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                first_future = pool.submit(
+                    self.request, self.root, FIRST_SESSION, "tab.list"
+                )
+                self.assertTrue(entered.wait(timeout=5.0))
+                write_exploited(
+                    self.data_dir,
+                    self.wall.now + timedelta(seconds=1),
+                    version="159.0.2",
+                )
+                with self.assertRaises((OSError, RuntimeError)):
+                    self.request(self.root, FIRST_SESSION, "tab.list")
+                write_exploited(self.data_dir, self.wall.now + timedelta(seconds=2))
+                third = self.request(self.root, FIRST_SESSION, "tab.list")
+                assert release is not None
+                running.loop.call_soon_threadsafe(release.set)
+                first = first_future.result(timeout=5.0)
+
+        self.assert_warned(
+            first, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assertEqual("succeeded", third["status"], third)
+        self.assertNotIn("warnings", third)
+
     def test_a_same_id_retry_after_write_failure_and_clear_carries_no_warning(
         self,
     ) -> None:

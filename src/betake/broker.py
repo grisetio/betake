@@ -764,8 +764,8 @@ class Broker:
         self._machine_setup = machine_setup
         self._machine_notices: list[dict[str, object]] = []
         self._machine_failure: ProtocolError | None = None
-        self._security_warned: dict[str, _SecurityWarningKey] = {}
-        self._security_in_flight: dict[str, _SecurityWarningToken] = {}
+        self._security_warned: dict[str, set[_SecurityWarningKey]] = {}
+        self._security_in_flight: dict[str, set[_SecurityWarningToken]] = {}
         self._security_warning_epoch = 0
         self._security_standing_active = False
         self._sessions: dict[str, SessionIdentity] = {}
@@ -1194,18 +1194,23 @@ class Broker:
         if standing is None:
             return None
         key = self._security_warning_key(standing)
-        if key is None or self._security_warned.get(workspace_id) == key:
+        if key is None or key in self._security_warned.get(workspace_id, ()):
             return None
         token = (self._security_warning_epoch, key)
-        if self._security_in_flight.get(workspace_id) == token:
+        in_flight = self._security_in_flight.setdefault(workspace_id, set())
+        if token in in_flight:
             return None
-        self._security_in_flight[workspace_id] = token
+        in_flight.add(token)
         return token, standing.warning()
 
     def _release_security_warning(
         self, workspace_id: str, token: _SecurityWarningToken
     ) -> None:
-        if self._security_in_flight.get(workspace_id) == token:
+        in_flight = self._security_in_flight.get(workspace_id)
+        if in_flight is None:
+            return
+        in_flight.discard(token)
+        if not in_flight:
             del self._security_in_flight[workspace_id]
 
     def _note_security_warning_delivered(
@@ -1216,9 +1221,7 @@ class Broker:
         standing = self._observe_security_standing()
         if standing is None or epoch != self._security_warning_epoch:
             return
-        if self._security_warning_key(standing) != key:
-            return
-        self._security_warned[workspace_id] = key
+        self._security_warned.setdefault(workspace_id, set()).add(key)
 
     def _forget_dialog_baselines(
         self, matches: Callable[[tuple[str, str]], bool]

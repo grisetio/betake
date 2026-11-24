@@ -9,6 +9,7 @@ use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_p
 use ureq::{Agent, Proxy};
 
 pub const USER_AGENT: &str = "betake";
+const ACCEPT_ENCODING: &str = "identity";
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RESPONSE_BYTES: usize = 4 << 20;
 const MAX_REDIRECTS: u32 = 10;
@@ -149,7 +150,7 @@ fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
         .http_status_as_error(false)
         .user_agent(USER_AGENT)
         .accept(AutoHeaderValue::None)
-        .accept_encoding(AutoHeaderValue::None)
+        .accept_encoding(ACCEPT_ENCODING)
         .timeout_resolve(Some(FETCH_TIMEOUT))
         .timeout_connect(Some(FETCH_TIMEOUT))
         .timeout_per_read(Some(FETCH_TIMEOUT))
@@ -211,8 +212,72 @@ impl Fetch for PublicFetch {
 
 #[cfg(test)]
 mod tests {
-    use super::{bypasses_proxy, hashed_name};
+    use super::{Environment, Fetch, PublicFetch, bypasses_proxy, hashed_name};
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use rustls::{ServerConfig, ServerConnection, StreamOwned};
     use std::ffi::OsStr;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::thread;
+
+    fn tls_fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/security-watch/tls")
+            .join(name)
+    }
+
+    fn serve_once(listener: TcpListener) -> String {
+        let certificates = CertificateDer::pem_file_iter(tls_fixture("certificate.pem"))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_file(tls_fixture("key.pem")).unwrap();
+        let config =
+            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(certificates, key)
+                .unwrap();
+        let (socket, _) = listener.accept().unwrap();
+        let connection = ServerConnection::new(Arc::new(config)).unwrap();
+        let mut stream = StreamOwned::new(connection, socket);
+        let mut head = Vec::new();
+        let mut byte = [0_u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            .unwrap();
+        stream.flush().unwrap();
+        stream.conn.send_close_notify();
+        stream.flush().unwrap();
+        String::from_utf8(head).unwrap()
+    }
+
+    #[test]
+    fn requests_ask_for_an_unencoded_body_like_urllib() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || serve_once(listener));
+        let mut fetch = PublicFetch::new(&Environment {
+            https_proxy: None,
+            no_proxy: None,
+            cert_file: Some(tls_fixture("certificate.pem")),
+            cert_directory: None,
+        });
+        let body = fetch.fetch(&format!("https://127.0.0.1:{port}/firefox.json"));
+        let head = server.join().unwrap().to_lowercase();
+        assert_eq!(Ok(b"ok".to_vec()), body);
+        let headers: Vec<&str> = head.split("\r\n").skip(1).collect();
+        assert!(headers.contains(&"accept-encoding: identity"), "{head}");
+        assert!(headers.contains(&"user-agent: betake"), "{head}");
+    }
 
     #[test]
     fn no_proxy_matches_like_urllib() {

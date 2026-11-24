@@ -146,6 +146,15 @@ while True:
         time.sleep({linger})
     connection.close()
 """
+SOCKET_REPLACER: Final = """
+import os, socket, sys
+path = os.environ["BETAKE_SOCKET_PATH"]
+if {replace}:
+    os.unlink(path)
+    socket.socket(socket.AF_UNIX).bind(path)
+    os.chmod(path, 0o600)
+sys.exit(1)
+"""
 STAND_IN_PAUSE_SECONDS: Final = 2.0
 STAND_IN_LINGER_SECONDS: Final = 1.2
 STAND_IN_READY_SECONDS: Final = 6.0
@@ -169,14 +178,18 @@ def _stand_in_differences(
     case = Case(
         "stand-in", CASES_DIRECTORY, False, (), {}, steps, DEFAULT_TIMEOUT_SECONDS
     )
+    return _differences_from(
+        case,
+        STAND_IN.format(
+            pause=pause, exit_status=exit_status, linger=linger, greeting=greeting
+        ),
+    )
+
+
+def _differences_from(case: Case, source: str) -> list[str]:
     with tempfile.TemporaryDirectory() as scratch:
         stand_in = Path(scratch) / "betake-broker"
-        stand_in.write_text(
-            f"#!{sys.executable}\n"
-            + STAND_IN.format(
-                pause=pause, exit_status=exit_status, linger=linger, greeting=greeting
-            )
-        )
+        stand_in.write_text(f"#!{sys.executable}\n" + source)
         stand_in.chmod(0o755)
         return differences(case, run(case, stand_in))
 
@@ -252,6 +265,17 @@ class StandInTests(unittest.TestCase):
                 (Files(STARTED_TREE),), linger=STAND_IN_HANG_SECONDS, greeting=b"x"
             ),
         )
+
+    def test_a_broker_that_replaces_the_live_socket_fails_whatever_mode_it_sets(
+        self,
+    ) -> None:
+        case = load("live-socket-kept")
+        self.assertEqual(
+            [], _differences_from(case, SOCKET_REPLACER.format(replace=False))
+        )
+        replaced = _differences_from(case, SOCKET_REPLACER.format(replace=True))
+        self.assertEqual(1, len(replaced), replaced)
+        self.assertIn('\n+ "run/broker.sock": "socket 0600"\n', replaced[0])
 
 
 class AskedTests(unittest.TestCase):

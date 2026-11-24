@@ -117,25 +117,4 @@ exec sleep 1000
         assert_eq!(closed, browser.call(GetVersion {}).await.map(|_| ()));
         assert_gone(group, &profile).await;
     }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_launch_removes_the_profile_an_owner_that_died_left_behind() {
-        let mut ended = std::process::Command::new("/bin/sh")
-            .args(["-c", "exit 0"])
-            .spawn()
-            .unwrap();
-        let dead = ended.id();
-        ended.wait().unwrap();
-        let orphan = std::env::temp_dir().join(format!("betake-cdp-{dead}-0"));
-        std::fs::create_dir_all(orphan.join("Default")).unwrap();
-        let fake = Fake::new("answers", &format!("{HANDSHAKE}exec sleep 1000\n"));
-
-        let browser = tokio::time::timeout(WAIT, Browser::launch(&fake.executable))
-            .await
-            .unwrap()
-            .unwrap();
-
-        assert!(!orphan.exists());
-        assert!(browser.profile().is_dir());
-    }
 }

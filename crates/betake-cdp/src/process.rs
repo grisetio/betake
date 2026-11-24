@@ -8,8 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process_group, test_kill_process};
+use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::net::unix::pipe;
 
 use crate::connection::Peer;
@@ -98,28 +97,6 @@ impl Drop for ProfileDir {
     }
 }
 
-fn owner_of(profile: &std::ffi::OsStr) -> Option<Pid> {
-    let (owner, number) = profile
-        .to_str()?
-        .strip_prefix(PROFILE_PREFIX)?
-        .split_once('-')?;
-    number.parse::<u64>().ok()?;
-    Pid::from_raw(owner.parse().ok()?)
-}
-
-fn remove_orphaned_profiles(parent: &Path) {
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if owner_of(&entry.file_name())
-            .is_some_and(|owner| test_kill_process(owner) == Err(Errno::SRCH))
-        {
-            drop(std::fs::remove_dir_all(entry.path()));
-        }
-    }
-}
-
 type Exit = Result<ExitStatus, io::ErrorKind>;
 
 #[derive(Debug)]
@@ -191,7 +168,6 @@ pub(crate) struct Launched {
 pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
     let failed = |error: io::Error| Error::Launch(error.kind());
     let parent = std::env::temp_dir();
-    remove_orphaned_profiles(&parent);
     let profile = ProfileDir::create(&parent).map_err(failed)?;
     let path = profile.0.clone();
     let mut user_data_dir = std::ffi::OsString::from("--user-data-dir=");

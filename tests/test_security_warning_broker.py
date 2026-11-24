@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
+from betake.broker import _EncodedTerminal
 from betake.cli import main
 from betake.client import ClientResult
 from betake.firefox_driver import (
@@ -24,6 +25,8 @@ from betake.firefox_driver import (
 )
 from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.protocol import encode_frame
+from betake.protocol.framing import FrameTooLargeError
 from betake.security_hold import (
     TOLERANCE,
     AdvisoryVerdict,
@@ -325,6 +328,142 @@ class WarningBrowsingTests(_SecurityWarningTestCase):
         self.assertEqual(["watch_state"], status["unknown"])
         self.assertFalse(status["warning"])
         self.assertEqual(1, len(driver.start_calls))
+
+    def test_a_failed_response_write_does_not_consume_the_warning(self) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver) as running:
+            original_send = running.broker._send_terminal
+            failed_once = False
+
+            async def flaky_send(
+                writer: asyncio.StreamWriter,
+                recorded: _EncodedTerminal,
+                *,
+                include_debug: bool,
+                workspace_id: str | None,
+            ) -> None:
+                nonlocal failed_once
+                if not failed_once:
+                    failed_once = True
+                    with (
+                        mock.patch.object(writer, "write"),
+                        mock.patch.object(
+                            writer,
+                            "drain",
+                            side_effect=ConnectionResetError("peer reset during drain"),
+                        ),
+                    ):
+                        await original_send(
+                            writer,
+                            recorded,
+                            include_debug=include_debug,
+                            workspace_id=workspace_id,
+                        )
+                await original_send(
+                    writer,
+                    recorded,
+                    include_debug=include_debug,
+                    workspace_id=workspace_id,
+                )
+
+            with mock.patch.object(
+                running.broker, "_send_terminal", side_effect=flaky_send
+            ):
+                with self.assertRaises((OSError, RuntimeError)):
+                    self.request(self.root, FIRST_SESSION, "tab.list")
+                recovered = self.request(self.root, FIRST_SESSION, "tab.list")
+                following = self.request(self.root, FIRST_SESSION, "tab.list")
+
+        self.assert_warned(
+            recovered, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assertEqual("succeeded", following["status"], following)
+        self.assertNotIn("warnings", following)
+
+    def test_a_frame_size_failure_does_not_leak_a_cleared_warning_onto_status(
+        self,
+    ) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver):
+            oversize_once = True
+
+            def fail_first_result(message: Mapping[str, object]) -> bytes:
+                nonlocal oversize_once
+                if (
+                    oversize_once
+                    and message.get("type") == "result"
+                    and message.get("status") == "succeeded"
+                ):
+                    oversize_once = False
+                    raise FrameTooLargeError("simulated oversize result")
+                return encode_frame(message)
+
+            with mock.patch(
+                "betake.broker.encode_frame", side_effect=fail_first_result
+            ):
+                failed = self.request(self.root, FIRST_SESSION, "tab.list")
+            pending_status = self.request(self.root, FIRST_SESSION, "security.status")
+            write_current(self.data_dir, self.wall.now + timedelta(seconds=1))
+            cleared_status = self.request(self.root, FIRST_SESSION, "security.status")
+            next_list = self.request(self.root, FIRST_SESSION, "tab.list")
+
+        self.assertEqual("output_too_large", self.error_code(failed))
+        self.assertEqual("succeeded", pending_status["status"], pending_status)
+        self.assertNotIn("warnings", pending_status)
+        self.assertTrue(cast("dict[str, object]", pending_status["result"])["warning"])
+        self.assertEqual("succeeded", cleared_status["status"], cleared_status)
+        self.assertNotIn("warnings", cleared_status)
+        self.assertFalse(cast("dict[str, object]", cleared_status["result"])["warning"])
+        self.assertEqual("succeeded", next_list["status"], next_list)
+        self.assertNotIn("warnings", next_list)
+
+    def test_another_session_seeing_a_clear_resets_delivery_for_all_sessions(
+        self,
+    ) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver):
+            first = self.request(self.root, FIRST_SESSION, "tab.list")
+            write_current(self.data_dir, self.wall.now + timedelta(seconds=1))
+            other_clear = self.request(self.root, SECOND_SESSION, "tab.list")
+            write_exploited(self.data_dir, self.wall.now + timedelta(seconds=2))
+            again = self.request(self.root, FIRST_SESSION, "tab.list")
+
+        reason = "Mozilla reports a flaw it fixes as exploited in the wild"
+        self.assert_warned(first, reason)
+        self.assertEqual("succeeded", other_clear["status"], other_clear)
+        self.assertNotIn("warnings", other_clear)
+        self.assert_warned(again, reason)
+
+    def test_reordering_cves_does_not_rewarn_but_adding_one_does(self) -> None:
+        driver = _FailingDriver()
+        write_exploited(
+            self.data_dir,
+            self.wall.now,
+            exploited=("CVE-2026-0001", "CVE-2026-0002"),
+        )
+        with self.watched_broker(driver):
+            first = self.request(self.root, FIRST_SESSION, "tab.list")
+            write_exploited(
+                self.data_dir,
+                self.wall.now + timedelta(seconds=1),
+                exploited=("CVE-2026-0002", "CVE-2026-0001"),
+            )
+            reordered = self.request(self.root, FIRST_SESSION, "tab.list")
+            write_exploited(
+                self.data_dir,
+                self.wall.now + timedelta(seconds=2),
+                exploited=("CVE-2026-0002", "CVE-2026-0001", "CVE-2026-0003"),
+            )
+            added = self.request(self.root, FIRST_SESSION, "tab.list")
+
+        reason = "Mozilla reports a flaw it fixes as exploited in the wild"
+        self.assert_warned(first, reason)
+        self.assertEqual("succeeded", reordered["status"], reordered)
+        self.assertNotIn("warnings", reordered)
+        self.assert_warned(added, reason)
 
 
 class SecurityStatusTests(_SecurityWarningTestCase):

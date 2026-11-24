@@ -4,8 +4,8 @@ newest_version: 145.0.1
 behind_since: 2026-11-19T08:00:00Z
 hours_behind: 26
 tolerance_hours_left: 46
-warning: no
-warning_reason: unknown
+warning: yes
+warning_reason: exploited_in_the_wild
 exploited: CVE-2026-0001
 unknown: -
 checked_at: 2026-11-20T10:00:00Z

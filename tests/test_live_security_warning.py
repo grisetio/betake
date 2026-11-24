@@ -23,9 +23,9 @@ EXPLOITED_FLAW = "CVE-2026-0001"
 
 
 @engine_specific(
-    Engine.FIREFOX_PATCHED, covered_by="tests/test_security_pause_broker.py"
+    Engine.FIREFOX_PATCHED, covered_by="tests/test_security_warning_broker.py"
 )
-class PatchedFirefoxSecurityPauseTests(LiveHarness, unittest.TestCase):
+class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
     def security_hold(self) -> SecurityHold | None:
         config = firefox_config(
             FIREFOX_BUILDS[self.engine.name],

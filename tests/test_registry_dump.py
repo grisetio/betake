@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
-import re
 import unittest
 from collections.abc import Callable
 from enum import Enum
@@ -29,7 +28,6 @@ REGISTRY_PATH = FIXTURES / "registry.json"
 CHECKS_PATH = FIXTURES / "checks.json"
 WRITE_VARIABLE = "BETAKE_WRITE_REGISTRY_DUMP"
 LAST_CODE_POINT = 0x10FFFF
-DECIMAL = re.compile(r"\d")
 
 REF = "@e1"
 POINT = [4, 2]
@@ -188,7 +186,6 @@ def refusal(operation: str, arguments: dict[str, object]) -> str | None:
 
 def checks_record() -> object:
     return {
-        "decimal": code_point_ranges(lambda text: DECIMAL.fullmatch(text) is not None),
         "space": code_point_ranges(str.isspace),
         "cases": [
             {

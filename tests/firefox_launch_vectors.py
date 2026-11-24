@@ -733,8 +733,8 @@ def found_app(
 
 
 REAL_INI: Final = (
-    "; This file is not used. If you modify it and want the application to use\n"
-    "; your modifications, move it under the browser/ subdirectory.\n"
+    "; A synthetic release file in the layout Firefox ships.\n"
+    "; A reader skips these comment lines.\n"
     "\n"
     "[App]\n"
     "Vendor=Mozilla\n"

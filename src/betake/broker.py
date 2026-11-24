@@ -20,6 +20,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -749,6 +750,7 @@ class Broker:
         if clock_control is not None and (clock is not None or wall_clock is not None):
             raise ValueError("a controlled broker reads only its controllable clock")
         self.socket_path = Path(socket_path)
+        self.socket_failure: OSError | None = None
         self._clock_control = clock_control
         if clock_control is not None:
             clock, wall_clock = clock_control, clock_control.now
@@ -1909,16 +1911,25 @@ class Broker:
             cancelled = cancelled or was_cancelled
         return cancelled
 
+    @contextlib.contextmanager
+    def _socket_setup(self) -> Iterator[None]:
+        try:
+            yield
+        except OSError as error:
+            self.socket_failure = error
+            raise
+
     async def start(self) -> None:
         if self._server is not None:
             raise RuntimeError("broker is already started")
         if self._clock_control is not None:
             self._clock_control.attach()
         self._closing = False
-        self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _remove_dead_socket(self.socket_path)
-        if self.socket_path.exists():
-            raise FileExistsError(self.socket_path)
+        with self._socket_setup():
+            self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _remove_dead_socket(self.socket_path)
+            if self.socket_path.exists():
+                raise FileExistsError(self.socket_path)
         journal = self._journal_factory() if self._journal_factory is not None else None
         if journal is not None:
             try:
@@ -1952,9 +1963,10 @@ class Broker:
                 )
             except CaptureStoreError:
                 self._download_store = None
-            self._server = await asyncio.start_unix_server(
-                self._handle_connection, path=self.socket_path
-            )
+            with self._socket_setup():
+                self._server = await asyncio.start_unix_server(
+                    self._handle_connection, path=self.socket_path
+                )
             self.socket_path.chmod(0o600)
             metadata = self.socket_path.stat()
             self._socket_identity = (metadata.st_dev, metadata.st_ino)

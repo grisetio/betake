@@ -100,10 +100,13 @@ with its license, source repository, pinned version, and local changes.
   resolver patterns and `SafeConstructor` of `lib/yaml/resolver.py` and
   `lib/yaml/constructor.py`: merge-key flattening, `=` value keys, the
   int, float, bool, null, timestamp, binary, set, omap and pairs
-  constructors, and breadth-first construction.
-- Local changes: the scanner and parser are saphyr-parser's, not PyYAML's;
-  Python's recursion limit is modelled as a frame count; Python exceptions
-  become `Crash` values.
+  constructors, and breadth-first construction. `src/yaml/scanner.rs` and
+  `src/yaml/parser.rs` port `lib/yaml/scanner.py` and `lib/yaml/parser.py`,
+  and the composer follows `lib/yaml/composer.py`.
+- Local changes: Python's recursion limit is modelled as a frame count;
+  Python exceptions become `Crash` values; scanner, parser and composer
+  errors carry no marks or messages; escapes of lone surrogates are refused,
+  because a Rust string cannot hold them.
 
 ## python/cpython text, date and number semantics
 

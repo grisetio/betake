@@ -440,7 +440,7 @@ def nesting_cases() -> Iterator[dict[str, object]]:
         yield advisory_case(
             "mfsa2000-01", NESTING_HEAD + "extra: " + "[" * depth + "]" * depth + "\n"
         )
-    for depth in (254, 489):
+    for depth in (254, 300, 489):
         yield advisory_case(
             "mfsa2000-01",
             NESTING_HEAD + "extra: " + "[" * depth + "x" + "]" * depth + "\n",
@@ -754,6 +754,37 @@ ADVISORY_CASES: tuple[dict[str, object], ...] = (
         "mfsa2000-01",
         "fixed_in:\n  - Firefox  ESR\n    153.6\n  - '  Firefox 159  '\n"
         "advisories: {}\n",
+    ),
+    advisory_case(
+        "mfsa2000-01",
+        "fixed_in: [Firefox 1]\nadvisories: {CVE-1:{description: in the wild}}\n",
+    ),
+    advisory_case(
+        "mfsa2000-01",
+        "fixed_in: [Firefox 1]\nadvisories: {CVE-1 :{description: x}, "
+        "CVE-2:{description: in the wild}, CVE-3:}\n",
+    ),
+    advisory_case("mfsa2000-01", "fixed_in: [Firefox 1, a:b]\nadvisories: {}\n"),
+    advisory_case("mfsa2000-01", "fixed_in: [Firefox 1, e?f]\nadvisories: {}\n"),
+    advisory_case("mfsa2000-01", "fixed_in: [Firefox 1, :b]\nadvisories: {}\n"),
+    advisory_case(
+        "mfsa2000-01",
+        "fixed_in: [Firefox 1]\nadvisories:\n  CVE-1:\n    description:\tin the wild\n",
+    ),
+    advisory_case(
+        "mfsa2000-01",
+        "fixed_in: [Firefox 1]\nadvisories:\n  CVE-1:\n    description: in the\twild\n",
+    ),
+    advisory_case(
+        "mfsa2000-01",
+        "fixed_in: [Firefox 1]\nadvisories:\n  CVE-1:\n"
+        '    description: "in the\twild"\n  CVE-2:\n    description: |\n'
+        "      in the\twild # not a comment\n",
+    ),
+    advisory_case(
+        "mfsa2000-01",
+        "fixed_in: [Firefox 1]\nadvisories:\n  CVE-1:\n"
+        '    description: "in the\u2028wild"\n',
     ),
     *nesting_cases(),
 )
@@ -1589,6 +1620,10 @@ def exploited_159() -> Body:
     )
 
 
+def exploited_159_as(advisories: str) -> Body:
+    return text(advisory_text("mfsa2026-118").replace("advisories:\n", advisories, 1))
+
+
 LISTING_2026 = ADVISORY_LISTING_URL.format(year=2026)
 
 
@@ -1703,6 +1738,38 @@ WATCH_SCENARIOS: tuple[tuple[str, tuple[Step, ...]], ...] = (
     (
         "exploited-release",
         (step(T0, mozilla(**{advisory_file_url("mfsa2026-118"): exploited_159()})),),
+    ),
+    (
+        "tab-after-a-description-key-leaves-advisories-unread",
+        (
+            step(
+                T0,
+                mozilla(
+                    **{
+                        advisory_file_url("mfsa2026-118"): exploited_159_as(
+                            "advisories:\n  CVE-2024-9680:\n    description:\t"
+                            "Exploited in the wild.\n"
+                        )
+                    }
+                ),
+            ),
+        ),
+    ),
+    (
+        "compact-flow-mapping-reports-exploitation",
+        (
+            step(
+                T0,
+                mozilla(
+                    **{
+                        advisory_file_url("mfsa2026-118"): exploited_159_as(
+                            "advisories: {CVE-2024-9680:{description: "
+                            "Exploited in the wild.}}\nextra:\n"
+                        )
+                    }
+                ),
+            ),
+        ),
     ),
     (
         "product-details-failure-keeps-releases",

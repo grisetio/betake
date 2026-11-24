@@ -1,14 +1,15 @@
-use std::collections::{HashMap, HashSet, VecDeque};
-
-use saphyr_parser::{Event, Parser, ScalarStyle, Span};
+use std::collections::{HashMap, VecDeque};
 
 use crate::crash::Crash;
 use crate::pydate::{Date, MAX_OFFSET, local_micros};
 use crate::pynum::{PyInt, parse_float, parse_int};
+use parser::{Event, Parser};
+
+mod parser;
+mod scanner;
 
 pub const MAX_NESTING: usize = 488;
 const PYTHON_FRAMES: usize = 988;
-const SCANNER_FLOW_LIMIT: &str = "recursion limit exceeded";
 const ROOT_OBJECT_FRAME: usize = 1;
 const PAIRS_OBJECT_FRAME: usize = 2;
 const SEQUENCE_OBJECT_FRAME: usize = 3;
@@ -182,60 +183,6 @@ impl Document {
 
 const fn printable(character: char) -> bool {
     matches!(character, '\t' | '\n' | '\r' | ' '..='~' | '\u{85}' | '\u{a0}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
-}
-
-fn normalised_breaks(source: &str) -> String {
-    source
-        .replace("\r\n", "\n")
-        .replace(['\r', '\u{85}', '\u{2028}', '\u{2029}'], "\n")
-}
-
-fn anchor_character(character: char) -> bool {
-    character.is_ascii_alphanumeric() || matches!(character, '-' | '_')
-}
-
-fn yaml_name_end(character: char) -> bool {
-    matches!(
-        character,
-        ' ' | '\t' | '\n' | '\r' | ',' | '[' | ']' | '{' | '}'
-    )
-}
-
-fn anchor_name(characters: &[char], span: Span) -> Result<Option<String>, YamlError> {
-    let mut index = span.start.index();
-    if characters.get(index) == Some(&'!') {
-        while characters
-            .get(index)
-            .is_some_and(|&character| !matches!(character, ' ' | '\t' | '\n'))
-        {
-            index += 1;
-        }
-        while characters
-            .get(index)
-            .is_some_and(|&character| matches!(character, ' ' | '\t' | '\n'))
-        {
-            index += 1;
-        }
-    }
-    if !matches!(characters.get(index), Some('&' | '*')) {
-        return Ok(None);
-    }
-    let start = index + 1;
-    let mut end = start;
-    while characters
-        .get(end)
-        .is_some_and(|&character| !yaml_name_end(character))
-    {
-        end += 1;
-    }
-    let name: String = characters.get(start..end).unwrap_or(&[]).iter().collect();
-    if name.is_empty()
-        || !name.chars().all(anchor_character)
-        || matches!(characters.get(end), Some('[' | '{'))
-    {
-        return Err(YamlError::Refused);
-    }
-    Ok(Some(name))
 }
 
 fn dollar(value: &str) -> &str {
@@ -511,12 +458,10 @@ fn resolve_scalar(value: &str) -> &'static str {
     }
 }
 
-struct Composer<'a> {
-    characters: Vec<char>,
+struct Composer {
     nodes: Vec<Node>,
-    anchors: HashMap<usize, NodeId>,
-    names: HashSet<String>,
-    parser: Parser<'a, saphyr_parser::StrInput<'a>>,
+    anchors: HashMap<String, NodeId>,
+    parser: Parser,
 }
 
 enum Open {
@@ -524,15 +469,13 @@ enum Open {
     Mapping(Vec<NodeId>, usize),
 }
 
-impl<'a> Composer<'a> {
-    fn next(&mut self) -> Result<(Event<'a>, Span), YamlError> {
-        match self.parser.next_event() {
-            Some(Ok(event)) => Ok(event),
-            Some(Err(error)) if error.info() == SCANNER_FLOW_LIMIT => {
-                Err(Crash::RecursionError.into())
-            }
-            Some(Err(_)) | None => Err(YamlError::Refused),
-        }
+impl Composer {
+    fn next(&mut self) -> Result<Event, YamlError> {
+        self.parser.get_event()?.ok_or(YamlError::Refused)
+    }
+
+    fn at_stream_end(&mut self) -> Result<bool, YamlError> {
+        Ok(matches!(self.parser.peek_event()?, Some(Event::StreamEnd)))
     }
 
     fn add(&mut self, node: Node) -> NodeId {
@@ -540,85 +483,72 @@ impl<'a> Composer<'a> {
         NodeId(self.nodes.len() - 1)
     }
 
-    fn register(&mut self, anchor: usize, span: Span, node: NodeId) -> Result<(), YamlError> {
-        if anchor == 0 {
+    fn register(&mut self, anchor: Option<String>, node: NodeId) -> Result<(), YamlError> {
+        let Some(name) = anchor else {
             return Ok(());
-        }
-        let name = anchor_name(&self.characters, span)?.ok_or(YamlError::Refused)?;
-        if !self.names.insert(name) {
+        };
+        if self.anchors.insert(name, node).is_some() {
             return Err(YamlError::Refused);
         }
-        self.anchors.insert(anchor, node);
         Ok(())
     }
 
-    fn tag(tag: Option<&saphyr_parser::Tag>) -> Option<String> {
-        tag.map(|tag| format!("{}{}", tag.handle, tag.suffix))
-    }
-
     fn document(&mut self) -> Result<Option<NodeId>, YamlError> {
-        let (event, _) = self.next()?;
-        if !matches!(event, Event::StreamStart) {
+        self.next()?;
+        let mut root = None;
+        if !self.at_stream_end()? {
+            self.next()?;
+            root = Some(self.node()?);
+            self.next()?;
+        }
+        if !self.at_stream_end()? {
             return Err(YamlError::Refused);
         }
-        let (event, _) = self.next()?;
-        match event {
-            Event::StreamEnd => return Ok(None),
-            Event::DocumentStart(_) => {}
-            Event::Nothing
-            | Event::StreamStart
-            | Event::DocumentEnd
-            | Event::Alias(_)
-            | Event::Scalar(..)
-            | Event::SequenceStart(..)
-            | Event::SequenceEnd
-            | Event::MappingStart(..)
-            | Event::MappingEnd => return Err(YamlError::Refused),
-        }
-        let root = self.node()?;
-        let (event, _) = self.next()?;
-        if !matches!(event, Event::DocumentEnd) {
-            return Err(YamlError::Refused);
-        }
-        let (event, _) = self.next()?;
-        if !matches!(event, Event::StreamEnd) {
-            return Err(YamlError::Refused);
-        }
-        Ok(Some(root))
+        self.next()?;
+        Ok(root)
     }
 
     fn node(&mut self) -> Result<NodeId, YamlError> {
         let mut stack: Vec<Open> = Vec::new();
         loop {
-            let (event, span) = self.next()?;
-            let finished = match event {
-                Event::Alias(anchor) => {
-                    anchor_name(&self.characters, span)?;
-                    *self.anchors.get(&anchor).ok_or(YamlError::Refused)?
-                }
-                Event::Scalar(value, style, anchor, tag) => {
-                    let tag = Self::tag(tag.as_deref());
-                    let plain = matches!(style, ScalarStyle::Plain);
+            let finished = match self.next()? {
+                Event::Alias(name) => *self.anchors.get(&name).ok_or(YamlError::Refused)?,
+                Event::Scalar {
+                    anchor,
+                    tag,
+                    implicit,
+                    value,
+                } => {
                     let resolved = match tag {
                         Some(tag) if tag != "!" => tag,
-                        Some(_) => resolve_scalar(&value).to_owned(),
-                        None if plain => resolve_scalar(&value).to_owned(),
-                        None => STR.to_owned(),
+                        Some(_) | None if implicit => resolve_scalar(&value).to_owned(),
+                        Some(_) | None => STR.to_owned(),
                     };
                     let node = self.add(Node {
                         tag: resolved,
-                        body: Body::Scalar(value.into_owned()),
+                        body: Body::Scalar(value),
                     });
-                    self.register(anchor, span, node)?;
+                    self.register(anchor, node)?;
                     node
                 }
-                Event::SequenceStart(anchor, ref tag) | Event::MappingStart(anchor, ref tag) => {
+                event @ (Event::SequenceStart { .. } | Event::MappingStart { .. }) => {
                     if stack.len() >= MAX_NESTING {
                         return Err(Crash::RecursionError.into());
                     }
-                    let sequence = matches!(event, Event::SequenceStart(..));
+                    let (sequence, anchor, tag) = match event {
+                        Event::SequenceStart { anchor, tag } => (true, anchor, tag),
+                        Event::MappingStart { anchor, tag } => (false, anchor, tag),
+                        Event::StreamStart
+                        | Event::StreamEnd
+                        | Event::DocumentStart
+                        | Event::DocumentEnd
+                        | Event::Alias(_)
+                        | Event::Scalar { .. }
+                        | Event::SequenceEnd
+                        | Event::MappingEnd => return Err(YamlError::Refused),
+                    };
                     let default = if sequence { SEQ } else { MAP };
-                    let tag = match Self::tag(tag.as_deref()) {
+                    let tag = match tag {
                         Some(tag) if tag != "!" => tag,
                         Some(_) | None => default.to_owned(),
                     };
@@ -630,7 +560,7 @@ impl<'a> Composer<'a> {
                             Body::Mapping(Vec::new())
                         },
                     });
-                    self.register(anchor, span, node)?;
+                    self.register(anchor, node)?;
                     stack.push(if sequence {
                         Open::Sequence(Vec::new(), node.0)
                     } else {
@@ -661,10 +591,9 @@ impl<'a> Composer<'a> {
                     }
                     NodeId(index)
                 }
-                Event::Nothing
-                | Event::StreamStart
+                Event::StreamStart
                 | Event::StreamEnd
-                | Event::DocumentStart(_)
+                | Event::DocumentStart
                 | Event::DocumentEnd => return Err(YamlError::Refused),
             };
             match stack.last_mut() {
@@ -1114,13 +1043,10 @@ pub fn safe_load(source: &str) -> Result<Document, YamlError> {
     if !source.chars().all(printable) {
         return Err(YamlError::Refused);
     }
-    let normalised = normalised_breaks(source);
     let mut composer = Composer {
-        characters: normalised.chars().collect(),
         nodes: Vec::new(),
         anchors: HashMap::new(),
-        names: HashSet::new(),
-        parser: Parser::new_from_str(&normalised),
+        parser: Parser::new(source),
     };
     let Some(root) = composer.document()? else {
         return Ok(Document::default());
@@ -1137,7 +1063,7 @@ pub fn safe_load(source: &str) -> Result<Document, YamlError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Value, YamlError, is_float, is_int, is_timestamp, safe_load};
+    use super::{MAX_NESTING, Value, YamlError, is_float, is_int, is_timestamp, safe_load};
     use crate::crash::Crash;
 
     #[test]
@@ -1170,11 +1096,12 @@ mod tests {
     }
 
     #[test]
-    fn flow_nesting_past_the_scanner_limit_stops_like_python_recursion() {
-        let deep = format!("{}{}", "[".repeat(256), "]".repeat(256));
+    fn flow_nesting_stops_only_at_the_composer_limit_like_python_recursion() {
+        let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        assert!(safe_load(&nested(MAX_NESTING)).is_ok());
         assert_eq!(
             Err(YamlError::Crash(Crash::RecursionError)),
-            safe_load(&deep).map(|_| ())
+            safe_load(&nested(MAX_NESTING + 1)).map(|_| ())
         );
     }
 

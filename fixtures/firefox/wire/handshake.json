@@ -1,0 +1,236 @@
+{
+  "protocol": "betake-firefox",
+  "versions": [
+    1
+  ],
+  "cases": [
+    {
+      "name": "hello",
+      "received_hex": "0000003b017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b315d7d",
+      "closes": false,
+      "reply_hex": "0000001e017b2274797065223a2277656c636f6d65222c2276657273696f6e223a317d",
+      "version": 1,
+      "failure": null
+    },
+    {
+      "name": "highest-common-version",
+      "received_hex": "00000042017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b372c312c747275655d7d",
+      "closes": false,
+      "reply_hex": "0000001e017b2274797065223a2277656c636f6d65222c2276657273696f6e223a317d",
+      "version": 1,
+      "failure": null
+    },
+    {
+      "name": "extra-fields",
+      "received_hex": "00000049017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b312c315d2c226275696c64223a2278227d",
+      "closes": false,
+      "reply_hex": "0000001e017b2274797065223a2277656c636f6d65222c2276657273696f6e223a317d",
+      "version": 1,
+      "failure": null
+    },
+    {
+      "name": "no-common-version",
+      "received_hex": "00000040017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b322c747275655d7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "driver_protocol_incompatible",
+        "detail": "the browser's driver speaks no protocol version this broker supports"
+      }
+    },
+    {
+      "name": "only-a-boolean-version",
+      "received_hex": "0000003e017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b747275655d7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "driver_protocol_incompatible",
+        "detail": "the browser's driver speaks no protocol version this broker supports"
+      }
+    },
+    {
+      "name": "a-float-version",
+      "received_hex": "0000003d017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b312e305d7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "driver_protocol_incompatible",
+        "detail": "the browser's driver speaks no protocol version this broker supports"
+      }
+    },
+    {
+      "name": "a-string-version",
+      "received_hex": "0000003d017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b2231225d7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "driver_protocol_incompatible",
+        "detail": "the browser's driver speaks no protocol version this broker supports"
+      }
+    },
+    {
+      "name": "no-versions-offered",
+      "received_hex": "0000003a017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b5d7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "driver_protocol_incompatible",
+        "detail": "the browser's driver speaks no protocol version this broker supports"
+      }
+    },
+    {
+      "name": "foreign-protocol",
+      "received_hex": "00000034017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a226a7567676c6572222c2276657273696f6e73223a5b315d7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser sent no valid hello"
+      }
+    },
+    {
+      "name": "not-a-hello",
+      "received_hex": "0000003d017b2274797065223a2277656c636f6d65222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b315d7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser sent no valid hello"
+      }
+    },
+    {
+      "name": "versions-not-a-list",
+      "received_hex": "00000039017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a317d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser sent no valid hello"
+      }
+    },
+    {
+      "name": "versions-missing",
+      "received_hex": "0000002c017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78227d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser sent no valid hello"
+      }
+    },
+    {
+      "name": "empty-object",
+      "received_hex": "00000002017b7d",
+      "closes": false,
+      "reply_hex": "00000021017b2274797065223a2272656675736564222c2276657273696f6e73223a5b315d7d",
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser sent no valid hello"
+      }
+    },
+    {
+      "name": "hello-in-a-binary-frame",
+      "received_hex": "0000003f020000003b7b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b315d7d",
+      "closes": false,
+      "reply_hex": null,
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser sent no valid hello"
+      }
+    },
+    {
+      "name": "not-an-object",
+      "received_hex": "00000003015b315d",
+      "closes": false,
+      "reply_hex": null,
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser's hello was malformed"
+      }
+    },
+    {
+      "name": "not-json",
+      "received_hex": "0000000101ff",
+      "closes": false,
+      "reply_hex": null,
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser's hello was malformed"
+      }
+    },
+    {
+      "name": "unknown-kind",
+      "received_hex": "00000002097b7d",
+      "closes": false,
+      "reply_hex": null,
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser's hello was malformed"
+      }
+    },
+    {
+      "name": "oversized",
+      "received_hex": "0400000101",
+      "closes": false,
+      "reply_hex": null,
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser's hello was malformed"
+      }
+    },
+    {
+      "name": "closed-before-a-frame",
+      "received_hex": "",
+      "closes": true,
+      "reply_hex": null,
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser's hello was malformed"
+      }
+    },
+    {
+      "name": "closed-inside-the-hello",
+      "received_hex": "0000003b017b2274797065223a2268656c6c6f222c2270726f746f636f6c223a22626574616b652d66697265666f78222c2276657273696f6e73223a5b315d",
+      "closes": true,
+      "reply_hex": null,
+      "version": null,
+      "failure": {
+        "kind": "launch_failed",
+        "cause": "channel_refused",
+        "detail": "the browser's hello was malformed"
+      }
+    }
+  ]
+}

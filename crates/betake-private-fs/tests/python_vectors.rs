@@ -267,6 +267,35 @@ fn a_symlink_swapped_in_for_a_checked_directory_is_not_followed() {
 }
 
 #[test]
+fn a_trailing_separator_or_dot_does_not_follow_a_directory_symlink() {
+    let vectors = vectors().unwrap();
+    use_recorded_umask(&vectors).unwrap();
+    let root = scratch("trailing-spellings");
+    wipe(&root).unwrap();
+    let real = root.join("real");
+    fs::create_dir_all(&real).unwrap();
+    set_mode(&real, 0o755).unwrap();
+    symlink(&real, root.join("alias")).unwrap();
+
+    for spelling in ["alias/", "alias/.", "alias//./"] {
+        let path = PathBuf::from(format!("{}/{spelling}", root.display()));
+        let ensured = PrivateDir::ensure(&path);
+        let verified = PrivateDir::verify(&path);
+        let mode = fs::metadata(&real).unwrap().mode() & 0o7777;
+        assert!(
+            matches!(&ensured, Err(PrivateFsError::NotADirectory(found)) if *found == root.join("alias")),
+            "{spelling}: {ensured:?}"
+        );
+        assert!(
+            matches!(verified, Err(PrivateFsError::DirectoryNotPrivate(_))),
+            "{spelling}"
+        );
+        assert_eq!(0o755, mode, "{spelling}");
+    }
+    wipe(&root).unwrap();
+}
+
+#[test]
 fn one_of_many_racing_writers_installs_and_the_rest_keep_its_bytes() {
     let vectors = vectors().unwrap();
     use_recorded_umask(&vectors).unwrap();

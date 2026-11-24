@@ -3,10 +3,10 @@ use std::fs::File;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, Stat, chmod, fchmod, fstat, fsync, linkat, lstat, mkdir, open,
+    AtFlags, FileType, Mode, OFlags, Stat, fchmod, fstat, fsync, linkat, lstat, mkdir, open,
     openat, renameat, stat, statat, unlinkat,
 };
 use rustix::io::Errno;
@@ -35,7 +35,7 @@ pub struct PrivateDir {
 
 impl PrivateDir {
     pub fn verify(path: impl Into<PathBuf>) -> Result<Self, PrivateFsError> {
-        let path = path.into();
+        let path = without_dots(path.into());
         match open_directory(&path) {
             Ok(descriptor) => Self::checked(descriptor, path),
             Err(refused) => {
@@ -50,7 +50,7 @@ impl PrivateDir {
     }
 
     pub fn ensure(path: impl Into<PathBuf>) -> Result<Self, PrivateFsError> {
-        let path = path.into();
+        let path = without_dots(path.into());
         create_directory(&path, DIRECTORY_MODE)?;
         let os = |errno| PrivateFsError::os(errno, &path);
         let descriptor = match open_directory(&path) {
@@ -60,7 +60,7 @@ impl PrivateDir {
                 if FileType::from_raw_mode(found.st_mode) != FileType::Directory {
                     return Err(PrivateFsError::NotADirectory(path));
                 }
-                chmod(&path, DIRECTORY_MODE).map_err(os)?;
+                chmod_unfollowed(&path, DIRECTORY_MODE).map_err(os)?;
                 open_directory(&path).map_err(os)?
             }
         };
@@ -206,6 +206,31 @@ impl AsFd for PrivateDir {
 fn open_directory(path: &Path) -> Result<OwnedFd, Errno> {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     open(path, flags, Mode::empty())
+}
+
+fn without_dots(path: PathBuf) -> PathBuf {
+    let kept: PathBuf = path
+        .components()
+        .filter(|component| *component != Component::CurDir)
+        .collect();
+    if kept.as_os_str().is_empty() && !path.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        kept
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn chmod_unfollowed(path: &Path, mode: Mode) -> Result<(), Errno> {
+    use std::os::fd::AsRawFd;
+    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let descriptor = open(path, flags, Mode::empty())?;
+    rustix::fs::chmod(format!("/proc/self/fd/{}", descriptor.as_raw_fd()), mode)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn chmod_unfollowed(path: &Path, mode: Mode) -> Result<(), Errno> {
+    rustix::fs::chmodat(rustix::fs::CWD, path, mode, AtFlags::SYMLINK_NOFOLLOW)
 }
 
 fn is_private(found: &Stat, kind: FileType, mode: Mode) -> bool {

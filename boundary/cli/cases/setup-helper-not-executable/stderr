@@ -1,0 +1,1 @@
+betake: error: The tailnet helper <files>/helper cannot run: Permission denied. Set BETAKE_TAILNET_HELPER to betake's tailnet helper in this installation, then run betake setup again.

@@ -460,7 +460,7 @@ mod replayed {
             for download in taken {
                 let handle = download.handle().as_str().to_owned();
                 let collected = self.book.downloads.collect(download);
-                seen.commands.push(sent(&collected.discard));
+                seen.commands.extend(collected.discard.as_ref().map(sent));
                 let mut result = json!({
                     "download": handle,
                     "filename": collected.filename,

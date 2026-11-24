@@ -22,12 +22,16 @@ pub enum AwaitPlan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Slot(u64);
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Session(u64);
+
 #[derive(Debug)]
 pub struct Pending {
     handle: DownloadHandle,
     filename: String,
     declared: String,
     slot: Slot,
+    session: Session,
 }
 
 impl Pending {
@@ -47,7 +51,7 @@ pub struct Collected {
     pub filename: String,
     pub declared: String,
     pub outcome: Outcome,
-    pub discard: Command,
+    pub discard: Option<Command>,
 }
 
 #[derive(Debug, Default)]
@@ -56,6 +60,7 @@ pub struct Downloads {
     awaited: BTreeMap<DownloadHandle, Slot>,
     finished: BTreeMap<Slot, Option<Finished>>,
     slots: u64,
+    session: Session,
 }
 
 impl Downloads {
@@ -79,6 +84,7 @@ impl Downloads {
             filename,
             declared,
             slot,
+            session: self.session,
         };
         match pending
             .iter_mut()
@@ -144,7 +150,9 @@ impl Downloads {
     }
 
     pub fn collect(&mut self, taken: Pending) -> Collected {
-        self.awaited.remove(&taken.handle);
+        if self.awaited.get(&taken.handle) == Some(&taken.slot) {
+            self.awaited.remove(&taken.handle);
+        }
         let outcome = match self.finished.remove(&taken.slot).flatten() {
             None => Outcome::Failed(DownloadFailure::Unfinished),
             Some(Finished {
@@ -167,9 +175,9 @@ impl Downloads {
             filename: taken.filename,
             declared: taken.declared,
             outcome,
-            discard: Command::DownloadDiscard {
+            discard: (taken.session == self.session).then_some(Command::DownloadDiscard {
                 download: taken.handle,
-            },
+            }),
         }
     }
 
@@ -179,5 +187,6 @@ impl Downloads {
         }
         self.pending.clear();
         self.awaited.clear();
+        self.session = Session(self.session.0 + 1);
     }
 }

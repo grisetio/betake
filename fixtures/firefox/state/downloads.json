@@ -1594,6 +1594,112 @@
         "declared": "text/csv",
         "failure": "unfinished"
        }
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a take the browser stopped under leaves the next session's download",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 20,
+     "during": [
+      {
+       "op": "reset",
+       "expect": {}
+      },
+      {
+       "op": "open",
+       "handle": "h1",
+       "tab": "tab-1",
+       "expect": {}
+      },
+      {
+       "op": "event",
+       "message": {
+        "name": "download_started",
+        "tab": "h1",
+        "download": "1",
+        "filename": "next.csv",
+        "declared": "text/csv"
+       },
+       "expect": {
+        "events": [
+         {
+          "event": "download_started",
+          "tab": "tab-1"
+         }
+        ]
+       }
+      }
+     ],
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "path": "{downloads}/download-1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 0,
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "next.csv",
+        "declared": "text/csv",
+        "read": "{downloads}/download-1"
+       }
       ],
       "commands": [
        [

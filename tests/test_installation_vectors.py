@@ -290,6 +290,7 @@ LAUNCH_CASES: Final[tuple[LaunchCase, ...]] = (
     idle("signed", "+5"),
     idle("padded", " \t7\n"),
     idle("underscores-between-digits", "1_0.2_5e0_1"),
+    idle("underscores-between-arabic-indic-digits", "\u0661_\u0662.\u0665"),
     idle("smallest", "5e-324"),
     idle("largest", "1.7976931348623157e308"),
     idle("many-digits", "0.1000000000000000055511151231257827021181583404541015625"),

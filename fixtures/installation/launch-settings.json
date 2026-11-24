@@ -1855,6 +1855,63 @@
    "files": {}
   },
   {
+   "name": "idle-stop-underscores-between-arabic-indic-digits",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_PRIVATE_IDLE_STOP_SECONDS": "\u0661_\u0662.\u0665"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null,
+     "firefox_prefs": [],
+     "refuse_nonlocal_connections": false,
+     "machine_identity": null,
+     "browser_output": null,
+     "private_idle_stop_seconds": "4029000000000000",
+     "start_browser": false,
+     "search_engines": [
+      {
+       "name": "duckduckgo",
+       "host": "duckduckgo.com",
+       "url_template": "https://duckduckgo.com/?q={query}"
+      },
+      {
+       "name": "bing",
+       "host": "bing.com",
+       "url_template": "https://www.bing.com/search?q={query}"
+      }
+     ]
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   },
+   "identities": {},
+   "files": {}
+  },
+  {
    "name": "idle-stop-smallest",
    "environment": {
     "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",

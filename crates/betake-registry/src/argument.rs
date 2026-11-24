@@ -58,17 +58,29 @@ named! {
 }
 
 pub const POINTER_COORDINATE_LIMIT: u32 = 100_000;
+pub const WIRE_INTEGER_LIMIT: u64 = (1 << 53) - 1;
+pub const BROWSER_TIMER_LIMIT_MS: u64 = (1 << 31) - 1;
+
+const fn on_the_wire(value: u64) -> bool {
+    value > 0 && value <= WIRE_INTEGER_LIMIT
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Count(u64);
 
 impl Count {
+    pub const WIRE_LIMIT: Self = Self::of(WIRE_INTEGER_LIMIT);
+
     pub const fn new(value: u64) -> Option<Self> {
-        if value > 0 { Some(Self(value)) } else { None }
+        if on_the_wire(value) {
+            Some(Self(value))
+        } else {
+            None
+        }
     }
 
     pub(crate) const fn of(value: u64) -> Self {
-        assert!(value > 0, "a count is positive");
+        assert!(on_the_wire(value), "a count is positive and fits the wire");
         Self(value)
     }
 
@@ -81,12 +93,22 @@ impl Count {
 pub struct Milliseconds(u64);
 
 impl Milliseconds {
+    pub const WIRE_LIMIT: Self = Self::of(WIRE_INTEGER_LIMIT);
+    pub const BROWSER_TIMER_LIMIT: Self = Self::of(BROWSER_TIMER_LIMIT_MS);
+
     pub const fn new(value: u64) -> Option<Self> {
-        if value > 0 { Some(Self(value)) } else { None }
+        if on_the_wire(value) {
+            Some(Self(value))
+        } else {
+            None
+        }
     }
 
     pub(crate) const fn of(value: u64) -> Self {
-        assert!(value > 0, "a duration is at least one millisecond");
+        assert!(
+            on_the_wire(value),
+            "a duration is at least one millisecond and fits the wire"
+        );
         Self(value)
     }
 
@@ -102,11 +124,11 @@ pub enum ValueType {
     Url,
     Identifier,
     PositiveInteger {
-        maximum: Option<Count>,
+        maximum: Count,
         default: Option<Count>,
     },
     Duration {
-        maximum: Option<Milliseconds>,
+        maximum: Milliseconds,
         default: Option<Milliseconds>,
     },
     Choice {
@@ -240,7 +262,7 @@ impl CommonOption {
                     flag: "--timeout",
                     metavar: "DURATION",
                     value: ValueType::Duration {
-                        maximum: None,
+                        maximum: Milliseconds::BROWSER_TIMER_LIMIT,
                         default: None,
                     },
                     need: Need::Optional,
@@ -254,7 +276,7 @@ impl CommonOption {
                             flag: "--queue-timeout",
                             metavar: "DURATION",
                             value: ValueType::Duration {
-                                maximum: None,
+                                maximum: Milliseconds::BROWSER_TIMER_LIMIT,
                                 default: Some(Milliseconds::of(120_000)),
                             },
                             need: Need::Optional,

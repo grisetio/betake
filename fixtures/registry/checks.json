@@ -434,7 +434,7 @@
    "arguments": {
     "reason": "\ud800"
    },
-   "refusal": null
+   "refusal": "reason must be valid UTF-8"
   },
   {
    "operation": "tab.handoff",
@@ -484,7 +484,7 @@
    "operation": "tab.handoff",
    "arguments": {
     "reason": "a",
-    "timeout_ms": 1000000000000000000000000000000
+    "timeout_ms": 2147483647
    },
    "refusal": "--timeout must not exceed 60 minutes for a handoff"
   },
@@ -549,6 +549,34 @@
   {
    "operation": "page.press",
    "arguments": {
+    "key": "@e01"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e9007199254740991"
+   },
+   "refusal": "KEY is missing after @REF"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e9007199254740992"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e+1"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
     "key": "@e1x"
    },
    "refusal": null
@@ -558,7 +586,7 @@
    "arguments": {
     "key": "@e1\u0663"
    },
-   "refusal": "KEY is missing after @REF"
+   "refusal": null
   },
   {
    "operation": "page.press",
@@ -572,7 +600,7 @@
    "arguments": {
     "key": "@e1\ud835\udfce"
    },
-   "refusal": "KEY is missing after @REF"
+   "refusal": null
   },
   {
    "operation": "page.press",

@@ -120,18 +120,27 @@ fn argument(argument: &Argument) -> Json {
                 Need::Required => Json::Null,
                 Need::Optional => Json::Bool(false),
             },
-            None,
-            None,
+            Milliseconds::WIRE_LIMIT,
+            Count::WIRE_LIMIT,
         ),
-        Some(ValueType::PositiveInteger { maximum, default }) => {
-            (&[][..], Json::count(default), None, maximum)
-        }
-        Some(ValueType::Duration { maximum, default }) => {
-            (&[][..], Json::milliseconds(default), maximum, None)
-        }
-        Some(ValueType::Choice { choices, default }) => {
-            (choices, Json::optional_text(default), None, None)
-        }
+        Some(ValueType::PositiveInteger { maximum, default }) => (
+            &[][..],
+            Json::count(default),
+            Milliseconds::WIRE_LIMIT,
+            maximum,
+        ),
+        Some(ValueType::Duration { maximum, default }) => (
+            &[][..],
+            Json::milliseconds(default),
+            maximum,
+            Count::WIRE_LIMIT,
+        ),
+        Some(ValueType::Choice { choices, default }) => (
+            choices,
+            Json::optional_text(default),
+            Milliseconds::WIRE_LIMIT,
+            Count::WIRE_LIMIT,
+        ),
         Some(
             ValueType::Text
             | ValueType::Ref
@@ -141,7 +150,12 @@ fn argument(argument: &Argument) -> Json {
             | ValueType::Offset
             | ValueType::Box
             | ValueType::File,
-        ) => (&[][..], Json::Null, None, None),
+        ) => (
+            &[][..],
+            Json::Null,
+            Milliseconds::WIRE_LIMIT,
+            Count::WIRE_LIMIT,
+        ),
     };
     Json::Object(vec![
         ("name", Json::text(argument.name.name())),
@@ -151,8 +165,8 @@ fn argument(argument: &Argument) -> Json {
         ("required", Json::Bool(argument.need() == Need::Required)),
         ("choices", Json::texts(choices.iter().copied())),
         ("default", default),
-        ("max_duration_ms", Json::milliseconds(max_duration)),
-        ("maximum", Json::count(maximum)),
+        ("max_duration_ms", Json::Number(max_duration.get())),
+        ("maximum", Json::Number(maximum.get())),
         ("max_items", Json::count(max_items)),
     ])
 }

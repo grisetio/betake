@@ -1,9 +1,9 @@
 use betake_protocol::{Integer, JsonString, Object, Value};
 
-use crate::argument::ArgumentName;
+use crate::argument::{ArgumentName, WIRE_INTEGER_LIMIT};
 use crate::command::Command;
 use crate::operation::Operation;
-use crate::python_text::{code_points, is_decimal, is_space};
+use crate::python_text::{code_points, is_space};
 
 pub const HANDOFF_REASON_CHARS: usize = 200;
 pub const HANDOFF_MAX_TIMEOUT_MS: u64 = 60 * 60_000;
@@ -52,6 +52,8 @@ pub trait DataPathSyntax {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
+    #[error("{0} must be valid UTF-8")]
+    NotUtf8(String),
     #[error("arguments are mutually exclusive: {}", names(.0))]
     Exclusive(Vec<ArgumentName>),
     #[error("{0}")]
@@ -193,13 +195,26 @@ fn refuse_unless(accepted: bool, refusal: &'static str) -> Result<(), Refusal> {
 }
 
 pub fn is_ref(text: &JsonString) -> bool {
-    let mut code_points = code_points(text);
-    code_points.next() == Some(u32::from('@'))
-        && code_points.next() == Some(u32::from('e'))
-        && code_points
-            .next()
-            .is_some_and(|first| (u32::from('1')..=u32::from('9')).contains(&first))
-        && code_points.all(is_decimal)
+    let Some(number) = text
+        .to_utf8()
+        .and_then(|text| text.strip_prefix("@e").map(str::to_owned))
+    else {
+        return false;
+    };
+    number.bytes().all(|digit| digit.is_ascii_digit())
+        && !number.starts_with('0')
+        && number
+            .parse::<u64>()
+            .is_ok_and(|number| number <= WIRE_INTEGER_LIMIT)
+}
+
+fn is_utf8(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.to_utf8().is_some(),
+        Value::Array(items) => items.iter().all(is_utf8),
+        Value::Object(fields) => fields.iter().all(|(_, value)| is_utf8(value)),
+        Value::Null | Value::Bool(_) | Value::Integer(_) | Value::Float(_) => true,
+    }
 }
 
 fn handoff_reason(arguments: &Object) -> Result<(), Refusal> {
@@ -292,6 +307,9 @@ impl Check {
 
 impl Command {
     pub fn check(&self, arguments: &Object, paths: &impl DataPathSyntax) -> Result<(), Refusal> {
+        if let Some((name, _)) = arguments.iter().find(|(_, value)| !is_utf8(value)) {
+            return Err(Refusal::NotUtf8(name.to_string()));
+        }
         for group in self.exclusive {
             let named: Vec<ArgumentName> = group
                 .iter()

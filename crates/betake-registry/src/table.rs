@@ -146,7 +146,7 @@ const FIND_LIMIT: Argument = option(
     "--limit",
     "N",
     ValueType::PositiveInteger {
-        maximum: None,
+        maximum: Count::WIRE_LIMIT,
         default: count(100),
     },
 );
@@ -158,7 +158,7 @@ const LOG_ARGUMENTS: &[Argument] = &[
         "--since",
         "DURATION",
         ValueType::Duration {
-            maximum: None,
+            maximum: Milliseconds::WIRE_LIMIT,
             default: None,
         },
     ),
@@ -173,7 +173,7 @@ const LOG_ARGUMENTS: &[Argument] = &[
         "--before",
         "SEQUENCE",
         ValueType::PositiveInteger {
-            maximum: None,
+            maximum: Count::WIRE_LIMIT,
             default: None,
         },
     ),
@@ -241,7 +241,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 "--limit",
                 "N",
                 ValueType::PositiveInteger {
-                    maximum: count(20),
+                    maximum: Count::of(20),
                     default: count(8),
                 },
             ),
@@ -275,7 +275,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 "--from",
                 "N",
                 ValueType::PositiveInteger {
-                    maximum: None,
+                    maximum: Count::WIRE_LIMIT,
                     default: None,
                 },
             ),
@@ -759,7 +759,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 ArgumentName::Pixels,
                 "PIXELS",
                 ValueType::PositiveInteger {
-                    maximum: None,
+                    maximum: Count::WIRE_LIMIT,
                     default: None,
                 },
             ),
@@ -1070,7 +1070,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 "--since",
                 "DURATION",
                 ValueType::Duration {
-                    maximum: milliseconds(316_224_000_000),
+                    maximum: Milliseconds::of(316_224_000_000),
                     default: milliseconds(604_800_000),
                 },
             ),
@@ -1093,7 +1093,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
             "--since",
             "DURATION",
             ValueType::Duration {
-                maximum: milliseconds(316_224_000_000),
+                maximum: Milliseconds::of(316_224_000_000),
                 default: milliseconds(604_800_000),
             },
         )],
@@ -1158,7 +1158,7 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
                 "--duration",
                 "DURATION",
                 ValueType::Duration {
-                    maximum: milliseconds(3_600_000),
+                    maximum: Milliseconds::of(3_600_000),
                     default: None,
                 },
             ),

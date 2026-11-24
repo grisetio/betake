@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -20,7 +20,6 @@ const READ_CHUNK_BYTES: usize = 64 * 1024;
 pub(crate) const EVENT_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 const EXIT_POLL: Duration = Duration::from_millis(5);
-
 pub(crate) trait Peer: Send + 'static {
     fn exited(&mut self) -> Option<Result<ExitStatus, io::ErrorKind>>;
     fn release(&mut self) -> Result<ExitStatus, io::ErrorKind>;
@@ -49,6 +48,7 @@ impl Backlog {
             Events {
                 receiver,
                 backlog: self.clone(),
+                claimed: None,
             },
         )
     }
@@ -62,6 +62,9 @@ struct EventSender {
 
 impl EventSender {
     fn send(&self, event: Event, bytes: usize) -> Result<(), Disconnect> {
+        if self.sender.is_closed() {
+            return Ok(());
+        }
         let limit = self.backlog.limit;
         let queued = self.backlog.bytes.fetch_add(bytes, Ordering::Relaxed);
         if queued.saturating_add(bytes) > limit {
@@ -79,6 +82,13 @@ impl EventSender {
 pub(crate) struct Events {
     receiver: mpsc::UnboundedReceiver<Queued>,
     backlog: Backlog,
+    claimed: Option<Claimed>,
+}
+
+#[derive(Debug)]
+struct Claimed {
+    state: Weak<Mutex<State>>,
+    session: SessionId,
 }
 
 impl Events {
@@ -93,6 +103,11 @@ impl Events {
 
 impl Drop for Events {
     fn drop(&mut self) {
+        if let Some(claimed) = self.claimed.take()
+            && let Some(state) = claimed.state.upgrade()
+        {
+            lock(&state).sessions.remove(&claimed.session);
+        }
         self.receiver.close();
         while let Ok(queued) = self.receiver.try_recv() {
             self.backlog
@@ -214,7 +229,12 @@ impl Connection {
     }
 
     pub(crate) fn claim(&self, session: &SessionId) -> Option<Events> {
-        lock(&self.state).unclaimed.remove(session)
+        let mut events = lock(&self.state).unclaimed.remove(session)?;
+        events.claimed = Some(Claimed {
+            state: Arc::downgrade(&self.state),
+            session: session.clone(),
+        });
+        Some(events)
     }
 
     pub(crate) async fn call<C: Command>(
@@ -324,21 +344,25 @@ mod tests {
     use std::io;
     use std::os::fd::OwnedFd;
     use std::process::ExitStatus;
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use tokio::io::AsyncWriteExt as _;
     use tokio::net::unix::pipe;
 
-    use super::{Connection, Peer, lock};
+    use super::{Connection, Events, Peer, lock};
     use crate::error::{Disconnect, Error};
     use crate::event::Event;
     use crate::protocol::browser::GetVersion;
-    use crate::protocol::page;
+    use crate::protocol::{page, target};
 
     const LIMIT: usize = 1000;
     const PROMPT: Duration = Duration::from_secs(5);
     const EVENT: &[u8] = b"{\"method\":\"Page.loadEventFired\",\"params\":{\"timestamp\":1}}\0";
+    const PAGE_EVENT: &[u8] =
+        b"{\"method\":\"Page.loadEventFired\",\"sessionId\":\"S\",\"params\":{\"timestamp\":1}}\0";
+    const ATTACHED: &[u8] = b"{\"method\":\"Target.attachedToTarget\",\"params\":{\"sessionId\":\"S\",\"targetInfo\":{\"targetId\":\"T\",\"type\":\"page\",\"title\":\"\",\"url\":\"\",\"attached\":true},\"waitingForDebugger\":false}}\0";
 
     #[derive(Debug, Default)]
     struct Fake {
@@ -356,6 +380,33 @@ mod tests {
         }
     }
 
+    struct Wired {
+        connection: Connection,
+        events: Events,
+        browser: pipe::Sender,
+        peer: Arc<Mutex<Fake>>,
+        _commands: io::PipeReader,
+    }
+
+    fn wire() -> Wired {
+        let (commands_read, commands_write) = io::pipe().unwrap();
+        let (replies_read, replies_write) = io::pipe().unwrap();
+        let peer = Arc::new(Mutex::new(Fake::default()));
+        let (connection, events) = Connection::start(
+            pipe::Sender::from_owned_fd(OwnedFd::from(commands_write)).unwrap(),
+            pipe::Receiver::from_owned_fd(OwnedFd::from(replies_read)).unwrap(),
+            Arc::clone(&peer),
+            LIMIT,
+        );
+        Wired {
+            connection,
+            events,
+            browser: pipe::Sender::from_owned_fd(OwnedFd::from(replies_write)).unwrap(),
+            peer,
+            _commands: commands_read,
+        }
+    }
+
     fn reply(id: u64) -> Vec<u8> {
         let mut reply = format!(
             r#"{{"id":{id},"result":{{"protocolVersion":"1.3","product":"Fake/1","revision":"","userAgent":"","jsVersion":""}}}}"#
@@ -365,32 +416,27 @@ mod tests {
         reply
     }
 
+    async fn answer(wired: &mut Wired, id: u64, before: &[u8]) {
+        let mut sent = before.to_vec();
+        sent.extend(reply(id));
+        let (answered, written) = tokio::join!(
+            wired.connection.call(None, &GetVersion {}),
+            wired.browser.write_all(&sent)
+        );
+        written.unwrap();
+        assert_eq!("Fake/1", answered.unwrap().product);
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn unread_events_queue_up_to_a_byte_limit_without_stalling_replies_then_disconnect() {
-        let (_commands_read, commands_write) = io::pipe().unwrap();
-        let (replies_read, replies_write) = io::pipe().unwrap();
-        let mut browser = pipe::Sender::from_owned_fd(OwnedFd::from(replies_write)).unwrap();
-        let peer = Arc::new(Mutex::new(Fake::default()));
-        let (connection, mut events) = Connection::start(
-            pipe::Sender::from_owned_fd(OwnedFd::from(commands_write)).unwrap(),
-            pipe::Receiver::from_owned_fd(OwnedFd::from(replies_read)).unwrap(),
-            Arc::clone(&peer),
-            LIMIT,
-        );
+        let mut wired = wire();
         let fits = LIMIT / EVENT.len();
 
         for id in [1, 2] {
-            let mut sent = EVENT.repeat(fits);
-            sent.extend(reply(id));
-            let (answered, written) = tokio::join!(
-                connection.call(None, &GetVersion {}),
-                browser.write_all(&sent)
-            );
-            written.unwrap();
-            assert_eq!("Fake/1", answered.unwrap().product);
+            answer(&mut wired, id, &EVENT.repeat(fits)).await;
             for _ in 0..fits {
                 assert!(matches!(
-                    events.recv().await,
+                    wired.events.recv().await,
                     Some(Event::Page(page::Event::LoadEventFired(_)))
                 ));
             }
@@ -398,14 +444,46 @@ mod tests {
 
         let flood = EVENT.repeat(fits + 1);
         let (failed, written) = tokio::join!(
-            tokio::time::timeout(PROMPT, connection.call(None, &GetVersion {})),
-            browser.write_all(&flood)
+            tokio::time::timeout(PROMPT, wired.connection.call(None, &GetVersion {})),
+            wired.browser.write_all(&flood)
         );
         written.unwrap();
         assert_eq!(
             Err(Error::Disconnected(Disconnect::Backlog { limit: LIMIT })),
             failed.unwrap().map(|_| ())
         );
-        assert!(lock(&peer).released);
+        assert!(lock(&wired.peer).released);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn events_for_a_dropped_page_free_their_bytes_and_cannot_disconnect_the_browser() {
+        let mut wired = wire();
+        let fits = LIMIT / EVENT.len();
+        let mut before = ATTACHED.to_vec();
+        before.extend(PAGE_EVENT);
+        answer(&mut wired, 1, &before).await;
+        assert!(matches!(
+            wired.events.recv().await,
+            Some(Event::Target(target::Event::AttachedToTarget(_)))
+        ));
+        let session = serde_json::from_value(serde_json::json!("S")).unwrap();
+        let page = wired.connection.claim(&session).unwrap();
+
+        drop(page);
+        let mut before = EVENT.repeat(fits);
+        before.extend(PAGE_EVENT);
+        answer(&mut wired, 2, &before).await;
+
+        for _ in 0..fits {
+            assert!(matches!(
+                wired.events.recv().await,
+                Some(Event::Page(page::Event::LoadEventFired(_)))
+            ));
+        }
+        let backlog = lock(&wired.connection.state)
+            .backlog
+            .bytes
+            .load(Ordering::Relaxed);
+        assert_eq!(0, backlog);
     }
 }

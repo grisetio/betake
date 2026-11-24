@@ -621,6 +621,78 @@ class WarningBrowsingTests(_SecurityWarningTestCase):
         self.assertEqual("succeeded", third["status"], third)
         self.assertNotIn("warnings", third)
 
+    def test_idle_cleanup_on_a_busy_session_preserves_its_warning_claim(self) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver) as running:
+            original_send = running.broker._send_terminal
+            entered = threading.Event()
+            release: asyncio.Event | None = None
+            held_once = False
+
+            async def hold_first_drain(
+                writer: asyncio.StreamWriter,
+                recorded: _EncodedTerminal,
+                *,
+                include_debug: bool,
+                workspace_id: str | None,
+            ) -> None:
+                nonlocal held_once, release
+                if not held_once:
+                    held_once = True
+                    gate = asyncio.Event()
+                    release = gate
+                    original_drain = writer.drain
+
+                    async def paused_drain() -> None:
+                        entered.set()
+                        await gate.wait()
+                        await original_drain()
+
+                    with mock.patch.object(writer, "drain", side_effect=paused_drain):
+                        await original_send(
+                            writer,
+                            recorded,
+                            include_debug=include_debug,
+                            workspace_id=workspace_id,
+                        )
+                    return
+                await original_send(
+                    writer,
+                    recorded,
+                    include_debug=include_debug,
+                    workspace_id=workspace_id,
+                )
+
+            with (
+                mock.patch.object(
+                    running.broker, "_send_terminal", side_effect=hold_first_drain
+                ),
+                concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                first_future = pool.submit(
+                    self.request, self.root, FIRST_SESSION, "tab.list"
+                )
+                self.assertTrue(entered.wait(timeout=5.0))
+                cleanup_done = threading.Event()
+
+                def run_cleanup() -> None:
+                    running.broker._drop_session_state(FIRST_SESSION)
+                    cleanup_done.set()
+
+                running.loop.call_soon_threadsafe(run_cleanup)
+                self.assertTrue(cleanup_done.wait(timeout=5.0))
+                second = self.request(self.root, FIRST_SESSION, "tab.list")
+                assert release is not None
+                running.loop.call_soon_threadsafe(release.set)
+                first = first_future.result(timeout=5.0)
+
+        self.assert_warned(
+            first, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assertEqual("succeeded", second["status"], second)
+        self.assertNotIn("warnings", second)
+
     def test_a_same_id_retry_after_write_failure_and_clear_carries_no_warning(
         self,
     ) -> None:

@@ -1815,8 +1815,6 @@ class Broker:
 
     def _drop_session_state(self, session_id: str) -> None:
         self._workspace_warnings.pop(session_id, None)
-        self._security_warned.pop(session_id, None)
-        self._security_in_flight.pop(session_id, None)
         self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
         self._usage.forget(session_id)
@@ -1832,6 +1830,8 @@ class Broker:
         self._claims.forget_workspace(session_id)
         if self._session_activity.busy(session_id):
             return
+        self._security_warned.pop(session_id, None)
+        self._security_in_flight.pop(session_id, None)
         scope = f"session:{session_id}"
         for key in [key for key in self._requests if key[0] == scope]:
             del self._requests[key]

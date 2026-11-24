@@ -268,7 +268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     with ExitStack() as stack:
         notify_by_file(stack, arguments.handoff_file, arguments.handoff_viewer_file)
         pin_machine(stack, os.environ)
-        return installation.serve_installation_from_environment()
+        return installation.serve_installation_from_environment(())
 
 
 def broker_command(

@@ -1,0 +1,3851 @@
+{
+  "commands": [
+    {
+      "path": [
+        "search"
+      ],
+      "operation": "web.search",
+      "summary": "Search the web; lists title, URL, and snippet per result. --private searches in a private tab.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "query",
+          "kind": "text",
+          "metavar": "QUERY",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "limit",
+          "kind": "positive_integer",
+          "metavar": "N",
+          "flags": [
+            "--limit"
+          ],
+          "required": false,
+          "choices": [],
+          "default": 8,
+          "max_duration_ms": null,
+          "maximum": 20,
+          "max_items": null
+        },
+        {
+          "name": "private",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--private"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "search_results",
+      "plain_result_field": null,
+      "timeout_default_ms": 60000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake search QUERY [--limit N] [--private]"
+    },
+    {
+      "path": [
+        "fetch"
+      ],
+      "operation": "web.fetch",
+      "summary": "Read up to eight pages in parallel; each returns at most 12 KB of main content, and a longer page ends with the command that continues it. For specific facts, --find PATTERN returns only the lines around those matching PATTERN, a case-insensitive regular expression such as 'price|cost', or the page itself when no line matches. --private reads through private tabs.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "urls",
+          "kind": "url",
+          "metavar": "URL",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": 8
+        },
+        {
+          "name": "from_byte",
+          "kind": "positive_integer",
+          "metavar": "N",
+          "flags": [
+            "--from"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "find",
+          "kind": "text",
+          "metavar": "PATTERN",
+          "flags": [
+            "--find"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "private",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--private"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "full",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "fetch_pages",
+      "plain_result_field": null,
+      "timeout_default_ms": 90000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "Fetching a page again within 2 minutes, to continue or try another pattern, reuses that load unless the session has since acted on a page.",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]"
+    },
+    {
+      "path": [
+        "open"
+      ],
+      "operation": "page.open",
+      "summary": "Open an HTTP or HTTPS URL in the current tab.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "url",
+          "kind": "url",
+          "metavar": "URL",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "navigation",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "open_url"
+      ],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "replaces_page",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake open URL"
+    },
+    {
+      "path": [
+        "back"
+      ],
+      "operation": "page.back",
+      "summary": "Go back in the current tab.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake back"
+    },
+    {
+      "path": [
+        "forward"
+      ],
+      "operation": "page.forward",
+      "summary": "Go forward in the current tab.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "go_forward"
+      ],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake forward"
+    },
+    {
+      "path": [
+        "reload"
+      ],
+      "operation": "page.reload",
+      "summary": "Reload the current tab.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake reload"
+    },
+    {
+      "path": [
+        "read"
+      ],
+      "operation": "page.read",
+      "summary": "Read the page, a PDF, or a ref as text, with refs on its links, buttons, form controls, and the named images and figures that save keeps.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "content",
+      "output_bound_field": "content",
+      "plain_result": "content",
+      "plain_result_field": "content",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "fresh_read"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "shows_page",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake read [@REF] [--full]"
+    },
+    {
+      "path": [
+        "snapshot"
+      ],
+      "operation": "page.snapshot",
+      "summary": "Show the accessibility tree of the page or a ref; -i keeps interactive elements.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "interactive",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "-i"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "content",
+      "output_bound_field": "content",
+      "plain_result": "content",
+      "plain_result_field": "content",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "fresh_snapshot",
+        "interactive_snapshot"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "shows_page",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake snapshot [-i] [@REF] [--full]"
+    },
+    {
+      "path": [
+        "look"
+      ],
+      "operation": "page.look",
+      "summary": "Save an image of the page or a ref, print its path, and list its visible refs with boxes in its pixels. --region X,Y,W,H enlarges that box of the latest plain look.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "region",
+          "kind": "box",
+          "metavar": "X,Y,W,H",
+          "flags": [
+            "--region"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "image",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "fresh_look"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "A plain look, without --region, images the page or the ref and sets the pixels that every later --region counts. A region box always counts pixels of that plain look, even right after another region, so move from one region to the next without looking again. The image line names the space: the plain look, or the region's box in the plain look and how many times the region image enlarges it. Points given after a look count pixels of that look's image, region or plain, until the next look. Looking keeps a held drag held.",
+      "after_handoff": "shows_page",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake look [@REF] [--region X,Y,W,H]"
+    },
+    {
+      "path": [
+        "match"
+      ],
+      "operation": "page.match",
+      "summary": "Rank where each box X,Y,W,H of the latest look reappears, by outline not colour, within --in X,Y,W,H or the whole look; --loose allows turned, resized or recoloured copies.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "boxes",
+          "kind": "box",
+          "metavar": "X,Y,W,H",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": 6
+        },
+        {
+          "name": "within",
+          "kind": "box",
+          "metavar": "X,Y,W,H",
+          "flags": [
+            "--in"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "loose",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--loose"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "image_matches",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "Use it to pick which of several similar slots, gaps, tiles or icons fits a part, or to find a repeated mark. Boxes count pixels of the latest look of the page, region or plain. Matching compares edges, so a part and its shadow, hole or outline match although their colours differ; places mostly covering the box itself are skipped. Scores run up to 1: a clear leader is a good answer, close scores need a look. The offset from the box is how far the part must travel in the look's pixels, which is the drag needed only when the part follows the pointer one to one; otherwise measure a known move first. --loose suits symbols, glyphs or icons shown again turned, recoloured, or at 0.8 to 1.8 times their size, as when a sample row asks for its symbols to be clicked in a picture. Small symbols match far more reliably enlarged, so first look --region over the sample row and the picture together. Then box each sample on its own, snugly, never the whole row, and pass the boxes in order with --in around the picture. It reports each place's centre, turn and size against the box, best score first, and how far it stands out from other places. With several boxes it also names the best set of distinct places, one per box, in box order. Lines or clutter crossing a symbol lower its score; look again when the leaders are close.",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose]"
+    },
+    {
+      "path": [
+        "measure"
+      ],
+      "operation": "page.measure",
+      "summary": "Report how box X,Y,W,H's content shifted and turned since the previous look showing it, in latest-look pixels and degrees clockwise.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "box",
+          "kind": "box",
+          "metavar": "X,Y,W,H",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "image_change",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "The box counts pixels of the latest look of the page, region or plain. The shift fits content that slides; the turn fits roughly round content spinning about the box's centre. Each has a score up to 1, and a low score means that kind of change does not explain the difference. To learn how a control drives what it changes, as with sliders that pan, zoom or rotate something, look, move the control a known amount, look again and measure, then scale the remaining move.",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake measure X,Y,W,H"
+    },
+    {
+      "path": [
+        "orient"
+      ],
+      "operation": "page.orient",
+      "summary": "Rank clockwise turns that make the round part in box X,Y,W,H continue the picture around it.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "box",
+          "kind": "box",
+          "metavar": "X,Y,W,H",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "round_turns",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "Box the round part snugly in a plain look; an enlarged region look makes it less reliable. It finds the part's edge within a few pixels, then compares the colours and grain just inside the edge with those just outside, across any plain ring between them. A leader that stands out is a good answer; on a close call, turn by it, look, and try the next if it does not fit. To turn the part, learn how far its control turns it: drag --hold the control a short way with --measure on the part's box, divide the remaining turn by the degrees each pixel gave, drag on by that, look, and run orient again: a leader near 0° means it fits. It needs picture around the part; a part alone cannot be set upright this way.",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake orient X,Y,W,H"
+    },
+    {
+      "path": [
+        "save"
+      ],
+      "operation": "page.save",
+      "summary": "Save the media a ref shows, or with no ref the file the tab shows, such as a PDF, in its original form; print its path, type, and size.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "saved",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "It saves an image at its largest source, an SVG, a CSS background image, a video poster, or a canvas as drawn. It reuses what the page already received, and loads anything else as the page would. With no ref it keeps the file the tab received, such as a PDF in the viewer, and requests nothing.",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake save [@REF]"
+    },
+    {
+      "path": [
+        "data"
+      ],
+      "operation": "page.data",
+      "summary": "List the JSON the page received and the data it embeds, with each source's size and top-level keys; sends no request. --find PATTERN, as in fetch, lists matching keys and values in context; SOURCE prints one source, or its value at --path.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "source",
+          "kind": "identifier",
+          "metavar": "SOURCE",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "find",
+          "kind": "text",
+          "metavar": "PATTERN",
+          "flags": [
+            "--find"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "path",
+          "kind": "text",
+          "metavar": "PATH",
+          "flags": [
+            "--path"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "content",
+      "output_bound_field": "content",
+      "plain_result": "content",
+      "plain_result_field": "content",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [
+        [
+          "find",
+          "path"
+        ]
+      ],
+      "details": "The page's meta tags are one source, m1, keyed by name, such as data m1 --path citation_pdf_url; a name the page repeats holds a list.",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake data [SOURCE] [--find PATTERN] [--path PATH] [--full]"
+    },
+    {
+      "path": [
+        "find",
+        "role"
+      ],
+      "operation": "page.find_role",
+      "summary": "Find elements by accessibility role; --name matches whole names, and --with-url adds link targets.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "role",
+          "kind": "text",
+          "metavar": "ROLE",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "metavar": "NAME",
+          "flags": [
+            "--name"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "limit",
+          "kind": "positive_integer",
+          "metavar": "N",
+          "flags": [
+            "--limit"
+          ],
+          "required": false,
+          "choices": [],
+          "default": 100,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "with_url",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--with-url"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "list",
+      "output_bound_field": "matches",
+      "plain_result": "match_list",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "semantic_lookup"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [
+        [
+          "full",
+          "limit"
+        ]
+      ],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake find role ROLE [--name NAME] [--limit N] [--with-url] [--full]"
+    },
+    {
+      "path": [
+        "find",
+        "label"
+      ],
+      "operation": "page.find_label",
+      "summary": "Find elements by label.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "label",
+          "kind": "text",
+          "metavar": "LABEL",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "limit",
+          "kind": "positive_integer",
+          "metavar": "N",
+          "flags": [
+            "--limit"
+          ],
+          "required": false,
+          "choices": [],
+          "default": 100,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "list",
+      "output_bound_field": "matches",
+      "plain_result": "match_list",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "semantic_lookup"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [
+        [
+          "full",
+          "limit"
+        ]
+      ],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake find label LABEL [--limit N] [--full]"
+    },
+    {
+      "path": [
+        "find",
+        "text"
+      ],
+      "operation": "page.find_text",
+      "summary": "Find elements by literal text; lists the text around each match.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "text",
+          "kind": "text",
+          "metavar": "TEXT",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "limit",
+          "kind": "positive_integer",
+          "metavar": "N",
+          "flags": [
+            "--limit"
+          ],
+          "required": false,
+          "choices": [],
+          "default": 100,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "list",
+      "output_bound_field": "matches",
+      "plain_result": "match_list",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "semantic_lookup"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [
+        [
+          "full",
+          "limit"
+        ]
+      ],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake find text TEXT [--limit N] [--full]"
+    },
+    {
+      "path": [
+        "click"
+      ],
+      "operation": "page.click",
+      "summary": "Click a ref, or --at X,Y in pixels of the latest look of that ref or else the page.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "at",
+          "kind": "point",
+          "metavar": "X,Y",
+          "flags": [
+            "--at"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "--at X,Y counts pixels of the latest look of the ref, or without a ref of the page; after look --region it counts pixels of the region image. The pointer lands on whole page pixels, so an enlarged image picks finer spots than the plain look. When a click adds no control, the report says whether the page's pixels around the point changed.",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake click [@REF] [--at X,Y]"
+    },
+    {
+      "path": [
+        "hover"
+      ],
+      "operation": "page.hover",
+      "summary": "Hover over a ref.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake hover @REF"
+    },
+    {
+      "path": [
+        "check"
+      ],
+      "operation": "page.check",
+      "summary": "Check a checkbox or radio button.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake check @REF"
+    },
+    {
+      "path": [
+        "uncheck"
+      ],
+      "operation": "page.uncheck",
+      "summary": "Uncheck a checkbox.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake uncheck @REF"
+    },
+    {
+      "path": [
+        "fill"
+      ],
+      "operation": "page.fill",
+      "summary": "Replace a field's value; give dates and times as 2026-11-02T14:30.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "text",
+          "kind": "text",
+          "metavar": "TEXT",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake fill @REF TEXT"
+    },
+    {
+      "path": [
+        "type"
+      ],
+      "operation": "page.type",
+      "summary": "Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "text",
+          "kind": "text",
+          "metavar": "TEXT",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 300,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake type @REF TEXT"
+    },
+    {
+      "path": [
+        "press"
+      ],
+      "operation": "page.press",
+      "summary": "Press a key, such as Enter, on a ref or else the focused element.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "key",
+          "kind": "text",
+          "metavar": "KEY",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake press [@REF] KEY"
+    },
+    {
+      "path": [
+        "drag"
+      ],
+      "operation": "page.drag",
+      "summary": "Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y or --by DX,DY, in latest-look pixels. --hold keeps the button down for later drag --to or --by steps until drag --release. --measure X,Y,W,H reports that box's shift and turn.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "to_ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "from_point",
+          "kind": "point",
+          "metavar": "X,Y",
+          "flags": [
+            "--from"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "to_point",
+          "kind": "point",
+          "metavar": "X,Y",
+          "flags": [
+            "--to"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "by",
+          "kind": "offset",
+          "metavar": "DX,DY",
+          "flags": [
+            "--by"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "hold",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--hold"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "release",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--release"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "measure",
+          "kind": "box",
+          "metavar": "X,Y,W,H",
+          "flags": [
+            "--measure"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "--from, --to and --by count pixels of the latest look, as click --at does; after look --region they count the region image's pixels, so the same --by moves a shorter way on the page. To place something where it must line up by eye: drag --from X,Y --to X,Y --hold presses, moves and keeps the button down; look, or look --region on the part that must line up; drag --by DX,DY --hold or drag --to X,Y --hold corrects while holding; drag --release lets go, which is when most pages act on the drop, and says whether the page's pixels changed in the moment after. While the button is down, other input is refused. Each move glides like a hand and lands on whole page pixels; a step under one page pixel moves one. --measure X,Y,W,H, a box of the latest look, compares that box before and after the drag, as measure does between looks, so a held step shows what it changed even where no ref changes: move a control a known amount, read the shift or turn it caused, and scale the remaining move.",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] [--release] [--measure X,Y,W,H]"
+    },
+    {
+      "path": [
+        "select"
+      ],
+      "operation": "page.select",
+      "summary": "Choose an option in a select control.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "value",
+          "kind": "text",
+          "metavar": "VALUE",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake select @REF VALUE"
+    },
+    {
+      "path": [
+        "scroll"
+      ],
+      "operation": "page.scroll",
+      "summary": "Scroll the page or a ref.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "direction",
+          "kind": "choice",
+          "metavar": "DIRECTION",
+          "flags": [],
+          "required": true,
+          "choices": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "pixels",
+          "kind": "positive_integer",
+          "metavar": "PIXELS",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake scroll [@REF] DIRECTION PIXELS"
+    },
+    {
+      "path": [
+        "upload"
+      ],
+      "operation": "page.upload",
+      "summary": "Give a file input, or the control that opens its file chooser, the file at FILE.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "file",
+          "kind": "file",
+          "metavar": "FILE",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake upload @REF FILE"
+    },
+    {
+      "path": [
+        "dialog",
+        "accept"
+      ],
+      "operation": "dialog.accept",
+      "summary": "Accept the dialog an action left open; TEXT answers a prompt in place of its default.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "text",
+          "kind": "text",
+          "metavar": "TEXT",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake dialog accept [TEXT]"
+    },
+    {
+      "path": [
+        "dialog",
+        "dismiss"
+      ],
+      "operation": "dialog.dismiss",
+      "summary": "Dismiss the dialog an action left open.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "action_changes",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "needs_ref_or_view",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake dialog dismiss"
+    },
+    {
+      "path": [
+        "wait"
+      ],
+      "operation": "page.wait_ref",
+      "summary": "Wait until a ref is visible or hidden.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "state",
+          "kind": "choice",
+          "metavar": "visible|hidden",
+          "flags": [
+            "--state"
+          ],
+          "required": false,
+          "choices": [
+            "visible",
+            "hidden"
+          ],
+          "default": "visible",
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake wait @REF [--state visible|hidden]"
+    },
+    {
+      "path": [
+        "wait"
+      ],
+      "operation": "page.wait_url",
+      "summary": "Wait until the URL matches a glob.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "url_glob",
+          "kind": "text",
+          "metavar": "GLOB",
+          "flags": [
+            "--url"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake wait --url GLOB"
+    },
+    {
+      "path": [
+        "wait"
+      ],
+      "operation": "page.wait_text",
+      "summary": "Wait until literal text appears.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "text",
+          "kind": "text",
+          "metavar": "TEXT",
+          "flags": [
+            "--text"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake wait --text TEXT"
+    },
+    {
+      "path": [
+        "wait"
+      ],
+      "operation": "page.wait_download",
+      "summary": "Wait for a download an earlier action started and print where it was saved.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [
+        {
+          "name": "download",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--download"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "late_downloads",
+      "plain_result_field": null,
+      "timeout_default_ms": 30000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": "no late download was saved within the wait",
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake wait --download"
+    },
+    {
+      "path": [
+        "get",
+        "url"
+      ],
+      "operation": "page.get_url",
+      "summary": "Get the current URL.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "url",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "confirm_url"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake get url"
+    },
+    {
+      "path": [
+        "get",
+        "title"
+      ],
+      "operation": "page.get_title",
+      "summary": "Get the current title.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "title",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake get title"
+    },
+    {
+      "path": [
+        "get",
+        "text"
+      ],
+      "operation": "page.get_text",
+      "summary": "Get a ref's rendered text.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "content",
+      "output_bound_field": "content",
+      "plain_result": "content",
+      "plain_result_field": "content",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake get text @REF [--full]"
+    },
+    {
+      "path": [
+        "get",
+        "value"
+      ],
+      "operation": "page.get_value",
+      "summary": "Get a field's current value.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "value",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake get value @REF"
+    },
+    {
+      "path": [
+        "get",
+        "attribute"
+      ],
+      "operation": "page.get_attribute",
+      "summary": "Get a ref's attribute.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "kind": "ref",
+          "metavar": "@REF",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "metavar": "NAME",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "value",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake get attribute @REF NAME"
+    },
+    {
+      "path": [
+        "tab",
+        "list"
+      ],
+      "operation": "tab.list",
+      "summary": "List your tabs and mark the current and private ones.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "list",
+      "output_bound_field": "tabs",
+      "plain_result": "tab_list",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake tab list [--full]"
+    },
+    {
+      "path": [
+        "tab",
+        "new"
+      ],
+      "operation": "tab.new",
+      "summary": "Open a new current tab; you can hold eight. --private opens a private tab, which stays private until closed.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "url",
+          "kind": "url",
+          "metavar": "URL",
+          "flags": [],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "private",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--private"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "tab_id",
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake tab new [URL] [--private]"
+    },
+    {
+      "path": [
+        "tab",
+        "select"
+      ],
+      "operation": "tab.select",
+      "summary": "Make a tab current.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "tab_id",
+          "kind": "identifier",
+          "metavar": "TAB_ID",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "tab_id",
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake tab select TAB_ID"
+    },
+    {
+      "path": [
+        "tab",
+        "close"
+      ],
+      "operation": "tab.close",
+      "summary": "Close a tab; closing the last leaves a blank one.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "tab_id",
+          "kind": "identifier",
+          "metavar": "TAB_ID",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake tab close TAB_ID"
+    },
+    {
+      "path": [
+        "handoff"
+      ],
+      "operation": "tab.handoff",
+      "summary": "Give the tab to the person and print at once its link, or why the view cannot open; REASON says what to do in at most 200 characters. It ends at takeback, at --timeout (60 minutes by default) or if the tab closes.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [
+        "browser_running"
+      ],
+      "arguments": [
+        {
+          "name": "reason",
+          "kind": "text",
+          "metavar": "REASON",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "handoff_started",
+      "plain_result_field": null,
+      "timeout_default_ms": 3600000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "hand_off"
+      ],
+      "targets_existing_tab": true,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake handoff REASON"
+    },
+    {
+      "path": [
+        "takeback"
+      ],
+      "operation": "tab.take_back",
+      "summary": "Take a handed-over tab back once the person has replied, and print how its handoff ended.",
+      "audience": "model",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "handoff",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "unguarded",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "tab",
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake takeback"
+    },
+    {
+      "path": [
+        "logs"
+      ],
+      "operation": "logs.list",
+      "summary": "List sanitized operational records newest first.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [
+        {
+          "name": "failed",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--failed"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "since_ms",
+          "kind": "duration",
+          "metavar": "DURATION",
+          "flags": [
+            "--since"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "operation",
+          "kind": "identifier",
+          "metavar": "OPERATION",
+          "flags": [
+            "--operation"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "before_sequence",
+          "kind": "positive_integer",
+          "metavar": "SEQUENCE",
+          "flags": [
+            "--before"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "full",
+        "queue_timeout",
+        "json"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "log_list",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "queue_timeout",
+        "json"
+      ],
+      "syntax": "betake logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]"
+    },
+    {
+      "path": [
+        "logs",
+        "export"
+      ],
+      "operation": "logs.export",
+      "summary": "Export sanitized operational records as JSON Lines.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [
+        {
+          "name": "failed",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--failed"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "since_ms",
+          "kind": "duration",
+          "metavar": "DURATION",
+          "flags": [
+            "--since"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "operation",
+          "kind": "identifier",
+          "metavar": "OPERATION",
+          "flags": [
+            "--operation"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "before_sequence",
+          "kind": "positive_integer",
+          "metavar": "SEQUENCE",
+          "flags": [
+            "--before"
+          ],
+          "required": false,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "full",
+        "queue_timeout"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "log_export",
+      "plain_result_field": "content",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "queue_timeout"
+      ],
+      "syntax": "betake logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]"
+    },
+    {
+      "path": [
+        "request",
+        "status"
+      ],
+      "operation": "request.status",
+      "summary": "Get the final outcome of an earlier request.",
+      "audience": "model",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [
+        {
+          "name": "request_id",
+          "kind": "identifier",
+          "metavar": "REQUEST_ID",
+          "flags": [],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [
+        "request_status"
+      ],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": "no_tab",
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake request status REQUEST_ID"
+    },
+    {
+      "path": [
+        "detection",
+        "report"
+      ],
+      "operation": "detection.report",
+      "summary": "Report page load challenge and block rates per site.",
+      "audience": "maintenance",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [
+        {
+          "name": "since_ms",
+          "kind": "duration",
+          "metavar": "DURATION",
+          "flags": [
+            "--since"
+          ],
+          "required": false,
+          "choices": [],
+          "default": 604800000,
+          "max_duration_ms": 316224000000,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "by_launch",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--by-launch"
+          ],
+          "required": false,
+          "choices": [],
+          "default": false,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json"
+      ],
+      "output_bound": "list",
+      "output_bound_field": "rows",
+      "plain_result": "detection_report",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "full",
+        "timeout",
+        "queue_timeout",
+        "json"
+      ],
+      "syntax": "betake detection report [--since DURATION] [--by-launch] [--full]"
+    },
+    {
+      "path": [
+        "report",
+        "usage"
+      ],
+      "operation": "usage.report",
+      "summary": "Report how agents move between commands: retry loops, what follows each error, late downloads, the first action after a handoff, and which observation minted the refs used. Local only.",
+      "audience": "maintenance",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [
+        {
+          "name": "since_ms",
+          "kind": "duration",
+          "metavar": "DURATION",
+          "flags": [
+            "--since"
+          ],
+          "required": false,
+          "choices": [],
+          "default": 604800000,
+          "max_duration_ms": 316224000000,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "usage_report",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json"
+      ],
+      "syntax": "betake report usage [--since DURATION]"
+    },
+    {
+      "path": [
+        "machine",
+        "identity"
+      ],
+      "operation": "machine.setup",
+      "summary": "Show the machine identity the browser presents, measured from this machine, and apply a change while the browser is stopped.",
+      "audience": "maintenance",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "report",
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake machine identity"
+    },
+    {
+      "path": [
+        "setup"
+      ],
+      "operation": "view.setup",
+      "summary": "Interactive only. Set up the live view's tailnet node when one is configured: its name, the Tailscale sign-in, the MagicDNS and HTTPS certificate checks, and its key expiry.",
+      "audience": "maintenance",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake setup"
+    },
+    {
+      "path": [
+        "view",
+        "status"
+      ],
+      "operation": "view.status",
+      "summary": "Show whether the live view can open: the mode, the tailnet node's state and key expiry, and why the view is unavailable.",
+      "audience": "maintenance",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "report",
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake view status"
+    },
+    {
+      "path": [
+        "security",
+        "status"
+      ],
+      "operation": "security.status",
+      "summary": "Show the patched Firefox version, the newest Firefox release on its line, how long it has been behind, and whether browsing is paused for a security update.",
+      "audience": "maintenance",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "security_status",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake security status"
+    },
+    {
+      "path": [
+        "diagnostics",
+        "capture",
+        "start"
+      ],
+      "operation": "diagnostics.capture.start",
+      "summary": "Start a one-failure capture for at most one hour. Artifacts may contain authenticated page data.",
+      "audience": "maintenance",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [
+        {
+          "name": "operation",
+          "kind": "identifier",
+          "metavar": "OPERATION",
+          "flags": [
+            "--operation"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "duration_ms",
+          "kind": "duration",
+          "metavar": "DURATION",
+          "flags": [
+            "--duration"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": 3600000,
+          "maximum": null,
+          "max_items": null
+        },
+        {
+          "name": "next_failure",
+          "kind": "boolean",
+          "metavar": null,
+          "flags": [
+            "--next-failure"
+          ],
+          "required": true,
+          "choices": [],
+          "default": null,
+          "max_duration_ms": null,
+          "maximum": null,
+          "max_items": null
+        }
+      ],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "field",
+      "plain_result_field": "warning",
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake diagnostics capture start --operation OPERATION --duration DURATION --next-failure"
+    },
+    {
+      "path": [
+        "diagnostics",
+        "capture",
+        "status"
+      ],
+      "operation": "diagnostics.capture.status",
+      "summary": "Show whether a diagnostics capture is active.",
+      "audience": "maintenance",
+      "kind": "observation",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "capture_status",
+      "plain_result_field": null,
+      "timeout_default_ms": null,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake diagnostics capture status"
+    },
+    {
+      "path": [
+        "diagnostics",
+        "capture",
+        "stop"
+      ],
+      "operation": "diagnostics.capture.stop",
+      "summary": "Stop the active diagnostics capture.",
+      "audience": "maintenance",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake diagnostics capture stop"
+    },
+    {
+      "path": [
+        "diagnostics",
+        "capture",
+        "purge"
+      ],
+      "operation": "diagnostics.capture.purge",
+      "summary": "Purge stored diagnostics artifacts.",
+      "audience": "maintenance",
+      "kind": "action",
+      "input_lane": "not_required",
+      "gates": [],
+      "arguments": [],
+      "declared_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "output_bound": "none",
+      "output_bound_field": null,
+      "plain_result": "none",
+      "plain_result_field": null,
+      "timeout_default_ms": 10000,
+      "timeout_ms_per_character": 0,
+      "recovery_tags": [],
+      "targets_existing_tab": false,
+      "mutually_exclusive_arguments": [],
+      "details": "",
+      "after_handoff": null,
+      "wait_timeout_detail": null,
+      "accepted_common_options": [
+        "timeout",
+        "queue_timeout",
+        "json",
+        "debug"
+      ],
+      "syntax": "betake diagnostics capture purge"
+    }
+  ],
+  "common_options": [
+    {
+      "option": "full",
+      "argument": {
+        "name": "full",
+        "kind": "boolean",
+        "metavar": null,
+        "flags": [
+          "--full"
+        ],
+        "required": false,
+        "choices": [],
+        "default": false,
+        "max_duration_ms": null,
+        "maximum": null,
+        "max_items": null
+      },
+      "summary": null
+    },
+    {
+      "option": "tab",
+      "argument": {
+        "name": "tab_id",
+        "kind": "identifier",
+        "metavar": "TAB_ID",
+        "flags": [
+          "--tab"
+        ],
+        "required": false,
+        "choices": [],
+        "default": null,
+        "max_duration_ms": null,
+        "maximum": null,
+        "max_items": null
+      },
+      "summary": null
+    },
+    {
+      "option": "timeout",
+      "argument": {
+        "name": "timeout_ms",
+        "kind": "duration",
+        "metavar": "DURATION",
+        "flags": [
+          "--timeout"
+        ],
+        "required": false,
+        "choices": [],
+        "default": null,
+        "max_duration_ms": null,
+        "maximum": null,
+        "max_items": null
+      },
+      "summary": "Limit how long the command runs once started."
+    },
+    {
+      "option": "queue_timeout",
+      "argument": {
+        "name": "queue_timeout_ms",
+        "kind": "duration",
+        "metavar": "DURATION",
+        "flags": [
+          "--queue-timeout"
+        ],
+        "required": false,
+        "choices": [],
+        "default": 120000,
+        "max_duration_ms": null,
+        "maximum": null,
+        "max_items": null
+      },
+      "summary": "Limit how long the command waits to start."
+    },
+    {
+      "option": "json",
+      "argument": {
+        "name": "json",
+        "kind": "boolean",
+        "metavar": null,
+        "flags": [
+          "--json"
+        ],
+        "required": false,
+        "choices": [],
+        "default": false,
+        "max_duration_ms": null,
+        "maximum": null,
+        "max_items": null
+      },
+      "summary": "Print the result as JSON."
+    },
+    {
+      "option": "debug",
+      "argument": {
+        "name": "debug",
+        "kind": "boolean",
+        "metavar": null,
+        "flags": [
+          "--debug"
+        ],
+        "required": false,
+        "choices": [],
+        "default": false,
+        "max_duration_ms": null,
+        "maximum": null,
+        "max_items": null
+      },
+      "summary": "Print a request trace to stderr."
+    }
+  ],
+  "shared_options": [
+    "timeout",
+    "queue_timeout",
+    "json",
+    "debug"
+  ],
+  "recovery_arguments": {
+    "confirm_url": [],
+    "fresh_look": [],
+    "fresh_read": [],
+    "fresh_snapshot": [],
+    "go_forward": [],
+    "hand_off": [],
+    "interactive_snapshot": [
+      "interactive"
+    ],
+    "open_url": [],
+    "request_status": [],
+    "semantic_lookup": []
+  },
+  "recovery_rules": [
+    {
+      "code": "output_too_large",
+      "operation": "page.snapshot",
+      "tags": [
+        "interactive_snapshot",
+        "semantic_lookup"
+      ]
+    },
+    {
+      "code": "not_found",
+      "operation": "page.find_role",
+      "tags": [
+        "interactive_snapshot"
+      ]
+    },
+    {
+      "code": "not_found",
+      "operation": "page.find_label",
+      "tags": [
+        "interactive_snapshot"
+      ]
+    },
+    {
+      "code": "not_found",
+      "operation": "page.find_text",
+      "tags": [
+        "interactive_snapshot"
+      ]
+    },
+    {
+      "code": "unknown_outcome",
+      "operation": null,
+      "tags": [
+        "request_status"
+      ]
+    },
+    {
+      "code": "queue_timeout",
+      "operation": null,
+      "tags": [
+        "request_status"
+      ]
+    },
+    {
+      "code": "browser_state_changed",
+      "operation": null,
+      "tags": [
+        "fresh_read",
+        "confirm_url"
+      ]
+    },
+    {
+      "code": "stale_ref",
+      "operation": null,
+      "tags": [
+        "fresh_read",
+        "semantic_lookup"
+      ]
+    },
+    {
+      "code": "navigation_failed",
+      "operation": null,
+      "tags": [
+        "confirm_url"
+      ]
+    },
+    {
+      "code": "invalid_target",
+      "operation": "page.drag",
+      "tags": [
+        "fresh_look"
+      ]
+    },
+    {
+      "code": "invalid_target",
+      "operation": "page.look",
+      "tags": [
+        "fresh_look"
+      ]
+    },
+    {
+      "code": "invalid_target",
+      "operation": "page.match",
+      "tags": [
+        "fresh_look"
+      ]
+    },
+    {
+      "code": "invalid_target",
+      "operation": "page.measure",
+      "tags": [
+        "fresh_look"
+      ]
+    },
+    {
+      "code": "invalid_target",
+      "operation": "page.orient",
+      "tags": [
+        "fresh_look"
+      ]
+    },
+    {
+      "code": "invalid_target",
+      "operation": null,
+      "tags": [
+        "interactive_snapshot",
+        "semantic_lookup"
+      ]
+    },
+    {
+      "code": "browser_unavailable",
+      "operation": null,
+      "tags": [
+        "confirm_url",
+        "fresh_snapshot"
+      ]
+    },
+    {
+      "code": "browser_page",
+      "operation": null,
+      "tags": [
+        "open_url",
+        "go_forward"
+      ]
+    },
+    {
+      "code": "browser_cannot_start",
+      "operation": null,
+      "tags": []
+    },
+    {
+      "code": "security_update_pending",
+      "operation": null,
+      "tags": []
+    },
+    {
+      "code": "site_blocked",
+      "operation": null,
+      "tags": []
+    },
+    {
+      "code": "challenge_needs_human",
+      "operation": null,
+      "tags": [
+        "hand_off"
+      ]
+    },
+    {
+      "code": "tab_handed_over",
+      "operation": null,
+      "tags": []
+    }
+  ],
+  "warning_recovery_rules": [
+    {
+      "code": "browser_restarted",
+      "tags": [
+        "confirm_url",
+        "fresh_snapshot"
+      ]
+    },
+    {
+      "code": "tabs_reclaimed",
+      "tags": [
+        "confirm_url",
+        "fresh_snapshot"
+      ]
+    }
+  ],
+  "pointer_coordinate_limit": 100000
+}

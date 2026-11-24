@@ -74,13 +74,20 @@ def _reaped_child_pid() -> int:
     return child.pid
 
 
-def _spawn_holder(profile_dir: Path, authority_path: Path) -> subprocess.Popen[str]:
+_PORTABLE_LOCALE = {"LANG": "C", "LC_ALL": "C"}
+_FRENCH_LOCALE = {"LANG": "fr_FR.UTF-8", "LC_ALL": "fr_FR.UTF-8"}
+
+
+def _spawn_holder(
+    profile_dir: Path, authority_path: Path, locale: dict[str, str] | None = None
+) -> subprocess.Popen[str]:
     holder = subprocess.Popen(
         [sys.executable, "-c", _HOLDER_SCRIPT, str(profile_dir), str(authority_path)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
         cwd=_REPO_ROOT,
+        env={**os.environ, **(locale or {})},
     )
     assert holder.stdout is not None
     if holder.stdout.readline() != "ready\n":
@@ -351,6 +358,59 @@ class ProfileLockAuthorityTests(unittest.TestCase):
             self.assertTrue(held)
             self.assertFalse(replaced)
             self.assertFalse(lock.held)
+
+
+class ProcessStartLocaleTests(unittest.TestCase):
+    def test_a_process_start_reads_the_same_under_a_french_locale(self) -> None:
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],
+            stdin=subprocess.PIPE,
+        )
+        try:
+            with mock.patch.dict(os.environ, _PORTABLE_LOCALE):
+                portable = profile_lock._process_start(child.pid)
+            with mock.patch.dict(os.environ, _FRENCH_LOCALE):
+                french = profile_lock._process_start(child.pid)
+        finally:
+            child.kill()
+            child.wait(5)
+            assert child.stdin is not None
+            child.stdin.close()
+
+        self.assertIsNotNone(portable)
+        self.assertEqual(portable, french)
+
+    def test_a_live_record_written_under_one_locale_is_honoured_under_the_other(
+        self,
+    ) -> None:
+        for holder_locale, claimant_locale in (
+            (_PORTABLE_LOCALE, _FRENCH_LOCALE),
+            (_FRENCH_LOCALE, _PORTABLE_LOCALE),
+        ):
+            with (
+                self.subTest(holder=holder_locale["LANG"]),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                profile_dir, authority_path = _workspace(Path(directory))
+                holder = _spawn_holder(profile_dir, authority_path, holder_locale)
+                try:
+                    record = authority_path.read_bytes()
+
+                    with (
+                        mock.patch.dict(os.environ, claimant_locale),
+                        self.assertRaises(ProtocolError) as caught,
+                    ):
+                        ProfileLock(profile_dir, authority_path).acquire()
+
+                    self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+                    self.assertEqual(record, authority_path.read_bytes())
+                finally:
+                    holder.kill()
+                    holder.wait(5)
+                    assert holder.stdin is not None
+                    holder.stdin.close()
+                    assert holder.stdout is not None
+                    holder.stdout.close()
 
 
 class NativeLockTests(unittest.TestCase):

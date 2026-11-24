@@ -694,6 +694,40 @@
     "location": 0,
     "shift": false
    }
+  },
+  "paste": {
+   "macos": [
+    {
+     "key": "Meta",
+     "code": "MetaLeft",
+     "key_code": 224,
+     "location": 1,
+     "shift": false
+    },
+    {
+     "key": "v",
+     "code": "KeyV",
+     "key_code": 86,
+     "location": 0,
+     "shift": false
+    }
+   ],
+   "linux": [
+    {
+     "key": "Control",
+     "code": "ControlLeft",
+     "key_code": 17,
+     "location": 1,
+     "shift": false
+    },
+    {
+     "key": "v",
+     "code": "KeyV",
+     "key_code": 86,
+     "location": 0,
+     "shift": false
+    }
+   ]
   }
  },
  "cases": [
@@ -6725,6 +6759,182 @@
    "elapsed_ms": 403.8493291159763,
    "pointer": null,
    "admitted_ms": 2694.234262027574
+  },
+  {
+   "name": "paste-without-keys-presses-command-v-on-macos",
+   "script": [
+    {
+     "op": "copy",
+     "text": "secret",
+     "frame": 1
+    },
+    {
+     "op": "wait",
+     "seconds": 0.2
+    },
+    {
+     "op": "paste",
+     "frame": 1,
+     "keys": [],
+     "platform": "macos"
+    }
+   ],
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.04301064961099102
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08056821881796125
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.04388275048184444
+    }
+   ],
+   "steps": [
+    {
+     "kind": "copy",
+     "at": 0.0,
+     "text": "secret",
+     "frame": 1
+    },
+    {
+     "kind": "keydown",
+     "at": 200.0,
+     "key": "Meta",
+     "code": "MetaLeft",
+     "keyCode": 224,
+     "location": 1
+    },
+    {
+     "kind": "keydown",
+     "at": 243.011,
+     "key": "v",
+     "code": "KeyV",
+     "keyCode": 86,
+     "location": 0
+    },
+    {
+     "kind": "keyup",
+     "at": 323.579,
+     "key": "v",
+     "code": "KeyV",
+     "keyCode": 86,
+     "location": 0
+    },
+    {
+     "kind": "keyup",
+     "at": 367.462,
+     "key": "Meta",
+     "code": "MetaLeft",
+     "keyCode": 224,
+     "location": 1
+    },
+    {
+     "kind": "clear",
+     "at": 367.462,
+     "frame": 1
+    }
+   ],
+   "elapsed_ms": 367.4616189107967,
+   "pointer": null,
+   "admitted_ms": 2654.2077808018767
+  },
+  {
+   "name": "paste-without-keys-presses-control-v-on-linux",
+   "script": [
+    {
+     "op": "copy",
+     "text": "secret",
+     "frame": 1
+    },
+    {
+     "op": "wait",
+     "seconds": 0.2
+    },
+    {
+     "op": "paste",
+     "frame": 1,
+     "keys": [],
+     "platform": "linux"
+    }
+   ],
+   "draws": [
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.04144749907269283
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.06769320360446095
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.067330242198992
+    }
+   ],
+   "steps": [
+    {
+     "kind": "copy",
+     "at": 0.0,
+     "text": "secret",
+     "frame": 1
+    },
+    {
+     "kind": "keydown",
+     "at": 200.0,
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "location": 1
+    },
+    {
+     "kind": "keydown",
+     "at": 241.447,
+     "key": "v",
+     "code": "KeyV",
+     "keyCode": 86,
+     "location": 0
+    },
+    {
+     "kind": "keyup",
+     "at": 309.141,
+     "key": "v",
+     "code": "KeyV",
+     "keyCode": 86,
+     "location": 0
+    },
+    {
+     "kind": "keyup",
+     "at": 376.471,
+     "key": "Control",
+     "code": "ControlLeft",
+     "keyCode": 17,
+     "location": 1
+    },
+    {
+     "kind": "clear",
+     "at": 376.471,
+     "frame": 1
+    }
+   ],
+   "elapsed_ms": 376.4709448761458,
+   "pointer": null,
+   "admitted_ms": 2664.1180393637605
   },
   {
    "name": "paste-on-a-held-command-presses-only-v",

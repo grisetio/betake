@@ -390,8 +390,18 @@ impl Plan {
         });
     }
 
-    pub fn paste<D: Draws + ?Sized>(&mut self, frame: Option<i64>, keys: &[Key], draws: &mut D) {
-        self.chord(keys, draws);
+    pub fn paste<K: Keyboard + ?Sized, D: Draws + ?Sized>(
+        &mut self,
+        frame: Option<i64>,
+        keys: &[Key],
+        keyboard: &K,
+        draws: &mut D,
+    ) {
+        if keys.is_empty() {
+            self.chord(&keyboard.paste(), draws);
+        } else {
+            self.chord(keys, draws);
+        }
         self.add(Action::Clear { frame });
     }
 }

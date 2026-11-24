@@ -11,4 +11,6 @@ pub trait Keyboard {
     fn printable(&self, character: char) -> Option<Key>;
 
     fn shift(&self) -> Key;
+
+    fn paste(&self) -> Vec<Key>;
 }

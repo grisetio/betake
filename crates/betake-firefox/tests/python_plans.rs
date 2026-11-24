@@ -254,9 +254,12 @@ impl Clock for FakeClock {
     }
 }
 
+#[derive(Clone)]
 struct TableKeyboard {
     shift: Key,
     printable: HashMap<char, Key>,
+    pastes: HashMap<String, Vec<Key>>,
+    paste: Vec<Key>,
 }
 
 impl TableKeyboard {
@@ -275,6 +278,23 @@ impl TableKeyboard {
                     (only, key(named))
                 })
                 .collect(),
+            pastes: keyboard["paste"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(platform, chord)| (platform.clone(), keys(chord)))
+                .collect(),
+            paste: Vec::new(),
+        }
+    }
+
+    fn on(&self, platform: &Value) -> Self {
+        Self {
+            paste: platform
+                .as_str()
+                .map(|platform| self.pastes[platform].clone())
+                .unwrap_or_default(),
+            ..self.clone()
         }
     }
 }
@@ -286,6 +306,10 @@ impl Keyboard for TableKeyboard {
 
     fn shift(&self) -> Key {
         self.shift.clone()
+    }
+
+    fn paste(&self) -> Vec<Key> {
+        self.paste.clone()
     }
 }
 
@@ -375,7 +399,12 @@ fn run(plan: &mut Plan, op: &Value, keyboard: &TableKeyboard, draws: &mut Replay
         }
         "type" => plan.type_text(text(&op["text"]), keyboard, draws),
         "copy" => plan.copy(text(&op["text"]), op["frame"].as_i64()),
-        "paste" => plan.paste(op["frame"].as_i64(), &keys(&op["keys"]), draws),
+        "paste" => plan.paste(
+            op["frame"].as_i64(),
+            &keys(&op["keys"]),
+            &keyboard.on(&op["platform"]),
+            draws,
+        ),
         "wheel" => plan.add(Action::Wheel {
             point: point(&op["point"]),
             dx: number(&op["dx"]),

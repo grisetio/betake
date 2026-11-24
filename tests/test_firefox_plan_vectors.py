@@ -103,12 +103,14 @@ from betake.firefox_input import (
     aim_inside,
     approach_from,
     clear_areas,
+    editing_keys,
     glide_path,
     glide_seconds,
     key_named,
     minimum_jerk,
     same_point,
 )
+from betake.firefox_install import LINUX, MACOS, FirefoxPlatform
 from betake.input_pace import (
     CHORD_STAGGER,
     KEY_GAP,
@@ -126,6 +128,7 @@ VECTORS_DIRECTORY = (
 WRITE_VARIABLE = "BETAKE_WRITE_PLAN_VECTORS"
 TAB = "tab"
 OTHER_TAB = "other-tab"
+PLATFORMS: Mapping[str, FirefoxPlatform] = {"macos": MACOS, "linux": LINUX}
 PACES: Mapping[str, Pace] = {
     "key_hold": KEY_HOLD,
     "key_gap": KEY_GAP,
@@ -446,6 +449,15 @@ def paste(frame: int | None, *names: str) -> Op:
     )
 
 
+def default_paste(frame: int | None, platform: str) -> Op:
+    def apply(plan: Plan, _: Planner) -> None:
+        editing = editing_keys(PLATFORMS[platform])
+        with unittest.mock.patch("betake.firefox_input.EDITING", editing):
+            plan.paste(frame, ())
+
+    return Op({"op": "paste", "frame": frame, "keys": [], "platform": platform}, apply)
+
+
 def wheel(point: Pair, dx: float, dy: float) -> Op:
     return Op(
         {"op": "wheel", "point": list(point), "dx": dx, "dy": dy},
@@ -627,6 +639,14 @@ PLAN_SCRIPTS: tuple[tuple[str, tuple[Op, ...]], ...] = (
     (
         "paste-presses-control-v-then-clears",
         (copy("secret", 3), wait(0.2), paste(3, "Control", "v")),
+    ),
+    (
+        "paste-without-keys-presses-command-v-on-macos",
+        (copy("secret", 1), wait(0.2), default_paste(1, "macos")),
+    ),
+    (
+        "paste-without-keys-presses-control-v-on-linux",
+        (copy("secret", 1), wait(0.2), default_paste(1, "linux")),
     ),
     (
         "paste-on-a-held-command-presses-only-v",
@@ -833,6 +853,12 @@ def plans() -> Json:
             "shift": key_json(NAMED_KEYS["Shift"]),
             "printable": {
                 each: key_json(named) for each, named in PRINTABLE_KEYS.items()
+            },
+            "paste": {
+                name: [
+                    key_json(key_named(each)) for each in editing_keys(platform).paste
+                ]
+                for name, platform in PLATFORMS.items()
             },
         },
         "cases": cases,

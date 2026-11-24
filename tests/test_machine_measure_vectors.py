@@ -254,12 +254,12 @@ def mac_case(
     link_unreadable: bool = False,
     rust: Instead | None = None,
     encoding: str = UTF_8,
-    **changes: Program | None,
+    programs: Mapping[str, Program | None] | None = None,
 ) -> MacCase:
     return MacCase(
         name,
         MAC,
-        mac(**changes),
+        mac(**(programs or {})),
         link=link,
         link_unreadable=link_unreadable,
         rust=rust,
@@ -281,31 +281,36 @@ CASES: tuple[Case, ...] = (
     mac_case(
         "mac-external-main-display-beside-the-dock",
         scripts=Scripts(screen=Program(recording="macos-external-display.screen.json")),
-        **{PROFILER: Program(recording="macos-external-display.system_profiler.json")},
+        programs={
+            PROFILER: Program(recording="macos-external-display.system_profiler.json")
+        },
     ),
     mac_case(
         "mac-without-a-display",
         link="/var/db/timezone/zoneinfo/UTC",
-        **{PROFILER: Program(recording="macos-no-display.system_profiler.json")},
+        programs={PROFILER: Program(recording="macos-no-display.system_profiler.json")},
     ),
     mac_case(
         "mac-profiler-fails-with-no-output",
-        **{PROFILER: Program(status=1)},
+        programs={PROFILER: Program(status=1)},
     ),
     mac_case(
         "mac-main-display-without-a-size",
-        **{PROFILER: profiler("1512 x 982 @ 120.00Hz", pixels="unknown")},
+        programs={PROFILER: profiler("1512 x 982 @ 120.00Hz", pixels="unknown")},
     ),
-    mac_case("mac-profiler-cannot-start", **{PROFILER: None}),
-    mac_case("mac-profiler-exceeds-the-limit", **{PROFILER: Program(failure=TIMEOUT)}),
+    mac_case("mac-profiler-cannot-start", programs={PROFILER: None}),
     mac_case(
-        "mac-osascript-exceeds-the-limit", **{OSASCRIPT: Program(failure=TIMEOUT)}
+        "mac-profiler-exceeds-the-limit", programs={PROFILER: Program(failure=TIMEOUT)}
     ),
-    mac_case("mac-profiler-prints-no-json", **{PROFILER: Program(stdout="{")}),
+    mac_case(
+        "mac-osascript-exceeds-the-limit",
+        programs={OSASCRIPT: Program(failure=TIMEOUT)},
+    ),
+    mac_case("mac-profiler-prints-no-json", programs={PROFILER: Program(stdout="{")}),
     mac_case("mac-screen-prints-no-json", scripts=screen("execution error")),
     mac_case(
         "mac-display-without-a-refresh-rate",
-        **{PROFILER: profiler("1512 x 982")},
+        programs={PROFILER: profiler("1512 x 982")},
     ),
     mac_case(
         "mac-sleeping-display-has-no-usable-area",
@@ -318,11 +323,11 @@ CASES: tuple[Case, ...] = (
     mac_case(
         "mac-halves-round-to-the-even-number",
         scripts=screen('{"visible":[0.5,1.5,1509.5,950.5]}'),
-        **{PROFILER: profiler("1512 x 982 @ 59.50Hz", pixels="3780 x 2455")},
+        programs={PROFILER: profiler("1512 x 982 @ 59.50Hz", pixels="3780 x 2455")},
     ),
     mac_case(
         "mac-oversized-display",
-        **{PROFILER: profiler("16384 x 982 @ 60.00Hz")},
+        programs={PROFILER: profiler("16384 x 982 @ 60.00Hz")},
     ),
     mac_case(
         "mac-usable-area-above-the-screen",
@@ -334,11 +339,11 @@ CASES: tuple[Case, ...] = (
     ),
     mac_case(
         "mac-unpresentable-ratio",
-        **{PROFILER: profiler("1512 x 982 @ 120.00Hz", pixels="6048 x 3928")},
+        programs={PROFILER: profiler("1512 x 982 @ 120.00Hz", pixels="6048 x 3928")},
     ),
     mac_case(
         "mac-unpresentable-rate",
-        **{PROFILER: profiler("1512 x 982 @ 1000.00Hz")},
+        programs={PROFILER: profiler("1512 x 982 @ 1000.00Hz")},
     ),
     mac_case("mac-fonts-are-no-list", scripts=fonts('{"fonts":[]}')),
     mac_case("mac-fonts-print-no-json", scripts=fonts("execution error")),
@@ -364,17 +369,19 @@ CASES: tuple[Case, ...] = (
     ),
     mac_case(
         "mac-languages-keep-order-and-drop-repeats",
-        **{
+        programs={
             DEFAULTS: Program(
                 stdout='(\n    "en-GB",\n    fr,\n    "EN-gb",\n    "x",\n'
                 '    "zh-Hant-TW" ,\n    "not a tag"\n)\n'
             )
         },
     ),
-    mac_case("mac-defaults-fails-with-no-output", **{DEFAULTS: Program(status=1)}),
+    mac_case(
+        "mac-defaults-fails-with-no-output", programs={DEFAULTS: Program(status=1)}
+    ),
     mac_case(
         "mac-carriage-returns-end-lines",
-        **{DEFAULTS: Program(stdout='(\r\n    "en-US",\r    fr\r\n)\r\n')},
+        programs={DEFAULTS: Program(stdout='(\r\n    "en-US",\r    fr\r\n)\r\n')},
     ),
     mac_case("mac-zone-link-outside-the-zone-database", link="/etc/x"),
     mac_case("mac-zone-link-names-nothing", link="/usr/share/zoneinfo/"),
@@ -383,22 +390,22 @@ CASES: tuple[Case, ...] = (
     mac_case(
         "mac-profiler-prints-a-list",
         rust=Instead(UNDESCRIBED),
-        **{PROFILER: Program(stdout="[]")},
+        programs={PROFILER: Program(stdout="[]")},
     ),
     mac_case(
         "mac-display-list-holds-a-number",
         rust=Instead(UNDESCRIBED),
-        **{PROFILER: Program(stdout='{"SPDisplaysDataType":[7]}')},
+        programs={PROFILER: Program(stdout='{"SPDisplaysDataType":[7]}')},
     ),
     mac_case(
         "mac-display-zero-points-wide",
         rust=Instead(UNDESCRIBED),
-        **{PROFILER: profiler("0 x 982 @ 120.00Hz")},
+        programs={PROFILER: profiler("0 x 982 @ 120.00Hz")},
     ),
     mac_case(
         "mac-refresh-rate-with-two-points",
         rust=Instead(UNDESCRIBED),
-        **{PROFILER: profiler("1512 x 982 @ 1.2.3Hz")},
+        programs={PROFILER: profiler("1512 x 982 @ 1.2.3Hz")},
     ),
     mac_case(
         "mac-screen-prints-a-list",
@@ -420,7 +427,7 @@ CASES: tuple[Case, ...] = (
     mac_case(
         "mac-profiler-prints-bytes-that-are-no-text",
         rust=Instead(PROFILER_UNANSWERED),
-        **{PROFILER: Program(stdout_hex="7b22ff227d")},
+        programs={PROFILER: Program(stdout_hex="7b22ff227d")},
     ),
     Case("linux-x-display-with-work-area", LINUX, linux(), X_DISPLAY, cores=4),
     Case(

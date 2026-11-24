@@ -15,12 +15,12 @@ use betake_firefox::plan::{
     POINTER_SPACING_MS, PRESS_DELAY_SECONDS, Pace, PanPhase, PanTurn, PathSample, Plan, Point,
     PressSpacing, RandomDraws, ReadyGrace, Rect, SAME_POINT_PX, SCROLL_EVENT_GAP_SECONDS,
     SCROLL_EVENTS_PER_BURST, SCROLL_FLICK_EVENTS, SCROLL_FLICK_PAUSE_SECONDS, SCROLL_STEP_JITTER,
-    SCROLL_STEP_PX, SCROLL_STEP_VIEW_SHARE, SETTLE_DELAY_SECONDS, Step, Stroke, TARGET_MARGIN,
-    TARGET_READY_GRACE_MS, TYPED_BUDGET_SHARE, VIEWER_SETTLE_SECONDS, View, WHEEL_LEAD_SECONDS,
-    WHEEL_TRANSACTION_SECONDS, WIDGET_CHECKBOX_INSET, WIDGET_CHECKBOX_SIDE, WIDGET_FRAME_URL,
-    WIDGET_READY_DELAY_SECONDS, WheelSpot, admitted_ms, aim_clear, aim_inside, approach_from,
-    clear_areas, glide_path, glide_seconds, minimum_jerk, paced_plans, same_point, wheel_aim,
-    wheel_burst, wheel_lead, widget_checkbox,
+    SCROLL_STEP_PX, SCROLL_STEP_VIEW_SHARE, SETTLE_DELAY_SECONDS, Settling, Step, Stroke,
+    TARGET_MARGIN, TARGET_READY_GRACE_MS, TYPED_BUDGET_SHARE, VIEWER_SETTLE_SECONDS, View,
+    WHEEL_LEAD_SECONDS, WHEEL_TRANSACTION_SECONDS, WIDGET_CHECKBOX_INSET, WIDGET_CHECKBOX_SIDE,
+    WIDGET_FRAME_URL, WIDGET_READY_DELAY_SECONDS, WheelSpot, admitted_ms, aim_clear, aim_inside,
+    approach_from, clear_areas, glide_path, glide_seconds, minimum_jerk, paced_plans, same_point,
+    wheel_aim, wheel_burst, wheel_lead, widget_checkbox,
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -748,6 +748,41 @@ fn presses_are_spaced_as_python_spaces_them() {
                 }
                 None => assert!(event["pressed"].is_null(), "{name}"),
             }
+        }
+    }
+}
+
+#[test]
+fn a_watched_click_sends_its_glide_and_its_press_apart_as_python_does() {
+    for case in entries(&vectors("timing.json")["watched_click"]) {
+        let name = text(&case["name"]);
+        let shown = view(&case["view"]);
+        let spot = shown.on_screen(point(&case["point"]));
+        let clock = FakeClock(Cell::new(number(&case["now"])));
+        let mut draws = Replay::new(name, &case["draws"]);
+        let mut glide = Plan::new();
+        glide.glide_to(
+            optional_point(&case["known"]),
+            spot,
+            &shown,
+            GLIDE_AIM_WIDTH_PX,
+            &mut draws,
+        );
+        let mut sent = Vec::new();
+        if !glide.is_empty() {
+            clock.0.set(clock.seconds() + number(&case["ran_seconds"]));
+            sent.push(glide);
+        }
+        let settling = Settling::begin(&clock, &mut draws);
+        clock
+            .0
+            .set(clock.seconds() + number(&case["capture_seconds"]));
+        sent.push(settling.press(spot, &clock, &mut draws));
+        draws.finish();
+        let runs = entries(&case["runs"]);
+        assert_eq!(runs.len(), sent.len(), "{name}: runs");
+        for (steps, plan) in runs.iter().zip(&sent) {
+            assert_steps(steps, plan.steps(), name);
         }
     }
 }

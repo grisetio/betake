@@ -32,7 +32,7 @@ pub use pace::{
     Pace,
 };
 pub use pointer::{
-    DRAG_DROP_PAUSE_SECONDS, DRAG_HOLD_SECONDS, PRESS_DELAY_SECONDS, SETTLE_DELAY_SECONDS,
+    DRAG_DROP_PAUSE_SECONDS, DRAG_HOLD_SECONDS, PRESS_DELAY_SECONDS, SETTLE_DELAY_SECONDS, Settling,
 };
 pub use steps::{Action, Button, Field, KeyEdge, PanPhase, Plan, Step, StepKind};
 pub use timing::{

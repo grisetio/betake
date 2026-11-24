@@ -35,6 +35,7 @@ from betake.deadlines import (
 )
 from betake.driver import (
     UNREADY_DETAILS,
+    DriverBox,
     DriverPoint,
     ForwardedInput,
     PanGesture,
@@ -129,6 +130,7 @@ WRITE_VARIABLE = "BETAKE_WRITE_PLAN_VECTORS"
 TAB = "tab"
 OTHER_TAB = "other-tab"
 PLATFORMS: Mapping[str, FirefoxPlatform] = {"macos": MACOS, "linux": LINUX}
+WATCHED = DriverBox(0.0, 0.0, 10.0, 10.0)
 PACES: Mapping[str, Pace] = {
     "key_hold": KEY_HOLD,
     "key_gap": KEY_GAP,
@@ -243,6 +245,7 @@ class Planner(FirefoxHandoffOperations):
         self.view: Mapping[str, object] = {}
         self.alike = False
         self.ran_seconds = 0.0
+        self.capture_seconds = 0.0
         self.runs: list[list[Json]] = []
 
     def _handle(self, tab_id: str) -> str:
@@ -264,6 +267,10 @@ class Planner(FirefoxHandoffOperations):
             self.instant.now += self.ran_seconds
             return {}
         return None
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        self.instant.now += self.capture_seconds
+        return b""
 
     def know(self, pointer: Pair | None) -> None:
         if pointer is None:
@@ -1608,9 +1615,73 @@ def paced() -> list[Json]:
     return cases
 
 
+@dataclass(frozen=True)
+class WatchedClick:
+    view: Json
+    known: Pair | None
+    point: Pair
+    now: float
+    ran_seconds: float
+    capture_seconds: float
+
+
+WATCHED_CLICKS: tuple[tuple[str, WatchedClick], ...] = (
+    (
+        "a-watched-click-presses-once-the-settle-begun-before-the-capture-ends",
+        WatchedClick(DESKTOP, None, (640.0, 400.0), 60.0, 0.35, 0.03),
+    ),
+    (
+        "a-capture-longer-than-the-settle-lets-the-press-follow-at-once",
+        WatchedClick(SCROLLED, (500.0, 300.0), (301.5, 222.25), 70.0, 0.4, 0.5),
+    ),
+    (
+        "a-watched-click-at-the-pointer-sends-only-the-press",
+        WatchedClick(SCROLLED, (401.5, 262.75), (301.5, 222.25), 80.0, 0.4, 0.05),
+    ),
+)
+
+
+def watched_clicks() -> list[Json]:
+    cases: list[Json] = []
+    for name, watched in WATCHED_CLICKS:
+        rng = RecordedDraws(name)
+        instant = Instant(watched.now)
+        planner = Planner(rng, instant)
+        planner.view = view_reply(watched.view)
+        planner.ran_seconds = watched.ran_seconds
+        planner.capture_seconds = watched.capture_seconds
+        planner.know(watched.known)
+        scroll = cast("list[float]", watched.view["scroll"])
+        at_instant(
+            instant,
+            planner.click_at(
+                TAB,
+                DriverPoint(*watched.point),
+                scroll=DriverPoint(*scroll),
+                mark_visible_input=lambda: None,
+                watch=WATCHED,
+            ),
+        )
+        cases.append(
+            {
+                "name": name,
+                "view": watched.view,
+                "known": None if watched.known is None else list(watched.known),
+                "point": list(watched.point),
+                "now": watched.now,
+                "ran_seconds": watched.ran_seconds,
+                "capture_seconds": watched.capture_seconds,
+                "draws": rng.draws,
+                "runs": planner.taken_runs(),
+            }
+        )
+    return cases
+
+
 def timing() -> Json:
     return {
         "press_spacing": press_spacings(),
+        "watched_click": watched_clicks(),
         "ready_grace": ready_graces(),
         "paced_plans": paced(),
     }
@@ -1960,6 +2031,7 @@ class PlanVectorTests(unittest.TestCase):
         named = [
             *(name for name, _ in PLAN_SCRIPTS),
             *(name for name, _ in PRESS_SPACINGS),
+            *(name for name, _ in WATCHED_CLICKS),
             *(name for name, _, _ in READY_GRACES),
             *(name for name, _, _, _ in PACED_PLANS),
             *(name for name, _, _, _ in VIEWER_SEQUENCES),

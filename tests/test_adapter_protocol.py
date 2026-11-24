@@ -176,6 +176,7 @@ class AdapterProtocolTests(unittest.TestCase):
                     CODEC.encode(Result(5, "navigate", error=failure)), {5: "navigate"}
                 )
                 assert isinstance(result, Result)
+                assert result.error is not None
 
                 self.assertIs(type(result.error), type(failure))
                 self.assertEqual(vars(result.error), vars(failure))

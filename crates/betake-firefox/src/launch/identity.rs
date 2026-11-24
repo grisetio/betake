@@ -133,11 +133,17 @@ impl MachineIdentity {
                     ])
                 }),
             ),
-            ("fonts", texts(&self.fonts)),
+            ("fonts", texts(&self.sorted_fonts())),
             ("logical_cores", whole(self.logical_cores)),
             ("time_zone", text(&self.time_zone)),
             ("languages", texts(&self.languages)),
         ])
+    }
+
+    fn sorted_fonts(&self) -> Vec<String> {
+        let mut fonts = self.fonts.clone();
+        fonts.sort();
+        fonts
     }
 
     fn device_pixels(&self, logical: u32) -> u64 {

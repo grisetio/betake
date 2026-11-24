@@ -8,14 +8,14 @@ mod vectors {
     use betake_firefox::addon_files::read_addons;
     use betake_firefox::clock::Clock;
     use betake_firefox::launch::{
-        Area, BROWSER_MODE, Browser, Build, Graphics, LaunchConfig, LaunchError,
-        LaunchFailureCause, MACHINE_IDENTITY_VERSION, MachineIdentity, PATCH_GATE_PREFIX,
-        PHISHING_FILTER_LIST, PatchGates, PatchedBuild, Platform, PolicyArgument, PrefValue, Prefs,
-        Refusal, Release, Size, UBLOCK_ID, addon_id, addon_manifest, browser_home_beside,
-        check_startup_report, classify_launch_failure, enabled_addons, find_app,
-        launch_configuration, plan_launch, policies_document, pref_line, read_release,
-        reported_graphics, selected_filter_lists, shipped_filter_lists, ublock_assets,
-        ublock_policy_arguments,
+        Area, BROWSER_MODE, Browser, Build, Graphics, LaunchConfig, LaunchConfiguration,
+        LaunchError, LaunchFailureCause, MACHINE_IDENTITY_VERSION, MachineIdentity,
+        PATCH_GATE_PREFIX, PHISHING_FILTER_LIST, PatchGates, PatchedBuild, Platform,
+        PolicyArgument, PrefValue, Prefs, Refusal, Release, Size, UBLOCK_ID, addon_id,
+        addon_manifest, browser_home_beside, check_startup_report, classify_launch_failure,
+        enabled_addons, find_app, launch_configuration, plan_launch, policies_document, pref_line,
+        read_release, reported_graphics, selected_filter_lists, shipped_filter_lists,
+        ublock_assets, ublock_policy_arguments,
     };
     use betake_protocol::{JsonString, Object, decode_payload, encode_frame};
     use rustix::io::Errno;
@@ -527,6 +527,32 @@ mod vectors {
         }
     }
 
+    fn configured(case: &Value, build: &Build) -> LaunchConfiguration {
+        let name = text(&case["name"]);
+        let patches = ordered(text(&case["patches_json"]));
+        let patches = match &patches {
+            betake_protocol::Value::Object(patches) => Some(patches),
+            betake_protocol::Value::Null => None,
+            other @ (betake_protocol::Value::Bool(_)
+            | betake_protocol::Value::Integer(_)
+            | betake_protocol::Value::Float(_)
+            | betake_protocol::Value::String(_)
+            | betake_protocol::Value::Array(_)) => panic!("{name}: {other:?}"),
+        };
+        let browser = if case["running"].as_bool().unwrap() {
+            Browser::Running { patches }
+        } else {
+            Browser::Stopped
+        };
+        let addon_ids = texts(&case["addon_ids"]);
+        launch_configuration(
+            build,
+            &release(&case["release"]),
+            addon_ids.iter().map(String::as_str),
+            browser,
+        )
+    }
+
     #[test]
     fn a_launch_configuration_and_its_digest_are_pythons() {
         let vectors = vectors("launch-configurations.json");
@@ -537,28 +563,10 @@ mod vectors {
         );
         for case in cases(&vectors, "cases") {
             let name = text(&case["name"]);
-            let patches = ordered(text(&case["patches_json"]));
-            let patches = match &patches {
-                betake_protocol::Value::Object(patches) => Some(patches),
-                betake_protocol::Value::Null => None,
-                other @ (betake_protocol::Value::Bool(_)
-                | betake_protocol::Value::Integer(_)
-                | betake_protocol::Value::Float(_)
-                | betake_protocol::Value::String(_)
-                | betake_protocol::Value::Array(_)) => panic!("{name}: {other:?}"),
-            };
-            let browser = if case["running"].as_bool().unwrap() {
-                Browser::Running { patches }
-            } else {
-                Browser::Stopped
-            };
-            let addon_ids = texts(&case["addon_ids"]);
 
-            let configuration = launch_configuration(
+            let configuration = configured(
+                case,
                 &build(&case["build"], &Value::Null, &case["identity"]),
-                &release(&case["release"]),
-                addon_ids.iter().map(String::as_str),
-                browser,
             );
 
             let expected = &case["configuration"];
@@ -580,6 +588,39 @@ mod vectors {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn fonts_given_in_any_order_give_the_digest_python_gives() {
+        let vectors = vectors("launch-configurations.json");
+        let mut reordered = 0;
+
+        for case in cases(&vectors, "cases") {
+            let name = text(&case["name"]);
+            let Build::Patched(mut patched) =
+                build(&case["build"], &Value::Null, &case["identity"])
+            else {
+                continue;
+            };
+            let Some(identity) = patched
+                .identity
+                .as_mut()
+                .filter(|identity| identity.fonts.len() > 1)
+            else {
+                continue;
+            };
+            identity.fonts.reverse();
+            reordered += 1;
+
+            let configuration = configured(case, &Build::Patched(patched));
+
+            assert_eq!(
+                text(&case["configuration"]["identity_digest"]),
+                configuration.identity_digest,
+                "{name}"
+            );
+        }
+        assert!(reordered > 0);
     }
 
     fn errno(name: &str) -> Errno {

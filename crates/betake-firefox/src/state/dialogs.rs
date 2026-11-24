@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use super::standin::{Command, Dialog, DialogHandle, DialogKind, Event, HoldId, TabId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Opened {
-    pub event: Event,
-    pub dismissal: Option<Command>,
+pub enum Opened {
+    Held(Event),
+    Dismissed { dismissal: Command, report: Event },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,8 +60,13 @@ impl HeldDialogs {
             DialogKind::Confirm | DialogKind::Prompt => false,
         };
         if answered_at_once || !self.holding(tab) || self.open.contains_key(tab) {
-            return Opened {
-                event: Event::DialogOpened {
+            return Opened::Dismissed {
+                dismissal: Command::DialogAnswer {
+                    dialog: handle,
+                    accept: false,
+                    text: None,
+                },
+                report: Event::DialogOpened {
                     tab_id: tab.clone(),
                     dialog: Dialog {
                         default_value: String::new(),
@@ -69,11 +74,6 @@ impl HeldDialogs {
                     },
                     held: false,
                 },
-                dismissal: Some(Command::DialogAnswer {
-                    dialog: handle,
-                    accept: false,
-                    text: None,
-                }),
             };
         }
         let event = Event::DialogOpened {
@@ -82,10 +82,7 @@ impl HeldDialogs {
             held: true,
         };
         self.open.insert(tab.clone(), HeldDialog { handle, dialog });
-        Opened {
-            event,
-            dismissal: None,
-        }
+        Opened::Held(event)
     }
 
     pub fn closed(&mut self, tab: &TabId, handle: &DialogHandle) -> Option<Event> {

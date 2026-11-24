@@ -8,7 +8,7 @@ pub mod responses;
 pub mod standin;
 
 use choosers::FileChoosers;
-use dialogs::HeldDialogs;
+use dialogs::{HeldDialogs, Opened};
 use downloads::{Downloads, Started};
 use responses::{BodyRead, ResponseLimits, ResponseTap};
 use standin::{Command, Dialog, Event, PageEvent, PageLoad, TabId};
@@ -73,10 +73,12 @@ impl Bookkeeping {
                     message,
                     default_value: default,
                 };
-                let opened = self.dialogs.opened(tab, dialog, described);
-                std::iter::once(Effect::Emit(opened.event))
-                    .chain(opened.dismissal.map(Effect::Send))
-                    .collect()
+                match self.dialogs.opened(tab, dialog, described) {
+                    Opened::Held(event) => vec![Effect::Emit(event)],
+                    Opened::Dismissed { dismissal, report } => {
+                        vec![Effect::Send(dismissal), Effect::Emit(report)]
+                    }
+                }
             }
             PageEvent::DialogClosed { dialog } => emitted(self.dialogs.closed(tab, &dialog)),
             PageEvent::DownloadStarted {

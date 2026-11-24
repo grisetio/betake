@@ -355,10 +355,26 @@ mod replayed {
                     let Some(event) = decoded(message) else {
                         return;
                     };
+                    let mut unreported_dismissals = 0_usize;
                     for effect in self.book.event(&tab, event, self.now) {
                         match effect {
-                            Effect::Emit(event) => self.emit(&event, seen),
-                            Effect::Send(command) => seen.commands.push(sent(&command)),
+                            Effect::Emit(event) => {
+                                if let Event::DialogOpened { held: false, .. } = event {
+                                    assert!(
+                                        unreported_dismissals > 0,
+                                        "{}: {message} reported a dialog before dismissing it",
+                                        self.name
+                                    );
+                                    unreported_dismissals -= 1;
+                                }
+                                self.emit(&event, seen);
+                            }
+                            Effect::Send(command) => {
+                                if let Command::DialogAnswer { accept: false, .. } = command {
+                                    unreported_dismissals += 1;
+                                }
+                                seen.commands.push(sent(&command));
+                            }
                             Effect::Read(read) => {
                                 let redacted = read.decoded().and_then(|body| {
                                     seen.read = Some(json!({"body_hex": hex(&body)}));

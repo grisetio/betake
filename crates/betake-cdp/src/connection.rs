@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
+use std::future::Future;
 use std::io;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -240,11 +241,13 @@ struct State {
     unclaimed: HashMap<SessionId, Events>,
     browser_events: Option<EventSender>,
     ended: Option<Disconnect>,
+    shutdown: watch::Sender<bool>,
 }
 
 impl State {
     fn end(&mut self, reason: Disconnect) {
         self.ended.get_or_insert(reason);
+        self.shutdown.send_replace(true);
         self.pending.clear();
         self.sessions.clear();
         self.unclaimed.clear();
@@ -320,6 +323,7 @@ impl Connection {
             limit: backlog_limit,
         };
         let (browser_sender, browser_events) = backlog.channel();
+        let (shutdown, ended) = watch::channel(false);
         let state = Arc::new(Mutex::new(State {
             next_id: CallId::FIRST,
             pending: HashMap::new(),
@@ -328,12 +332,14 @@ impl Connection {
             unclaimed: HashMap::new(),
             browser_events: Some(browser_sender),
             ended: None,
+            shutdown,
         }));
         let (outgoing, queued) = mpsc::unbounded_channel();
         tokio::spawn(read(replies, Arc::clone(&state), teardown.clone()));
         tokio::spawn(write(
             commands,
             queued,
+            ended,
             Arc::clone(&state),
             teardown.clone(),
         ));
@@ -448,19 +454,36 @@ async fn read(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, teardown: T
     teardown.finish().await;
 }
 
+async fn until_ended<T>(
+    ended: &mut watch::Receiver<bool>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = ended.wait_for(|ended| *ended) => None,
+        output = work => Some(output),
+    }
+}
+
 async fn write(
     mut commands: pipe::Sender,
     mut queued: mpsc::UnboundedReceiver<Vec<u8>>,
+    mut ended: watch::Receiver<bool>,
     state: Arc<Mutex<State>>,
     teardown: Teardown,
 ) {
-    while let Some(message) = queued.recv().await {
-        if let Err(error) = commands.write_all(&message).await {
-            lock(&state).end(Disconnect::Pipe(error.kind()));
-            teardown.finish().await;
+    let failure = loop {
+        let Some(Some(message)) = until_ended(&mut ended, queued.recv()).await else {
             return;
+        };
+        match until_ended(&mut ended, commands.write_all(&message)).await {
+            None => return,
+            Some(Ok(())) => {}
+            Some(Err(error)) => break error,
         }
-    }
+    };
+    lock(&state).end(Disconnect::Pipe(failure.kind()));
+    teardown.finish().await;
 }
 
 #[cfg(test)]
@@ -471,7 +494,7 @@ mod tests {
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
-    use tokio::io::AsyncWriteExt as _;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::unix::pipe;
 
     use super::{Connection, Events, Exit, Peer, Teardown, lock};
@@ -519,7 +542,7 @@ mod tests {
         events: Events,
         browser: pipe::Sender,
         peer: Arc<Mutex<Fake>>,
-        _commands: io::PipeReader,
+        commands: pipe::Receiver,
     }
 
     fn wire() -> Wired {
@@ -537,7 +560,7 @@ mod tests {
             events,
             browser: pipe::Sender::from_owned_fd(OwnedFd::from(replies_write)).unwrap(),
             peer,
-            _commands: commands_read,
+            commands: pipe::Receiver::from_owned_fd(OwnedFd::from(commands_read)).unwrap(),
         }
     }
 
@@ -669,5 +692,28 @@ mod tests {
             .await
             .unwrap();
         assert!(lock(&wired.peer).released);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_page_kept_past_close_does_not_hold_the_command_pipe_open() {
+        let mut wired = wire();
+        answer(&mut wired, 1, ATTACHED).await;
+        let session = serde_json::from_value(serde_json::json!("S")).unwrap();
+        let page = (
+            wired.connection.clone(),
+            wired.connection.claim(&session).unwrap(),
+        );
+
+        tokio::time::timeout(PROMPT, wired.connection.close())
+            .await
+            .unwrap();
+
+        let mut sent = Vec::new();
+        tokio::time::timeout(PROMPT, wired.commands.read_to_end(&mut sent))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(lock(&wired.peer).released);
+        drop(page);
     }
 }

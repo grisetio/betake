@@ -2727,7 +2727,7 @@
    ]
   },
   {
-   "name": "a second response to one request strands the first read",
+   "name": "a second response to one request releases the first read",
    "limits": {
     "max_body_bytes": 2097152,
     "max_bytes": 8388608,
@@ -2775,7 +2775,26 @@
      "expect": {
       "tabs": {
        "tab-1": {
-        "loading": 2
+        "loading": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "1",
+      "url": "https://a.test/third",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1
        }
       }
      }
@@ -2786,19 +2805,18 @@
       "name": "data_body",
       "tab": "h1",
       "request": "1",
-      "body": "WzJd"
+      "body": "WzNd"
      },
      "expect": {
       "read": {
-       "body_hex": "5b325d",
-       "content": "[2]",
-       "url": "https://a.test/second"
+       "body_hex": "5b335d",
+       "content": "[3]",
+       "url": "https://a.test/third"
       },
       "tabs": {
        "tab-1": {
-        "loading": 1,
         "kept": [
-         2
+         3
         ],
         "kept_bytes": 3
        }
@@ -2816,9 +2834,8 @@
      "expect": {
       "tabs": {
        "tab-1": {
-        "loading": 1,
         "kept": [
-         2
+         3
         ],
         "kept_bytes": 3
        }
@@ -2831,7 +2848,30 @@
       "name": "data_response",
       "tab": "h1",
       "request": "2",
-      "url": "https://a.test/third",
+      "url": "https://a.test/2",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/3",
       "declared": "application/json",
       "length": null,
       "body": true
@@ -2841,7 +2881,30 @@
        "tab-1": {
         "loading": 2,
         "kept": [
-         2
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "3",
+      "url": "https://a.test/3-again",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         3
         ],
         "kept_bytes": 3
        }
@@ -2853,21 +2916,85 @@
      "message": {
       "name": "data_body",
       "tab": "h1",
-      "request": "2",
-      "body": "WzNd"
+      "request": "3",
+      "body": "WzBd"
      },
      "expect": {
-      "read": {
-       "body_hex": "5b335d",
-       "content": "[3]",
-       "url": "https://a.test/third"
-      },
       "tabs": {
        "tab-1": {
         "loading": 1,
         "kept": [
-         2,
          3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "2",
+      "url": "https://a.test/2-empty",
+      "declared": "application/json",
+      "length": null,
+      "body": false
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_response",
+      "tab": "h1",
+      "request": "4",
+      "url": "https://a.test/4",
+      "declared": "application/json",
+      "length": null,
+      "body": true
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "kept": [
+         3
+        ],
+        "kept_bytes": 3
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_body",
+      "tab": "h1",
+      "request": "4",
+      "body": "WzRd"
+     },
+     "expect": {
+      "read": {
+       "body_hex": "5b345d",
+       "content": "[4]",
+       "url": "https://a.test/4"
+      },
+      "tabs": {
+       "tab-1": {
+        "kept": [
+         3,
+         8
         ],
         "kept_bytes": 6
        }
@@ -2880,31 +3007,27 @@
      "timeout_ms": 100,
      "expect": {
       "result": {
-       "pauses_ms": [
-        50,
-        50
-       ],
+       "pauses_ms": [],
        "responses": [
-        {
-         "sequence": 2,
-         "url": "https://a.test/second",
-         "size": 3,
-         "content": "[2]"
-        },
         {
          "sequence": 3,
          "url": "https://a.test/third",
          "size": 3,
          "content": "[3]"
+        },
+        {
+         "sequence": 8,
+         "url": "https://a.test/4",
+         "size": 3,
+         "content": "[4]"
         }
        ]
       },
       "tabs": {
        "tab-1": {
-        "loading": 1,
         "kept": [
-         2,
-         3
+         3,
+         8
         ],
         "kept_bytes": 6
        }

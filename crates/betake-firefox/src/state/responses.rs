@@ -148,10 +148,15 @@ impl ResponseTap {
         if response.navigation {
             state.navigation = Some(sequence);
         }
+        let expected = response.body && wanted && state.reading.len() < self.limits.max_reading;
+        if let Some(superseded) = state.arriving.remove(&request)
+            && superseded.expected
+        {
+            state.reading.remove(&superseded.sequence);
+        }
         if !response.body {
             return;
         }
-        let expected = wanted && state.reading.len() < self.limits.max_reading;
         if expected {
             state.reading.insert(sequence, response.url);
         }

@@ -815,9 +815,7 @@ def fixes_entry_cases() -> list[dict[str, object]]:
     return cases
 
 
-def product_details(
-    releases: Mapping[str, Mapping[str, object]], **extra: object
-) -> bytes:
+def product_details(releases: Mapping[str, object], **extra: object) -> bytes:
     return json.dumps({"releases": releases, **extra}).encode()
 
 
@@ -2472,7 +2470,9 @@ class SecurityWatchVectorTests(unittest.TestCase):
         def parse(name: str, source: str) -> Advisory:
             frame = sys._getframe(1)
             depth = 1
-            while frame.f_code is not security_watch.main.__code__:
+            while (
+                frame is not None and frame.f_code is not security_watch.main.__code__
+            ):
                 frame = frame.f_back
                 depth += 1
             depths.append(depth)

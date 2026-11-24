@@ -4,16 +4,16 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, kill_process_group, test_kill_process_group, waitid,
 };
 use tokio::net::unix::pipe;
 
-use crate::connection::Peer;
+use crate::connection::{Exit, Peer, Teardown};
 use crate::error::{Error, ExecutableProblem};
 
 pub const EXECUTABLE_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING";
@@ -44,8 +44,6 @@ pub const LAUNCH_FLAGS: &[&str] = &[
 const LAUNCHER: &str = r#"exec "$@" 3<&0 4>&1 0</dev/null 1>/dev/null"#;
 
 const PROFILE_PREFIX: &str = "betake-cdp-";
-
-const GROUP_POLLS: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Executable(PathBuf);
@@ -93,15 +91,11 @@ impl ProfileDir {
             }
         }
     }
-}
 
-impl Drop for ProfileDir {
-    fn drop(&mut self) {
+    fn remove(self) {
         drop(std::fs::remove_dir_all(&self.0));
     }
 }
-
-type Exit = Result<ExitStatus, io::ErrorKind>;
 
 #[derive(Debug)]
 pub(crate) struct Instance {
@@ -109,19 +103,6 @@ pub(crate) struct Instance {
     leader: Pid,
     exit: Option<Exit>,
     profile: Option<ProfileDir>,
-}
-
-impl Instance {
-    fn release(&mut self) {
-        let _ = self.stop();
-        for _ in 0..GROUP_POLLS {
-            if !self.lingering() {
-                break;
-            }
-            std::thread::yield_now();
-        }
-        self.clean();
-    }
 }
 
 impl Peer for Instance {
@@ -152,25 +133,24 @@ impl Peer for Instance {
     }
 
     fn clean(&mut self) {
-        drop(self.profile.take());
+        if let Some(profile) = self.profile.take() {
+            profile.remove();
+        }
     }
 }
 
 #[derive(Debug)]
-pub(crate) struct Owner(Arc<Mutex<Instance>>);
+pub(crate) struct Owner(Teardown);
 
 impl Owner {
-    pub(crate) fn shared(&self) -> Arc<Mutex<Instance>> {
-        Arc::clone(&self.0)
+    pub(crate) fn teardown(&self) -> Teardown {
+        self.0.clone()
     }
 }
 
 impl Drop for Owner {
     fn drop(&mut self) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .release();
+        self.0.finish_here();
     }
 }
 
@@ -190,7 +170,7 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
     let path = profile.0.clone();
     let mut user_data_dir = std::ffi::OsString::from("--user-data-dir=");
     user_data_dir.push(&path);
-    let mut child = Command::new("/bin/sh")
+    let spawned = Command::new("/bin/sh")
         .arg("-c")
         .arg(LAUNCHER)
         .arg("betake-cdp")
@@ -203,18 +183,25 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0)
-        .spawn()
-        .map_err(failed)?;
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => {
+            profile.remove();
+            return Err(failed(error));
+        }
+    };
     let commands = child.stdin.take().map(OwnedFd::from);
     let replies = child.stdout.take().map(OwnedFd::from);
     let group = child.id();
     let leader = Pid::from_child(&child);
-    let owner = Owner(Arc::new(Mutex::new(Instance {
+    let instance = Arc::new(Mutex::new(Instance {
         child,
         leader,
         exit: None,
         profile: Some(profile),
-    })));
+    }));
+    let owner = Owner(Teardown::new(instance));
     let (Some(commands), Some(replies)) = (commands, replies) else {
         return Err(Error::Launch(io::ErrorKind::BrokenPipe));
     };

@@ -1,14 +1,15 @@
 use std::collections::HashMap;
+use std::fmt;
 use std::io;
 use std::process::ExitStatus;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::pipe;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::command::Command;
 use crate::error::{Disconnect, Error};
@@ -21,29 +22,121 @@ pub(crate) const EVENT_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 const EXIT_POLL: Duration = Duration::from_millis(5);
 const GROUP_GRACE: Duration = Duration::from_secs(1);
+const GROUP_POLL: Duration = Duration::from_millis(1);
+const GROUP_POLLS: usize = 100_000;
+
+pub(crate) type Exit = Result<ExitStatus, io::ErrorKind>;
 
 pub(crate) trait Peer: Send + 'static {
-    fn exited(&mut self) -> Option<Result<ExitStatus, io::ErrorKind>>;
-    fn stop(&mut self) -> Result<ExitStatus, io::ErrorKind>;
+    fn exited(&mut self) -> Option<Exit>;
+    fn stop(&mut self) -> Exit;
     fn lingering(&self) -> bool;
     fn clean(&mut self);
 }
 
-pub(crate) async fn tear_down<P: Peer>(peer: Arc<Mutex<P>>) {
-    let stopping = Arc::clone(&peer);
-    drop(tokio::task::spawn_blocking(move || lock(&stopping).stop()).await);
-    drop(
-        tokio::time::timeout(GROUP_GRACE, async {
+type Shared = Arc<Mutex<dyn Peer>>;
+
+async fn blocking<T: Send + 'static>(
+    peer: &Shared,
+    step: impl FnOnce(&mut dyn Peer) -> T + Send + 'static,
+) -> Option<T> {
+    let peer = Arc::clone(peer);
+    tokio::task::spawn_blocking(move || step(&mut *lock(&peer)))
+        .await
+        .ok()
+}
+
+struct Coordinator {
+    peer: Shared,
+    claimed: AtomicBool,
+    done: watch::Sender<bool>,
+}
+
+impl Coordinator {
+    fn claim(&self) -> bool {
+        !self.claimed.swap(true, Ordering::AcqRel)
+    }
+
+    async fn settle(&self) {
+        let _ = blocking(&self.peer, |peer| {
+            let _ = peer.stop();
+        })
+        .await;
+        let gone = tokio::time::timeout(GROUP_GRACE, async {
+            while blocking(&self.peer, |peer| peer.lingering()).await != Some(false) {
+                tokio::time::sleep(GROUP_POLL).await;
+            }
+        })
+        .await;
+        if gone.is_ok() {
+            let _ = blocking(&self.peer, |peer| peer.clean()).await;
+        }
+        self.done.send_replace(true);
+    }
+
+    fn settle_here(&self) {
+        let mut peer = lock(&self.peer);
+        let _ = peer.stop();
+        for _ in 0..GROUP_POLLS {
+            if !peer.lingering() {
+                peer.clean();
+                break;
+            }
+            std::thread::yield_now();
+        }
+        drop(peer);
+        self.done.send_replace(true);
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Teardown(Arc<Coordinator>);
+
+impl fmt::Debug for Teardown {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Teardown")
+            .field("done", &*self.0.done.borrow())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Teardown {
+    pub(crate) fn new<P: Peer>(peer: Arc<Mutex<P>>) -> Self {
+        Self(Arc::new(Coordinator {
+            peer,
+            claimed: AtomicBool::new(false),
+            done: watch::channel(false).0,
+        }))
+    }
+
+    pub(crate) fn finish_here(&self) {
+        if self.0.claim() {
+            self.0.settle_here();
+        }
+    }
+
+    pub(crate) async fn finish(&self) {
+        let mut done = self.0.done.subscribe();
+        if self.0.claim() {
+            let coordinator = Arc::clone(&self.0);
+            drop(tokio::spawn(async move { coordinator.settle().await }));
+        }
+        drop(done.wait_for(|done| *done).await);
+    }
+
+    async fn exit_within(&self, grace: Duration) -> Option<Exit> {
+        tokio::time::timeout(grace, async {
             loop {
-                if !lock(&peer).lingering() {
-                    return;
+                if let Some(Some(exit)) = blocking(&self.0.peer, |peer| peer.exited()).await {
+                    return exit;
                 }
                 tokio::time::sleep(EXIT_POLL).await;
             }
         })
-        .await,
-    );
-    drop(tokio::task::spawn_blocking(move || lock(&peer).clean()).await);
+        .await
+        .ok()
+    }
 }
 
 #[derive(Debug)]
@@ -193,7 +286,7 @@ impl State {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -201,6 +294,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) struct Connection {
     state: Arc<Mutex<State>>,
     outgoing: mpsc::UnboundedSender<Vec<u8>>,
+    teardown: Teardown,
 }
 
 struct Forget<'a> {
@@ -215,10 +309,10 @@ impl Drop for Forget<'_> {
 }
 
 impl Connection {
-    pub(crate) fn start<P: Peer>(
+    pub(crate) fn start(
         commands: pipe::Sender,
         replies: pipe::Receiver,
-        peer: Arc<Mutex<P>>,
+        teardown: Teardown,
         backlog_limit: usize,
     ) -> (Self, Events) {
         let backlog = Backlog {
@@ -236,9 +330,26 @@ impl Connection {
             ended: None,
         }));
         let (outgoing, queued) = mpsc::unbounded_channel();
-        tokio::spawn(read(replies, Arc::clone(&state), Arc::clone(&peer)));
-        tokio::spawn(write(commands, queued, Arc::clone(&state), peer));
-        (Self { state, outgoing }, browser_events)
+        tokio::spawn(read(replies, Arc::clone(&state), teardown.clone()));
+        tokio::spawn(write(
+            commands,
+            queued,
+            Arc::clone(&state),
+            teardown.clone(),
+        ));
+        (
+            Self {
+                state,
+                outgoing,
+                teardown,
+            },
+            browser_events,
+        )
+    }
+
+    pub(crate) async fn close(&self) {
+        self.end(Disconnect::Closed);
+        self.teardown.finish().await;
     }
 
     pub(crate) fn ended(&self) -> Option<Disconnect> {
@@ -302,7 +413,7 @@ impl Connection {
     }
 }
 
-async fn read<P: Peer>(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, peer: Arc<Mutex<P>>) {
+async fn read(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, teardown: Teardown) {
     let mut splitter = Splitter::new(MAX_MESSAGE_BYTES);
     let mut chunk = vec![0; READ_CHUNK_BYTES];
     let failure = loop {
@@ -327,34 +438,26 @@ async fn read<P: Peer>(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, pe
     };
     let reason = match failure {
         Some(reason) => reason,
-        None => tokio::time::timeout(EXIT_GRACE, async {
-            loop {
-                if let Some(exit) = lock(&peer).exited() {
-                    return exit;
-                }
-                tokio::time::sleep(EXIT_POLL).await;
-            }
-        })
-        .await
-        .map_or(Disconnect::PipeClosed, |exit| match exit {
-            Ok(status) => Disconnect::Exited(status),
-            Err(kind) => Disconnect::Unreaped(kind),
-        }),
+        None => match teardown.exit_within(EXIT_GRACE).await {
+            Some(Ok(status)) => Disconnect::Exited(status),
+            Some(Err(kind)) => Disconnect::Unreaped(kind),
+            None => Disconnect::PipeClosed,
+        },
     };
     lock(&state).end(reason);
-    tear_down(peer).await;
+    teardown.finish().await;
 }
 
-async fn write<P: Peer>(
+async fn write(
     mut commands: pipe::Sender,
     mut queued: mpsc::UnboundedReceiver<Vec<u8>>,
     state: Arc<Mutex<State>>,
-    peer: Arc<Mutex<P>>,
+    teardown: Teardown,
 ) {
     while let Some(message) = queued.recv().await {
         if let Err(error) = commands.write_all(&message).await {
             lock(&state).end(Disconnect::Pipe(error.kind()));
-            tear_down(peer).await;
+            teardown.finish().await;
             return;
         }
     }
@@ -364,15 +467,14 @@ async fn write<P: Peer>(
 mod tests {
     use std::io;
     use std::os::fd::OwnedFd;
-    use std::process::ExitStatus;
     use std::sync::atomic::Ordering;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
     use tokio::io::AsyncWriteExt as _;
     use tokio::net::unix::pipe;
 
-    use super::{Connection, Events, Peer, lock};
+    use super::{Connection, Events, Exit, Peer, Teardown, lock};
     use crate::error::{Disconnect, Error};
     use crate::event::Event;
     use crate::protocol::browser::GetVersion;
@@ -380,6 +482,7 @@ mod tests {
 
     const LIMIT: usize = 1000;
     const PROMPT: Duration = Duration::from_secs(5);
+    const HELD: Duration = Duration::from_secs(2);
     const EVENT: &[u8] = b"{\"method\":\"Page.loadEventFired\",\"params\":{\"timestamp\":1}}\0";
     const PAGE_EVENT: &[u8] =
         b"{\"method\":\"Page.loadEventFired\",\"sessionId\":\"S\",\"params\":{\"timestamp\":1}}\0";
@@ -387,20 +490,23 @@ mod tests {
 
     #[derive(Debug, Default)]
     struct Fake {
+        stops: usize,
+        lingering: bool,
         released: bool,
     }
 
     impl Peer for Fake {
-        fn exited(&mut self) -> Option<Result<ExitStatus, io::ErrorKind>> {
+        fn exited(&mut self) -> Option<Exit> {
             None
         }
 
-        fn stop(&mut self) -> Result<ExitStatus, io::ErrorKind> {
+        fn stop(&mut self) -> Exit {
+            self.stops += 1;
             Err(io::ErrorKind::Unsupported)
         }
 
         fn lingering(&self) -> bool {
-            false
+            self.lingering
         }
 
         fn clean(&mut self) {
@@ -423,7 +529,7 @@ mod tests {
         let (connection, events) = Connection::start(
             pipe::Sender::from_owned_fd(OwnedFd::from(commands_write)).unwrap(),
             pipe::Receiver::from_owned_fd(OwnedFd::from(replies_read)).unwrap(),
-            Arc::clone(&peer),
+            Teardown::new(Arc::clone(&peer)),
             LIMIT,
         );
         Wired {
@@ -519,5 +625,49 @@ mod tests {
             .bytes
             .load(Ordering::Relaxed);
         assert_eq!(0, backlog);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn teardown_runs_once_and_keeps_the_profile_while_a_group_member_outlives_its_budget() {
+        let peer = Arc::new(Mutex::new(Fake {
+            lingering: true,
+            ..Fake::default()
+        }));
+        let teardown = Teardown::new(Arc::clone(&peer));
+
+        tokio::time::timeout(PROMPT, async {
+            tokio::join!(teardown.finish(), teardown.finish());
+        })
+        .await
+        .unwrap();
+        teardown.finish_here();
+
+        let fake = lock(&peer);
+        assert_eq!(1, fake.stops);
+        assert!(!fake.released);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_runtime_keeps_running_while_teardown_waits_on_the_browser_process() {
+        let wired = wire();
+        let held = Arc::clone(&wired.peer);
+        let (locked, holding) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let _guard = lock(&held);
+            locked.send(()).unwrap();
+            released.recv_timeout(HELD).is_ok()
+        });
+        holding.recv().unwrap();
+
+        drop(wired.browser);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        release.send(()).unwrap();
+
+        assert!(holder.join().unwrap());
+        tokio::time::timeout(PROMPT, wired.connection.close())
+            .await
+            .unwrap();
+        assert!(lock(&wired.peer).released);
     }
 }

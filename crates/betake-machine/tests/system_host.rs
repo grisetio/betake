@@ -1,11 +1,20 @@
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use betake_machine::{Host, LinkFailure, RunFailure, SystemHost};
 
 const SHELL: &str = "/bin/sh";
 const SOON: Duration = Duration::from_millis(200);
 const LONG: Duration = Duration::from_secs(20);
+const PROMPT: Duration = Duration::from_secs(5);
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test times the run it judges"
+)]
+fn started() -> Instant {
+    Instant::now()
+}
 
 #[test]
 fn a_program_that_fails_still_gives_what_it_printed() {
@@ -23,6 +32,28 @@ fn a_program_past_the_limit_is_stopped() {
     let printed = SystemHost.run(Path::new(SHELL), &["-c", "exec sleep 30"], SOON);
 
     assert_eq!(printed, Err(RunFailure::TimedOut));
+}
+
+#[test]
+fn a_program_that_closes_its_output_and_keeps_running_is_stopped() {
+    let started = started();
+    let printed = SystemHost.run(
+        Path::new(SHELL),
+        &["-c", "printf early; exec >&-; exec sleep 30"],
+        SOON,
+    );
+
+    assert_eq!(printed, Err(RunFailure::TimedOut));
+    assert!(started.elapsed() < PROMPT);
+}
+
+#[test]
+fn a_program_whose_child_keeps_its_output_open_is_stopped() {
+    let started = started();
+    let printed = SystemHost.run(Path::new(SHELL), &["-c", "sleep 10 & printf early"], SOON);
+
+    assert_eq!(printed, Err(RunFailure::TimedOut));
+    assert!(started.elapsed() < PROMPT);
 }
 
 #[test]

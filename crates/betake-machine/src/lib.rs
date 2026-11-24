@@ -1,4 +1,5 @@
 mod capture;
+mod clock;
 mod encode;
 mod error;
 mod host;

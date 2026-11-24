@@ -1,14 +1,17 @@
 use std::ffi::OsString;
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Access, access};
+use rustix::io::{Errno, read};
 
+use crate::clock;
 use crate::host::{Connector, Host, LinkFailure, RunFailure};
 
 const SEARCH_PATH: &str = "PATH";
@@ -19,6 +22,9 @@ const UNSET_SEARCH_PATH: &str = if cfg!(target_os = "macos") {
 };
 const ONLINE_PROCESSORS: &str = "/sys/devices/system/cpu/online";
 const CONNECTOR_STATUS: &str = "status";
+const READ_CHUNK: usize = 8192;
+const FIRST_EXIT_PAUSE: Duration = Duration::from_micros(500);
+const LONGEST_EXIT_PAUSE: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemHost;
@@ -37,6 +43,92 @@ fn online_processors(listed: &str) -> Option<u32> {
             last.checked_sub(first)?.checked_add(1)
         })
         .sum()
+}
+
+struct Pipe {
+    descriptor: OwnedFd,
+    kept: bool,
+}
+
+fn remaining(deadline: Instant) -> Result<Duration, RunFailure> {
+    deadline
+        .checked_duration_since(clock::now())
+        .filter(|left| !left.is_zero())
+        .ok_or(RunFailure::TimedOut)
+}
+
+fn drained(mut pipes: Vec<Pipe>, deadline: Instant) -> Result<Vec<u8>, RunFailure> {
+    let mut printed = Vec::new();
+    let mut chunk = [0_u8; READ_CHUNK];
+    while !pipes.is_empty() {
+        let wait = Timespec::try_from(remaining(deadline)?).map_err(|_| RunFailure::TimedOut)?;
+        let mut watched: Vec<PollFd<'_>> = pipes
+            .iter()
+            .map(|pipe| PollFd::new(&pipe.descriptor, PollFlags::IN))
+            .collect();
+        match poll(&mut watched, Some(&wait)) {
+            Ok(_) | Err(Errno::INTR) => {}
+            Err(_) => return Err(RunFailure::Unstartable),
+        }
+        let ready: Vec<bool> = watched
+            .iter()
+            .map(|watch| !watch.revents().is_empty())
+            .collect();
+        let mut open = Vec::with_capacity(pipes.len());
+        for (pipe, ready) in pipes.into_iter().zip(ready) {
+            if !ready {
+                open.push(pipe);
+                continue;
+            }
+            match read(&pipe.descriptor, &mut chunk) {
+                Ok(0) => {}
+                Ok(count) => {
+                    if pipe.kept {
+                        printed.extend_from_slice(chunk.get(..count).unwrap_or_default());
+                    }
+                    open.push(pipe);
+                }
+                Err(Errno::INTR | Errno::AGAIN) => open.push(pipe),
+                Err(_) => return Err(RunFailure::Unstartable),
+            }
+        }
+        pipes = open;
+    }
+    Ok(printed)
+}
+
+fn exited(child: &mut Child, deadline: Instant) -> Result<(), RunFailure> {
+    let mut pause = FIRST_EXIT_PAUSE;
+    while child
+        .try_wait()
+        .map_err(|_| RunFailure::Unstartable)?
+        .is_none()
+    {
+        clock::pause(pause.min(remaining(deadline)?));
+        pause = pause.saturating_mul(2).min(LONGEST_EXIT_PAUSE);
+    }
+    Ok(())
+}
+
+fn answered(child: &mut Child, deadline: Instant) -> Result<Vec<u8>, RunFailure> {
+    let (Some(output), Some(errors)) = (child.stdout.take(), child.stderr.take()) else {
+        return Err(RunFailure::Unstartable);
+    };
+    let printed = drained(
+        vec![
+            Pipe {
+                descriptor: output.into(),
+                kept: true,
+            },
+            Pipe {
+                descriptor: errors.into(),
+                kept: false,
+            },
+        ],
+        deadline,
+    )?;
+    exited(child, deadline)?;
+    Ok(printed)
 }
 
 impl Host for SystemHost {
@@ -61,27 +153,16 @@ impl Host for SystemHost {
             .args(arguments)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| RunFailure::Unstartable)?;
-        let (printed, answer) = mpsc::channel();
-        if let Some(mut output) = child.stdout.take() {
-            thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let read = output.read_to_end(&mut bytes).map(|_| bytes);
-                let _ = printed.send(read);
-            });
+        let deadline = clock::now() + limit;
+        let answer = answered(&mut child, deadline);
+        if answer.is_err() {
+            let _ = child.kill();
         }
-        let answered = answer.recv_timeout(limit);
-        let _ = child.kill();
         let _ = child.wait();
-        match answered {
-            Ok(Ok(bytes)) => Ok(bytes),
-            Ok(Err(_)) => Err(RunFailure::Unstartable),
-            Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {
-                Err(RunFailure::TimedOut)
-            }
-        }
+        answer
     }
 
     fn variable(&self, name: &str) -> Option<String> {

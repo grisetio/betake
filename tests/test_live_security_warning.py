@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import time
+import json
 import unittest
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -17,15 +17,15 @@ from betake.security_hold import (
 )
 from tests.broker_test_support import RunningBroker
 from tests.live_engines import FIREFOX_BUILDS, Engine, engine_specific, firefox_config
-from tests.live_support import BROWSER_TIMEOUT_SECONDS, LiveHarness
+from tests.live_support import LiveHarness
 
 EXPLOITED_FLAW = "CVE-2026-0001"
 
 
 @engine_specific(
-    Engine.FIREFOX_PATCHED, covered_by="tests/test_security_pause_broker.py"
+    Engine.FIREFOX_PATCHED, covered_by="tests/test_security_warning_broker.py"
 )
-class PatchedFirefoxSecurityPauseTests(LiveHarness, unittest.TestCase):
+class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
     def security_hold(self) -> SecurityHold | None:
         config = firefox_config(
             FIREFOX_BUILDS[self.engine.name],
@@ -58,18 +58,12 @@ class PatchedFirefoxSecurityPauseTests(LiveHarness, unittest.TestCase):
             exploited=exploited,
         )
 
-    def wait_for_security_stop(self) -> None:
-        deadline = time.monotonic() + BROWSER_TIMEOUT_SECONDS
-        while True:
-            task = self.current_broker._security_stop
-            if task is not None and task.done():
-                break
-            if time.monotonic() > deadline:
-                self.fail("the paused browser did not stop")
-            time.sleep(0.05)
-        self.assertEqual("stopped", self.current_broker._browser_state.value)
+    def session_payload(self, session: str, *arguments: str) -> dict[str, object]:
+        completed = self.cli(session, *arguments, "--json")
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        return cast("dict[str, object]", json.loads(completed.stdout))
 
-    def test_an_exploited_release_pauses_the_patched_build_until_it_is_current(
+    def test_an_exploited_release_warns_without_stopping_the_patched_build(
         self,
     ) -> None:
         session = self.session_name("security")
@@ -85,39 +79,53 @@ class PatchedFirefoxSecurityPauseTests(LiveHarness, unittest.TestCase):
                 self.release(running, 3),
                 self.release(newer, 1, (EXPLOITED_FLAW,)),
             )
-            refused = self.session_error(session, "tab", "list")
-            self.wait_for_security_stop()
-            self.assert_no_browser_left(self.root)
-            paused = self.session_result(session, "security", "status")
+            warned = self.session_payload(session, "tab", "list")
+            repeated = self.session_payload(session, "tab", "list")
+            status = self.session_result(session, "security", "status")
 
             self.write_state(self.release(running, 3))
-            resumed = self.session_result(session, "tab", "list")
+            after_list = self.session_payload(session, "tab", "list")
             after = self.session_result(session, "security", "status")
             self.stop_browser()
 
         self.assertIn("tab_id", opened)
         self.assertEqual(str(running), current["running_version"])
-        self.assertFalse(current["paused"])
+        self.assertFalse(current["warning"])
         self.assertEqual([], current["unknown"])
-        self.assertEqual("security_update_pending", refused["code"])
+        self.assertEqual("succeeded", warned["status"])
         self.assertEqual(
-            f"the browser is waiting for a security update to Firefox {newer} "
-            "because Mozilla reports a flaw it fixes as exploited in the wild; "
-            "retry in about 60 minutes",
-            refused["detail"],
+            [
+                {
+                    "code": "security_update_pending",
+                    "detail": (
+                        f"a security update to Firefox {newer} is pending "
+                        f"(running {running}) because Mozilla reports a flaw "
+                        "it fixes as exploited in the wild; "
+                        "betake security status shows it"
+                    ),
+                }
+            ],
+            warned.get("warnings"),
         )
-        self.assertTrue(paused["paused"])
-        self.assertEqual("exploited_in_the_wild", paused["pause_reason"])
-        self.assertEqual(str(newer), paused["newest_version"])
-        self.assertEqual([EXPLOITED_FLAW], paused["exploited"])
+        self.assertEqual("succeeded", repeated["status"])
+        self.assertNotIn("warnings", repeated)
         self.assertEqual(
-            [{"tab_id": opened["tab_id"], "loaded": False}],
+            [{"tab_id": opened["tab_id"], "loaded": True}],
             [
                 {"tab_id": tab["tab_id"], "loaded": tab.get("loaded", True)}
-                for tab in cast("list[dict[str, object]]", resumed["tabs"])
+                for tab in cast(
+                    "list[dict[str, object]]",
+                    cast("dict[str, object]", warned["result"])["tabs"],
+                )
             ],
         )
-        self.assertFalse(after["paused"])
+        self.assertTrue(status["warning"])
+        self.assertEqual("exploited_in_the_wild", status["warning_reason"])
+        self.assertEqual(str(newer), status["newest_version"])
+        self.assertEqual([EXPLOITED_FLAW], status["exploited"])
+        self.assertEqual("succeeded", after_list["status"])
+        self.assertNotIn("warnings", after_list)
+        self.assertFalse(after["warning"])
 
 
 if __name__ == "__main__":

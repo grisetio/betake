@@ -226,7 +226,7 @@ tests.test_live_read_refs	stays-python	stays	open	runs through BETAKE_BIN and BE
 tests.test_live_recovery	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.browser_processes
 tests.test_live_scroll	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver
 tests.test_live_search_fetch	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.registry
-tests.test_live_security_pause	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.firefox_releases, betake.security_hold
+tests.test_live_security_warning	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.firefox_releases, betake.security_hold
 tests.test_live_site_lock_popups	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.page_classifier, betake.protocol.errors
 tests.test_live_unready_targets	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver, betake.registry
 tests.test_look.LookContractTests	broker-core	broker-boundary	open	
@@ -357,11 +357,11 @@ tests.test_save_broker	broker-core	broker-boundary	open
 tests.test_search_results	broker-core	rust-unit	open	covered by fixtures/core/wording/search-results.json, which betake-core replays
 tests.test_security_advisories	security-watch	rust-unit	open	
 tests.test_security_hold	security-watch	rust-unit	open	
-tests.test_security_pause_broker.OnlyThePromotedBuildLaunchesTests	security-watch	rust-unit	open	
-tests.test_security_pause_broker.OtherBuildTests	security-watch	rust-unit	open	
-tests.test_security_pause_broker.PausedBrowsingTests	security-watch	broker-boundary	open	
-tests.test_security_pause_broker.PromotionTests	security-watch	broker-boundary	open	
-tests.test_security_pause_broker.SecurityStatusTests	security-watch	broker-boundary	open	
+tests.test_security_warning_broker.OnlyThePromotedBuildLaunchesTests	security-watch	rust-unit	open	
+tests.test_security_warning_broker.OtherBuildTests	security-watch	rust-unit	open	
+tests.test_security_warning_broker.PromotionTests	security-watch	broker-boundary	open	
+tests.test_security_warning_broker.SecurityStatusTests	security-watch	broker-boundary	open	
+tests.test_security_warning_broker.WarningBrowsingTests	security-watch	broker-boundary	open	
 tests.test_security_watch	security-watch	rust-unit	open	
 tests.test_semantic_find	broker-core	broker-boundary	open	
 tests.test_session_reclaim	broker-core	broker-boundary	open	

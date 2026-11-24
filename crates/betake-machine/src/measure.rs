@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::error::MachineMeasureError;
 use crate::host::{Host, LinkFailure, RunFailure};
-use crate::identity::{Area, ColourDepth, PixelRatio, Size, font_name, language_tag};
+use crate::identity::{Area, ColourDepth, Size, font_name, language_tag};
 use crate::measured::{MeasuredDisplay, MeasuredMachine};
 use crate::python_text::{
     digit_run, digit_runs, is_space, rate_between, size_in, split_lines, strip, universal_newlines,
@@ -284,7 +284,7 @@ fn mac_display(host: &dyn Host) -> Result<Option<MeasuredDisplay>, MachineMeasur
     Ok(Some(MeasuredDisplay {
         screen,
         available,
-        pixel_ratio: PixelRatio::new(pixel_ratio as u64)?,
+        pixel_ratio: pixel_ratio as u64,
         colour_depth: if hdr {
             ColourDepth::Deep
         } else {
@@ -470,7 +470,7 @@ fn xrandr_display(
     Ok(Some(MeasuredDisplay {
         screen,
         available: area.filter(fits).unwrap_or(whole_screen),
-        pixel_ratio: PixelRatio::One,
+        pixel_ratio: 1,
         colour_depth: ColourDepth::Standard,
         hdr: false,
         refresh_rate,

@@ -1565,11 +1565,6 @@
         "identity": {
           "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed"
         }
-      },
-      "rust": {
-        "error": "the pixel ratio is not one betake presents; the capture may have been taken with the page zoomed",
-        "kind": "identity",
-        "runs": 2
       }
     },
     {

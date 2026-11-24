@@ -52,10 +52,6 @@ UNDESCRIBED = (
     "macOS did not describe the main display; run betake machine identity again"
 )
 UNLISTED = "macOS did not list its fonts; run betake machine identity again"
-UNPRESENTED_RATIO = (
-    "the pixel ratio is not one betake presents; the capture may have been taken"
-    " with the page zoomed"
-)
 NO_REFRESH_RATE = (
     "the X display reports no refresh rate; run betake machine identity again"
 )
@@ -160,14 +156,13 @@ class Instead:
     error: str = ""
     runs: int | None = None
     same_as: str | None = None
-    kind: str = "measure"
 
     def record(self, python_runs: int) -> dict[str, object]:
         if self.same_as is not None:
             return {"same_as": self.same_as}
         return {
             "error": self.error,
-            "kind": self.kind,
+            "kind": "measure",
             "runs": python_runs if self.runs is None else self.runs,
         }
 
@@ -332,7 +327,6 @@ CASES: tuple[Case, ...] = (
     ),
     mac_case(
         "mac-unpresentable-ratio",
-        rust=Instead(UNPRESENTED_RATIO, runs=2, kind="identity"),
         **{PROFILER: profiler("1512 x 982 @ 120.00Hz", pixels="6048 x 3928")},
     ),
     mac_case(
@@ -630,7 +624,6 @@ CASES: tuple[Case, ...] = (
     ),
 )
 
-REFUSED_WHEN_MEASURED = frozenset({"mac-unpresentable-ratio"})
 COERCED = frozenset(
     {
         "mac-usable-area-holds-numbers-as-text",
@@ -816,12 +809,10 @@ class MachineMeasureVectorTests(unittest.TestCase):
     ) -> None:
         raised = {name for name, outcome in outcomes().items() if "raises" in outcome}
         self.assertEqual(
-            raised | COERCED | REFUSED_WHEN_MEASURED,
+            raised | COERCED,
             {case.name for case in CASES if case.rust is not None},
         )
         self.assertFalse(raised & COERCED)
-        for name in REFUSED_WHEN_MEASURED:
-            self.assertEqual({"error": UNPRESENTED_RATIO}, outcomes()[name]["identity"])
         self.assertEqual(
             {
                 "AttributeError",

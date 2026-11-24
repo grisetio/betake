@@ -141,7 +141,7 @@ fn display(display: MeasuredDisplay) -> Value {
             "width": display.available.width(),
             "height": display.available.height(),
         },
-        "pixel_ratio": display.pixel_ratio.number(),
+        "pixel_ratio": display.pixel_ratio,
         "colour_depth": display.colour_depth.number(),
         "hdr": display.hdr,
         "refresh_rate": display.refresh_rate,

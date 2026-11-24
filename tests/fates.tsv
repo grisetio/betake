@@ -10,6 +10,7 @@ tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cas
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
+tests.journal_scripts	journal	dropped	open	runs the journal scripts through the Python journal for fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.live_engines	stays-python	stays	open	declares the live engines; needs the app layout, release and private browsing from the Firefox adapter; loses betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
 tests.live_support	stays-python	stays	open	serves the live suite; needs BETAKE_BIN and BETAKE_BROKER_BIN (#614) and the journal as its SQLite file; loses betake.broker, betake.journal, betake.registry, betake.security_hold
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence
@@ -52,7 +53,7 @@ tests.test_browser_supervision.FailFastTests	install-supervision	broker-boundary
 tests.test_browser_supervision.HealthGatedRecoveryTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.JournalAccuracyTests	journal	broker-boundary	open	
 tests.test_browser_supervision.StoppedBrowserTests	install-supervision	broker-boundary	open	
-tests.test_browser_supervision.SupervisionPolicyTests	install-supervision	rust-unit	open	
+tests.test_browser_supervision.SupervisionPolicyTests	install-supervision	rust-unit	open	covered by crates/betake-core/tests/supervision_vectors.rs on fixtures/core/supervision.json
 tests.test_capture_broker	broker-core	broker-boundary	open	
 tests.test_capture_store	broker-core	rust-unit	open	
 tests.test_challenge_input	firefox-adapter	rust-unit	open	
@@ -69,11 +70,16 @@ tests.test_cli.FormerNameTests	cli	dropped	open	the former name live-web stops w
 tests.test_cli.ParserContractTests	cli	cli-boundary	open	
 tests.test_client	cli	dropped	open	the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
 tests.test_coordination	broker-core	broker-boundary	open	
+tests.test_core_date_key_vectors	broker-core	dropped	open	records the date and time fields Python lays out and the keys it types in fixtures/core/date-keys.json, which crates/betake-core replays; goes with betake.date_keys, and the file stays as the record
+tests.test_core_deadline_vectors	broker-core	dropped	open	records how Python's Deadline expires, pauses and wakes in fixtures/core/deadlines.json, which crates/betake-core replays; goes with betake.deadlines, and the file stays as the record
+tests.test_core_error_vectors	broker-core	dropped	open	records the code and detail text of each error Python raises in fixtures/core/errors.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
+tests.test_core_session_vectors	broker-core	dropped	open	records Python's session ids and text rules in fixtures/core/, which crates/betake-core replays; goes with betake.session, and the files stay as the record
+tests.test_core_supervision_vectors	broker-core	dropped	open	records the restart delays, retry hints and failure streaks Python decides in fixtures/core/supervision.json, which crates/betake-core replays; goes with betake.supervision, and the file stays as the record
 tests.test_data_broker	broker-core	broker-boundary	open	
-tests.test_date_keys	broker-core	rust-unit	open	
+tests.test_date_keys	broker-core	rust-unit	open	covered by crates/betake-core/tests/date_key_vectors.rs on fixtures/core/date-keys.json
 tests.test_deadlines.ControllableClockTests	broker-core	rust-unit	open	
 tests.test_deadlines.DeadlineContractTests	broker-core	broker-boundary	open	
-tests.test_deadlines.PausableDeadlineTests	broker-core	rust-unit	open	
+tests.test_deadlines.PausableDeadlineTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/deadline_vectors.rs on fixtures/core/deadlines.json
 tests.test_deadlines.RunWithinTests	broker-core	rust-unit	open	
 tests.test_detection_journal	journal	rust-unit	open	
 tests.test_download_broker	broker-core	broker-boundary	open	
@@ -144,6 +150,7 @@ tests.test_installation.InstallationTests.test_the_production_broker_serves_the_
 tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_configure_nothing	install-supervision	dropped	open	pins that variables of the retired Camoufox engine are ignored; the Rust broker never read them
 tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	
 tests.test_journal	journal	rust-unit	open	
+tests.test_journal_scripts	journal	dropped	open	records what the Python journal does in fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.test_launch_failure_reporting	install-supervision	broker-boundary	open	
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_cyclic_chain_terminates	firefox-adapter	dropped	open	guards against cycles in Python exception chains; a Rust error source chain cannot form one
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_specific_cause_deeper_in_the_chain_wins_over_a_generic_one	firefox-adapter	rust-unit	open	
@@ -379,6 +386,7 @@ tests.test_uploads.ReadUploadTests	cli	cli-boundary	open
 tests.test_usage_journal	journal	rust-unit	open	
 tests.test_usage_tracker	journal	rust-unit	open	
 tests.test_usage_uniqueness	journal	rust-unit	open	
+tests.test_values_vectors	cli	dropped	open	records what the Python URL, data path and upload checks do in fixtures/values/, which the Rust values crate replays; goes with betake.web_addresses, betake.data_paths and betake.uploads, and the files stay as the record
 tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	open	
 tests.test_view_setup.SetupTests.test_setup_refuses_without_terminals	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
 tests.test_view_setup.SetupTests.test_setup_without_a_helper_says_how_to_configure_one	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal

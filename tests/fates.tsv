@@ -37,6 +37,7 @@ tests.test_benchmark_person	benchmarks	stays	open	moves to the boundary with #62
 tests.test_benchmark_report	benchmarks	stays	open	moves to the boundary with #621; needs the generated skill text from BETAKE_BIN; loses betake.skill
 tests.test_benchmark_runner	benchmarks	stays	open	moves to the boundary with #621; needs the environment variables BETAKE_BROKER_BIN reads; loses betake.installation
 tests.test_boundary_expectations	cli	dropped	open	keeps the help cases and skill under boundary/cli/ equal to what the Python registry generates; goes with the Python registry, after which those files are the source
+tests.test_broker_boundary_expectations	broker-core	dropped	open	keeps the launch environment, stub browser, journal queries and browser-free operations under boundary/broker/ in step with the Python broker; goes with the Python broker, after which the cases are the source
 tests.test_broker_journal	journal	broker-boundary	open	
 tests.test_broker_shutdown.BrokerCloseTests	broker-core	broker-boundary	open	
 tests.test_broker_shutdown.ServeShutdownTests	install-supervision	broker-boundary	open	

@@ -4,7 +4,9 @@ import asyncio
 import contextlib
 import errno
 import json
+import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -46,9 +48,8 @@ from betake.driver import (
     LoadState,
 )
 from betake.firefox_channel import channel_lost
-from betake.installation import InstallationPaths, firefox_adapter_proxy
+from betake.installation import serve_installation_from_environment
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
-from betake.machine_setup import MachineSetup
 from betake.page_activity import (
     MAX_EXTERNAL_APP_SCHEMES_PER_TAB,
     MAX_PENDING_DIALOGS_PER_TAB,
@@ -71,8 +72,7 @@ from tests.adapter_loopback import (
     loopback_proxy,
     serving,
 )
-from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
-from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
+from tests.broker_test_support import FakeDriver, run_cli
 
 FAKE_ADAPTER = Path(__file__).resolve().parents[1] / "boundary" / "fake_adapter.py"
 
@@ -178,26 +178,38 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
 
     def test_the_broker_runs_the_adapter_its_launch_setting_names(self) -> None:
         command = self.fake_command("named", script("tab-1"))
-        paths = InstallationPaths(
-            data_dir=self.root / "data",
-            runtime_dir=self.root / "runtime",
-            browser_dir=self.root / "browser",
-        )
-        machine = MachineSetup(
-            paths.data_dir, measure=lambda: measured_as(SYNTHETIC_IDENTITY)
-        )
-        chosen = adapter_command_from_environment(
-            {ADAPTER_COMMAND_ENV: json.dumps(command)}
-        )
-        proxy = firefox_adapter_proxy(paths, machine, chosen)
-        broker = Broker(self.root / "broker.sock", driver=proxy)
+        data_dir = self.root / "data"
+        runtime_dir = self.root / "runtime"
+        environment = {
+            "BETAKE_DATA_DIR": str(data_dir),
+            "BETAKE_RUNTIME_DIR": str(runtime_dir),
+            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(self.root / "no-build"),
+            "BETAKE_SOCKET_PATH": str(self.root / "broker.sock"),
+            ADAPTER_COMMAND_ENV: json.dumps(command),
+        }
+        listed: list[subprocess.CompletedProcess[str]] = []
 
-        with RunningBroker(broker, start_browser=False) as running:
-            listed = run_cli(self.root, ("tab", "list", "--json"))
-            asyncio.run_coroutine_threadsafe(proxy.aclose(), running.loop).result(10)
+        async def serve(broker: Broker) -> int:
+            await broker.start()
+            try:
+                listed.append(
+                    await asyncio.to_thread(
+                        run_cli, self.root, ("tab", "list", "--json")
+                    )
+                )
+            finally:
+                await broker.close()
+            return 0
 
-        config = paths.runtime_dir / "adapter-firefox.json"
-        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        with (
+            mock.patch.dict(os.environ, environment, clear=True),
+            mock.patch.object(sys, "argv", ["betake-broker"]),
+            mock.patch("betake.installation._serve_broker", side_effect=serve),
+        ):
+            self.assertEqual(0, serve_installation_from_environment())
+
+        config = runtime_dir / "adapter-firefox.json"
+        self.assertEqual(listed[0].returncode, 0, listed[0].stdout + listed[0].stderr)
         self.assertEqual(
             [
                 message.get("operation", message["type"])
@@ -205,9 +217,7 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
             ][:2],
             ["hello", "start"],
         )
-        self.assertEqual(
-            json.loads(config.read_text())["data_dir"], str(paths.data_dir)
-        )
+        self.assertEqual(json.loads(config.read_text())["data_dir"], str(data_dir))
         self.assertEqual(stat.S_IMODE(config.stat().st_mode), 0o600)
         self.assertEqual(
             adapter_command_from_environment({}), default_adapter_command()

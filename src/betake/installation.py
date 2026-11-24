@@ -14,7 +14,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
-from .adapter.process import ProcessLauncher, adapter_command_from_environment
+from .adapter.process import (
+    ProcessLauncher,
+    adapter_command_from_environment,
+    default_adapter_command,
+)
 from .adapter.proxy import AdapterProxy
 from .broker import Broker
 from .controllable_clock import ControllableClock
@@ -418,12 +422,14 @@ def serve_installation_from_environment(argv: Sequence[str] | None = None) -> in
     remove_leftover_credentials(paths.data_dir)
     arguments = sys.argv[1:] if argv is None else argv
     machine = MachineSetup(paths.data_dir, measure=measure_machine)
-    driver = firefox_adapter_proxy(paths, machine, adapter_command_from_environment())
+    command = adapter_command_from_environment()
+    driver = firefox_adapter_proxy(paths, machine, command)
     broker = create_production_broker(
         Path(socket_value),
         paths,
         machine_setup=machine,
         driver=driver,
+        adapter_command=command,
         clock_control=(
             ControllableClock() if CONTROLLABLE_CLOCK_FLAG in arguments else None
         ),
@@ -440,6 +446,7 @@ def create_production_broker(
     *,
     machine_setup: MachineSetup | None = None,
     driver: AdapterProxy | None = None,
+    adapter_command: Sequence[str] | None = None,
     clock_control: ControllableClock | None = None,
 ) -> Broker:
     machine = (
@@ -447,11 +454,20 @@ def create_production_broker(
         if machine_setup is None
         else machine_setup
     )
-    config = firefox_driver_config(paths)
+    command = (
+        adapter_command_from_environment()
+        if adapter_command is None
+        else tuple(adapter_command)
+    )
     if driver is None:
-        driver = firefox_adapter_proxy(
-            paths, machine, adapter_command_from_environment()
+        driver = firefox_adapter_proxy(paths, machine, command)
+    security_hold = (
+        patched_build_hold(
+            firefox_driver_config(paths), paths.data_dir, paths.release_line
         )
+        if command == default_adapter_command()
+        else None
+    )
     if clock_control is not None:
         clock_control.watch_adapter(driver)
     tailnet = paths.tailnet
@@ -480,7 +496,7 @@ def create_production_broker(
         download_dir=paths.download_dir,
         account_sites=paths.account_sites,
         protected_paths=(paths.data_dir, paths.runtime_dir),
-        security_hold=patched_build_hold(config, paths.data_dir, paths.release_line),
+        security_hold=security_hold,
         machine_setup=machine,
         handoff_view=tailnet_view,
         serve_view_on_loopback=paths.serve_view_on_loopback,

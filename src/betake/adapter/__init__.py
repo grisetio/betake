@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ..protocol.errors import ProtocolViolation
 from .bindings import PYTHON_BINDINGS, AdapterUnexpectedError, ElementTarget
 from .codec import (
     AdapterCodec,
@@ -29,6 +30,7 @@ __all__ = [
     "EncodeError",
     "Event",
     "Hello",
+    "ProtocolViolation",
     "RawMessage",
     "Refused",
     "Request",

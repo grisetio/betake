@@ -4,21 +4,45 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import select
+import shutil
+import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import zip_longest
 from pathlib import Path
-from typing import IO, Any, Final
+from typing import Any, Final, cast
+
+from betake.adapter import (
+    AdapterCodec,
+    AdapterFrameDecoder,
+    AdapterMessage,
+    EncodeError,
+    Event,
+    ProtocolViolation,
+    RawMessage,
+    Refused,
+    Result,
+    Violation,
+    Welcome,
+)
 
 PROTOCOL: Final = "betake-adapter"
 OFFER: Final[Mapping[str, Any]] = {"name": PROTOCOL, "major": 1, "minors": [0]}
 LENGTH: Final = struct.Struct(">I")
-MAX_FRAME_BYTES: Final = 64 * 1024 * 1024
+CODEC: Final = AdapterCodec()
+PLAIN_CODEC: Final = AdapterCodec(bindings={})
+LIVE_ENVIRONMENT: Final = frozenset(
+    {"BETAKE_SOCKET_PATH", "BETAKE_DATA_DIR", "BETAKE_RUNTIME_DIR", "BETAKE_SESSION"}
+)
+CLIENT_MEMBERS: Final = frozenset({"attachments", "elapsed_ms"})
 RESULT_REFERENCE: Final = "$result"
 STEP_MEMBERS: Final[Mapping[str, frozenset[str]]] = {
     "hello": frozenset(),
@@ -53,6 +77,12 @@ each line of the steps file is one JSON object:
 every message the adapter writes is printed as one JSON line, in arrival
 order. A result line also names its operation, attachments become
 {"bytes", "sha256"}, and the last line is the adapter's exit code.
+
+A request step must be valid for the protocol and use a capability the
+adapter declared; a send step writes any message as given.
+
+The adapter gets fresh BETAKE_DATA_DIR and BETAKE_RUNTIME_DIR directories,
+and no BETAKE_SOCKET_PATH or BETAKE_SESSION, unless --env sets them.
 """
 
 
@@ -99,42 +129,20 @@ def frame(payload: bytes) -> bytes:
     return LENGTH.pack(len(payload)) + payload
 
 
-def read_frame(stream: IO[bytes], *, may_end: bool) -> bytes | None:
-    prefix = stream.read(LENGTH.size)
-    if not prefix and may_end:
-        return None
-    if len(prefix) < LENGTH.size:
-        raise Malformed("the output ended inside a message")
-    (length,) = LENGTH.unpack(prefix)
-    if length > MAX_FRAME_BYTES:
-        raise Malformed(
-            f"a frame declares {length} bytes, over the {MAX_FRAME_BYTES}-byte limit"
-        )
-    payload = stream.read(length)
-    if len(payload) < length:
-        raise Malformed("the output ended inside a message")
-    return payload
-
-
-def read_message(stream: IO[bytes]) -> tuple[dict[str, Any], list[bytes]] | None:
-    payload = read_frame(stream, may_end=True)
-    if payload is None:
-        return None
+def request_problem(message: Mapping[str, Any], blobs: list[bytes]) -> str | None:
     try:
-        message = parse_json(payload.decode("utf-8"))
-    except (ValueError, RecursionError):
-        raise Malformed("a frame is not JSON with finite numbers") from None
-    if not isinstance(message, dict):
-        raise Malformed("a frame is not a JSON object")
-    count = message.get("attachments", 0)
-    if "attachments" in message and (type(count) is not int or count < 1):
-        raise Malformed("attachments is not a positive integer")
-    attachments: list[bytes] = []
-    for _ in range(count):
-        blob = read_frame(stream, may_end=False)
-        assert blob is not None
-        attachments.append(blob)
-    return message, attachments
+        CODEC.decode(RawMessage(message, tuple(blobs)))
+    except ProtocolViolation as violation:
+        return violation.detail
+    return None
+
+
+def has_reference(value: object) -> bool:
+    if isinstance(value, list):
+        return any(has_reference(item) for item in value)
+    if isinstance(value, dict):
+        return RESULT_REFERENCE in value or any(map(has_reference, value.values()))
+    return False
 
 
 def matches(expected: Mapping[str, Any], given: object) -> bool:
@@ -194,10 +202,20 @@ def _check_step(step: Step, requests: int, first: bool, closed: bool) -> None:
         _need(isinstance(value, dict), place, "hello takes the protocol offer")
     elif step.verb == "request":
         _need(isinstance(value, str), place, "request takes an operation name")
+        _need(
+            value in CODEC.schema.requests,
+            place,
+            f"{value} is no operation of the protocol; a send step writes it anyway",
+        )
         arguments = options.get("arguments", {})
         _need(isinstance(arguments, dict), place, "arguments is an object")
         _check_references(arguments, requests, place)
-        _need(_is_int(options.get("deadline_ms", 0)), place, "deadline_ms is a number")
+        deadline_ms = options.get("deadline_ms", 1)
+        _need(
+            _is_int(deadline_ms) and deadline_ms >= 1,
+            place,
+            "deadline_ms is a positive integer",
+        )
         _need(isinstance(options.get("wait", True), bool), place, "wait is a boolean")
     elif step.verb == "cancel":
         _need(_is_int(value), place, "cancel takes a request id")
@@ -232,6 +250,18 @@ def _check_step(step: Step, requests: int, first: bool, closed: bool) -> None:
         place,
         "attachments_hex is a list of hex strings",
     )
+    if step.verb == "request" and not has_reference(options.get("arguments", {})):
+        problem = request_problem(
+            {
+                "type": "request",
+                "request_id": 1,
+                "operation": value,
+                "deadline_ms": options.get("deadline_ms", 1),
+                "arguments": options.get("arguments", {}),
+            },
+            [bytes.fromhex(blob) for blob in options.get("attachments_hex", [])],
+        )
+        _need(problem is None, place, f"{problem}; a send step writes it anyway")
 
 
 def read_text_lines(path: Path) -> list[str]:
@@ -286,12 +316,14 @@ class Session:
         self.timeout = timeout
         self.started = time.monotonic() if elapsed else None
         self.arrived = threading.Condition()
-        self.operations: dict[int, str] = {}
+        self.answer: Welcome | Refused | Violation | None = None
+        self.pending: dict[int, str] = {}
         self.results: dict[int, dict[str, Any]] = {}
         self.events: list[dict[str, Any]] = []
-        self.messages = 0
         self.ended = False
         self.malformed = False
+        assert process.stdin is not None
+        os.set_blocking(process.stdin.fileno(), False)
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
 
@@ -304,10 +336,14 @@ class Session:
     def read(self) -> None:
         output = self.process.stdout
         assert output is not None
+        decoder = AdapterFrameDecoder()
         try:
-            while (arrival := read_message(output)) is not None:
-                self.arrive(*arrival)
-        except Malformed as problem:
+            while chunk := os.read(output.fileno(), 1 << 16):
+                for raw in decoder.feed(chunk):
+                    self.arrive(raw)
+            if not decoder.idle:
+                raise Malformed("the output ended inside a message")
+        except (Malformed, ProtocolViolation) as problem:
             self.malformed = True
             self.show({"type": "malformed", "detail": str(problem)})
             self.end()
@@ -321,34 +357,39 @@ class Session:
             self.ended = True
             self.arrived.notify_all()
 
-    def arrive(self, message: dict[str, Any], attachments: list[bytes]) -> None:
-        request_id = message.get("request_id")
-        answered: int | None = (
-            request_id
-            if message.get("type") == "result" and type(request_id) is int
-            else None
-        )
+    def decode(self, raw: RawMessage) -> AdapterMessage:
+        with self.arrived:
+            pending = dict(self.pending)
+            greeted = self.answer is not None
+        message = CODEC.decode(raw, pending)
+        kind = raw.message.get("type")
+        if not greeted and not isinstance(message, (Welcome, Refused, Violation)):
+            raise Malformed(f"the first message is {kind}, not welcome or refused")
+        if greeted and not isinstance(message, (Result, Event, Violation)):
+            raise Malformed(f"the adapter sent {kind} after the handshake")
+        return message
+
+    def arrive(self, raw: RawMessage) -> None:
+        message = self.decode(raw)
         line: dict[str, Any] = {}
-        for key, value in message.items():
+        for key, value in raw.message.items():
             line[key] = value
-            if (
-                key == "request_id"
-                and answered in self.operations
-                and "operation" not in message
-            ):
-                line["operation"] = self.operations[answered]
-        if attachments:
+            if key == "request_id" and isinstance(message, Result):
+                line["operation"] = message.operation
+        if raw.attachments:
             line["attachments"] = [
                 {"bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()}
-                for blob in attachments
+                for blob in raw.attachments
             ]
         self.show(line)
         with self.arrived:
-            if answered is not None:
-                self.results.setdefault(answered, message)
-            elif message.get("type") == "event":
-                self.events.append(message)
-            self.messages += 1
+            if self.answer is None:
+                self.answer = cast("Welcome | Refused | Violation", message)
+            elif isinstance(message, Result):
+                del self.pending[message.request_id]
+                self.results[message.request_id] = dict(raw.message)
+            elif isinstance(message, Event):
+                self.events.append(dict(raw.message))
             self.arrived.notify_all()
 
     def wait[Found](
@@ -391,18 +432,45 @@ class Session:
 
         self.wait(take, place, f"a matching {name} event")
 
+    def reap(self) -> None:
+        try:
+            os.killpg(self.process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def write(self, place: str, data: bytes) -> None:
+        assert self.process.stdin is not None
+        unsent = memoryview(data)
+        try:
+            descriptor = self.process.stdin.fileno()
+            while unsent:
+                _, ready, _ = select.select([], [descriptor], [], self.timeout)
+                if not ready:
+                    self.reap()
+                    raise Stuck(
+                        f"{place}: the adapter read no input for {self.timeout:g} s, "
+                        "so it was killed; --timeout sets the wait"
+                    )
+                try:
+                    unsent = unsent[os.write(descriptor, unsent) :]
+                except BlockingIOError:
+                    pass
+        except (OSError, ValueError):
+            raise Stuck(f"{place}: the adapter no longer reads its input") from None
+
     def send(
         self, place: str, message: Mapping[str, Any], attachments_hex: list[str]
     ) -> None:
         blobs = [bytes.fromhex(blob) for blob in attachments_hex]
         body = {**message, "attachments": len(blobs)} if blobs else message
-        data = frame(compact(body).encode("utf-8")) + b"".join(map(frame, blobs))
-        try:
-            assert self.process.stdin is not None
-            self.process.stdin.write(data)
-            self.process.stdin.flush()
-        except (OSError, ValueError):
-            raise Stuck(f"{place}: the adapter no longer reads its input") from None
+        self.write(
+            place, frame(compact(body).encode("utf-8")) + b"".join(map(frame, blobs))
+        )
+
+    def expect(self, request_id: object, operation: object) -> None:
+        if type(request_id) is int and operation in CODEC.schema.requests:
+            with self.arrived:
+                self.pending[request_id] = str(operation)
 
     def close_input(self) -> None:
         try:
@@ -436,31 +504,74 @@ class Session:
                 ) from None
         return part
 
+    def shake_hands(self, offer: Any, source: str, steps: int) -> tuple[str, ...]:
+        self.send(source, {"type": "hello", "protocol": offer}, [])
+        answer = self.wait(lambda: self.answer, source, "an answer to hello")
+        if not isinstance(answer, Welcome):
+            if steps:
+                raise Stuck(
+                    f"{source}: the adapter answered the offer with {answer_kind(answer)}, "
+                    "so no step ran"
+                )
+            return ()
+        chosen = (PROTOCOL, answer.major)
+        offered = (offer.get("name"), offer.get("major"))
+        minors = offer.get("minors")
+        if (
+            chosen != offered
+            or not isinstance(minors, list)
+            or answer.minor not in minors
+        ):
+            raise Stuck(
+                f"{source}: the welcome chose major {answer.major} minor "
+                f"{answer.minor}, which the offer does not hold, so no step ran"
+            )
+        return answer.capabilities
+
+    def request(
+        self,
+        step: Step,
+        request_id: int,
+        deadline_ms: int,
+        capabilities: tuple[str, ...],
+    ) -> None:
+        place, operation, options = step.place, step.value, step.options
+        needed = CODEC.schema.requests[operation].capabilities
+        if not set(needed) & set(capabilities):
+            raise Stuck(
+                f"{place}: {operation} needs {' or '.join(needed)}, which the "
+                "adapter did not declare; a send step writes it anyway"
+            )
+        attachments_hex = options.get("attachments_hex", [])
+        message = {
+            "type": "request",
+            "request_id": request_id,
+            "operation": operation,
+            "deadline_ms": options.get("deadline_ms", deadline_ms),
+            "arguments": self.resolve(options.get("arguments", {}), place),
+        }
+        problem = request_problem(
+            message, [bytes.fromhex(blob) for blob in attachments_hex]
+        )
+        if problem is not None:
+            raise Stuck(f"{place}: {problem}; a send step writes it anyway")
+        self.expect(request_id, operation)
+        self.send(place, message, attachments_hex)
+        if options.get("wait", True):
+            self.wait_result(request_id, place)
+
     def perform(self, steps: list[Step], source: str, deadline_ms: int) -> None:
         offered = bool(steps) and steps[0].verb == "hello"
-        self.send(
-            source,
-            {"type": "hello", "protocol": steps[0].value if offered else OFFER},
-            [],
-        )
-        self.wait(lambda: self.messages or None, source, "an answer to hello")
+        rest = steps[1:] if offered else steps
+        offer = steps[0].value if offered else OFFER
+        capabilities = self.shake_hands(offer, source, len(rest))
         requests = 0
-        for step in steps[1:] if offered else steps:
+        for step in rest:
             place, value, options = step.place, step.value, step.options
             attachments_hex = options.get("attachments_hex", [])
             if step.verb == "request":
                 requests += 1
-                self.operations[requests] = value
-                message = {
-                    "type": "request",
-                    "request_id": requests,
-                    "operation": value,
-                    "deadline_ms": options.get("deadline_ms", deadline_ms),
-                    "arguments": self.resolve(options.get("arguments", {}), place),
-                }
-                self.send(place, message, attachments_hex)
-                if options.get("wait", True):
-                    self.wait_result(requests, place)
+                self.request(step, requests, deadline_ms, capabilities)
             elif step.verb == "cancel":
                 self.send(place, {"type": "cancel", "request_id": value}, [])
             elif step.verb == "await" and "result" in value:
@@ -468,6 +579,8 @@ class Session:
             elif step.verb == "await":
                 self.wait_event(value["event"], value.get("data", {}), place)
             elif step.verb == "send":
+                if value.get("type") == "request":
+                    self.expect(value.get("request_id"), value.get("operation"))
                 self.send(place, value, attachments_hex)
             else:
                 self.close_input()
@@ -475,35 +588,76 @@ class Session:
     def finish(self) -> None:
         self.close_input()
         self.reader.join(self.timeout)
-        try:
-            code = self.process.wait(0 if self.reader.is_alive() else self.timeout)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+        if self.reader.is_alive():
+            running = self.process.poll() is None
+            self.reap()
             self.reader.join(self.timeout)
             raise Stuck(
                 f"the adapter still ran {self.timeout:g} s after its input closed, "
                 "so it was killed"
+                if running
+                else f"the adapter exited, but its output stayed open "
+                f"{self.timeout:g} s later, so every process it started was killed"
+            )
+        try:
+            code = self.process.wait(self.timeout)
+        except subprocess.TimeoutExpired:
+            self.reap()
+            self.process.wait()
+            raise Stuck(
+                f"the adapter still ran {self.timeout:g} s after its input closed, "
+                "so it was killed"
             ) from None
-        self.reader.join(self.timeout)
         self.show({"type": "exit", "code": code})
         if self.malformed:
             raise Stuck("the adapter's output stopped being messages")
+
+
+def answer_kind(answer: Refused | Violation) -> str:
+    return "refused" if isinstance(answer, Refused) else "a violation"
+
+
+def adapter_environment(given: list[tuple[str, str]], scratch: Path) -> dict[str, str]:
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in LIVE_ENVIRONMENT
+    }
+    for name in ("data", "runtime"):
+        (scratch / name).mkdir(mode=0o700)
+    environment["BETAKE_DATA_DIR"] = str(scratch / "data")
+    environment["BETAKE_RUNTIME_DIR"] = str(scratch / "runtime")
+    environment.update(given)
+    return environment
 
 
 def run(options: argparse.Namespace, command: list[str]) -> int:
     steps = load_steps(options.steps)
     if not command:
         raise ScriptError("run needs the adapter's command after --")
+    scratch = Path(tempfile.mkdtemp(prefix="betake-adapter-"))
+    try:
+        return drive(options, command, steps, scratch)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def drive(
+    options: argparse.Namespace, command: list[str], steps: list[Step], scratch: Path
+) -> int:
     try:
         process = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env=adapter_environment(options.env, scratch),
+            process_group=0,
         )
     except OSError as error:
         raise ScriptError(f"cannot start {command[0]}: {error.strerror}") from None
     problems: list[Stuck] = []
+    session = Session(process, options.timeout, options.elapsed)
     try:
-        session = Session(process, options.timeout, options.elapsed)
         try:
             session.perform(steps, str(options.steps), options.deadline_ms)
         except Stuck as stuck:
@@ -514,11 +668,41 @@ def run(options: argparse.Namespace, command: list[str]) -> int:
             problems.append(stuck)
     finally:
         if process.poll() is None:
-            process.kill()
+            session.reap()
             process.wait()
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0
+
+
+def canonical(line: Any) -> Any:
+    if not isinstance(line, dict) or line.get("type") not in ("result", "event"):
+        return line
+    shown_attachments = line.get("attachments", [])
+    operation, request_id = line.get("operation"), line.get("request_id")
+    operations = (
+        {request_id: operation}
+        if type(request_id) is int and isinstance(operation, str)
+        else {}
+    )
+    if line["type"] == "result" and set(operations.values()).isdisjoint(
+        PLAIN_CODEC.schema.requests
+    ):
+        return line
+    client = CLIENT_MEMBERS | ({"operation"} if line["type"] == "result" else set())
+    message = {key: value for key, value in line.items() if key not in client}
+    placeholders = tuple(str(index).encode() for index in range(len(shown_attachments)))
+    try:
+        decoded = PLAIN_CODEC.decode(RawMessage(message, placeholders), operations)
+        body, out = PLAIN_CODEC.message(decoded)
+    except (ProtocolViolation, EncodeError):
+        return line
+    return {
+        key: [shown_attachments[int(blob)] for blob in out]
+        if key == "attachments"
+        else body.get(key, value)
+        for key, value in line.items()
+    }
 
 
 def without(value: Any, names: frozenset[str]) -> Any:
@@ -584,7 +768,7 @@ def read_lines(
             and value.get("event") in skipped
         ):
             continue
-        kept.append((f"{path}:{number}", without(value, names)))
+        kept.append((f"{path}:{number}", without(canonical(value), names)))
     return kept
 
 
@@ -615,6 +799,20 @@ def compare(options: argparse.Namespace) -> int:
     return 0
 
 
+def positive(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{value} is not a positive integer")
+    return value
+
+
+def assignment(text: str) -> tuple[str, str]:
+    name, equals, value = text.partition("=")
+    if not name or not equals:
+        raise argparse.ArgumentTypeError(f"{text} is not NAME=VALUE")
+    return name, value
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="adapter_client.py",
@@ -639,10 +837,18 @@ def parser() -> argparse.ArgumentParser:
     )
     runs.add_argument(
         "--deadline-ms",
-        type=int,
+        type=positive,
         default=30000,
         metavar="MS",
         help="the deadline_ms each request carries (default 30000)",
+    )
+    runs.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        type=assignment,
+        metavar="NAME=VALUE",
+        help="set a variable for the adapter; repeatable",
     )
     runs.add_argument(
         "--elapsed",

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -29,15 +32,37 @@ STARTED: Final = (
     '"result":null}\n'
 )
 EXITED: Final = '{"type":"exit","code":0}\n'
+ADAPTER_PRELUDE: Final = """
+import json, os, struct, subprocess, sys, time
+def say(message):
+    write(json.dumps(message, separators=(",", ":")))
+def write(text):
+    data = text.encode()
+    sys.stdout.buffer.write(struct.pack(">I", len(data)) + data)
+    sys.stdout.buffer.flush()
+def hear():
+    size = sys.stdin.buffer.read(4)
+    return json.loads(sys.stdin.buffer.read(struct.unpack(">I", size)[0]))
+def welcome(minor=0):
+    say({"type": "welcome", "protocol": {"name": "betake-adapter", "major": 1,
+        "minor": minor}, "engine": {"name": "fake", "version": "0"},
+        "capabilities": ["core"]})
+"""
+STUCK_ON_HELLO: Final = (
+    "steps.jsonl: the adapter wrote no more messages before an answer to hello\n"
+)
+NOT_MESSAGES: Final = "the adapter's output stopped being messages\n"
 
 
-def client(directory: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+def client(
+    directory: Path, *arguments: str, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-I", str(CLIENT), *arguments],
         cwd=directory,
         capture_output=True,
         text=True,
-        env={},
+        env=dict(env or {}),
         timeout=60,
         check=False,
     )
@@ -45,6 +70,10 @@ def client(directory: Path, *arguments: str) -> subprocess.CompletedProcess[str]
 
 def fake_adapter(*arguments: str) -> tuple[str, ...]:
     return ("--", sys.executable, "-I", str(FAKE_ADAPTER), *arguments)
+
+
+def scripted_adapter(body: str) -> tuple[str, ...]:
+    return ("--", sys.executable, "-Ic", ADAPTER_PRELUDE + body)
 
 
 class Scratch(unittest.TestCase):
@@ -79,6 +108,23 @@ class Scratch(unittest.TestCase):
         self.assertEqual(
             (finished.stdout, finished.stderr, finished.returncode),
             (stdout, stderr, code),
+        )
+
+    def scripted(
+        self,
+        body: str,
+        steps: list[dict[str, Any]],
+        *options: str,
+        env: Mapping[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        self.write("steps.jsonl", "".join(json.dumps(step) + "\n" for step in steps))
+        return client(
+            self.directory,
+            "run",
+            *options,
+            "steps.jsonl",
+            *scripted_adapter(body),
+            env=env,
         )
 
     def sent(self) -> list[Any]:
@@ -182,11 +228,202 @@ class RunTests(Scratch):
 
         self.assert_outcome(
             finished,
-            '{"type":"malformed","detail":"a frame is not a JSON object"}\n' + EXITED,
-            "steps.jsonl: the adapter wrote no more messages before an answer to "
-            "hello\nthe adapter's output stopped being messages\n",
+            '{"type":"malformed","detail":"not_an_object: message is list, not an '
+            'object"}\n' + EXITED,
+            STUCK_ON_HELLO + NOT_MESSAGES,
             1,
         )
+
+    def test_only_a_welcome_that_matches_the_offer_lets_steps_run(self) -> None:
+        start = [{"request": "start"}]
+        launched = (
+            '{"type":"event","event":"launch_configuration",'
+            '"data":{"configuration":null}}'
+        )
+        outcomes = {
+            f"hear(); write({launched!r}); sys.stdin.read()": (
+                '{"type":"malformed","detail":"the first message is event, not '
+                'welcome or refused"}\n' + EXITED,
+                STUCK_ON_HELLO + NOT_MESSAGES,
+            ),
+            "hear(); welcome(minor=5); sys.stdin.read()": (
+                WELCOME.replace('"minor":0', '"minor":5') + EXITED,
+                (
+                    "steps.jsonl: the welcome chose major 1 minor 5, which the "
+                    "offer does not hold, so no step ran\n"
+                ),
+            ),
+        }
+        for body, (stdout, stderr) in outcomes.items():
+            with self.subTest(body=body):
+                self.assert_outcome(self.scripted(body, start), stdout, stderr, 1)
+
+        refused = self.session({"welcome": {"major": 2}}, start)
+
+        self.assert_outcome(
+            refused,
+            '{"type":"refused","error":{"code":"incompatible_protocol",'
+            '"detail":"the fake adapter speaks major 2"}}\n'
+            '{"type":"exit","code":1}\n',
+            "steps.jsonl: the adapter answered the offer with refused, so no step ran\n",
+            1,
+        )
+        self.assertEqual([message["type"] for message in self.sent()], ["hello"])
+
+        violated = self.session(
+            {}, [{"hello": {"name": "other", "major": 1, "minors": [0]}}]
+        )
+
+        self.assert_outcome(
+            violated,
+            '{"type":"violation","reason":"invalid_handshake",'
+            '"detail":"expected a hello for betake-adapter"}\n'
+            '{"type":"exit","code":1}\n',
+            "",
+            0,
+        )
+
+    def test_a_result_the_codec_rejects_is_shown_as_malformed(self) -> None:
+        answer = '{"type":"result","request_id":1,"status":"succeeded","result":null}'
+        unanswered = (
+            "steps.jsonl:1: the adapter wrote no more messages before the result "
+            "of request 1\n"
+        )
+        cases = [
+            (
+                [answer.replace("null", 'null,"result":null')],
+                "",
+                "duplicate_key: duplicate object key 'result'",
+                unanswered,
+            ),
+            (
+                [answer.replace("null", 'null,"operation":"start"')],
+                "",
+                "invalid_message: result needs exactly request_id, status, result",
+                unanswered,
+            ),
+            (
+                [answer, answer],
+                STARTED,
+                "invalid_message: result for request 1, which is not pending",
+                "",
+            ),
+        ]
+        for payloads, shown, detail, stuck in cases:
+            with self.subTest(payloads=payloads):
+                finished = self.scripted(
+                    "hear(); welcome(); hear()\n"
+                    f"for payload in {payloads!r}: write(payload)\n"
+                    "sys.stdin.read()",
+                    [{"request": "start"}],
+                )
+                malformed = {"type": "malformed", "detail": detail}
+                self.assert_outcome(
+                    finished,
+                    WELCOME
+                    + shown
+                    + json.dumps(malformed, separators=(",", ":"))
+                    + "\n"
+                    + EXITED,
+                    stuck + NOT_MESSAGES,
+                    1,
+                )
+
+    def test_an_adapter_that_stops_reading_is_killed_after_the_timeout(self) -> None:
+        began = time.monotonic()
+
+        finished = self.scripted(
+            "hear(); welcome(); time.sleep(10)",
+            [{"send": {"type": "sync"}, "attachments_hex": ["00" * (1 << 20)]}],
+            "--timeout",
+            "0.2",
+        )
+
+        self.assert_outcome(
+            finished,
+            WELCOME + '{"type":"exit","code":-9}\n',
+            "steps.jsonl:1: the adapter read no input for 0.2 s, so it was killed; "
+            "--timeout sets the wait\n",
+            1,
+        )
+        self.assertLess(time.monotonic() - began, 8)
+
+    def test_the_adapter_gets_fresh_directories_and_no_live_endpoint(self) -> None:
+        live = {
+            "BETAKE_SOCKET_PATH": "/live/broker.sock",
+            "BETAKE_DATA_DIR": "/live/data",
+            "BETAKE_RUNTIME_DIR": "/live/runtime",
+            "BETAKE_SESSION": "live",
+        }
+        reports_its_environment = (
+            "hear(); welcome()\n"
+            "names = ['BETAKE_SOCKET_PATH', 'BETAKE_DATA_DIR', "
+            "'BETAKE_RUNTIME_DIR', 'BETAKE_SESSION']\n"
+            "seen = {name: os.environ.get(name) for name in names}\n"
+            "seen['directories'] = [os.path.isdir(seen[name]) for name in "
+            "names[1:3]]\n"
+            "open('environment.json', 'w').write(json.dumps(seen))\n"
+            "sys.stdin.read()"
+        )
+
+        isolated = self.scripted(reports_its_environment, [], env=live)
+        seen = json.loads((self.directory / "environment.json").read_text())
+        given = self.scripted(
+            reports_its_environment,
+            [],
+            "--env",
+            "BETAKE_DATA_DIR=/test/data",
+            "--env",
+            "BETAKE_SESSION=test",
+            env=live,
+        )
+        chosen = json.loads((self.directory / "environment.json").read_text())
+
+        self.assert_outcome(isolated, WELCOME + EXITED, "", 0)
+        self.assertEqual(
+            (seen["BETAKE_SOCKET_PATH"], seen["BETAKE_SESSION"], seen["directories"]),
+            (None, None, [True, True]),
+        )
+        for name in ("BETAKE_DATA_DIR", "BETAKE_RUNTIME_DIR"):
+            self.assertNotEqual(seen[name], live[name])
+            self.assertFalse(Path(seen[name]).exists())
+        self.assert_outcome(given, WELCOME + EXITED, "", 0)
+        self.assertEqual(
+            (chosen["BETAKE_DATA_DIR"], chosen["BETAKE_SESSION"]),
+            ("/test/data", "test"),
+        )
+
+    def test_output_a_child_holds_open_after_its_adapter_exits_is_killed(
+        self,
+    ) -> None:
+        finished = self.scripted(
+            "hear(); welcome()\n"
+            "child = subprocess.Popen([sys.executable, '-c', "
+            "'import time; time.sleep(30)'], stdin=subprocess.DEVNULL, "
+            "stderr=subprocess.DEVNULL)\n"
+            "open('child', 'w').write(str(child.pid))\n"
+            "sys.stdin.read()",
+            [],
+            "--timeout",
+            "0.5",
+        )
+
+        self.assert_outcome(
+            finished,
+            WELCOME,
+            "the adapter exited, but its output stayed open 0.5 s later, so every "
+            "process it started was killed\n",
+            1,
+        )
+        child = int((self.directory / "child").read_text())
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail(f"the adapter's child {child} still runs")
 
     def test_a_step_the_client_cannot_perform_is_refused_before_it_starts(self) -> None:
         problems = {
@@ -197,6 +434,12 @@ class RunTests(Scratch):
             '{"request": "start", "cancel": 1}': "a step has exactly one of hello, "
             "request, cancel, await, send, close",
             "start": "a step is one JSON object",
+            '{"request": "start", "deadline_ms": 0}': "deadline_ms is a positive "
+            "integer",
+            '{"request": "launch"}': "launch is no operation of the protocol; a "
+            "send step writes it anyway",
+            '{"request": "get_title", "arguments": {"tab_id": 1}}': "get_title."
+            "tab_id must be a string; a send step writes it anyway",
         }
         for step, problem in problems.items():
             with self.subTest(step=step):
@@ -205,6 +448,29 @@ class RunTests(Scratch):
                     self.directory, "run", "steps.jsonl", "--", "/nonexistent"
                 )
                 self.assert_outcome(finished, "", f"steps.jsonl:1: {problem}\n", 2)
+
+    def test_a_request_for_an_undeclared_capability_is_not_sent(self) -> None:
+        capture = {
+            "request": "capture_view",
+            "arguments": {
+                "tab_id": "t",
+                "target": None,
+                "marks": [],
+                "media": [],
+                "region": None,
+            },
+        }
+
+        finished = self.session({}, [capture])
+
+        self.assert_outcome(
+            finished,
+            WELCOME + EXITED,
+            "steps.jsonl:1: capture_view needs view, which the adapter did not "
+            "declare; a send step writes it anyway\n",
+            1,
+        )
+        self.assertEqual([message["type"] for message in self.sent()], ["hello"])
 
 
 class DiffTests(Scratch):
@@ -237,6 +503,27 @@ class DiffTests(Scratch):
                 self.assert_outcome(
                     client(self.directory, "diff", *arguments), stdout, "", code
                 )
+
+    def test_floats_compare_by_value_only_where_the_schema_types_them(self) -> None:
+        captured = (TOUR / "expected.jsonl").read_text(encoding="utf-8").splitlines()[4]
+        script = (
+            '{"type":"result","request_id":1,"operation":"run_page_script",'
+            '"status":"succeeded","result":0.0}\n'
+        )
+        self.write("left.jsonl", captured + "\n" + script)
+        self.write(
+            "right.jsonl",
+            captured.replace('"origin":{"x":0.0', '"origin":{"x":0')
+            + "\n"
+            + script.replace("0.0", "0"),
+        )
+
+        self.assert_outcome(
+            client(self.directory, "diff", "left.jsonl", "right.jsonl"),
+            "left.jsonl:2 and right.jsonl:2 differ at result\n- 0.0\n+ 0\n",
+            "",
+            1,
+        )
 
 
 if __name__ == "__main__":

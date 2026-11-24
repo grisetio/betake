@@ -8,7 +8,7 @@ publish.workspace = true
 [dependencies]
 betake-private-fs = { path = "../betake-private-fs" }
 jiff = { workspace = true, features = ["std"] }
-rustix = { workspace = true, features = ["event", "fs", "std"] }
+rustix = { workspace = true, features = ["event", "fs", "std", "thread"] }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 

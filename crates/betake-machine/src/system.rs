@@ -4,7 +4,6 @@ use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -23,6 +22,8 @@ const UNSET_SEARCH_PATH: &str = if cfg!(target_os = "macos") {
     "/bin:/usr/bin"
 };
 const ONLINE_PROCESSORS: &str = "/sys/devices/system/cpu/online";
+const PROCESSOR_STATISTICS: &str = "/proc/stat";
+const PROCESSOR_LINE: &str = "cpu";
 const CONNECTOR_STATUS: &str = "status";
 const LOCALE_TEXT: [&str; 3] = ["LC_ALL", "LC_CTYPE", "LANG"];
 const MAC_LOCALES: &str = "/usr/share/locale";
@@ -144,6 +145,32 @@ fn answered(child: &mut Child, deadline: Instant) -> Result<Vec<u8>, RunFailure>
     Ok(printed)
 }
 
+fn counted_processors(statistics: &str) -> Option<u32> {
+    let count = statistics
+        .lines()
+        .filter(|line| {
+            line.strip_prefix(PROCESSOR_LINE)
+                .is_some_and(|rest| rest.starts_with(|character: char| character.is_ascii_digit()))
+        })
+        .count();
+    u32::try_from(count).ok().filter(|count| *count > 0)
+}
+
+#[cfg(target_os = "linux")]
+fn scheduled_processors() -> Option<u32> {
+    rustix::thread::sched_getaffinity(None)
+        .ok()
+        .map(|processors| processors.count())
+        .filter(|count| *count > 0)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn scheduled_processors() -> Option<u32> {
+    std::thread::available_parallelism()
+        .ok()
+        .and_then(|count| u32::try_from(count.get()).ok())
+}
+
 impl Host for SystemHost {
     fn find(&self, program: &str) -> Option<PathBuf> {
         let search =
@@ -218,17 +245,18 @@ impl Host for SystemHost {
             .ok()
             .and_then(|listed| online_processors(&listed))
             .or_else(|| {
-                thread::available_parallelism()
+                fs::read_to_string(PROCESSOR_STATISTICS)
                     .ok()
-                    .and_then(|count| u32::try_from(count.get()).ok())
+                    .and_then(|statistics| counted_processors(&statistics))
             })
+            .or_else(scheduled_processors)
             .unwrap_or(1)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::online_processors;
+    use super::{counted_processors, online_processors};
 
     #[test]
     fn online_processors_are_counted_across_ranges() {
@@ -237,5 +265,12 @@ mod tests {
         assert_eq!(online_processors("0\n"), Some(1));
         assert_eq!(online_processors(""), None);
         assert_eq!(online_processors("3-0"), None);
+    }
+
+    #[test]
+    fn processor_statistics_count_each_numbered_processor() {
+        let statistics = "cpu  10 0 5 900\ncpu0 5 0 2 450\ncpu1 5 0 3 450\ncpufreq 1\nintr 7\n";
+        assert_eq!(counted_processors(statistics), Some(2));
+        assert_eq!(counted_processors("intr 7\n"), None);
     }
 }

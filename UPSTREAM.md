@@ -124,6 +124,19 @@ with its license, source repository, pinned version, and local changes.
   `src/advisory.rs` follows `html.unescape` and `_strptime` for `%B %d, %Y`.
 - Local changes: only the behaviour the security watch reaches is ported.
 
+## HowardHinnant/HowardHinnant.github.io civil date algorithms
+
+- Source repository: https://github.com/HowardHinnant/HowardHinnant.github.io,
+  published at https://howardhinnant.github.io/date_algorithms.html
+- License: public domain; the page says "Consider these donated to the
+  public domain."
+- Pinned version: commit `c4852d230081ba5504e60db12f5f55c57990ed0b`
+- Adapted: `days_from_civil` and `civil_from_days` in
+  `crates/betake-security-watch/src/pydate.rs`.
+- Local changes: ported from C++ templates to `i64`; `div_euclid` replaces
+  the negative-year adjustment; day numbers count from 0000-03-01, so the
+  719468-day shift to the Unix epoch is dropped.
+
 ## Stratis deployment of the Nginx-Lua-Anti-DDoS check page
 
 - Source: the HTTP 418 response of https://www.ghu-paris.fr/, served by

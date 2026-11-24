@@ -35,6 +35,7 @@ from tests.live_engines import (
     PublicTarget,
     browser_output_dir,
     declaration_of,
+    release_driver,
     release_tree_acls,
 )
 
@@ -1115,7 +1116,16 @@ class FixturePages:
         self._thread.join(5)
 
 
+class LiveBroker(Broker):
+    async def close(self) -> None:
+        try:
+            await super().close()
+        finally:
+            await release_driver(self._driver)
+
+
 class LiveHarness(LiveEngineCase):
+    in_process = False
     disable_addons = False
     ignore_https_errors = False
     journaled = False
@@ -1189,8 +1199,10 @@ class LiveHarness(LiveEngineCase):
         )
 
     def broker(self) -> Broker:
-        driver = self.engine.browsing(self.browsing_settings())
-        self.current_broker = Broker(
+        driver = self.engine.browsing(
+            self.browsing_settings(), in_process=self.in_process
+        )
+        self.current_broker = LiveBroker(
             self.root / "broker.sock",
             driver=driver,
             journal_factory=(

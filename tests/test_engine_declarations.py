@@ -21,6 +21,7 @@ from tests.live_engines import (
     DEFAULT_ENGINE,
     ENGINE_DRIVERS,
     ENGINE_ENV,
+    FIREFOX_BUILDS,
     LIVE_ALTERNATIVES,
     LIVE_DISPLAY_AWAKE,
     LIVE_PATTERN,
@@ -28,6 +29,7 @@ from tests.live_engines import (
     LIVE_QUARANTINES,
     LIVE_SUITE_ENV,
     TESTS_DIR,
+    BrowsingSettings,
     Engine,
     EngineNeutral,
     EngineSpecific,
@@ -40,6 +42,7 @@ from tests.live_engines import (
     browser_output_dir,
     declaration_of,
     display_awake_only,
+    firefox_config,
     live_engine,
     live_modules,
     platform_skip_reason,
@@ -48,6 +51,7 @@ from tests.live_engines import (
     quarantined,
     skip_reason,
 )
+from tests.live_firefox_adapter import firefox_config_from, live_adapter_config
 from tests.live_gate import (
     EngineResult,
     GateOutcome,
@@ -61,6 +65,7 @@ from tests.live_gate import (
     read_issue_state,
     verdict,
 )
+from tests.test_installation import make_patched_build
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (
@@ -203,6 +208,35 @@ class EngineSelectionTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(LiveEngineSetupError, "no firefox-signed driver"):
             live_engine(environ, drivers)
+
+
+class LiveAdapterConfigTests(unittest.TestCase):
+    def test_the_adapter_process_runs_the_firefox_the_suite_configured(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = BrowsingSettings(
+                profile_dir=root / "profile",
+                profile_authority_path=root / "profile-authority.json",
+                ignore_https_errors=False,
+                disable_addons=True,
+                idle_stop_seconds=7.5,
+                firefox_prefs={"example.count": 3, "example.name": "live"},
+                outside_network=True,
+                browser_output=root / "browser-output.log",
+                addon_paths=(root / "addon",),
+                phishing_list=root / "phishing.txt",
+            )
+            config = firefox_config(
+                FIREFOX_BUILDS[Engine.FIREFOX_PATCHED],
+                make_patched_build(root),
+                settings,
+            )
+            fields = json.loads(json.dumps(live_adapter_config(config, 7.5)))
+
+            self.assertEqual(firefox_config_from(fields), config)
+            self.assertEqual(fields["idle_stop_seconds"], 7.5)
 
 
 class BrowserOutputTests(unittest.TestCase):

@@ -25,7 +25,7 @@ from ..machine_setup import MachineSetup, SetupReport
 from ..private_browsing import PrivateBrowsing
 from .bindings import TokenBinding
 from .process import CONFIG_OPTION
-from .server import AdapterServer, EngineDescription
+from .server import AdapterServer, EngineDescription, LaunchPreparation
 
 READ_BYTES: Final = 1 << 16
 
@@ -66,7 +66,7 @@ class FirefoxAdapter:
     browsing: PrivateBrowsing
     main: FirefoxDriver
     private: PrivateFirefoxDriver
-    launch: FirefoxLaunch
+    launch: LaunchPreparation | None
     engine: EngineDescription
 
     def network_requests(self, tab_id: str) -> frozenset[str]:
@@ -141,21 +141,29 @@ async def serve(adapter: FirefoxAdapter, input_fd: int, output_fd: int) -> int:
     return 0
 
 
-def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="The betake adapter for the patched Firefox, over standard input and output."
-    )
+def config_path(description: str, arguments: list[str] | None) -> Path:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument(CONFIG_OPTION, type=Path, required=True)
-    options = parser.parse_args(arguments)
-    paths = paths_from_adapter_config(
-        cast("Path", options.config).read_text(encoding="utf-8")
-    )
+    return cast("Path", parser.parse_args(arguments).config)
+
+
+def serve_standard_streams(adapter: Callable[[], FirefoxAdapter]) -> int:
     input_fd, output_fd = os.dup(0), os.dup(1)
     os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
     os.dup2(2, 1)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-    adapter = firefox_adapter(paths, MachineSetup(paths.data_dir))
-    return asyncio.run(serve(adapter, input_fd, output_fd))
+    return asyncio.run(serve(adapter(), input_fd, output_fd))
+
+
+def main(arguments: list[str] | None = None) -> int:
+    config = config_path(
+        "The betake adapter for the patched Firefox, over standard input and output.",
+        arguments,
+    )
+    paths = paths_from_adapter_config(config.read_text(encoding="utf-8"))
+    return serve_standard_streams(
+        lambda: firefox_adapter(paths, MachineSetup(paths.data_dir))
+    )
 
 
 if __name__ == "__main__":

@@ -148,7 +148,12 @@ func serveOnPipe(state string, pipeFD int, nodeIn func(dir string) *tsnet.Server
 	if pipeFD != 0 && pipeFD < 3 {
 		return errors.New("-pipe-fd must be 0 for standard input or an inherited descriptor above standard error")
 	}
-	broker := os.NewFile(uintptr(pipeFD), "broker")
+	var broker *os.File
+	if pipeFD == 0 {
+		broker = os.Stdin
+	} else {
+		broker = os.NewFile(uintptr(pipeFD), "broker")
+	}
 	if broker == nil {
 		return errors.New("-pipe-fd is not an open descriptor")
 	}

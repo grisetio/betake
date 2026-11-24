@@ -403,6 +403,11 @@ func TestServeExchangesFramesOnStandardInputOrAnInheritedDescriptor(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
+			syscall.CloseOnExec(pair[0])
+			syscall.CloseOnExec(pair[1])
+			if err := syscall.SetNonblock(pair[1], true); err != nil {
+				t.Fatal(err)
+			}
 			ours, theirs := os.NewFile(uintptr(pair[0]), "broker"), os.NewFile(uintptr(pair[1]), "helper")
 			conn, err := net.FileConn(ours)
 			ours.Close()

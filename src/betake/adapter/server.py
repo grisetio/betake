@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import sys
 import traceback
@@ -159,6 +160,7 @@ class AdapterServer:
         launch: LaunchPreparation | None = None,
         network_requests: Callable[[str], frozenset[str]] | None = None,
         serial_input: bool = False,
+        barrier: Callable[[], Awaitable[None]] | None = None,
         schema: Schema | None = None,
     ) -> None:
         self._schema = load_schema() if schema is None else schema
@@ -176,12 +178,14 @@ class AdapterServer:
         self._engine = engine
         self._launch = launch
         self._network_requests = network_requests
+        self._barrier = barrier
         self._decoder = AdapterFrameDecoder()
         self._greeted = False
         self._closed = False
         self._tasks: dict[int, asyncio.Task[None]] = {}
         self._holds: dict[int, AbstractContextManager[None]] = {}
         self._streams: dict[int, AsyncExitStack] = {}
+        self._starting: dict[int, list[Event]] = {}
         self._tabs: dict[str, _TabState] = {}
         self._configuration: LaunchConfiguration | None = None
         self._started = False
@@ -320,6 +324,12 @@ class AdapterServer:
             return
         task = asyncio.get_running_loop().create_task(self._serve(message))
         self._tasks[message.request_id] = task
+        task.add_done_callback(functools.partial(self._retire, message))
+
+    def _retire(self, request: Request, task: asyncio.Task[None]) -> None:
+        if self._tasks.get(request.request_id) is task:
+            del self._tasks[request.request_id]
+            self._finish(request, error=asyncio.CancelledError())
 
     def _greet(self, message: object) -> None:
         if not isinstance(message, Hello):
@@ -351,6 +361,7 @@ class AdapterServer:
     def _finish(
         self, request: Request, value: object = None, error: BaseException | None = None
     ) -> None:
+        starting = self._starting.pop(request.request_id, ())
         self.drain()
         if self._closed:
             return
@@ -378,6 +389,8 @@ class AdapterServer:
                 )
             )
         self._write(frame)
+        for event in starting:
+            self._send(event)
 
     def _hold(self, request: Request) -> None:
         try:
@@ -430,7 +443,10 @@ class AdapterServer:
         operation = request.operation
         arguments = dict(request.arguments)
         if operation == "sync":
-            await asyncio.sleep(0)
+            if self._barrier is None:
+                await asyncio.sleep(0)
+            else:
+                await self._barrier()
             return None
         if operation in ("start", "recover"):
             return await self._launch_engine(operation)
@@ -488,10 +504,19 @@ class AdapterServer:
         self, request: Request, member: str, arguments: dict[str, object]
     ) -> None:
         stream = request.request_id
+
+        def deliver(name: str, field: str, value: object) -> None:
+            event = Event(name, {"stream": stream, field: value})
+            starting = self._starting.get(stream)
+            if starting is None:
+                self._send(event)
+            else:
+                starting.append(event)
+
         if member == "stream_tab":
             context = self._driver.stream_tab(
                 cast("str", arguments.pop("tab_id")),
-                lambda frame: self._event("stream_frame", stream=stream, frame=frame),
+                lambda frame: deliver("stream_frame", "frame", frame),
             )
         else:
             open_encoded = cast(
@@ -500,13 +525,16 @@ class AdapterServer:
             )
             context = open_encoded(
                 arguments.pop("tab_id"),
-                lambda message: self._event(
-                    "stream_encoded", stream=stream, message=message
-                ),
+                lambda message: deliver("stream_encoded", "message", message),
                 **arguments,
             )
         stack = AsyncExitStack()
-        await stack.enter_async_context(context)
+        self._starting[stream] = []
+        try:
+            await stack.enter_async_context(context)
+        except BaseException:
+            del self._starting[stream]
+            raise
         self._streams[stream] = stack
 
     async def _page_opened(self, opened: DriverPageOpened) -> None:

@@ -890,6 +890,13 @@ class FirefoxDriver(
                 BROWSER_CRASHED, "the browser failed its liveness probe"
             ) from error
 
+    async def round_trip(self) -> None:
+        running = self._running
+        if running is None or not running.channel.is_open:
+            return
+        with contextlib.suppress(Exception):
+            await running.channel.call("ping", timeout=engine_timeout_ms() / 1000)
+
     async def _watch_responses(self, channel: FirefoxChannel) -> None:
         await channel.call(
             "data_watch", data_watch_request(), timeout=REQUEST_TIMEOUT_SECONDS

@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import sys
 import weakref
+from collections import deque
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -70,9 +71,14 @@ from ..launch_failures import (
 )
 from ..machine_identity import MachineIdentity
 from ..machine_setup import SetupReport
-from ..page_activity import RequestsInFlight
+from ..page_activity import (
+    MAX_EXTERNAL_APP_SCHEMES_PER_TAB,
+    MAX_PENDING_DIALOGS_PER_TAB,
+    RequestsInFlight,
+)
+from ..page_loads import MAX_PENDING_LOADS_PER_TAB
 from ..protocol import ProtocolError, ProtocolViolation
-from ..protocol.errors import BROWSER_CRASHED, NOT_FOUND
+from ..protocol.errors import BROWSER_CRASHED, NOT_FOUND, UNSUPPORTED_OPERATION
 from ..uploads import UploadFile
 from .bindings import PYTHON_BINDINGS, ElementTarget, TokenBinding
 from .codec import (
@@ -95,9 +101,12 @@ if TYPE_CHECKING:
     from ..page_classifier import PageSignals
 
 HANDSHAKE_TIMEOUT_SECONDS: Final = 30.0
+CANCEL_TIMEOUT_SECONDS: Final = 10.0
+CORE: Final = "core"
 NOT_RUNNING: Final = "the browser is not running"
 ADAPTER_BROKE_PROTOCOL: Final = "the browser adapter broke the protocol"
 TAB_NOT_FOUND: Final = "tab was not found"
+CANCEL_UNANSWERED: Final = "the adapter sent no result for a cancelled request in time"
 
 
 class AdapterReceiver(Protocol):
@@ -132,8 +141,8 @@ class _Connection:
     welcome: asyncio.Future[Welcome] | None = None
     pending: dict[int, _Pending] = field(default_factory=dict)
     streams: dict[int, Callable[[object], None]] = field(default_factory=dict)
+    capabilities: frozenset[str] | None = None
     alive: bool = True
-    broken: bool = False
     next_id: int = 1
 
 
@@ -184,8 +193,8 @@ class AdapterProxy:
         self._tabs: set[str] = set()
         self._private_tabs: set[str] = set()
         self._configuration: LaunchConfiguration | None = None
-        self._page_loads: dict[str, list[DriverPageLoad]] = {}
-        self._dialogs: dict[str, list[DriverDialog]] = {}
+        self._page_loads: dict[str, deque[DriverPageLoad]] = {}
+        self._dialogs: dict[str, deque[DriverDialog]] = {}
         self._open_dialogs: dict[str, DriverDialog] = {}
         self._file_choosers: set[str] = set()
         self._external_apps: dict[str, list[str]] = {}
@@ -200,16 +209,10 @@ class AdapterProxy:
         self._page_closed_handler: PageClosedHandler | None = None
         self._download_started_handler: DownloadStartedHandler | None = None
         self._written_since_sync = False
-        self._closing = False
 
     @property
     def welcome(self) -> Welcome | None:
         return self._welcome
-
-    @property
-    def outstanding(self) -> int:
-        connection = self._connection
-        return 0 if connection is None else len(connection.pending)
 
     @property
     def synced(self) -> bool:
@@ -226,7 +229,6 @@ class AdapterProxy:
             await self._call("sync", {}, deadline=False)
 
     async def aclose(self) -> None:
-        self._closing = True
         await self._cancel_opened_reports()
         connection = self._connection
         if connection is not None and connection.link is not None:
@@ -250,7 +252,17 @@ class AdapterProxy:
         welcome = connection.welcome
         if welcome is not None and not welcome.done():
             if isinstance(message, Welcome):
-                welcome.set_result(message)
+                unoffered = self._unoffered(message)
+                if unoffered is None:
+                    connection.capabilities = frozenset(message.capabilities)
+                    welcome.set_result(message)
+                else:
+                    welcome.set_exception(
+                        LaunchCheckError(
+                            LaunchFailureCause.DRIVER_PROTOCOL_INCOMPATIBLE, unoffered
+                        )
+                    )
+                    self._break(connection, unoffered)
             elif isinstance(message, Refused):
                 welcome.set_exception(
                     LaunchCheckError(
@@ -277,9 +289,21 @@ class AdapterProxy:
             return
         self._break(connection, "the adapter sent a message only a broker sends")
 
+    def _unoffered(self, welcome: Welcome) -> str | None:
+        if (
+            welcome.major != self._schema.major
+            or welcome.minor not in self._schema.minors
+        ):
+            return (
+                f"the adapter chose version {welcome.major}.{welcome.minor},"
+                " which the broker did not offer"
+            )
+        if CORE not in welcome.capabilities:
+            return f"the adapter did not declare {CORE}"
+        return None
+
     def _break(self, connection: _Connection, detail: str) -> None:
         print(f"betake: {ADAPTER_BROKE_PROTOCOL}: {detail}", file=sys.stderr)
-        connection.broken = True
         self._lose(connection, ProtocolError(BROWSER_CRASHED, ADAPTER_BROKE_PROTOCOL))
         link = connection.link
         if link is not None:
@@ -337,9 +361,9 @@ class AdapterProxy:
             if self._page_closed_handler is not None:
                 self._page_closed_handler(tab_id)
         elif name == "page_loaded":
-            self._page_loads.setdefault(tab_id, []).append(
-                cast("DriverPageLoad", data["load"])
-            )
+            self._page_loads.setdefault(
+                tab_id, deque(maxlen=MAX_PENDING_LOADS_PER_TAB)
+            ).append(cast("DriverPageLoad", data["load"]))
         elif name == "network_request_started":
             self._requests.started(tab_id, data["request"])
         elif name == "network_request_ended":
@@ -359,7 +383,9 @@ class AdapterProxy:
             if data["held"]:
                 self._open_dialogs[tab_id] = dialog
             else:
-                self._dialogs.setdefault(tab_id, []).append(dialog)
+                self._dialogs.setdefault(
+                    tab_id, deque(maxlen=MAX_PENDING_DIALOGS_PER_TAB)
+                ).append(dialog)
         elif name == "dialog_closed":
             self._open_dialogs.pop(tab_id, None)
         elif name == "download_started":
@@ -368,9 +394,13 @@ class AdapterProxy:
         elif name == "file_chooser_opened":
             self._file_choosers.add(tab_id)
         elif name == "external_app_requested":
-            self._external_apps.setdefault(tab_id, []).append(
-                cast("str", data["scheme"])
-            )
+            scheme = cast("str", data["scheme"])
+            schemes = self._external_apps.setdefault(tab_id, [])
+            if (
+                scheme not in schemes
+                and len(schemes) < MAX_EXTERNAL_APP_SCHEMES_PER_TAB
+            ):
+                schemes.append(scheme)
         elif name == "print_requested":
             self._prints.add(tab_id)
         elif name in ("stream_frame", "stream_encoded"):
@@ -420,8 +450,13 @@ class AdapterProxy:
     def _forget(self, tab_id: str) -> None:
         self._tabs.discard(tab_id)
         self._private_tabs.discard(tab_id)
-        self._held_pointers.pop(tab_id, None)
+        self._page_loads.pop(tab_id, None)
+        self._dialogs.pop(tab_id, None)
         self._open_dialogs.pop(tab_id, None)
+        self._file_choosers.discard(tab_id)
+        self._external_apps.pop(tab_id, None)
+        self._prints.discard(tab_id)
+        self._held_pointers.pop(tab_id, None)
         self._requests.forget(tab_id)
 
     def _reset(self) -> None:
@@ -454,6 +489,11 @@ class AdapterProxy:
             live = self._live()
             if live is not None:
                 return live
+            previous = self._connection
+            if previous is not None and previous.link is not None:
+                self._lose(previous, channel_lost())
+                with contextlib.suppress(Exception):
+                    await previous.link.close()
             connection = _Connection(welcome=asyncio.get_running_loop().create_future())
             self._connection = connection
             receiver = _Receiver(self, connection)
@@ -495,6 +535,16 @@ class AdapterProxy:
             self._written_since_sync = True
         link.write(self._codec.encode(message))
 
+    def _supported(self, connection: _Connection, operation: str) -> None:
+        declared = connection.capabilities
+        if declared is None or declared & frozenset(
+            self._schema.requests[operation].capabilities
+        ):
+            return
+        raise ProtocolError(
+            UNSUPPORTED_OPERATION, f"the browser adapter does not support {operation}"
+        )
+
     def _tab_known(self, arguments: Mapping[str, object]) -> None:
         tab_id = arguments.get("tab_id")
         if isinstance(tab_id, str) and tab_id not in self._tabs:
@@ -507,12 +557,14 @@ class AdapterProxy:
         *,
         mark_visible_input: VisibleInputMarker | None = None,
         deadline: bool = True,
+        abandon: Callable[[], Awaitable[None]] | None = None,
     ) -> object:
         connection = self._live()
         if connection is None:
             if operation != "create_tab":
                 self._tab_known(arguments)
             raise ProtocolError(BROWSER_CRASHED, NOT_RUNNING)
+        self._supported(connection, operation)
         request_id = connection.next_id
         connection.next_id += 1
         result: asyncio.Future[object] = asyncio.get_running_loop().create_future()
@@ -532,9 +584,27 @@ class AdapterProxy:
         except asyncio.CancelledError:
             if not result.done():
                 self._send(connection, Cancel(request_id))
+                await self._answered(connection, result)
+            if (
+                abandon is not None
+                and result.done()
+                and not result.cancelled()
+                and result.exception() is None
+            ):
                 with contextlib.suppress(BaseException):
-                    await asyncio.shield(result)
+                    await asyncio.wait_for(abandon(), CANCEL_TIMEOUT_SECONDS)
             raise
+
+    async def _answered(
+        self, connection: _Connection, result: asyncio.Future[object]
+    ) -> None:
+        try:
+            await asyncio.wait_for(asyncio.shield(result), CANCEL_TIMEOUT_SECONDS)
+        except TimeoutError:
+            if not result.done():
+                self._break(connection, CANCEL_UNANSWERED)
+        except BaseException:  # noqa: BLE001
+            return
 
     def _input_lock(self, tab_id: str) -> asyncio.Lock:
         private = tab_id in self._private_tabs
@@ -655,6 +725,7 @@ class AdapterProxy:
     def _ordered(
         self, connection: _Connection, operation: str, arguments: Mapping[str, object]
     ) -> int:
+        self._supported(connection, operation)
         request_id = connection.next_id
         connection.next_id += 1
         result: asyncio.Future[object] = asyncio.get_running_loop().create_future()
@@ -1297,14 +1368,8 @@ class AdapterProxy:
             raise ProtocolError(BROWSER_CRASHED, NOT_RUNNING)
         stream = connection.next_id
         connection.streams[stream] = deliver
-        try:
-            await self._call(operation, arguments, deadline=False)
-        except BaseException:
-            connection.streams.pop(stream, None)
-            raise
-        try:
-            yield
-        finally:
+
+        async def close() -> None:
             connection.streams.pop(stream, None)
             if connection.alive:
                 with contextlib.suppress(ProtocolError):
@@ -1312,6 +1377,16 @@ class AdapterProxy:
                         await self._call(
                             "stream_close", {"stream": stream}, deadline=False
                         )
+
+        try:
+            await self._call(operation, arguments, deadline=False, abandon=close)
+        except BaseException:
+            connection.streams.pop(stream, None)
+            raise
+        try:
+            yield
+        finally:
+            await close()
 
     def stream_tab(
         self, tab_id: str, on_frame: FrameHandler

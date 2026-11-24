@@ -73,6 +73,9 @@ class FirefoxAdapter:
         driver = self.private if self.browsing.is_private(tab_id) else self.main
         return driver.network_requests(tab_id)
 
+    async def round_trip(self) -> None:
+        await asyncio.gather(self.main.round_trip(), self.private.round_trip())
+
     def serve(self, write: Callable[[bytes], None]) -> AdapterServer:
         server = AdapterServer(
             self.browsing,
@@ -82,6 +85,7 @@ class FirefoxAdapter:
             launch=self.launch,
             network_requests=self.network_requests,
             serial_input=True,
+            barrier=self.round_trip,
         )
         self.main.set_report_handler(server.drain)
         self.private.set_report_handler(server.drain)

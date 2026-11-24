@@ -28,6 +28,8 @@ tests.test_action_reports	broker-core	broker-boundary	open
 tests.test_adapter_process.AdapterCrashTests	broker-core	broker-boundary	open	needs two scripted fake adapters under one broker
 tests.test_adapter_process.AdapterFailureTests	firefox-adapter	rust-unit	open	
 tests.test_adapter_process.AdapterLaunchSettingTests	broker-core	broker-boundary	open	needs BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN
+tests.test_adapter_process.AdapterProxyTests	broker-core	rust-unit	open	
+tests.test_adapter_process.AdapterServerTests	firefox-adapter	rust-unit	open	
 tests.test_adapter_process.ReadRefsThroughAnAdapterTests	broker-core	dropped	open	runs the read contract through the Python adapter proxy; the Rust broker meets real targets only as tokens
 tests.test_adapter_process.SerialInputTests	broker-core	broker-boundary	open	needs the scripted fake adapter to hold a click open, with and without serial_input in its welcome
 tests.test_adapter_protocol	broker-core	rust-unit	open	

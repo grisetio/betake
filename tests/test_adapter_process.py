@@ -1,42 +1,75 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import json
 import stat
 import sys
 import tempfile
 import unittest
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from unittest import mock
 
+from betake.adapter.bindings import PYTHON_BINDINGS
+from betake.adapter.codec import (
+    AdapterCodec,
+    AdapterMessage,
+    Cancel,
+    Event,
+    Hello,
+    Request,
+    Result,
+    Welcome,
+)
+from betake.adapter.firefox import FirefoxAdapter
+from betake.adapter.framing import AdapterFrameDecoder
 from betake.adapter.process import (
     ADAPTER_COMMAND_ENV,
     ProcessLauncher,
     adapter_command_from_environment,
     default_adapter_command,
 )
-from betake.adapter.proxy import AdapterProxy
+from betake.adapter.proxy import AdapterLink, AdapterProxy, AdapterReceiver
+from betake.adapter.schema import load_schema
 from betake.adapter.server import AdapterServer
 from betake.broker import Broker
-from betake.driver import DriverPoint, DriverTab, LoadState
+from betake.driver import (
+    DriverDialog,
+    DriverPageLoad,
+    DriverPoint,
+    DriverTab,
+    FrameHandler,
+    LoadState,
+)
 from betake.firefox_channel import channel_lost
 from betake.installation import InstallationPaths, firefox_adapter_proxy
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from betake.machine_setup import MachineSetup
+from betake.page_activity import (
+    MAX_EXTERNAL_APP_SCHEMES_PER_TAB,
+    MAX_PENDING_DIALOGS_PER_TAB,
+)
+from betake.page_loads import MAX_PENDING_LOADS_PER_TAB
 from betake.protocol import ProtocolError
 from betake.protocol.errors import (
     BROWSER_CRASHED,
     OUTPUT_TOO_LARGE,
     UNEXPECTED_FAILURE_DETAIL,
+    UNSUPPORTED_OPERATION,
 )
 from betake.protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL, MAX_FRAME_BYTES
 from tests import test_read_refs
 from tests.adapter_loopback import (
     LOOPBACK_ENGINE,
     Loopback,
+    LoopbackLink,
     broker_through_loopback,
     loopback_proxy,
+    serving,
 )
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
@@ -296,6 +329,395 @@ class SerialInputTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([call[1] for call in driver.action_calls], started)
             driver.release.set()
             await asyncio.gather(*clicks)
+
+
+class _Wire:
+    def __init__(
+        self, serve: Callable[[Callable[[bytes], None]], AdapterServer]
+    ) -> None:
+        self.schema = load_schema()
+        self.codec = AdapterCodec(self.schema, PYTHON_BINDINGS)
+        self.decoder = AdapterFrameDecoder()
+        self.operations: dict[int, str] = {}
+        self.received: list[AdapterMessage] = []
+        self.server = serve(self._read)
+        self.server.feed(
+            self.codec.encode(Hello(self.schema.minors, self.schema.major))
+        )
+
+    def _read(self, data: bytes) -> None:
+        for raw in self.decoder.feed(data):
+            self.received.append(self.codec.decode(raw, self.operations))
+
+    def request(
+        self, request_id: int, operation: str, arguments: Mapping[str, object]
+    ) -> bytes:
+        self.operations[request_id] = operation
+        return self.codec.encode(Request(request_id, operation, None, arguments))
+
+    def cancel(self, request_id: int) -> bytes:
+        return self.codec.encode(Cancel(request_id))
+
+    def since_welcome(self) -> list[str]:
+        return [
+            f"result {message.request_id}"
+            if isinstance(message, Result)
+            else f"event {message.name}"
+            for message in self.received
+            if isinstance(message, Result | Event)
+            and not (
+                isinstance(message, Event) and message.name == "launch_configuration"
+            )
+        ]
+
+    def results(self) -> dict[int, Result]:
+        return {
+            message.request_id: message
+            for message in self.received
+            if isinstance(message, Result)
+        }
+
+
+async def _ticks(count: int = 20) -> None:
+    for _ in range(count):
+        await asyncio.sleep(0)
+
+
+class _StartupFailure(FakeDriver):
+    @asynccontextmanager
+    async def stream_tab(
+        self, tab_id: str, on_frame: FrameHandler
+    ) -> AsyncIterator[None]:
+        on_frame(self.streamed_frame)
+        if self.encodes:
+            raise ProtocolError(BROWSER_CRASHED, "the stream did not start")
+        yield
+
+
+class _Pinged:
+    def __init__(self, pings: list[str], name: str) -> None:
+        self._pings = pings
+        self._name = name
+
+    def set_report_handler(self, handler: Callable[[], None] | None) -> None:
+        return None
+
+    async def round_trip(self) -> None:
+        await asyncio.sleep(0)
+        self._pings.append(self._name)
+
+
+class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
+    def wire(self, driver: FakeDriver, **options: Any) -> _Wire:
+        wire = _Wire(
+            lambda write: AdapterServer(driver, write, LOOPBACK_ENGINE, **options)
+        )
+        self.addAsyncCleanup(wire.server.ended)
+        return wire
+
+    async def test_a_request_cancelled_in_the_same_read_gets_one_result(self) -> None:
+        wire = self.wire(FakeDriver("https://example.test/"))
+
+        wire.server.feed(wire.request(1, "check_health", {}) + wire.cancel(1))
+        await _ticks()
+        wire.server.feed(wire.request(2, "check_health", {}))
+        await _ticks()
+
+        self.assertEqual(wire.since_welcome(), ["result 1", "result 2"])
+        self.assertIsInstance(wire.results()[1].error, asyncio.CancelledError)
+        self.assertIsNone(wire.results()[2].error)
+
+    async def test_sync_answers_after_the_engine_round_trip_and_its_events(
+        self,
+    ) -> None:
+        driver = FakeDriver("https://example.test/")
+        released = asyncio.Event()
+
+        async def round_trip() -> None:
+            await released.wait()
+            driver.pending_page_loads["tab-1"] = [
+                DriverPageLoad("https://example.test/", 200)
+            ]
+
+        wire = self.wire(driver, barrier=round_trip)
+        wire.server.feed(wire.request(1, "sync", {}))
+        await _ticks()
+        answered_early = wire.since_welcome()
+        released.set()
+        await _ticks()
+
+        self.assertEqual(answered_early, [])
+        self.assertEqual(wire.since_welcome(), ["event page_loaded", "result 1"])
+
+    async def test_sync_reaches_each_firefox_instance_before_it_answers(
+        self,
+    ) -> None:
+        pings: list[str] = []
+        adapter = FirefoxAdapter(
+            cast("Any", FakeDriver("https://example.test/")),
+            cast("Any", _Pinged(pings, "main")),
+            cast("Any", _Pinged(pings, "private")),
+            cast("Any", None),
+            LOOPBACK_ENGINE,
+        )
+        wire = _Wire(adapter.serve)
+        self.addAsyncCleanup(wire.server.ended)
+
+        wire.server.feed(wire.request(1, "sync", {}))
+        await _ticks()
+
+        self.assertEqual(sorted(pings), ["main", "private"])
+        self.assertEqual(wire.since_welcome(), ["result 1"])
+
+    async def test_frames_from_a_stream_startup_follow_its_open_result(self) -> None:
+        wire = self.wire(FakeDriver("https://example.test/"))
+
+        wire.server.feed(wire.request(1, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+
+        self.assertEqual(wire.since_welcome(), ["result 1", "event stream_frame"])
+
+    async def test_a_failed_stream_open_sends_none_of_its_startup_frames(
+        self,
+    ) -> None:
+        wire = self.wire(_StartupFailure("https://example.test/"))
+
+        wire.server.feed(wire.request(1, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+
+        self.assertEqual(wire.since_welcome(), ["result 1"])
+        self.assertIsNotNone(wire.results()[1].error)
+
+
+class _Scripted:
+    def __init__(self, write: Callable[[bytes], None], welcome: Welcome) -> None:
+        self._codec = AdapterCodec(load_schema(), PYTHON_BINDINGS)
+        self._decoder = AdapterFrameDecoder()
+        self._write = write
+        self._welcome = welcome
+        self.operations: list[str] = []
+
+    def feed(self, data: bytes) -> None:
+        for raw in self._decoder.feed(data):
+            message = self._codec.decode(raw)
+            if isinstance(message, Hello):
+                self._write(self._codec.encode(self._welcome))
+            elif isinstance(message, Request):
+                self.operations.append(message.operation)
+                self._write(
+                    self._codec.encode(Result(message.request_id, message.operation))
+                )
+
+    def emit(self, name: str, **data: object) -> None:
+        self._write(self._codec.encode(Event(name, data)))
+
+    def drain(self) -> None:
+        return None
+
+    async def ended(self) -> None:
+        return None
+
+
+def _welcome(
+    *, major: int | None = None, capabilities: tuple[str, ...] | None = None
+) -> Welcome:
+    schema = load_schema()
+    return Welcome(
+        schema.minors[-1],
+        "scripted",
+        "1",
+        schema.capabilities if capabilities is None else capabilities,
+        schema.major if major is None else major,
+    )
+
+
+class _Unanswering(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__("https://example.test/")
+        self.released = asyncio.Event()
+
+    async def get_url(self, tab_id: str) -> str:
+        while not self.released.is_set():
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.released.wait()
+        return await super().get_url(tab_id)
+
+
+class _OpensDespiteCancel(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__("https://example.test/")
+        self.opening = asyncio.Event()
+
+    @asynccontextmanager
+    async def stream_tab(
+        self, tab_id: str, on_frame: FrameHandler
+    ) -> AsyncIterator[None]:
+        with contextlib.suppress(asyncio.CancelledError):
+            await self.opening.wait()
+        self.stream_events.append(("start", tab_id))
+        try:
+            yield
+        finally:
+            self.stream_events.append(("stop", tab_id))
+
+
+class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
+    def scripted(self, welcome: Welcome) -> tuple[AdapterProxy, Loopback]:
+        loopback = Loopback(
+            lambda write: cast("AdapterServer", _Scripted(write, welcome))
+        )
+        proxy = AdapterProxy(loopback)
+        self.addAsyncCleanup(proxy.aclose)
+        return proxy, loopback
+
+    def through(self, driver: FakeDriver) -> tuple[AdapterProxy, Loopback]:
+        loopback = Loopback(serving(driver))
+        proxy = AdapterProxy(loopback)
+        self.addAsyncCleanup(proxy.aclose)
+        return proxy, loopback
+
+    async def test_a_welcome_with_a_version_the_broker_did_not_offer_fails_start(
+        self,
+    ) -> None:
+        proxy, loopback = self.scripted(_welcome(major=99))
+
+        with self.assertRaises(LaunchCheckError) as failed:
+            await proxy.start()
+
+        self.assertEqual(
+            failed.exception.cause, LaunchFailureCause.DRIVER_PROTOCOL_INCOMPATIBLE
+        )
+        self.assertTrue(loopback.links[0].closed)
+
+    async def test_an_operation_outside_the_declared_capabilities_is_not_sent(
+        self,
+    ) -> None:
+        proxy, loopback = self.scripted(_welcome(capabilities=("core",)))
+        await proxy.start()
+
+        with self.assertRaises(ProtocolError) as refused:
+            await proxy.capture("tab-1")
+
+        self.assertEqual(refused.exception.code, UNSUPPORTED_OPERATION)
+        scripted = cast("_Scripted", loopback.links[0].server)
+        self.assertEqual(scripted.operations, ["start"])
+
+    async def test_mirrored_activity_keeps_its_bounds_and_leaves_with_its_tab(
+        self,
+    ) -> None:
+        proxy, loopback = self.scripted(_welcome())
+        await proxy.start()
+        scripted = cast("_Scripted", loopback.links[0].server)
+        for number in range(MAX_PENDING_LOADS_PER_TAB + 4):
+            load = DriverPageLoad(f"https://example.test/{number}", 200)
+            scripted.emit("page_loaded", tab_id="tab-1", load=load)
+        for number in range(MAX_PENDING_DIALOGS_PER_TAB + 4):
+            dialog = DriverDialog("alert", f"dialog {number}")
+            scripted.emit("dialog_opened", tab_id="tab-1", dialog=dialog, held=False)
+        for number in range(MAX_EXTERNAL_APP_SCHEMES_PER_TAB + 4):
+            scripted.emit("external_app_requested", tab_id="tab-1", scheme=f"s{number}")
+
+        loads = proxy.take_page_loads("tab-1")
+        dialogs = proxy.take_dialogs("tab-1")
+        schemes = proxy.take_external_app_requests("tab-1")
+
+        self.assertEqual(len(loads), MAX_PENDING_LOADS_PER_TAB)
+        self.assertEqual(loads[-1].url, f"https://example.test/{len(loads) + 3}")
+        self.assertEqual(len(dialogs), MAX_PENDING_DIALOGS_PER_TAB)
+        self.assertEqual(dialogs[-1].message, f"dialog {len(dialogs) + 3}")
+        self.assertEqual(len(schemes), MAX_EXTERNAL_APP_SCHEMES_PER_TAB)
+
+        dialog = DriverDialog("alert", "unread")
+        scripted.emit("page_loaded", tab_id="tab-2", load=loads[0])
+        scripted.emit("dialog_opened", tab_id="tab-2", dialog=dialog, held=False)
+        scripted.emit("file_chooser_opened", tab_id="tab-2")
+        scripted.emit("external_app_requested", tab_id="tab-2", scheme="mailto")
+        scripted.emit("print_requested", tab_id="tab-2")
+        scripted.emit("page_closed", tab_id="tab-2")
+
+        self.assertEqual(proxy.page_load_tab_ids(), ())
+        self.assertEqual(proxy.take_dialogs("tab-2"), ())
+        self.assertFalse(proxy.take_unanswered_file_chooser("tab-2"))
+        self.assertEqual(proxy.take_external_app_requests("tab-2"), ())
+        self.assertFalse(proxy.take_print_request("tab-2"))
+
+    async def test_an_adapter_silent_after_cancel_is_dropped_in_bounded_time(
+        self,
+    ) -> None:
+        driver = _Unanswering()
+        proxy, loopback = self.through(driver)
+        self.addCleanup(driver.released.set)
+        await proxy.start()
+        tab = await proxy.create_tab()
+        call = asyncio.create_task(proxy.get_url(tab.tab_id))
+        await _ticks()
+
+        call.cancel()
+        with (
+            mock.patch("betake.adapter.proxy.CANCEL_TIMEOUT_SECONDS", 0.05),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await asyncio.wait_for(call, 5)
+        await _ticks()
+        with self.assertRaises(ProtocolError) as probed:
+            await proxy.check_health()
+        driver.released.set()
+
+        self.assertEqual(probed.exception.code, BROWSER_CRASHED)
+        self.assertTrue(loopback.links[0].closed)
+
+    async def test_a_cancelled_stream_open_that_succeeded_closes_its_stream(
+        self,
+    ) -> None:
+        driver = _OpensDespiteCancel()
+        proxy, _ = self.through(driver)
+        await proxy.start()
+        tab = await proxy.create_tab()
+
+        async def watch() -> None:
+            async with proxy.stream_tab(tab.tab_id, lambda frame: None):
+                await asyncio.Event().wait()
+
+        watching = asyncio.create_task(watch())
+        await _ticks()
+        watching.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await watching
+        await _ticks()
+
+        self.assertEqual(
+            driver.stream_events, [("start", tab.tab_id), ("stop", tab.tab_id)]
+        )
+
+    async def test_a_lost_link_is_closed_before_its_replacement_starts(
+        self,
+    ) -> None:
+        order: list[str] = []
+        loopback = Loopback(serving(FakeDriver("https://example.test/")))
+        receivers: list[AdapterReceiver] = []
+
+        async def launch(receiver: AdapterReceiver) -> AdapterLink:
+            receivers.append(receiver)
+            link = cast("LoopbackLink", await loopback(receiver))
+            number = len(loopback.links)
+            order.append(f"launch {number}")
+            close = link.close
+
+            async def closed() -> None:
+                order.append(f"close {number}")
+                await close()
+
+            link.close = closed  # type: ignore[method-assign]
+            return link
+
+        proxy = AdapterProxy(launch)
+        self.addAsyncCleanup(proxy.aclose)
+        await proxy.start()
+
+        receivers[0].lost()
+        await proxy.recover()
+
+        self.assertEqual(order[:3], ["launch 1", "close 1", "launch 2"])
 
 
 class ReadRefsThroughAnAdapterTests(test_read_refs.ReadRefContractTests):

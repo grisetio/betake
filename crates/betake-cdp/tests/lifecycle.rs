@@ -10,7 +10,7 @@ mod lifecycle {
     use betake_cdp::protocol::browser::GetVersion;
     use betake_cdp::{Browser, Disconnect, Error, Executable};
 
-    use crate::support::{assert_gone, reaped};
+    use crate::support::{assert_gone, reaped, running};
 
     const WAIT: Duration = Duration::from_secs(60);
     const PROMPT: Duration = Duration::from_secs(5);
@@ -116,5 +116,35 @@ exec sleep 1000
         assert_eq!(closed, failed.unwrap().map(|_| ()));
         assert_eq!(closed, browser.call(GetVersion {}).await.map(|_| ()));
         assert_gone(group, &profile).await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn close_returns_once_no_process_of_the_group_runs_and_the_profile_is_gone() {
+        let fake = Fake::new(
+            "close",
+            &format!(
+                r#"{HANDSHAKE}(trap '' TERM HUP; while :; do mkdir -p "$HOME/recreated"; done) &
+exec sleep 1000
+"#
+            ),
+        );
+        let browser = tokio::time::timeout(WAIT, Browser::launch(&fake.executable))
+            .await
+            .unwrap()
+            .unwrap();
+        let group = browser.process_group();
+        let profile = browser.profile().to_owned();
+        tokio::time::timeout(WAIT, async {
+            while !profile.join("recreated").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        tokio::time::timeout(PROMPT, browser.close()).await.unwrap();
+
+        assert!(running(group, &profile).await.is_empty());
+        assert!(!profile.exists());
     }
 }

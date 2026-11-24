@@ -96,6 +96,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     drop(page);
-    drop(browser);
+    browser.close().await;
     Ok(())
 }

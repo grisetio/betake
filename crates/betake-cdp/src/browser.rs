@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::command::{BrowserScope, Command, PageScope};
-use crate::connection::{Connection, EVENT_BACKLOG_BYTES, Events};
+use crate::connection::{self, Connection, EVENT_BACKLOG_BYTES, Events};
 use crate::error::{Disconnect, Error};
 use crate::event::Event;
 use crate::process::{self, Executable, Owner};
@@ -15,7 +15,7 @@ pub struct Browser {
     version: Version,
     group: u32,
     profile: PathBuf,
-    _owner: Owner,
+    owner: Owner,
 }
 
 impl Browser {
@@ -34,7 +34,7 @@ impl Browser {
             version,
             group: launched.group,
             profile: launched.profile,
-            _owner: launched.owner,
+            owner: launched.owner,
         })
     }
 
@@ -48,6 +48,11 @@ impl Browser {
 
     pub fn profile(&self) -> &Path {
         &self.profile
+    }
+
+    pub async fn close(self) {
+        self.connection.end(Disconnect::Closed);
+        connection::tear_down(self.owner.shared()).await;
     }
 
     pub async fn call<C: Command<Scope = BrowserScope>>(

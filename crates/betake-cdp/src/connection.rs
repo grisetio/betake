@@ -20,9 +20,30 @@ const READ_CHUNK_BYTES: usize = 64 * 1024;
 pub(crate) const EVENT_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 const EXIT_POLL: Duration = Duration::from_millis(5);
+const GROUP_GRACE: Duration = Duration::from_secs(1);
+
 pub(crate) trait Peer: Send + 'static {
     fn exited(&mut self) -> Option<Result<ExitStatus, io::ErrorKind>>;
-    fn release(&mut self) -> Result<ExitStatus, io::ErrorKind>;
+    fn stop(&mut self) -> Result<ExitStatus, io::ErrorKind>;
+    fn lingering(&self) -> bool;
+    fn clean(&mut self);
+}
+
+pub(crate) async fn tear_down<P: Peer>(peer: Arc<Mutex<P>>) {
+    let stopping = Arc::clone(&peer);
+    drop(tokio::task::spawn_blocking(move || lock(&stopping).stop()).await);
+    drop(
+        tokio::time::timeout(GROUP_GRACE, async {
+            loop {
+                if !lock(&peer).lingering() {
+                    return;
+                }
+                tokio::time::sleep(EXIT_POLL).await;
+            }
+        })
+        .await,
+    );
+    drop(tokio::task::spawn_blocking(move || lock(&peer).clean()).await);
 }
 
 #[derive(Debug)]
@@ -320,8 +341,8 @@ async fn read<P: Peer>(mut replies: pipe::Receiver, state: Arc<Mutex<State>>, pe
             Err(kind) => Disconnect::Unreaped(kind),
         }),
     };
-    let _ = lock(&peer).release();
     lock(&state).end(reason);
+    tear_down(peer).await;
 }
 
 async fn write<P: Peer>(
@@ -332,8 +353,8 @@ async fn write<P: Peer>(
 ) {
     while let Some(message) = queued.recv().await {
         if let Err(error) = commands.write_all(&message).await {
-            let _ = lock(&peer).release();
             lock(&state).end(Disconnect::Pipe(error.kind()));
+            tear_down(peer).await;
             return;
         }
     }
@@ -374,9 +395,16 @@ mod tests {
             None
         }
 
-        fn release(&mut self) -> Result<ExitStatus, io::ErrorKind> {
-            self.released = true;
+        fn stop(&mut self) -> Result<ExitStatus, io::ErrorKind> {
             Err(io::ErrorKind::Unsupported)
+        }
+
+        fn lingering(&self) -> bool {
+            false
+        }
+
+        fn clean(&mut self) {
+            self.released = true;
         }
     }
 
@@ -452,7 +480,13 @@ mod tests {
             Err(Error::Disconnected(Disconnect::Backlog { limit: LIMIT })),
             failed.unwrap().map(|_| ())
         );
-        assert!(lock(&wired.peer).released);
+        tokio::time::timeout(PROMPT, async {
+            while !lock(&wired.peer).released {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test(flavor = "current_thread")]

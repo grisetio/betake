@@ -8,7 +8,9 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{
+    Pid, Signal, WaitId, WaitIdOptions, kill_process_group, test_kill_process_group, waitid,
+};
 use tokio::net::unix::pipe;
 
 use crate::connection::Peer;
@@ -42,6 +44,8 @@ pub const LAUNCH_FLAGS: &[&str] = &[
 const LAUNCHER: &str = r#"exec "$@" 3<&0 4>&1 0</dev/null 1>/dev/null"#;
 
 const PROFILE_PREFIX: &str = "betake-cdp-";
+
+const GROUP_POLLS: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Executable(PathBuf);
@@ -102,38 +106,53 @@ type Exit = Result<ExitStatus, io::ErrorKind>;
 #[derive(Debug)]
 pub(crate) struct Instance {
     child: Child,
+    leader: Pid,
     exit: Option<Exit>,
     profile: Option<ProfileDir>,
 }
 
 impl Instance {
-    fn reap(&mut self) -> Exit {
-        *self
-            .exit
-            .get_or_insert_with(|| self.child.wait().map_err(|error| error.kind()))
+    fn release(&mut self) {
+        let _ = self.stop();
+        for _ in 0..GROUP_POLLS {
+            if !self.lingering() {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        self.clean();
     }
 }
 
 impl Peer for Instance {
     fn exited(&mut self) -> Option<Exit> {
         if self.exit.is_none() {
-            self.exit = self
-                .child
-                .try_wait()
-                .map_err(|error| error.kind())
-                .transpose();
+            let exited = waitid(
+                WaitId::Pid(self.leader),
+                WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+            );
+            match exited {
+                Ok(Some(_)) => {}
+                Ok(None) => return None,
+                Err(errno) => return Some(Err(io::Error::from(errno).kind())),
+            }
         }
-        self.exit
+        Some(self.stop())
     }
 
-    fn release(&mut self) -> Exit {
-        let profile = self.profile.take();
-        if profile.is_some() {
-            let _ = kill_process_group(Pid::from_child(&self.child), Signal::KILL);
-        }
-        let exit = self.reap();
-        drop(profile);
-        exit
+    fn stop(&mut self) -> Exit {
+        *self.exit.get_or_insert_with(|| {
+            let _ = kill_process_group(self.leader, Signal::KILL);
+            self.child.wait().map_err(|error| error.kind())
+        })
+    }
+
+    fn lingering(&self) -> bool {
+        self.profile.is_some() && test_kill_process_group(self.leader).is_ok()
+    }
+
+    fn clean(&mut self) {
+        drop(self.profile.take());
     }
 }
 
@@ -148,8 +167,7 @@ impl Owner {
 
 impl Drop for Owner {
     fn drop(&mut self) {
-        let _ = self
-            .0
+        self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .release();
@@ -190,8 +208,10 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
     let commands = child.stdin.take().map(OwnedFd::from);
     let replies = child.stdout.take().map(OwnedFd::from);
     let group = child.id();
+    let leader = Pid::from_child(&child);
     let owner = Owner(Arc::new(Mutex::new(Instance {
         child,
+        leader,
         exit: None,
         profile: Some(profile),
     })));

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use betake_protocol::{JsonString, Object, Value, Violation, decode_payload};
+use betake_protocol::{DuplicateKeys, JsonString, Object, Value, Violation, decode_payload_with};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ReadError {
@@ -13,7 +13,7 @@ pub(crate) enum ReadError {
 }
 
 pub(crate) fn read_object(path: &Path) -> Result<Object, ReadError> {
-    decode_payload(&std::fs::read(path)?).map_err(|violation| match violation {
+    decode_payload_with(&std::fs::read(path)?, DuplicateKeys::LastWins).map_err(|violation| match violation {
         Violation::NotAnObject { .. } => ReadError::NotAnObject(violation),
         Violation::InvalidUtf8 { .. }
         | Violation::MalformedJson { .. }

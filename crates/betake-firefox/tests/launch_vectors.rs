@@ -819,28 +819,4 @@ mod vectors {
             }
         }
     }
-
-    #[test]
-    fn json_python_reads_loosely_is_refused() {
-        let scratch = Scratch::new("strict-json");
-        let duplicate = r#"{"applications": {"gecko": {"id": "first@example.invalid"}},
-            "applications": {"gecko": {"id": "second@example.invalid"}}}"#;
-        let not_a_number = r#"{"applications": {"gecko": {"id": "a@example.invalid"}}, "n": NaN}"#;
-
-        for (index, manifest) in [duplicate, not_a_number].into_iter().enumerate() {
-            let addon = scratch.case(index);
-            write_file(&addon, "manifest.json", manifest.as_bytes());
-
-            let error = addon_id(&addon).unwrap_err();
-
-            assert_eq!(
-                format!("the add-on at {} names no Gecko ID", addon.display()),
-                error.to_string()
-            );
-            assert_eq!(
-                LaunchFailureCause::Unclassified,
-                classify_launch_failure(&error)
-            );
-        }
-    }
 }

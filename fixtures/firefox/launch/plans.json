@@ -7643,6 +7643,195 @@
       }
     },
     {
+      "name": "serial-manifest-repeated-key-keeps-its-last-value",
+      "files": {
+        "browser/Firefox.app/Contents/MacOS/firefox": "",
+        "browser/Firefox.app/Contents/Resources/betake-patches.json": "{\"format\": 1, \"patches\": [], \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}"
+      },
+      "config": {
+        "platform": "darwin",
+        "build": "patched",
+        "browser_dir": "browser",
+        "profile_dir": "profile",
+        "browser_home": "profile-home",
+        "patch_gates": null,
+        "identity": null,
+        "addon_paths": [],
+        "disable_addons": false,
+        "refuse_nonlocal_connections": false,
+        "extra_prefs": []
+      },
+      "environ": {},
+      "launch": {
+        "arguments": [
+          "$ROOT/profile-home/install/Contents/MacOS/firefox",
+          "-headless",
+          "-no-remote",
+          "-profile",
+          "$ROOT/profile",
+          "-ASWebAuthSessionBrokerRefreshed",
+          "true"
+        ],
+        "environment": {
+          "HOME": "$ROOT/profile-home",
+          "CFFIXED_USER_HOME": "$ROOT/profile-home",
+          "TMPDIR": "$ROOT/profile-home/tmp",
+          "MOZ_CRASHREPORTER_DISABLE": "1",
+          "MOZ_DISABLE_SAFE_MODE_KEY": "1",
+          "BETAKE_FIREFOX_CHANNEL": "$ROOT/channel/socket",
+          "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
+          "MOZ_HEADLESS_DRAG": "1",
+          "MOZ_HEADLESS_REFRESH_RATE": "60",
+          "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
+          "MOZ_HEADLESS_CLICK_COUNT": "500",
+          "MOZ_HEADLESS_FRAME_CAPTURE": "1",
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+        },
+        "user_js": [
+          "user_pref(\"xpinstall.signatures.required\", false);",
+          "user_pref(\"extensions.experiments.enabled\", true);",
+          "user_pref(\"extensions.autoDisableScopes\", 0);",
+          "user_pref(\"extensions.startupScanScopes\", 1);",
+          "user_pref(\"termsofuse.acceptedVersion\", 4);",
+          "user_pref(\"termsofuse.bypassNotification\", true);",
+          "user_pref(\"browser.shell.checkDefaultBrowser\", false);",
+          "user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");",
+          "user_pref(\"startup.homepage_welcome_url\", \"\");",
+          "user_pref(\"startup.homepage_welcome_url.additional\", \"\");",
+          "user_pref(\"browser.aboutwelcome.enabled\", false);",
+          "user_pref(\"browser.startup.page\", 0);",
+          "user_pref(\"browser.sessionstore.resume_from_crash\", false);",
+          "user_pref(\"browser.tabs.warnOnClose\", false);",
+          "user_pref(\"browser.warnOnQuit\", false);",
+          "user_pref(\"toolkit.startup.max_resumed_crashes\", -1);",
+          "user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);",
+          "user_pref(\"datareporting.healthreport.uploadEnabled\", false);",
+          "user_pref(\"app.shield.optoutstudies.enabled\", false);",
+          "user_pref(\"app.normandy.enabled\", false);",
+          "user_pref(\"signon.rememberSignons\", false);",
+          "user_pref(\"signon.autofillForms\", false);",
+          "user_pref(\"browser.formfill.enable\", false);",
+          "user_pref(\"extensions.formautofill.addresses.enabled\", false);",
+          "user_pref(\"extensions.formautofill.creditCards.enabled\", false);",
+          "user_pref(\"widget.macos.native-context-menus\", false);",
+          "user_pref(\"browser.download.alwaysOpenPanel\", false);",
+          "user_pref(\"browser.download.force_save_internally_handled_attachments\", true);",
+          "user_pref(\"print.always_print_silent\", false);",
+          "user_pref(\"print.prefer_system_dialog\", false);",
+          "user_pref(\"browser.toolbars.bookmarks.visibility\", \"never\");",
+          "user_pref(\"media.eme.enabled\", false);",
+          "user_pref(\"layers.gpu-process.allow-headless\", true);",
+          "user_pref(\"termsofuse.acceptedDate\", \"1795132800123\");"
+        ],
+        "web_serial": true,
+        "policies": {
+          "policies": {
+            "DisableAppUpdate": true,
+            "ExtensionSettings": {
+              "driver@betake.invalid": {
+                "updates_disabled": true
+              }
+            },
+            "DefaultSerialGuardSetting": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "serial-manifest-repeated-key-drops-its-first-value",
+      "files": {
+        "browser/Firefox.app/Contents/MacOS/firefox": "",
+        "browser/Firefox.app/Contents/Resources/betake-patches.json": "{\"format\": 1, \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}], \"patches\": []}"
+      },
+      "config": {
+        "platform": "darwin",
+        "build": "patched",
+        "browser_dir": "browser",
+        "profile_dir": "profile",
+        "browser_home": "profile-home",
+        "patch_gates": null,
+        "identity": null,
+        "addon_paths": [],
+        "disable_addons": false,
+        "refuse_nonlocal_connections": false,
+        "extra_prefs": []
+      },
+      "environ": {},
+      "launch": {
+        "arguments": [
+          "$ROOT/profile-home/install/Contents/MacOS/firefox",
+          "-headless",
+          "-no-remote",
+          "-profile",
+          "$ROOT/profile",
+          "-ASWebAuthSessionBrokerRefreshed",
+          "true"
+        ],
+        "environment": {
+          "HOME": "$ROOT/profile-home",
+          "CFFIXED_USER_HOME": "$ROOT/profile-home",
+          "TMPDIR": "$ROOT/profile-home/tmp",
+          "MOZ_CRASHREPORTER_DISABLE": "1",
+          "MOZ_DISABLE_SAFE_MODE_KEY": "1",
+          "BETAKE_FIREFOX_CHANNEL": "$ROOT/channel/socket",
+          "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
+          "MOZ_HEADLESS_DRAG": "1",
+          "MOZ_HEADLESS_REFRESH_RATE": "60",
+          "MOZ_HEADLESS_VSYNC_EARLY": "0.13,0.4,0.9",
+          "MOZ_HEADLESS_CLICK_COUNT": "500",
+          "MOZ_HEADLESS_FRAME_CAPTURE": "1",
+          "MOZ_HEADLESS_SERIAL_BLOCKED": "1"
+        },
+        "user_js": [
+          "user_pref(\"xpinstall.signatures.required\", false);",
+          "user_pref(\"extensions.experiments.enabled\", true);",
+          "user_pref(\"extensions.autoDisableScopes\", 0);",
+          "user_pref(\"extensions.startupScanScopes\", 1);",
+          "user_pref(\"termsofuse.acceptedVersion\", 4);",
+          "user_pref(\"termsofuse.bypassNotification\", true);",
+          "user_pref(\"browser.shell.checkDefaultBrowser\", false);",
+          "user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");",
+          "user_pref(\"startup.homepage_welcome_url\", \"\");",
+          "user_pref(\"startup.homepage_welcome_url.additional\", \"\");",
+          "user_pref(\"browser.aboutwelcome.enabled\", false);",
+          "user_pref(\"browser.startup.page\", 0);",
+          "user_pref(\"browser.sessionstore.resume_from_crash\", false);",
+          "user_pref(\"browser.tabs.warnOnClose\", false);",
+          "user_pref(\"browser.warnOnQuit\", false);",
+          "user_pref(\"toolkit.startup.max_resumed_crashes\", -1);",
+          "user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);",
+          "user_pref(\"datareporting.healthreport.uploadEnabled\", false);",
+          "user_pref(\"app.shield.optoutstudies.enabled\", false);",
+          "user_pref(\"app.normandy.enabled\", false);",
+          "user_pref(\"signon.rememberSignons\", false);",
+          "user_pref(\"signon.autofillForms\", false);",
+          "user_pref(\"browser.formfill.enable\", false);",
+          "user_pref(\"extensions.formautofill.addresses.enabled\", false);",
+          "user_pref(\"extensions.formautofill.creditCards.enabled\", false);",
+          "user_pref(\"widget.macos.native-context-menus\", false);",
+          "user_pref(\"browser.download.alwaysOpenPanel\", false);",
+          "user_pref(\"browser.download.force_save_internally_handled_attachments\", true);",
+          "user_pref(\"print.always_print_silent\", false);",
+          "user_pref(\"print.prefer_system_dialog\", false);",
+          "user_pref(\"browser.toolbars.bookmarks.visibility\", \"never\");",
+          "user_pref(\"media.eme.enabled\", false);",
+          "user_pref(\"layers.gpu-process.allow-headless\", true);",
+          "user_pref(\"termsofuse.acceptedDate\", \"1795132800123\");"
+        ],
+        "web_serial": false,
+        "policies": {
+          "policies": {
+            "DisableAppUpdate": true,
+            "ExtensionSettings": {
+              "driver@betake.invalid": {
+                "updates_disabled": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "serial-no-gates-at-all",
       "files": {
         "browser/Firefox.app/Contents/MacOS/firefox": "",

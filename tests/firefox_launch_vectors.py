@@ -326,6 +326,24 @@ NAMED_PLANS: Final[tuple[Plan, ...]] = (
         ),
     ),
     Plan(
+        name="serial-manifest-repeated-key-keeps-its-last-value",
+        more_files=manifest_file(
+            "darwin",
+            '{"format": 1, "patches": [], "patches": '
+            + json.dumps(SERIAL_PATCH_MANIFEST["patches"])
+            + "}",
+        ),
+    ),
+    Plan(
+        name="serial-manifest-repeated-key-drops-its-first-value",
+        more_files=manifest_file(
+            "darwin",
+            '{"format": 1, "patches": '
+            + json.dumps(SERIAL_PATCH_MANIFEST["patches"])
+            + ', "patches": []}',
+        ),
+    ),
+    Plan(
         name="serial-no-gates-at-all",
         patch_gates={},
         more_files=PATCHED_WITH_SERIAL_MANIFEST,
@@ -1477,6 +1495,25 @@ MANIFESTS: Final[tuple[tuple[str, str | None], ...]] = (
         ),
     ),
     ("non-ascii-id", gecko("é中文😀@example.invalid")),
+    (
+        "repeated-key-keeps-its-last-value",
+        (
+            '{"applications": {"gecko": {"id": "first@d.invalid"}}, '
+            '"applications": {"gecko": {"id": "second@d.invalid"}}}'
+        ),
+    ),
+    (
+        "repeated-first-key-that-ends-empty-falls-to-applications",
+        (
+            '{"browser_specific_settings": {"gecko": {"id": "first@e.invalid"}}, '
+            '"applications": {"gecko": {"id": "second@e.invalid"}}, '
+            '"browser_specific_settings": {}}'
+        ),
+    ),
+    (
+        "repeated-nested-id-keeps-its-last-value",
+        '{"applications": {"gecko": {"id": "first@f.invalid", "id": ""}}}',
+    ),
     ("missing-manifest", None),
     ("not-json", "{"),
     ("empty-object", "{}"),
@@ -1528,6 +1565,14 @@ ASSET_LISTS: Final[tuple[tuple[str, str | None], ...]] = (
     (
         "fifty-one-shipped-with-the-phishing-list",
         json.dumps({**MANY_LISTS, PHISHING_FILTER_LIST: {"content": "filters"}}),
+    ),
+    (
+        "a-repeated-list-keeps-its-first-place-and-its-last-value",
+        (
+            '{"x": {"content": "internal"}, "y": {"content": "filters"}, '
+            '"z": {"content": "filters"}, "x": {"content": "filters"}, '
+            '"z": {"content": "filters", "off": true}}'
+        ),
     ),
     ("missing-file", None),
     ("not-json", "assets"),

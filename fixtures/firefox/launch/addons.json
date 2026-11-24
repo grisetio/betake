@@ -70,6 +70,24 @@
       "id": "\u00e9\u4e2d\u6587\ud83d\ude00@example.invalid"
     },
     {
+      "name": "repeated-key-keeps-its-last-value",
+      "manifest": "{\"applications\": {\"gecko\": {\"id\": \"first@d.invalid\"}}, \"applications\": {\"gecko\": {\"id\": \"second@d.invalid\"}}}",
+      "id": "second@d.invalid"
+    },
+    {
+      "name": "repeated-first-key-that-ends-empty-falls-to-applications",
+      "manifest": "{\"browser_specific_settings\": {\"gecko\": {\"id\": \"first@e.invalid\"}}, \"applications\": {\"gecko\": {\"id\": \"second@e.invalid\"}}, \"browser_specific_settings\": {}}",
+      "id": "second@e.invalid"
+    },
+    {
+      "name": "repeated-nested-id-keeps-its-last-value",
+      "manifest": "{\"applications\": {\"gecko\": {\"id\": \"first@f.invalid\", \"id\": \"\"}}}",
+      "error": {
+        "detail": "the add-on at $ROOT/addon names no Gecko ID",
+        "cause": "unclassified"
+      }
+    },
+    {
       "name": "missing-manifest",
       "manifest": null,
       "error": {
@@ -626,6 +644,39 @@
         "detail": "uBlock Origin selects more lists than a policy can carry",
         "cause": "unclassified"
       }
+    },
+    {
+      "name": "a-repeated-list-keeps-its-first-place-and-its-last-value",
+      "assets": "{\"x\": {\"content\": \"internal\"}, \"y\": {\"content\": \"filters\"}, \"z\": {\"content\": \"filters\"}, \"x\": {\"content\": \"filters\"}, \"z\": {\"content\": \"filters\", \"off\": true}}",
+      "shipped": [
+        "user-filters",
+        "x",
+        "y"
+      ],
+      "selected": [
+        "user-filters",
+        "x",
+        "y",
+        "curben-phishing"
+      ],
+      "arguments": [
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__0",
+          "user-filters"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__1",
+          "x"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__2",
+          "y"
+        ],
+        [
+          "3rdparty__Extensions__uBlock0@raymondhill.net__toOverwrite__filterLists__3",
+          "curben-phishing"
+        ]
+      ]
     },
     {
       "name": "missing-file",

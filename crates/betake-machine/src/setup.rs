@@ -9,7 +9,7 @@ use crate::identity::{
     load_machine_identity,
 };
 use crate::measured::MeasuredMachine;
-use crate::repository::inside_repository;
+use crate::repository::{inside_repository, source_repository};
 
 pub const MACHINE_IDENTITY_COMMAND: &str = "betake machine identity";
 
@@ -283,6 +283,7 @@ type Measure = Box<dyn Fn() -> Result<MeasuredMachine, MachineMeasureError> + Se
 pub struct MachineSetup {
     data_dir: PathBuf,
     repository: Option<PathBuf>,
+    program: Option<PathBuf>,
     measure: Measure,
     current: Option<MachineIdentity>,
     built_in_display: bool,
@@ -298,6 +299,7 @@ impl MachineSetup {
         Self {
             data_dir: data_dir.into(),
             repository,
+            program: std::env::current_exe().ok(),
             measure: Box::new(measure),
             current: None,
             built_in_display: false,
@@ -380,7 +382,11 @@ impl MachineSetup {
     }
 
     fn store(&self, identity: &MachineIdentity) -> Result<(), MachineSetupError> {
-        if inside_repository(&self.data_dir, self.repository.as_deref()) {
+        let repository = self
+            .repository
+            .clone()
+            .or_else(|| self.program.as_deref().and_then(source_repository));
+        if inside_repository(&self.data_dir, repository.as_deref()) {
             return Err(MachineSetupError::InsideRepository);
         }
         PrivateDir::ensure(&self.data_dir)
@@ -392,5 +398,52 @@ impl MachineSetup {
                 path: self.path(),
                 reason,
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use super::MachineSetup;
+    use crate::error::MachineSetupError;
+    use crate::measured::MeasuredMachine;
+
+    fn machine() -> MeasuredMachine {
+        MeasuredMachine {
+            display: None,
+            fonts: vec![String::from("Arial")],
+            logical_cores: 8,
+            time_zone: String::from("Europe/Paris"),
+            languages: vec![String::from("en-US")],
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("betake-setup-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn without_a_given_repository_the_checkout_holding_the_program_is_checked() {
+        let root = scratch("discovered");
+        let checkout = root.join("checkout");
+        let program = checkout.join("target").join("debug").join("betake-broker");
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(checkout.join(".git"), "gitdir: elsewhere\n").unwrap();
+        let mut setup = MachineSetup::new(checkout.join("data"), None, || Ok(machine()));
+        let running = setup.program.clone();
+        setup.program = Some(program);
+
+        let refused = setup.apply();
+        let stored = checkout.join("data").exists();
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(std::env::current_exe().ok(), running);
+        assert!(matches!(refused, Err(MachineSetupError::InsideRepository)));
+        assert!(!stored);
     }
 }

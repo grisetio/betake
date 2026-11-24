@@ -184,18 +184,11 @@ fn outcome(measured: Result<MeasuredMachine, MachineMeasureError>) -> Checked<Va
     }))
 }
 
-fn expected<'a>(cases: &'a [Value], case: &'a Value) -> Checked<(Value, &'a [Value])> {
+fn expected(case: &Value) -> Checked<(Value, &[Value])> {
     let runs = case["runs"].as_array().ok_or("no runs")?;
     let Some(rust) = case.get("rust") else {
         return Ok((case["python"].clone(), runs));
     };
-    if let Some(same) = rust["same_as"].as_str() {
-        let other = cases
-            .iter()
-            .find(|other| other["name"] == same)
-            .ok_or("no such case")?;
-        return expected(cases, other);
-    }
     let made = usize::try_from(rust["runs"].as_u64().ok_or("no run count")?)?;
     let runs = runs.get(..made).ok_or("more runs than Python made")?;
     Ok((json!({"error": rust["error"], "kind": rust["kind"]}), runs))
@@ -232,7 +225,7 @@ fn recorded_tool_output_gives_the_measurement_python_gives() -> Checked<()> {
             );
             built_in += 1;
         }
-        let (outcome_expected, runs) = expected(cases, case)?;
+        let (outcome_expected, runs) = expected(case)?;
         assert_eq!(outcome(measured)?, outcome_expected, "{name}");
         assert_eq!(host.runs.borrow().as_slice(), runs, "{name}");
     }

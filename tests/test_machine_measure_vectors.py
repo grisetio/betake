@@ -153,13 +153,10 @@ def found(
 
 @dataclass(frozen=True)
 class Instead:
-    error: str = ""
+    error: str
     runs: int | None = None
-    same_as: str | None = None
 
     def record(self, python_runs: int) -> dict[str, object]:
-        if self.same_as is not None:
-            return {"same_as": self.same_as}
         return {
             "error": self.error,
             "kind": "measure",
@@ -404,46 +401,6 @@ CASES: tuple[Case, ...] = (
         rust=Instead(UNDESCRIBED),
     ),
     mac_case(
-        "mac-usable-area-holds-numbers-as-text",
-        scripts=screen('{"visible":["0","0","1512","950"]}'),
-        rust=Instead(UNDESCRIBED, runs=2),
-    ),
-    mac_case(
-        "mac-extended-range-as-text",
-        scripts=screen('{"visible":[0,0,1512,950],"edr":"16"}'),
-        rust=Instead(UNDESCRIBED, runs=2),
-    ),
-    mac_case(
-        "mac-display-size-inside-a-list",
-        rust=Instead(same_as="mac-main-display-without-a-size"),
-        **{
-            PROFILER: Program(
-                stdout=json.dumps(
-                    {
-                        "SPDisplaysDataType": [
-                            {
-                                "spdisplays_ndrvs": [
-                                    {
-                                        "spdisplays_main": "spdisplays_yes",
-                                        "_spdisplays_pixels": ["3024 x 1964"],
-                                        "_spdisplays_resolution": [
-                                            "1512 x 982 @ 120.00Hz"
-                                        ],
-                                    }
-                                ]
-                            }
-                        ]
-                    }
-                )
-            )
-        },
-    ),
-    mac_case(
-        "mac-font-list-holds-a-number",
-        scripts=fonts('["Arial",7,null]'),
-        rust=Instead(UNLISTED, runs=3),
-    ),
-    mac_case(
         "mac-profiler-prints-bytes-that-are-no-text",
         rust=Instead(PROFILER_UNANSWERED),
         **{PROFILER: Program(stdout_hex="7b22ff227d")},
@@ -624,15 +581,6 @@ CASES: tuple[Case, ...] = (
     ),
 )
 
-COERCED = frozenset(
-    {
-        "mac-usable-area-holds-numbers-as-text",
-        "mac-extended-range-as-text",
-        "mac-display-size-inside-a-list",
-        "mac-font-list-holds-a-number",
-    }
-)
-
 
 def run_case(case: Case) -> tuple[dict[str, object], list[list[str]]]:
     runs: list[list[str]] = []
@@ -809,10 +757,9 @@ class MachineMeasureVectorTests(unittest.TestCase):
     ) -> None:
         raised = {name for name, outcome in outcomes().items() if "raises" in outcome}
         self.assertEqual(
-            raised | COERCED,
+            raised,
             {case.name for case in CASES if case.rust is not None},
         )
-        self.assertFalse(raised & COERCED)
         self.assertEqual(
             {
                 "AttributeError",

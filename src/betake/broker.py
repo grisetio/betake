@@ -229,6 +229,7 @@ from .protocol.warning_codes import (
     MACHINE_IDENTITY_CHANGED,
     MACHINE_IDENTITY_SET_UP,
     POPUP_CLOSED_TAB_LIMIT,
+    SECURITY_UPDATE_PENDING,
     TABS_RECLAIMED,
 )
 from .read_refs import main_text_arrived, read_text, shown_page_text
@@ -758,7 +759,7 @@ class Broker:
         self._machine_setup = machine_setup
         self._machine_notices: list[dict[str, object]] = []
         self._machine_failure: ProtocolError | None = None
-        self._security_stop: asyncio.Task[None] | None = None
+        self._security_warned: dict[str, tuple[str | None, str, tuple[str, ...]]] = {}
         self._sessions: dict[str, SessionIdentity] = {}
         self._prepare_launch = prepare_launch
         self._driver = driver
@@ -1150,6 +1151,27 @@ class Broker:
         )
         self._machine_notices.clear()
 
+    def _deliver_security_warning(self, workspace_id: str | None) -> None:
+        if workspace_id is None or self._security_hold is None:
+            return
+        standing = self._security_hold.standing(self._wall_clock())
+        if standing.warning_reason is None:
+            self._security_warned.pop(workspace_id, None)
+            return
+        key = (
+            None if standing.newest is None else str(standing.newest),
+            standing.warning_reason.value,
+            standing.exploited,
+        )
+        if self._security_warned.get(workspace_id) == key:
+            return
+        self._security_warned[workspace_id] = key
+        queue = self._workspace_warnings.setdefault(workspace_id, deque())
+        for earlier in tuple(queue):
+            if earlier.get("code") == SECURITY_UPDATE_PENDING:
+                queue.remove(earlier)
+        queue.append(standing.warning())
+
     def _forget_dialog_baselines(
         self, matches: Callable[[tuple[str, str]], bool]
     ) -> None:
@@ -1221,10 +1243,6 @@ class Broker:
             self._driver_possibly_open = False
 
     async def _start_browser(self, event_context: EventContext | None) -> None:
-        paused = self._security_pause()
-        if paused is not None:
-            await self._stop_for_security_update()
-            raise paused
         attempted = False
 
         async def start() -> None:
@@ -1268,53 +1286,8 @@ class Broker:
             raise
 
     async def _prepare_browser_launch(self) -> None:
-        paused = self._security_pause()
-        if paused is not None:
-            raise paused
         if self._prepare_launch is not None:
             await asyncio.to_thread(self._prepare_launch)
-
-    def _security_pause(self) -> ProtocolError | None:
-        if self._security_hold is None:
-            return None
-        standing = self._security_hold.standing(self._wall_clock())
-        return standing.error() if standing.paused else None
-
-    def _begin_security_stop(self) -> asyncio.Task[None] | None:
-        task = self._security_stop
-        if task is not None and not task.done():
-            return task
-        if self._closing or self._browser_state not in {
-            BrowserState.RUNNING,
-            BrowserState.FAILED,
-        }:
-            self._desired_running = False
-            return None
-        task = asyncio.create_task(
-            self._run_security_stop(), name="browser-security-stop"
-        )
-        task.add_done_callback(self._on_demand_start_done)
-        self._security_stop = task
-        return task
-
-    async def _run_security_stop(self) -> None:
-        async with self._browser_lifecycle_lock:
-            pass
-        if self._closing or self._browser_state not in {
-            BrowserState.RUNNING,
-            BrowserState.FAILED,
-        }:
-            return
-        await self._stop_browser(None)
-
-    async def _stop_for_security_update(self) -> None:
-        task = self._begin_security_stop()
-        if task is None:
-            return
-        try:
-            await asyncio.shield(task)
-        except Exception:  # noqa: BLE001
-            return
 
     async def _release_unhealthy_driver(self) -> None:
         try:
@@ -1652,9 +1625,7 @@ class Broker:
                     wake_at = idle_at
                 timed_out = await self._sleep_or_wake(wake_at)
                 if timed_out and not self._closing:
-                    if self._security_pause() is not None:
-                        await self._stop_for_security_update()
-                    elif self._browser_is_idle():
+                    if self._browser_is_idle():
                         await self._stop_idle_browser()
                     else:
                         await self._probe_running_browser()
@@ -1793,6 +1764,7 @@ class Broker:
 
     def _drop_session_state(self, session_id: str) -> None:
         self._workspace_warnings.pop(session_id, None)
+        self._security_warned.pop(session_id, None)
         self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
         self._usage.forget(session_id)
@@ -1854,9 +1826,6 @@ class Broker:
         self, event_context: EventContext | None = None, operation: str | None = None
     ) -> None:
         if self._browser_state is not BrowserState.FAILED:
-            return
-        if self._security_pause() is not None:
-            await self._stop_for_security_update()
             return
         try:
             await self._recover_browser(event_context, propagate_page_close_error=False)
@@ -2008,12 +1977,6 @@ class Broker:
             starting.cancel()
             _, was_cancelled = await self._await_cleanup(
                 asyncio.gather(starting, return_exceptions=True)
-            )
-            cancelled = cancelled or was_cancelled
-        security_stop, self._security_stop = self._security_stop, None
-        if security_stop is not None and not security_stop.done():
-            _, was_cancelled = await self._await_cleanup(
-                asyncio.gather(security_stop, return_exceptions=True)
             )
             cancelled = cancelled or was_cancelled
         self._stop_capture(CapturePhase.STOPPED)
@@ -3263,15 +3226,12 @@ class Broker:
         if Gate.BROWSER_RUNNING not in command.gates:
             yield
             return
-        paused = self._security_pause()
-        if paused is not None:
-            self._begin_security_stop()
-            raise paused
         if self._browser_state is not BrowserState.RUNNING:
             await self._start_browser_on_demand()
         if self._browser_state is not BrowserState.RUNNING:
             raise self._browser_gate_error()
         self._deliver_machine_notices(workspace_id)
+        self._deliver_security_warning(workspace_id)
         self._active_browser_requests += 1
         self._browser_requests_idle.clear()
         try:

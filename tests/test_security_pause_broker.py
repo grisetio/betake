@@ -44,6 +44,7 @@ from tests.test_browser_supervision import (
 )
 
 RUNNING = "159.0"
+SECOND_SESSION = "session-second"
 BUILD_ID = "20261101031749"
 CURRENT = date(2026, 10, 27)
 NEXT = date(2026, 10, 30)
@@ -85,13 +86,17 @@ def write_current(data_dir: Path, checked_at: datetime) -> None:
     write_releases(data_dir, watched(RUNNING, CURRENT), checked_at=checked_at)
 
 
-def write_exploited(data_dir: Path, checked_at: datetime) -> None:
+def write_exploited(
+    data_dir: Path,
+    checked_at: datetime,
+    *,
+    version: str = "159.0.1",
+    exploited: tuple[str, ...] = ("CVE-2026-0001",),
+) -> None:
     write_releases(
         data_dir,
         watched(RUNNING, CURRENT),
-        watched(
-            "159.0.1", NEXT, AdvisoryVerdict.EXPLOITED, exploited=("CVE-2026-0001",)
-        ),
+        watched(version, NEXT, AdvisoryVerdict.EXPLOITED, exploited=exploited),
         checked_at=checked_at,
     )
 
@@ -129,7 +134,7 @@ def firefox_config(
     )
 
 
-class _PauseTestCase(_SupervisionTestCase):
+class _SecurityWarningTestCase(_SupervisionTestCase):
     def setUp(self) -> None:
         self._directory = tempfile.TemporaryDirectory()
         self.addCleanup(self._directory.cleanup)
@@ -140,7 +145,7 @@ class _PauseTestCase(_SupervisionTestCase):
     def hold(self, version: str = RUNNING) -> SecurityHold:
         return SecurityHold(watch_state_path(self.data_dir), version, ReleaseLine.RAPID)
 
-    def paused_broker(
+    def watched_broker(
         self,
         driver: _FailingDriver,
         *,
@@ -157,16 +162,27 @@ class _PauseTestCase(_SupervisionTestCase):
         )
         return RunningBroker(self.built, start_browser=False)
 
-    def security_stopped(self) -> bool:
-        task = self.built._security_stop
-        return task is not None and task.done() and self.status() == "stopped"
-
-    def assert_paused(self, response: Mapping[str, object], reason: str) -> None:
-        self.assertEqual("security_update_pending", self.error_code(response))
+    def assert_warned(
+        self,
+        response: Mapping[str, object],
+        reason: str,
+        *,
+        newest: str = "159.0.1",
+        running: str = RUNNING,
+    ) -> None:
+        self.assertEqual("succeeded", response["status"], response)
         self.assertEqual(
-            "the browser is waiting for a security update to Firefox 159.0.1 "
-            f"because {reason}; retry in about 60 minutes",
-            self.error_detail(response),
+            [
+                {
+                    "code": "security_update_pending",
+                    "detail": (
+                        f"a security update to Firefox {newest} is pending "
+                        f"(running {running}) because {reason}; "
+                        "betake security status shows it"
+                    ),
+                }
+            ],
+            response.get("warnings"),
         )
 
     def security_status(self) -> dict[str, object]:
@@ -174,76 +190,104 @@ class _PauseTestCase(_SupervisionTestCase):
         return cast("dict[str, object]", response["result"])
 
 
-class PausedBrowsingTests(_PauseTestCase):
-    def test_an_exploited_flaw_fails_every_browsing_command_without_a_launch(
-        self,
-    ) -> None:
+class WarningBrowsingTests(_SecurityWarningTestCase):
+    def test_an_exploited_flaw_warns_once_per_session_and_keeps_browsing(self) -> None:
         driver = _FailingDriver()
         write_exploited(self.data_dir, self.wall.now)
-        with self.paused_broker(driver) as running:
-            responses = [
-                self.request(self.root, FIRST_SESSION, operation, arguments)
-                for operation, arguments in (
-                    ("tab.list", {}),
-                    ("tab.new", {"url": "https://example.org/"}),
-                    ("page.get_title", {}),
-                )
-            ]
-            with self.assertRaisesRegex(Exception, "security update"):
-                running.launch_browser()
-            state = self.status()
-
-        for response in responses:
-            self.assert_paused(
-                response, "Mozilla reports a flaw it fixes as exploited in the wild"
+        with self.watched_broker(driver):
+            first = self.request(self.root, FIRST_SESSION, "tab.list")
+            opened = self.request(
+                self.root, FIRST_SESSION, "tab.new", {"url": "https://example.org/"}
             )
-        self.assertEqual("stopped", state)
-        self.assertEqual([], driver.start_calls)
-        self.assertEqual([], driver.recover_calls)
+            title = self.request(self.root, FIRST_SESSION, "page.get_title")
+            other_session = self.request(self.root, SECOND_SESSION, "tab.list")
+            state = self.status()
+            stops_while_open = list(driver.stop_calls)
 
-    def test_a_pause_stops_the_running_browser_and_closes_its_tabs(self) -> None:
+        reason = "Mozilla reports a flaw it fixes as exploited in the wild"
+        self.assert_warned(first, reason)
+        self.assertEqual("succeeded", opened["status"], opened)
+        self.assertNotIn("warnings", opened)
+        self.assertEqual("succeeded", title["status"], title)
+        self.assertNotIn("warnings", title)
+        self.assert_warned(other_session, reason)
+        self.assertEqual("running", state)
+        self.assertEqual(1, len(driver.start_calls))
+        self.assertEqual([], stops_while_open)
+
+    def test_an_exploited_update_keeps_the_running_browser_and_tabs_open(self) -> None:
         driver = _FailingDriver()
         write_current(self.data_dir, self.wall.now)
-        with self.paused_broker(driver) as running:
+        with self.watched_broker(driver):
             opened = self.request(
                 self.root, FIRST_SESSION, "tab.new", {"url": "https://example.org/"}
             )
             write_exploited(self.data_dir, self.wall.now)
-            refused = self.request(self.root, FIRST_SESSION, "tab.list")
-            self.wait_until(self.security_stopped)
+            warned = self.request(self.root, FIRST_SESSION, "tab.list")
             again = self.request(self.root, FIRST_SESSION, "tab.list")
-            desired = running.broker._desired_running
+            state = self.status()
+            stops_while_open = list(driver.stop_calls)
+            open_tabs = len(driver.tabs)
 
         self.assertEqual("succeeded", opened["status"], opened)
-        self.assertEqual("security_update_pending", self.error_code(refused))
-        self.assertEqual("security_update_pending", self.error_code(again))
+        self.assertNotIn("warnings", opened)
+        self.assert_warned(
+            warned, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assertEqual("succeeded", again["status"], again)
+        self.assertNotIn("warnings", again)
+        self.assertEqual("running", state)
         self.assertEqual(1, len(driver.start_calls))
-        self.assertEqual(1, len(driver.stop_calls))
-        self.assertEqual({}, driver.tabs)
-        self.assertFalse(desired)
+        self.assertEqual([], stops_while_open)
+        self.assertEqual(1, open_tabs)
 
-    def test_the_watchdog_stops_an_idle_browser_at_exactly_seven_days(self) -> None:
+    def test_escalating_the_security_standing_warns_the_session_again(self) -> None:
+        driver = _FailingDriver()
+        self.wall.now = NEXT_AT + TOLERANCE
+        write_behind(self.data_dir, self.wall.now)
+        with self.watched_broker(driver):
+            behind = self.request(self.root, FIRST_SESSION, "tab.list")
+            write_exploited(self.data_dir, self.wall.now)
+            exploited = self.request(self.root, FIRST_SESSION, "tab.list")
+            write_exploited(
+                self.data_dir,
+                self.wall.now + timedelta(seconds=1),
+                version="159.0.2",
+            )
+            newer = self.request(self.root, FIRST_SESSION, "tab.list")
+
+        self.assert_warned(behind, "the running build has been behind for 7 days")
+        self.assert_warned(
+            exploited, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assert_warned(
+            newer,
+            "Mozilla reports a flaw it fixes as exploited in the wild",
+            newest="159.0.2",
+        )
+
+    def test_the_watchdog_keeps_an_idle_browser_running_past_seven_days(self) -> None:
         driver = _FailingDriver()
         clock = _ManualClock()
         self.wall.now = NEXT_AT + TOLERANCE - timedelta(seconds=1)
         write_behind(self.data_dir, self.wall.now)
-        with self.paused_broker(driver, clock=clock) as running:
+        with self.watched_broker(driver, clock=clock) as running:
             running.launch_browser()
             self.advance(running, clock, 15.0)
             self.wait_until(lambda: driver.health_calls == 1)
-            inside = self.status()
             self.wall.now = NEXT_AT + TOLERANCE
             self.advance(running, clock, 30.0)
-            self.wait_until(self.security_stopped)
-            refused = self.request(self.root, FIRST_SESSION, "tab.list")
+            self.wait_until(lambda: driver.health_calls == 2)
+            state = self.status()
+            warned = self.request(self.root, FIRST_SESSION, "tab.list")
+            stops_while_open = list(driver.stop_calls)
 
-        self.assertEqual("running", inside)
-        self.assert_paused(refused, "the running build has been behind for 7 days")
-        self.assertEqual(1, driver.health_calls)
-        self.assertEqual(1, len(driver.stop_calls))
-        self.assertEqual([], driver.recover_calls)
+        self.assertEqual("running", state)
+        self.assert_warned(warned, "the running build has been behind for 7 days")
+        self.assertEqual(2, driver.health_calls)
+        self.assertEqual([], stops_while_open)
 
-    def test_a_failed_browser_is_stopped_instead_of_recovered(self) -> None:
+    def test_a_failed_browser_recovers_while_a_security_update_is_pending(self) -> None:
         driver = _FailingDriver()
         clock = _ManualClock()
         write_current(self.data_dir, self.wall.now)
@@ -262,32 +306,32 @@ class PausedBrowsingTests(_PauseTestCase):
             failed = self.status()
             write_exploited(self.data_dir, self.wall.now)
             self.advance(running, clock, 10.0)
-            self.wait_until(self.security_stopped)
-            self.advance(running, clock, 1000.0)
+            self.wait_until(lambda: self.status() == "running")
             state = self.status()
 
         self.assertEqual("failed", failed)
-        self.assertEqual("stopped", state)
-        self.assertEqual([], driver.recover_calls)
+        self.assertEqual("running", state)
+        self.assertEqual(1, len(driver.recover_calls))
         self.assertEqual(1, len(driver.start_calls))
 
     def test_an_unknown_state_reports_unknown_and_keeps_browsing(self) -> None:
         driver = _FailingDriver()
-        with self.paused_broker(driver):
+        with self.watched_broker(driver):
             listed = self.request(self.root, FIRST_SESSION, "tab.list")
             status = self.security_status()
 
         self.assertEqual("succeeded", listed["status"], listed)
+        self.assertNotIn("warnings", listed)
         self.assertEqual(["watch_state"], status["unknown"])
-        self.assertFalse(status["paused"])
+        self.assertFalse(status["warning"])
         self.assertEqual(1, len(driver.start_calls))
 
 
-class SecurityStatusTests(_PauseTestCase):
-    def test_status_reports_the_pause_and_the_versions_behind_it(self) -> None:
+class SecurityStatusTests(_SecurityWarningTestCase):
+    def test_status_reports_the_warning_and_the_versions_behind_it(self) -> None:
         driver = _FailingDriver()
         write_exploited(self.data_dir, self.wall.now)
-        with self.paused_broker(driver):
+        with self.watched_broker(driver):
             status = self.security_status()
 
         self.assertEqual(
@@ -299,8 +343,8 @@ class SecurityStatusTests(_PauseTestCase):
                 "behind_since": NEXT_AT.isoformat(),
                 "hours_behind": 2.0,
                 "tolerance_hours_left": 166.0,
-                "paused": True,
-                "pause_reason": "exploited_in_the_wild",
+                "warning": True,
+                "warning_reason": "exploited_in_the_wild",
                 "exploited": ["CVE-2026-0001"],
                 "unknown": [],
                 "checked_at": self.wall.now.isoformat(),
@@ -309,7 +353,7 @@ class SecurityStatusTests(_PauseTestCase):
         )
         self.assertEqual([], driver.start_calls)
 
-    def test_a_broker_without_a_hold_reports_that_the_pause_does_not_apply(
+    def test_a_broker_without_a_hold_reports_that_the_warning_does_not_apply(
         self,
     ) -> None:
         driver = _FailingDriver()
@@ -328,8 +372,8 @@ class SecurityStatusTests(_PauseTestCase):
             "behind_since": NEXT_AT.isoformat(),
             "hours_behind": 2.0,
             "tolerance_hours_left": 166.0,
-            "paused": True,
-            "pause_reason": "exploited_in_the_wild",
+            "warning": True,
+            "warning_reason": "exploited_in_the_wild",
             "exploited": ["CVE-2026-0001"],
             "unknown": [],
             "checked_at": None,
@@ -344,8 +388,8 @@ class SecurityStatusTests(_PauseTestCase):
                     "behind_since: 2026-10-30T00:00:00+00:00\n"
                     "hours_behind: 2.0\n"
                     "tolerance_hours_left: 166.0\n"
-                    "paused: yes\n"
-                    "pause_reason: exploited_in_the_wild\n"
+                    "warning: yes\n"
+                    "warning_reason: exploited_in_the_wild\n"
                     "exploited: CVE-2026-0001\n"
                     "unknown: -\n"
                     "checked_at: unknown\n"
@@ -353,7 +397,7 @@ class SecurityStatusTests(_PauseTestCase):
             ),
             (
                 {"applies": False},
-                "the security pause applies only to the patched Firefox engine\n",
+                "the security warning applies only to the patched Firefox engine\n",
             ),
         ):
             with self.subTest(applies=result["applies"]):
@@ -371,27 +415,30 @@ class SecurityStatusTests(_PauseTestCase):
                 self.assertEqual(expected, stdout.getvalue())
 
 
-class PromotionTests(_PauseTestCase):
-    def test_promoting_the_patched_build_resumes_browsing(self) -> None:
+class PromotionTests(_SecurityWarningTestCase):
+    def test_promoting_the_patched_build_clears_the_warning(self) -> None:
         write_exploited(self.data_dir, self.wall.now)
         gated = firefox_config(self.root, make_firefox_app(self.root, "159.0.1"))
-        paused_driver = _FailingDriver()
-        with self.paused_broker(paused_driver):
-            refused = self.request(self.root, FIRST_SESSION, "tab.list")
+        warned_driver = _FailingDriver()
+        with self.watched_broker(warned_driver):
+            warned = self.request(self.root, FIRST_SESSION, "tab.list")
 
         promoted = patched_build_hold(gated, self.data_dir, ReleaseLine.RAPID)
         assert promoted is not None
         resumed_driver = _FailingDriver()
-        with self.paused_broker(resumed_driver, hold=promoted):
+        with self.watched_broker(resumed_driver, hold=promoted):
             listed = self.request(self.root, FIRST_SESSION, "tab.list")
             status = self.security_status()
 
-        self.assertEqual("security_update_pending", self.error_code(refused))
-        self.assertEqual([], paused_driver.start_calls)
+        self.assert_warned(
+            warned, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assertEqual(1, len(warned_driver.start_calls))
         self.assertEqual("succeeded", listed["status"], listed)
+        self.assertNotIn("warnings", listed)
         self.assertEqual(1, len(resumed_driver.start_calls))
         self.assertEqual("159.0.1", status["running_version"])
-        self.assertFalse(status["paused"])
+        self.assertFalse(status["warning"])
         self.assertIsNone(status["behind_since"])
 
     def test_the_hold_reads_the_running_version_from_the_builds_application_ini(
@@ -407,7 +454,7 @@ class PromotionTests(_PauseTestCase):
         self.assertEqual(watch_state_path(self.data_dir), hold.state_path)
 
 
-class OnlyThePromotedBuildLaunchesTests(_PauseTestCase):
+class OnlyThePromotedBuildLaunchesTests(_SecurityWarningTestCase):
     def test_the_driver_refuses_any_build_but_the_promoted_one_before_spawning(
         self,
     ) -> None:
@@ -432,21 +479,26 @@ class OnlyThePromotedBuildLaunchesTests(_PauseTestCase):
         )
         spawn.assert_not_called()
 
-    def test_pausing_and_resuming_keep_the_one_configured_driver(self) -> None:
+    def test_warning_and_clearing_keep_the_one_configured_driver(self) -> None:
         driver = _FailingDriver()
         write_current(self.data_dir, self.wall.now)
-        with self.paused_broker(driver) as running:
+        with self.watched_broker(driver) as running:
             self.request(self.root, FIRST_SESSION, "tab.list")
             write_exploited(self.data_dir, self.wall.now)
-            self.request(self.root, FIRST_SESSION, "tab.list")
-            self.wait_until(self.security_stopped)
+            warned = self.request(self.root, FIRST_SESSION, "tab.list")
             write_current(self.data_dir, self.wall.now + timedelta(seconds=1))
-            resumed = self.request(self.root, FIRST_SESSION, "tab.list")
+            cleared = self.request(self.root, FIRST_SESSION, "tab.list")
             kept = running.broker._driver
+            stops_while_open = list(driver.stop_calls)
 
         self.assertIs(driver, kept)
-        self.assertEqual("succeeded", resumed["status"], resumed)
-        self.assertEqual(2, len(driver.start_calls))
+        self.assert_warned(
+            warned, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assertEqual("succeeded", cleared["status"], cleared)
+        self.assertNotIn("warnings", cleared)
+        self.assertEqual(1, len(driver.start_calls))
+        self.assertEqual([], stops_while_open)
 
 
 class OtherBuildTests(unittest.TestCase):

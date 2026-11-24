@@ -31,7 +31,6 @@ from betake.protocol.errors import (
 )
 from betake.protocol.requests import Request
 from betake.protocol.version import ProtocolRange, negotiate
-from betake.security_hold import PauseReason, SecurityStanding
 from betake.session import session_identity
 from betake.site_pacing import PacingTimeout, SiteBlocked, SiteCoolingDown
 from betake.supervision import SupervisionPolicy
@@ -49,6 +48,15 @@ IMPORT_RECOVERY_FIXTURE = (
     / "v1.0"
     / "errors"
     / "import_recovery_required.json"
+)
+SECURITY_UPDATE_FIXTURE = (
+    ROOT
+    / "fixtures"
+    / "protocol"
+    / "v1"
+    / "v1.0"
+    / "errors"
+    / "security_update_pending.json"
 )
 SITES = ("example.com", "bücher.example")
 REOPENS = (0, 951_782_400, 1_800_000_000, 253_402_300_799)
@@ -260,19 +268,12 @@ def gate() -> list[dict[str, object]]:
                 (LaunchFailureCause.UNCLASSIFIED, 12),
             )
         ),
-        *(
-            returned(
-                "GateError::SecurityUpdatePending",
-                SecurityStanding.error(
-                    cast(
-                        "SecurityStanding",
-                        SimpleNamespace(pause=reason, newest="146.0.2"),
-                    )
-                ),
-                newest="146.0.2",
-                reason=reason.value,
-            )
-            for reason in PauseReason
+        entry(
+            "GateError::SecurityUpdatePending",
+            "security_update_pending",
+            json.loads(SECURITY_UPDATE_FIXTURE.read_text(encoding="utf-8"))["detail"],
+            newest="159.0",
+            reason="exploited_in_the_wild",
         ),
         entry(
             "GateError::TransitionConflict",

@@ -359,9 +359,9 @@ tests.test_security_advisories	security-watch	rust-unit	open
 tests.test_security_hold	security-watch	rust-unit	open	
 tests.test_security_pause_broker.OnlyThePromotedBuildLaunchesTests	security-watch	rust-unit	open	
 tests.test_security_pause_broker.OtherBuildTests	security-watch	rust-unit	open	
-tests.test_security_pause_broker.PausedBrowsingTests	security-watch	broker-boundary	open	
 tests.test_security_pause_broker.PromotionTests	security-watch	broker-boundary	open	
 tests.test_security_pause_broker.SecurityStatusTests	security-watch	broker-boundary	open	
+tests.test_security_pause_broker.WarningBrowsingTests	security-watch	broker-boundary	open	
 tests.test_security_watch	security-watch	rust-unit	open	
 tests.test_semantic_find	broker-core	broker-boundary	open	
 tests.test_session_reclaim	broker-core	broker-boundary	open	

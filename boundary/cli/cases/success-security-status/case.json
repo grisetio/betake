@@ -59,8 +59,8 @@
               "behind_since": "2026-11-19T08:00:00Z",
               "hours_behind": 26,
               "tolerance_hours_left": 46,
-              "paused": false,
-              "pause_reason": null,
+              "warning": false,
+              "warning_reason": null,
               "exploited": [
                 "CVE-2026-0001"
               ],

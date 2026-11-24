@@ -1134,8 +1134,8 @@ pub static COMMANDS: [Command; Operation::ALL.len()] = [
         operation: Operation::SecurityStatus,
         path: &["security", "status"],
         summary: "Show the patched Firefox version, the newest Firefox release on \
-            its line, how long it has been behind, and whether browsing is \
-            paused for a security update.",
+            its line, how long it has been behind, and whether browsing warns \
+            about a security update.",
         kind: CommandKind::Observation,
         plain_result: PlainResult::SecurityStatus,
         ..MAINTENANCE_DEFAULTS

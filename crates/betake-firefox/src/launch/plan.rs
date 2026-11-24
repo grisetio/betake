@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use betake_protocol::Object;
@@ -127,13 +128,25 @@ impl LaunchConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Launch {
     pub arguments: Vec<OsString>,
     pub environment: BTreeMap<OsString, OsString>,
     pub prefs: Prefs,
     pub web_serial: bool,
     pub policies: Object,
+}
+
+impl fmt::Debug for Launch {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Launch")
+            .field("arguments", &self.arguments)
+            .field("prefs", &self.prefs)
+            .field("web_serial", &self.web_serial)
+            .field("policies", &self.policies)
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn browser_home_beside(profile_dir: &Path) -> Option<PathBuf> {
@@ -259,4 +272,58 @@ pub fn plan_launch(
         policies: policies_document(&policy_arguments)
             .map_err(|error| LaunchError::failed(error.to_string()))?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    use super::{Addons, Build, LaunchConfig, plan_launch};
+    use crate::clock::Clock;
+    use crate::launch::{Platform, Prefs};
+
+    struct Epoch;
+
+    impl Clock for Epoch {
+        fn unix_millis(&self) -> u64 {
+            0
+        }
+    }
+
+    #[test]
+    fn a_launch_shown_for_debugging_keeps_its_environment_out() {
+        let config = LaunchConfig {
+            platform: Platform::Linux,
+            build: Build::Signed,
+            browser_dir: PathBuf::from("/browser"),
+            profile_dir: PathBuf::from("/profile"),
+            browser_home: PathBuf::from("/profile-home"),
+            extra_prefs: Prefs::new(),
+            refuse_nonlocal_connections: false,
+        };
+        let inherited = [(
+            OsString::from("GITHUB_TOKEN"),
+            OsString::from("ghp_inherited_secret"),
+        )];
+
+        let launch = plan_launch(
+            &config,
+            Ok(Addons::default()),
+            &PathBuf::from("/channel"),
+            inherited,
+            &Epoch,
+        )
+        .unwrap();
+
+        let shown = format!("{launch:?}");
+        assert!(
+            launch
+                .environment
+                .contains_key(&OsString::from("GITHUB_TOKEN"))
+        );
+        assert!(!shown.contains("ghp_inherited_secret"), "{shown}");
+        assert!(!shown.contains("GITHUB_TOKEN"), "{shown}");
+        assert!(shown.contains("/profile"), "{shown}");
+    }
 }

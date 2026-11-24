@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import struct
@@ -511,18 +512,23 @@ class Joins:
 
 
 def served(environment: Mapping[str, str]) -> Launched | str:
+    refusal = io.StringIO()
     with (
         mock.patch.dict(os.environ, environment, clear=True),
         mock.patch.object(installation, "remove_leftover_credentials"),
+        mock.patch.object(installation, "firefox_driver_config"),
         mock.patch.object(installation, "create_production_broker", launch),
+        contextlib.redirect_stderr(refusal),
     ):
         try:
-            installation.serve_installation_from_environment()
+            status = installation.serve_installation_from_environment([])
         except Launched as launched:
             return launched
-        except RuntimeError as error:
-            return str(error)
-    raise AssertionError("the broker was served")
+    prefix = f"{installation.BROKER_PROGRAM}: "
+    shown = refusal.getvalue()
+    if status != 1 or not shown.startswith(prefix) or not shown.endswith("\n"):
+        raise AssertionError(f"the broker neither launched nor refused: {shown!r}")
+    return shown.removeprefix(prefix).removesuffix("\n")
 
 
 def read(

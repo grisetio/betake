@@ -89,18 +89,22 @@ pub struct Lost {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Timer {
+    Queued(DeadlineMs),
     Unarmed(DeadlineMs),
     Due(MonotonicMs),
 }
 
 impl Timer {
-    fn arm(&mut self, now: MonotonicMs) -> MonotonicMs {
-        let due = match *self {
-            Self::Unarmed(deadline) => now.after(deadline),
-            Self::Due(due) => due,
-        };
-        *self = Self::Due(due);
-        due
+    fn arm(&mut self, now: MonotonicMs) -> Option<MonotonicMs> {
+        match *self {
+            Self::Queued(_) => None,
+            Self::Unarmed(deadline) => {
+                let due = now.after(deadline);
+                *self = Self::Due(due);
+                Some(due)
+            }
+            Self::Due(due) => Some(due),
+        }
     }
 }
 
@@ -134,7 +138,7 @@ enum State {
 pub struct BrokerSession {
     key: SessionKey,
     reader: FrameReader,
-    outbox: VecDeque<Encoded>,
+    outbox: VecDeque<(Option<RequestId>, Encoded)>,
     offered: Vec<i64>,
     state: State,
     last_id: Option<RequestId>,
@@ -150,7 +154,7 @@ impl BrokerSession {
         Ok(Self {
             key: SessionKey::fresh(),
             reader: FrameReader::default(),
-            outbox: VecDeque::from([hello]),
+            outbox: VecDeque::from([(None, hello)]),
             offered: minors,
             state: State::AwaitingWelcome,
             last_id: None,
@@ -170,7 +174,14 @@ impl BrokerSession {
     }
 
     pub fn poll_transmit(&mut self) -> Option<Encoded> {
-        self.outbox.pop_front()
+        let (cleanup, frame) = self.outbox.pop_front()?;
+        if let Some(id) = cleanup
+            && let Some(pending) = self.pending.get_mut(&id)
+            && let Origin::Session(Timer::Queued(deadline)) = pending.origin
+        {
+            pending.origin = Origin::Session(Timer::Unarmed(deadline));
+        }
+        Some(frame)
     }
 
     pub fn capabilities(&self) -> Option<Capabilities> {
@@ -233,7 +244,8 @@ impl BrokerSession {
             call: call.into_any(),
         }
         .encode()?;
-        self.outbox.push_back(encoded);
+        let cleanup = matches!(origin, Origin::Session(_)).then_some(id);
+        self.outbox.push_back((cleanup, encoded));
         self.last_id = Some(id);
         match &effect {
             SessionEffect::OpensHold(tab) => {
@@ -273,7 +285,7 @@ impl BrokerSession {
         };
         let encoded = BrokerMessage::Cancel(Cancel { request_id: id }).encode()?;
         pending.cancelled = true;
-        self.outbox.push_back(encoded);
+        self.outbox.push_back((None, encoded));
         Ok(true)
     }
 
@@ -284,7 +296,7 @@ impl BrokerSession {
         self.pending
             .iter_mut()
             .filter_map(|(id, pending)| match &mut pending.origin {
-                Origin::Session(timer) => Some((timer.arm(now), *id, pending.operation)),
+                Origin::Session(timer) => timer.arm(now).map(|due| (due, *id, pending.operation)),
                 Origin::Caller => None,
             })
             .min_by_key(|(due, id, _)| (*due, *id))
@@ -314,7 +326,7 @@ impl BrokerSession {
 
     fn refuse(&mut self, violation: &Violation) {
         if let Ok(notice) = BrokerMessage::Violation(ViolationNotice::from(violation)).encode() {
-            self.outbox.push_back(notice);
+            self.outbox.push_back((None, notice));
         }
         self.close(Some(violation.clone()));
     }
@@ -413,7 +425,7 @@ impl BrokerSession {
                         .issue(
                             ops::StreamClose { stream },
                             pending.deadline,
-                            Origin::Session(Timer::Unarmed(pending.deadline)),
+                            Origin::Session(Timer::Queued(pending.deadline)),
                         )
                         .is_ok()
                     {

@@ -424,6 +424,45 @@ fn a_cleanup_deadline_counts_from_the_first_time_the_session_is_given_after_the_
 }
 
 #[test]
+fn a_cleanup_does_not_arm_while_its_close_stays_in_the_outbox() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::StreamFramesOpen(incoming))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream open");
+    };
+    adapter.answer(incoming.responder, Ok(())).unwrap();
+    assert_eq!(broker.cancel(&open), Ok(true));
+    let [answer] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert_eq!(
+        open.claim(completion(answer)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+
+    let stalled = MonotonicMs(1_000);
+    let past_budget = at(deadline(), stalled);
+    assert_eq!(broker.poll_deadline(stalled), None);
+    assert_eq!(broker.expire_due(past_budget), Ok(()));
+    assert_eq!(broker.poll_deadline(past_budget), None);
+
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::StreamClose(close))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream close");
+    };
+    let sent = MonotonicMs(past_budget.0 + 500);
+    let due = at(deadline(), sent);
+    assert_eq!(broker.poll_deadline(sent), Some(due));
+    assert_eq!(broker.expire_due(MonotonicMs(due.0 - 1)), Ok(()));
+    assert_eq!(broker.expire_due(due), Err(unanswered(&close)));
+}
+
+#[test]
 fn an_answered_or_error_answered_cleanup_leaves_no_deadline() {
     let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
     let (_, answered) = cancelled_across_its_open(&mut broker, &mut adapter, Consumed::Claimed);

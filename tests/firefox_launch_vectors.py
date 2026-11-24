@@ -27,7 +27,7 @@ from betake.firefox_driver import (
     FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxRelease,
-    _Running,  # pyright: ignore[reportPrivateUsage]
+    _Running,
     check_startup_report,
     find_app,
     plan_launch,
@@ -1203,7 +1203,7 @@ def configured(case: Configuration) -> dict[str, object]:
         )
         driver = FirefoxDriver(config)
         if case.running:
-            driver._running = _Running(  # pyright: ignore[reportPrivateUsage]
+            driver._running = _Running(
                 cast("object", None),  # pyright: ignore[reportArgumentType]
                 cast("object", None),  # pyright: ignore[reportArgumentType]
                 cast("Mapping[str, object] | None", case.patches),

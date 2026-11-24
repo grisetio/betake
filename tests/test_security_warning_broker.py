@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import dataclasses
 import io
 import tempfile
+import threading
 import unittest
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
@@ -464,6 +466,164 @@ class WarningBrowsingTests(_SecurityWarningTestCase):
         self.assertEqual("succeeded", reordered["status"], reordered)
         self.assertNotIn("warnings", reordered)
         self.assert_warned(added, reason)
+
+    def test_concurrent_requests_in_one_session_do_not_warn_twice(self) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver) as running:
+            original_send = running.broker._send_terminal
+            entered = threading.Event()
+            release: asyncio.Event | None = None
+            held_once = False
+
+            async def hold_first_drain(
+                writer: asyncio.StreamWriter,
+                recorded: _EncodedTerminal,
+                *,
+                include_debug: bool,
+                workspace_id: str | None,
+            ) -> None:
+                nonlocal held_once, release
+                if not held_once:
+                    held_once = True
+                    gate = asyncio.Event()
+                    release = gate
+                    original_drain = writer.drain
+
+                    async def paused_drain() -> None:
+                        entered.set()
+                        await gate.wait()
+                        await original_drain()
+
+                    with mock.patch.object(writer, "drain", side_effect=paused_drain):
+                        await original_send(
+                            writer,
+                            recorded,
+                            include_debug=include_debug,
+                            workspace_id=workspace_id,
+                        )
+                    return
+                await original_send(
+                    writer,
+                    recorded,
+                    include_debug=include_debug,
+                    workspace_id=workspace_id,
+                )
+
+            with (
+                mock.patch.object(
+                    running.broker, "_send_terminal", side_effect=hold_first_drain
+                ),
+                concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                first_future = pool.submit(
+                    self.request, self.root, FIRST_SESSION, "tab.list"
+                )
+                self.assertTrue(entered.wait(timeout=5.0))
+                second = self.request(self.root, FIRST_SESSION, "tab.list")
+                assert release is not None
+                running.loop.call_soon_threadsafe(release.set)
+                first = first_future.result(timeout=5.0)
+
+        self.assert_warned(
+            first, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
+        self.assertEqual("succeeded", second["status"], second)
+        self.assertNotIn("warnings", second)
+
+    def test_a_same_id_retry_after_write_failure_and_clear_carries_no_warning(
+        self,
+    ) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver) as running:
+            original_send = running.broker._send_terminal
+            failed_once = False
+
+            async def fail_first_send(
+                writer: asyncio.StreamWriter,
+                recorded: _EncodedTerminal,
+                *,
+                include_debug: bool,
+                workspace_id: str | None,
+            ) -> None:
+                nonlocal failed_once
+                if not failed_once:
+                    failed_once = True
+                    with (
+                        mock.patch.object(writer, "write"),
+                        mock.patch.object(
+                            writer,
+                            "drain",
+                            side_effect=ConnectionResetError("peer reset during drain"),
+                        ),
+                    ):
+                        await original_send(
+                            writer,
+                            recorded,
+                            include_debug=include_debug,
+                            workspace_id=workspace_id,
+                        )
+                await original_send(
+                    writer,
+                    recorded,
+                    include_debug=include_debug,
+                    workspace_id=workspace_id,
+                )
+
+            with (
+                mock.patch.object(
+                    running.broker, "_send_terminal", side_effect=fail_first_send
+                ),
+                self.assertRaises((OSError, RuntimeError)),
+            ):
+                self.request(
+                    self.root,
+                    FIRST_SESSION,
+                    "tab.list",
+                    request_id="retry-cleared-warning",
+                )
+            write_current(self.data_dir, self.wall.now + timedelta(seconds=1))
+            status = self.security_status()
+            retried = self.request(
+                self.root,
+                FIRST_SESSION,
+                "tab.list",
+                request_id="retry-cleared-warning",
+            )
+
+        self.assertFalse(status["warning"])
+        self.assertEqual("succeeded", retried["status"], retried)
+        self.assertNotIn("warnings", retried)
+
+    def test_a_fitting_reply_succeeds_without_the_warning_when_adding_it_overflows(
+        self,
+    ) -> None:
+        driver = _FailingDriver()
+        write_exploited(self.data_dir, self.wall.now)
+        with self.watched_broker(driver):
+            reject_warning_once = True
+
+            def tight_encode(message: Mapping[str, object]) -> bytes:
+                nonlocal reject_warning_once
+                if (
+                    reject_warning_once
+                    and message.get("type") == "result"
+                    and message.get("warnings")
+                ):
+                    reject_warning_once = False
+                    raise FrameTooLargeError("warning pushed frame over limit")
+                return encode_frame(message)
+
+            with mock.patch("betake.broker.encode_frame", side_effect=tight_encode):
+                fitting = self.request(self.root, FIRST_SESSION, "tab.list")
+            later = self.request(self.root, FIRST_SESSION, "tab.list")
+
+        self.assertEqual("succeeded", fitting["status"], fitting)
+        self.assertNotIn("warnings", fitting)
+        self.assert_warned(
+            later, "Mozilla reports a flaw it fixes as exploited in the wild"
+        )
 
 
 class SecurityStatusTests(_SecurityWarningTestCase):

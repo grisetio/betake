@@ -690,7 +690,7 @@ class _EncodedTerminal:
     terminal: TerminalResult
     frame: bytes
     debug: DebugTrace | None = None
-    security_warning: _SecurityWarningToken | None = None
+    eligible_for_security_warning: bool = False
 
 
 @dataclass(frozen=True)
@@ -765,6 +765,7 @@ class Broker:
         self._machine_notices: list[dict[str, object]] = []
         self._machine_failure: ProtocolError | None = None
         self._security_warned: dict[str, _SecurityWarningKey] = {}
+        self._security_in_flight: dict[str, _SecurityWarningToken] = {}
         self._security_warning_epoch = 0
         self._security_standing_active = False
         self._sessions: dict[str, SessionIdentity] = {}
@@ -1173,15 +1174,20 @@ class Broker:
             return None
         standing = self._security_hold.standing(self._wall_clock())
         if standing.warning_reason is None:
-            if self._security_standing_active or self._security_warned:
+            if (
+                self._security_standing_active
+                or self._security_warned
+                or self._security_in_flight
+            ):
                 self._security_standing_active = False
                 self._security_warned.clear()
+                self._security_in_flight.clear()
                 self._security_warning_epoch += 1
         else:
             self._security_standing_active = True
         return standing
 
-    def _pending_security_warning(
+    def _claim_security_warning(
         self, workspace_id: str
     ) -> tuple[_SecurityWarningToken, dict[str, object]] | None:
         standing = self._observe_security_standing()
@@ -1190,11 +1196,22 @@ class Broker:
         key = self._security_warning_key(standing)
         if key is None or self._security_warned.get(workspace_id) == key:
             return None
-        return (self._security_warning_epoch, key), standing.warning()
+        token = (self._security_warning_epoch, key)
+        if self._security_in_flight.get(workspace_id) == token:
+            return None
+        self._security_in_flight[workspace_id] = token
+        return token, standing.warning()
+
+    def _release_security_warning(
+        self, workspace_id: str, token: _SecurityWarningToken
+    ) -> None:
+        if self._security_in_flight.get(workspace_id) == token:
+            del self._security_in_flight[workspace_id]
 
     def _note_security_warning_delivered(
         self, workspace_id: str, token: _SecurityWarningToken
     ) -> None:
+        self._release_security_warning(workspace_id, token)
         epoch, key = token
         standing = self._observe_security_standing()
         if standing is None or epoch != self._security_warning_epoch:
@@ -1796,6 +1813,7 @@ class Broker:
     def _drop_session_state(self, session_id: str) -> None:
         self._workspace_warnings.pop(session_id, None)
         self._security_warned.pop(session_id, None)
+        self._security_in_flight.pop(session_id, None)
         self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
         self._usage.forget(session_id)
@@ -3369,7 +3387,7 @@ class Broker:
         terminal: TerminalResult,
         *,
         journal_request: _JournalRequest | None = None,
-        security_warning: _SecurityWarningToken | None = None,
+        eligible_for_security_warning: bool = False,
     ) -> _EncodedTerminal:
         try:
             frame = encode_frame(terminal.to_message())
@@ -3392,8 +3410,12 @@ class Broker:
                 debug=terminal.debug,
             )
             frame = encode_frame(terminal.to_message())
-            security_warning = None
-        return _EncodedTerminal(terminal, frame, security_warning=security_warning)
+            eligible_for_security_warning = False
+        return _EncodedTerminal(
+            terminal,
+            frame,
+            eligible_for_security_warning=eligible_for_security_warning,
+        )
 
     def _terminal_debug_event(self, terminal: TerminalResult) -> DebugEvent:
         error_code = None if terminal.error is None else terminal.error.code
@@ -3502,7 +3524,7 @@ class Broker:
             prepared.terminal,
             prepared.frame,
             debug,
-            security_warning=prepared.security_warning,
+            eligible_for_security_warning=prepared.eligible_for_security_warning,
         )
 
     def _record_terminal(
@@ -3553,6 +3575,7 @@ class Broker:
         workspace_id: str | None,
     ) -> None:
         delivered_terminal = recorded.terminal
+        delivered_debug: DebugTrace | None = None
         frame = recorded.frame
         if include_debug and recorded.debug is not None:
             debug_trace = self._debug_trace_for_terminal(
@@ -3564,21 +3587,36 @@ class Broker:
                 workspace_id=workspace_id,
             )
             delivered_terminal = encoded.terminal
-            frame = self._encode_debug_terminal(encoded.terminal, encoded.debug)
+            delivered_debug = encoded.debug
+            frame = self._encode_debug_terminal(delivered_terminal, delivered_debug)
             assert frame is not None
-        writer.write(frame)
-        await writer.drain()
-        if (
-            workspace_id is not None
-            and recorded.security_warning is not None
-            and any(
-                warning.get("code") == SECURITY_UPDATE_PENDING
-                for warning in delivered_terminal.warnings
-            )
-        ):
-            self._note_security_warning_delivered(
-                workspace_id, recorded.security_warning
-            )
+        claimed: _SecurityWarningToken | None = None
+        if workspace_id is not None and recorded.eligible_for_security_warning:
+            pending = self._claim_security_warning(workspace_id)
+            if pending is not None:
+                token, warning_entry = pending
+                augmented = TerminalResult(
+                    delivered_terminal.request_id,
+                    result=delivered_terminal.result,
+                    error=delivered_terminal.error,
+                    warnings=(*delivered_terminal.warnings, warning_entry),
+                    debug=delivered_debug,
+                )
+                try:
+                    frame = encode_frame(augmented.to_message())
+                except FrameTooLargeError:
+                    self._release_security_warning(workspace_id, token)
+                else:
+                    claimed = token
+        try:
+            writer.write(frame)
+            await writer.drain()
+        except BaseException:
+            if workspace_id is not None and claimed is not None:
+                self._release_security_warning(workspace_id, claimed)
+            raise
+        if workspace_id is not None and claimed is not None:
+            self._note_security_warning_delivered(workspace_id, claimed)
 
     @asynccontextmanager
     async def _lock_before_deadline(
@@ -3802,16 +3840,11 @@ class Broker:
                 execution_deadline,
             )
         warnings = self._drain_warnings(caller.workspace_id)
-        security_warning: _SecurityWarningToken | None = None
-        if (
+        eligible_for_security_warning = (
             command is not None
             and Gate.BROWSER_RUNNING in command.gates
             and progress.browser_generation is not None
-        ):
-            pending_security = self._pending_security_warning(caller.workspace_id)
-            if pending_security is not None:
-                security_warning, warning_entry = pending_security
-                warnings = (*warnings, warning_entry)
+        )
         late_downloads = (
             self._claims.deliver(caller.workspace_id)
             if result is not None and operation_error is None
@@ -3828,7 +3861,7 @@ class Broker:
                 warnings=warnings,
             ),
             journal_request=journal_request,
-            security_warning=security_warning,
+            eligible_for_security_warning=eligible_for_security_warning,
         )
         journal_finished = False
         debug_frame_ready = False
@@ -3867,19 +3900,11 @@ class Broker:
                                 WarningKind.OUTPUT_BOUND, event_context
                             )
                             no_debug_frame = encode_frame(encoded.terminal.to_message())
-                            kept_security = (
-                                terminal.security_warning
-                                if any(
-                                    warning.get("code") == SECURITY_UPDATE_PENDING
-                                    for warning in encoded.terminal.warnings
-                                )
-                                else None
-                            )
                             terminal = _EncodedTerminal(
                                 encoded.terminal,
                                 no_debug_frame,
                                 encoded.debug,
-                                security_warning=kept_security,
+                                eligible_for_security_warning=False,
                             )
                             await self._capture_failure(
                                 caller,
@@ -3894,7 +3919,7 @@ class Broker:
                                 terminal.terminal,
                                 terminal.frame,
                                 encoded.debug,
-                                security_warning=terminal.security_warning,
+                                eligible_for_security_warning=terminal.eligible_for_security_warning,
                             )
                             debug_frame_ready = True
                 if operation_error is None:
@@ -3929,7 +3954,7 @@ class Broker:
                                 warnings=terminal.terminal.warnings,
                             ),
                             journal_request=journal_request,
-                            security_warning=terminal.security_warning,
+                            eligible_for_security_warning=terminal.eligible_for_security_warning,
                         )
                     else:
                         if debug_frame_ready:

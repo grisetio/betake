@@ -599,7 +599,8 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
 
             with mock.patch.dict(os.environ, PORTABLE_LOCALE):
                 unseen = await asyncio.wait_for(
-                    BrowserProcesses(profile, policy=FAST).close(None), 10
+                    BrowserProcesses(profile, policy=FAST).close(None),
+                    HANG_GUARD_SECONDS,
                 )
 
             self.assertTrue(unseen.exited)
@@ -607,11 +608,12 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
 
             with mock.patch.dict(os.environ, FRENCH_LOCALE):
                 seen = await asyncio.wait_for(
-                    BrowserProcesses(profile, policy=FAST).close(None), 10
+                    BrowserProcesses(profile, policy=FAST).close(None),
+                    HANG_GUARD_SECONDS,
                 )
 
             self.assertTrue(seen.exited)
-            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=5))
+            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=HANG_GUARD_SECONDS))
 
 
 ORPHAN_LAUNCHER = (

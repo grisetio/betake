@@ -143,7 +143,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     )
                     tell_clock(root / "broker.sock", ReadClock(until_wait_us=50_000))
                     tell_clock(root / "broker.sock", AdvanceClock(us=50_000))
-                    queued = queued_future.result(5)
+                    queued = queued_future.result(HANG_GUARD_SECONDS)
                 finally:
                     driver.navigation_release.set()
                     opened = opened_future.result(HANG_GUARD_SECONDS)

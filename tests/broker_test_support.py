@@ -1203,7 +1203,7 @@ class ClockRefused(RuntimeError):
 
 
 def tell_clock(
-    socket_path: Path, command: ClockCommand, *, timeout: float = 5
+    socket_path: Path, command: ClockCommand, *, timeout: float = HANG_GUARD_SECONDS
 ) -> ClockReading:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(timeout)

@@ -374,7 +374,7 @@ class ProcessStartLocaleTests(unittest.TestCase):
                 french = profile_lock._process_start(child.pid)
         finally:
             child.kill()
-            child.wait(5)
+            child.wait(HANG_GUARD_SECONDS)
             assert child.stdin is not None
             child.stdin.close()
 
@@ -407,7 +407,7 @@ class ProcessStartLocaleTests(unittest.TestCase):
                     self.assertEqual(record, authority_path.read_bytes())
                 finally:
                     holder.kill()
-                    holder.wait(5)
+                    holder.wait(HANG_GUARD_SECONDS)
                     assert holder.stdin is not None
                     holder.stdin.close()
                     assert holder.stdout is not None

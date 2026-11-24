@@ -268,7 +268,7 @@ class Run:
         self.discards: list[list[object]] = []
         self.urls: dict[tuple[str, str], str] = {}
         self.holds: dict[int, AbstractContextManager[None]] = {}
-        self.settles: dict[str, asyncio.Future[object]] = {}
+        self.settles: dict[str, asyncio.Future[str | None]] = {}
         self.blocked: list[asyncio.Future[None]] = []
         self.uploading: set[str] = set()
         self.nested: list[Step] = []
@@ -388,17 +388,20 @@ class Run:
 
     async def _event(self, message: Mapping[str, Any]) -> Step:
         handle, name = message.get("tab"), message.get("name")
+        request = message.get("request")
         before = self._open_dialogs()
         actual = dict(message)
         if "path" in actual:
             actual["path"] = self._actual(actual["path"])
         self.driver._on_event(actual)
         await drain()
-        if name == DATA_RESPONSE_EVENT and isinstance(message.get("url"), str):
-            self.urls[handle, message["request"]] = message["url"]
-        if name == DATA_BODY_EVENT and self.reads:
-            (read,) = self.reads
-            read["url"] = safe_url(self.urls.get((handle, message["request"]), ""))
+        if isinstance(handle, str) and isinstance(request, str):
+            url = message.get("url")
+            if name == DATA_RESPONSE_EVENT and isinstance(url, str):
+                self.urls[handle, request] = url
+            if name == DATA_BODY_EVENT and self.reads:
+                (read,) = self.reads
+                read["url"] = safe_url(self.urls.get((handle, request), ""))
         if name != TAB_CLOSED_EVENT:
             self._report_closed(before)
         self._report_queues()
@@ -834,7 +837,14 @@ DIALOG_SEQUENCES: Final[Sequence[Mapping[str, Any]]] = (
             *opened(ONE),
             {"op": "hold", "hold": 1, "tab": "tab-1"},
             dialog("h1", "d1", "beforeunload"),
-            dialog("h1", 7, "confirm"),
+            event(
+                "h1",
+                "dialog_opened",
+                dialog=7,
+                kind="confirm",
+                message="Sure?",
+                default="",
+            ),
             dialog("h1", "d3", "confirm", None),
             dialog("h1", "d4", "confirm", "Sure?", None),
             {"op": "release", "hold": 1},
@@ -1020,7 +1030,7 @@ DOWNLOAD_SEQUENCES: Final[Sequence[Mapping[str, Any]]] = (
             started("h1", "1", None),
             event("h1", "download_started", download=2, filename="a", declared="b"),
             event("h1", "download_started", download="3", filename="a", declared=None),
-            finished("h1", 1, failure="too_large"),
+            event("h1", "download_finished", download=1, failure="too_large"),
             finished("h1", "unknown", failure="too_large"),
             {"op": "take_downloads", "tab": "tab-1", "timeout_ms": 0},
         ],

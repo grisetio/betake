@@ -1,3 +1,5 @@
+use std::fmt;
+
 use super::{Chord, Editing, Key, KeyError};
 
 const VIEWER_COMMAND: &str = "Meta";
@@ -20,9 +22,17 @@ pub struct PasteChord {
     pub keys: Vec<Key>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct HeldKeys {
     keys: Vec<Key>,
+}
+
+impl fmt::Debug for HeldKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldKeys")
+            .field("count", &self.keys.len())
+            .finish()
+    }
 }
 
 impl HeldKeys {

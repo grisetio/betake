@@ -312,7 +312,7 @@ fn segment_key(
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SegmentFacts {
     pub kind: SegmentedKind,
     pub value: String,
@@ -321,6 +321,16 @@ pub struct SegmentFacts {
     pub step: Option<String>,
     pub minutes: Vec<Segment>,
     pub seconds: Vec<Segment>,
+}
+
+impl std::fmt::Debug for SegmentFacts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SegmentFacts")
+            .field("kind", &self.kind)
+            .field("minutes", &self.minutes)
+            .field("seconds", &self.seconds)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SegmentFacts {

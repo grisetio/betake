@@ -4,6 +4,8 @@ mod segments;
 mod step;
 mod text;
 
+use std::fmt;
+
 use thiserror::Error;
 
 pub use dropdown::{dropdown_keys, typeahead_prefix};
@@ -12,13 +14,19 @@ pub use segments::{
     Segment, SegmentError, SegmentFacts, SegmentFault, SegmentedKind, segment_keys,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Key {
     key: &'static str,
     code: &'static str,
     key_code: u16,
     location: u8,
     shift: bool,
+}
+
+impl fmt::Debug for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Key(..)")
+    }
 }
 
 struct Physical {
@@ -312,7 +320,7 @@ impl Chord {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Clone, PartialEq, Eq, Error)]
 pub enum KeyError {
     #[error("the key is empty")]
     Empty,
@@ -327,6 +335,20 @@ pub enum KeyError {
     },
     #[error("{0} is not an editing or caret key; the browser would handle it, not the page")]
     BrowserChord(String),
+}
+
+impl fmt::Debug for KeyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("KeyError::Empty"),
+            Self::Unknown(_) => f.write_str("KeyError::Unknown(..)"),
+            Self::ShiftUnnamed { command, .. } => f
+                .debug_struct("KeyError::ShiftUnnamed")
+                .field("command", command)
+                .finish_non_exhaustive(),
+            Self::BrowserChord(_) => f.write_str("KeyError::BrowserChord(..)"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -496,5 +518,57 @@ impl Editing {
             (Self::Linux, true, true, false, false) => &[REDO, ARROWS, LINE_ENDS],
             (Self::Macos | Self::Linux, _, _, _, _) => &[],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_hides_key_payloads_and_page_field_values() {
+        let secret_key = Editing::Macos.key_named("q").unwrap();
+        let mut held = HeldKeys::default();
+        assert!(held.press(Editing::Macos, secret_key));
+        let chord = Editing::Macos.chord_named("Shift+q").unwrap();
+        let paste = held.paste_chord(Editing::Macos);
+        let unknown = KeyError::Unknown("SecretKey".to_owned());
+        let shift = KeyError::ShiftUnnamed {
+            combination: "Meta+Secret".to_owned(),
+            command: "Meta",
+        };
+        let browser = KeyError::BrowserChord("Meta+Secret".to_owned());
+        let facts = SegmentFacts {
+            kind: SegmentedKind::Date,
+            value: "2026-11-24".to_owned(),
+            minimum: Some("1999-01-01".to_owned()),
+            default: Some("2000-02-02".to_owned()),
+            step: Some("1".to_owned()),
+            minutes: vec![Segment::Year, Segment::Month, Segment::Day],
+            seconds: vec![Segment::Year, Segment::Month, Segment::Day],
+        };
+
+        for shown in [
+            format!("{secret_key:?}"),
+            format!("{held:?}"),
+            format!("{chord:?}"),
+            format!("{paste:?}"),
+        ] {
+            assert!(!shown.contains("KeyQ"), "{shown}");
+            assert!(!shown.contains("\"q\""), "{shown}");
+        }
+        assert!(format!("{held:?}").contains("count: 1"));
+        assert!(!format!("{unknown:?}").contains("SecretKey"));
+        assert!(unknown.to_string().contains("SecretKey"));
+        assert!(!format!("{shift:?}").contains("Secret"));
+        assert!(shift.to_string().contains("Meta+Secret"));
+        assert!(!format!("{browser:?}").contains("Secret"));
+        assert!(browser.to_string().contains("Meta+Secret"));
+
+        let facts_debug = format!("{facts:?}");
+        for hidden in ["2026-11-24", "1999-01-01", "2000-02-02"] {
+            assert!(!facts_debug.contains(hidden), "{facts_debug}");
+        }
+        assert!(facts_debug.contains("Date"));
     }
 }

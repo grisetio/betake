@@ -108,7 +108,8 @@ class FirefoxWireVectorTests(unittest.TestCase):
     def test_every_extension_event_has_a_sample_and_no_other_does(self) -> None:
         events = vectors.extension_events()
         sampled = [
-            event["name"] for event in _cases(self.fixtures["incoming.json"], "events")
+            cast("str", event["name"])
+            for event in _cases(self.fixtures["incoming.json"], "events")
         ]
 
         self.assertEqual(15, len(events))

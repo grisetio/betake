@@ -379,21 +379,44 @@ impl PartialEq for Json {
     }
 }
 
+enum Children {
+    Array(std::vec::IntoIter<Json>),
+    Object(std::vec::IntoIter<(String, Json)>),
+}
+
 impl Drop for Json {
     fn drop(&mut self) {
-        let mut doomed = Vec::new();
-        take_children(self, &mut doomed);
-        while let Some(mut value) = doomed.pop() {
-            take_children(&mut value, &mut doomed);
+        let mut stack = Vec::new();
+        push_children(self, &mut stack);
+        while let Some(top) = stack.last_mut() {
+            let next = match top {
+                Children::Array(items) => items.next(),
+                Children::Object(entries) => entries.next().map(|(_, value)| value),
+            };
+            match next {
+                Some(mut value) => push_children(&mut value, &mut stack),
+                None => {
+                    stack.pop();
+                }
+            }
         }
     }
 }
 
-fn take_children(value: &mut Json, into: &mut Vec<Json>) {
+fn push_children(value: &mut Json, stack: &mut Vec<Children>) {
     match value {
-        Json::Array(items) => into.append(items),
-        Json::Object(object) => into.extend(object.entries.drain(..).map(|(_, value)| value)),
-        Json::Null | Json::Bool(_) | Json::Number(_) | Json::String(_) => {}
+        Json::Array(items) if !items.is_empty() => {
+            stack.push(Children::Array(mem::take(items).into_iter()));
+        }
+        Json::Object(object) if !object.entries.is_empty() => {
+            stack.push(Children::Object(mem::take(&mut object.entries).into_iter()));
+        }
+        Json::Array(_)
+        | Json::Object(_)
+        | Json::Null
+        | Json::Bool(_)
+        | Json::Number(_)
+        | Json::String(_) => {}
     }
 }
 

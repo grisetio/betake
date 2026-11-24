@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use betake_protocol::Object;
 
-use super::addons::{addon_policy_arguments, enabled_addons};
+use super::addons::{Addons, addon_policy_arguments};
 use super::failure::LaunchError;
 use super::identity::{MachineIdentity, firefox_presentation};
-use super::json::read_object;
+use super::json::loaded_object;
 use super::platform::{Platform, find_app};
 use super::policies::{PolicyArgument, policies_document};
 use super::prefs::{ACCEPTED_DATE_PREF, Prefs, driver_prefs};
@@ -118,8 +118,6 @@ pub struct LaunchConfig {
     pub browser_home: PathBuf,
     pub extra_prefs: Prefs,
     pub refuse_nonlocal_connections: bool,
-    pub addon_paths: Vec<PathBuf>,
-    pub disable_addons: bool,
 }
 
 impl LaunchConfig {
@@ -149,7 +147,7 @@ pub fn launch_install(browser_home: &Path) -> PathBuf {
 }
 
 pub fn read_patch_manifest(app: &Path, platform: Platform) -> Option<Object> {
-    read_object(&platform.patch_manifest(app)).ok()
+    loaded_object(std::fs::read(platform.patch_manifest(app))).ok()
 }
 
 pub fn serial_blocked(build: &PatchedBuild, patches: Option<&Object>) -> bool {
@@ -215,6 +213,7 @@ pub fn launch_environment(
 
 pub fn plan_launch(
     config: &LaunchConfig,
+    addons: Result<Addons, LaunchError>,
     channel: &Path,
     inherited: impl IntoIterator<Item = (OsString, OsString)>,
     clock: &dyn Clock,
@@ -226,7 +225,7 @@ pub fn plan_launch(
             serial_blocked(patched, read_patch_manifest(&app, config.platform).as_ref())
         }
     };
-    let addons = enabled_addons(&config.addon_paths, config.disable_addons)?;
+    let addons = addons?;
     let mut policy_arguments = vec![
         PolicyArgument::new("DisableAppUpdate", "true"),
         PolicyArgument::new(

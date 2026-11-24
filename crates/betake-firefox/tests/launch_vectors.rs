@@ -5,15 +5,17 @@ mod vectors {
     use std::io;
     use std::path::{Path, PathBuf};
 
+    use betake_firefox::addon_files::read_addons;
     use betake_firefox::clock::Clock;
     use betake_firefox::launch::{
         Area, BROWSER_MODE, Browser, Build, Graphics, LaunchConfig, LaunchError,
         LaunchFailureCause, MACHINE_IDENTITY_VERSION, MachineIdentity, PATCH_GATE_PREFIX,
         PHISHING_FILTER_LIST, PatchGates, PatchedBuild, Platform, PolicyArgument, PrefValue, Prefs,
-        Refusal, Release, Size, UBLOCK_ID, addon_id, browser_home_beside, check_startup_report,
-        classify_launch_failure, enabled_addons, find_app, launch_configuration, plan_launch,
-        policies_document, pref_line, read_release, reported_graphics, selected_filter_lists,
-        shipped_filter_lists, ublock_policy_arguments,
+        Refusal, Release, Size, UBLOCK_ID, addon_id, addon_manifest, browser_home_beside,
+        check_startup_report, classify_launch_failure, enabled_addons, find_app,
+        launch_configuration, plan_launch, policies_document, pref_line, read_release,
+        reported_graphics, selected_filter_lists, shipped_filter_lists, ublock_assets,
+        ublock_policy_arguments,
     };
     use betake_protocol::{JsonString, Object, decode_payload, encode_frame};
     use rustix::io::Errno;
@@ -316,12 +318,12 @@ mod vectors {
                 refuse_nonlocal_connections: recorded["refuse_nonlocal_connections"]
                     .as_bool()
                     .unwrap(),
-                addon_paths: texts(&recorded["addon_paths"])
-                    .iter()
-                    .map(|path| root.join(path))
-                    .collect(),
-                disable_addons: recorded["disable_addons"].as_bool().unwrap(),
             };
+            let addon_paths: Vec<PathBuf> = texts(&recorded["addon_paths"])
+                .iter()
+                .map(|path| root.join(path))
+                .collect();
+            let addons = read_addons(&addon_paths, recorded["disable_addons"].as_bool().unwrap());
             let inherited = case["environ"]
                 .as_object()
                 .unwrap()
@@ -330,6 +332,7 @@ mod vectors {
 
             let planned = plan_launch(
                 &config,
+                addons,
                 &root.join(text(&vectors["channel"])),
                 inherited,
                 &clock,
@@ -737,7 +740,7 @@ mod vectors {
                 write_file(&addon, "manifest.json", manifest.as_bytes());
             }
 
-            let id = addon_id(&addon);
+            let id = addon_id(&addon, std::fs::read(addon_manifest(&addon)));
 
             if let Some(id) = assert_outcome(id, &case["error"], &root, name) {
                 assert_eq!(text(&case["id"]), id, "{name}");
@@ -760,8 +763,11 @@ mod vectors {
             let name = text(&case["name"]);
             let root = scratch.case(index);
             let ublock = root.join(text(&vectors["ublock_directory"]));
-            let manifest = serde_json::json!({"applications": {"gecko": {"id": UBLOCK_ID}}});
-            write_file(&ublock, "manifest.json", manifest.to_string().as_bytes());
+            std::fs::create_dir_all(&ublock).unwrap();
+            assert_eq!(
+                ublock.join(text(&vectors["assets_in_addon"])),
+                ublock_assets(&ublock)
+            );
             if let Some(assets) = case["assets"].as_str() {
                 write_file(
                     &ublock,
@@ -769,18 +775,23 @@ mod vectors {
                     assets.as_bytes(),
                 );
             }
-            let addons = enabled_addons(std::slice::from_ref(&ublock), false).unwrap();
+            let manifest = serde_json::json!({"applications": {"gecko": {"id": UBLOCK_ID}}});
+            let addons =
+                enabled_addons([(ublock.clone(), Ok(manifest.to_string().into_bytes()))]).unwrap();
 
-            let outcome = shipped_filter_lists(&ublock).and_then(|shipped| {
-                Ok((
-                    shipped,
-                    selected_filter_lists(&ublock)?,
-                    ublock_policy_arguments(&addons)?,
-                ))
-            });
+            let outcome = shipped_filter_lists(&ublock, std::fs::read(ublock_assets(&ublock)))
+                .and_then(|shipped| {
+                    let addons =
+                        addons.with_ublock_assets(std::fs::read(ublock_assets(&ublock)))?;
+                    Ok((
+                        selected_filter_lists(&shipped),
+                        ublock_policy_arguments(&addons)?,
+                        shipped,
+                    ))
+                });
 
             let outcome = assert_outcome(outcome, &case["error"], &root, name);
-            if let Some((shipped, selected, arguments)) = outcome {
+            if let Some((selected, arguments, shipped)) = outcome {
                 assert_eq!(lists(&case["shipped"]), shipped, "{name}");
                 assert_eq!(lists(&case["selected"]), selected, "{name}");
                 assert_eq!(policy_arguments(&case["arguments"]), arguments, "{name}");
@@ -802,7 +813,7 @@ mod vectors {
                 .map(|path| root.join(path))
                 .collect();
 
-            let enabled = enabled_addons(&paths, case["disabled"].as_bool().unwrap());
+            let enabled = read_addons(&paths, case["disabled"].as_bool().unwrap());
 
             if let Some(enabled) = assert_outcome(enabled, &case["error"], &root, name) {
                 let expected: Vec<(String, PathBuf)> = case["addons"]

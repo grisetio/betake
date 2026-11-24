@@ -11,7 +11,7 @@ mod release;
 mod report;
 mod ublock;
 
-pub use addons::{Addons, addon_id, addon_policy_arguments, enabled_addons};
+pub use addons::{Addons, addon_id, addon_manifest, addon_policy_arguments, enabled_addons};
 pub use configuration::{
     BROWSER_MODE, Browser, BrowserMode, LaunchConfiguration, launch_configuration,
 };
@@ -36,5 +36,5 @@ pub use release::{Release, read_release};
 pub use report::check_startup_report;
 pub use ublock::{
     MAX_POLICY_INDEX, PHISHING_FILTER_LIST, UBLOCK_ID, USER_FILTERS, selected_filter_lists,
-    shipped_filter_lists, ublock_policy_arguments,
+    shipped_filter_lists, ublock_assets, ublock_policy_arguments,
 };

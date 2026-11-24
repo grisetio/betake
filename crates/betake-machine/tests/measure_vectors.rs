@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use betake_machine::{
     COMMAND_LIMIT, Connector, Host, LinkFailure, MachineMeasureError, MeasuredDisplay,
-    MeasuredMachine, Platform, RunFailure, measure_machine,
+    MeasuredMachine, Platform, RunFailure, TextEncoding, measure_machine,
 };
 use serde_json::{Value, json};
 
@@ -92,6 +92,14 @@ impl Host for RecordedHost<'_> {
             return Err(RunFailure::TimedOut);
         }
         Self::printed(program).ok_or(RunFailure::Unstartable)
+    }
+
+    fn text_encoding(&self) -> TextEncoding {
+        match self.case["encoding"].as_str() {
+            Some("latin-1") => TextEncoding::Latin1,
+            Some("ascii") => TextEncoding::Ascii,
+            Some(_) | None => TextEncoding::Utf8,
+        }
     }
 
     fn variable(&self, name: &str) -> Option<String> {

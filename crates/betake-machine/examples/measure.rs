@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use betake_machine::{
-    Connector, Host, LinkFailure, MeasuredMachine, Platform, RunFailure, SystemHost,
+    Connector, Host, LinkFailure, MeasuredMachine, Platform, RunFailure, SystemHost, TextEncoding,
     measure_machine,
 };
 use serde_json::{Value, json};
@@ -31,6 +31,10 @@ impl Host for Reported {
         };
         eprintln!("{} {answer}", executable.display());
         printed
+    }
+
+    fn text_encoding(&self) -> TextEncoding {
+        self.0.text_encoding()
     }
 
     fn variable(&self, name: &str) -> Option<String> {

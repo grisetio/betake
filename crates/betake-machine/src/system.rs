@@ -13,6 +13,8 @@ use rustix::io::{Errno, read};
 
 use crate::clock;
 use crate::host::{Connector, Host, LinkFailure, RunFailure};
+use crate::locale::{TextEncoding, locale_encoding};
+use crate::measure::Platform;
 
 const SEARCH_PATH: &str = "PATH";
 const UNSET_SEARCH_PATH: &str = if cfg!(target_os = "macos") {
@@ -22,12 +24,23 @@ const UNSET_SEARCH_PATH: &str = if cfg!(target_os = "macos") {
 };
 const ONLINE_PROCESSORS: &str = "/sys/devices/system/cpu/online";
 const CONNECTOR_STATUS: &str = "status";
+const LOCALE_TEXT: [&str; 3] = ["LC_ALL", "LC_CTYPE", "LANG"];
+const MAC_LOCALES: &str = "/usr/share/locale";
+const LOCALE_TEXT_TABLE: &str = "LC_CTYPE";
 const READ_CHUNK: usize = 8192;
 const FIRST_EXIT_PAUSE: Duration = Duration::from_micros(500);
 const LONGEST_EXIT_PAUSE: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemHost;
+
+fn mac_locale_installed(locale: &str) -> bool {
+    !locale.contains('/')
+        && Path::new(MAC_LOCALES)
+            .join(locale)
+            .join(LOCALE_TEXT_TABLE)
+            .is_file()
+}
 
 fn is_program(candidate: &Path) -> bool {
     !candidate.is_dir() && access(candidate, Access::EXISTS | Access::EXEC_OK).is_ok()
@@ -163,6 +176,16 @@ impl Host for SystemHost {
         }
         let _ = child.wait();
         answer
+    }
+
+    fn text_encoding(&self) -> TextEncoding {
+        let named = LOCALE_TEXT
+            .iter()
+            .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()));
+        match named.map(OsString::into_string) {
+            Some(Ok(locale)) => locale_encoding(Platform::current(), &locale, mac_locale_installed),
+            Some(Err(_)) | None => TextEncoding::Utf8,
+        }
     }
 
     fn variable(&self, name: &str) -> Option<String> {

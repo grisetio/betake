@@ -4,6 +4,7 @@ mod encode;
 mod error;
 mod host;
 mod identity;
+mod locale;
 mod measure;
 mod measured;
 mod python_text;
@@ -19,6 +20,7 @@ pub use identity::{
     PROFILE_DIRECTORY, PixelRatio, Size, identity_path, known_time_zone, known_time_zone_in,
     load_machine_identity, reset_time_zone_path,
 };
+pub use locale::TextEncoding;
 pub use measure::{COMMAND_LIMIT, Platform, measure_machine};
 pub use measured::{BUILT_IN_DISPLAY, MeasuredDisplay, MeasuredMachine};
 pub use repository::source_repository;

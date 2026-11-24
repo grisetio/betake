@@ -133,7 +133,7 @@ fn run_output(host: &dyn Host, command: &Command) -> Result<String, MachineMeasu
         Ok(printed) => printed,
         Err(RunFailure::Unstartable | RunFailure::TimedOut) => return Err(unanswered),
     };
-    let text = String::from_utf8(printed).map_err(|_| unanswered)?;
+    let text = host.text_encoding().decode(printed).ok_or(unanswered)?;
     Ok(strip(&universal_newlines(&text)).to_owned())
 }
 

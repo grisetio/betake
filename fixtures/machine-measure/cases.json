@@ -2962,6 +2962,124 @@
       }
     },
     {
+      "name": "mac-latin-1-locale-reads-font-names-in-latin-1",
+      "platform": "darwin",
+      "programs": {
+        "/usr/sbin/system_profiler": {
+          "recording": "macos-built-in-display.system_profiler.json"
+        },
+        "/usr/bin/osascript": {
+          "scripts": {
+            "screen": {
+              "recording": "macos-built-in-display.screen.json"
+            },
+            "fonts": {
+              "stdout_hex": "5b22436166e9222c22417269616c225d"
+            }
+          }
+        },
+        "/usr/bin/defaults": {
+          "recording": "macos.languages.txt"
+        }
+      },
+      "environment": {},
+      "encoding": "latin-1",
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/sbin/system_profiler",
+          "SPDisplaysDataType",
+          "-json"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");var s=$.NSScreen.mainScreen,v=s.visibleFrame;JSON.stringify({visible:[v.origin.x,v.origin.y,v.size.width,v.size.height],edr:s.maximumPotentialExtendedDynamicRangeColorComponentValue})"
+        ],
+        [
+          "/usr/bin/osascript",
+          "-l",
+          "JavaScript",
+          "-e",
+          "ObjC.import(\"AppKit\");JSON.stringify(ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies))"
+        ],
+        [
+          "/usr/bin/defaults",
+          "read",
+          "-g",
+          "AppleLanguages"
+        ]
+      ],
+      "python": {
+        "measurement": {
+          "display": {
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120
+          },
+          "fonts": [
+            "Arial",
+            "Café"
+          ],
+          "logical_cores": 12,
+          "time_zone": "Europe/Paris",
+          "languages": [
+            "en-US",
+            "fr-FR",
+            "ms-MY"
+          ]
+        },
+        "identity": {
+          "record": {
+            "version": 4,
+            "screen": {
+              "width": 1512,
+              "height": 982
+            },
+            "available": {
+              "left": 0,
+              "top": 38,
+              "width": 1512,
+              "height": 877
+            },
+            "pixel_ratio": 2,
+            "colour_depth": 30,
+            "hdr": true,
+            "refresh_rate": 120,
+            "graphics": null,
+            "fonts": [
+              "Arial",
+              "Café"
+            ],
+            "logical_cores": 12,
+            "time_zone": "Europe/Paris",
+            "languages": [
+              "en-US",
+              "fr-FR",
+              "ms-MY"
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "mac-profiler-prints-bytes-that-are-no-text",
       "platform": "darwin",
       "programs": {
@@ -3975,6 +4093,48 @@
       "python": {
         "error": "fc-list is not installed, so betake cannot measure this machine; install it, then run betake machine identity",
         "kind": "measure"
+      }
+    },
+    {
+      "name": "linux-ascii-locale-refuses-font-names-beyond-ascii",
+      "platform": "linux",
+      "programs": {
+        "fc-list": {
+          "path": "/usr/bin/fc-list",
+          "stdout": "Café\nArial\n"
+        },
+        "xrandr": {
+          "path": "/usr/bin/xrandr",
+          "recording": "linux-two-outputs.xrandr.txt"
+        },
+        "xprop": {
+          "path": "/usr/bin/xprop",
+          "recording": "linux.workarea.txt"
+        }
+      },
+      "environment": {
+        "LANG": "en_US.UTF-8"
+      },
+      "encoding": "ascii",
+      "local_time": {
+        "link": "/var/db/timezone/zoneinfo/Europe/Paris"
+      },
+      "connectors": [],
+      "cores": 12,
+      "runs": [
+        [
+          "/usr/bin/fc-list",
+          "--format",
+          "%{family[0]}\\n"
+        ]
+      ],
+      "python": {
+        "raises": "UnicodeDecodeError"
+      },
+      "rust": {
+        "error": "fc-list did not answer, so betake cannot measure this machine; run betake machine identity again",
+        "kind": "measure",
+        "runs": 1
       }
     },
     {

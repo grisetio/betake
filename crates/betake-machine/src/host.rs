@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::locale::TextEncoding;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunFailure {
     Unstartable,
@@ -28,6 +30,8 @@ pub trait Host {
         arguments: &[&str],
         limit: Duration,
     ) -> Result<Vec<u8>, RunFailure>;
+
+    fn text_encoding(&self) -> TextEncoding;
 
     fn variable(&self, name: &str) -> Option<String>;
 

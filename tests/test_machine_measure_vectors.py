@@ -40,6 +40,9 @@ ABSENT = None
 UNREADABLE = object()
 UNINTENDED = (AttributeError, TypeError, ValueError, ArithmeticError)
 LAST_CODE_POINT = sys.maxunicode
+UTF_8 = "utf-8"
+LATIN_1 = "latin-1"
+ASCII = "ascii"
 
 PROFILER = DISPLAYS_COMMAND[0]
 OSASCRIPT = SCREEN_COMMAND[0]
@@ -57,6 +60,10 @@ NO_REFRESH_RATE = (
 )
 PROFILER_UNANSWERED = (
     f"{PROFILER} did not answer, so betake cannot measure this machine;"
+    " run betake machine identity again"
+)
+FC_LIST_UNANSWERED = (
+    f"{FC_LIST} did not answer, so betake cannot measure this machine;"
     " run betake machine identity again"
 )
 
@@ -175,6 +182,7 @@ class Case:
     connectors: tuple[tuple[str, object], ...] = ()
     cores: int = 12
     rust: Instead | None = None
+    encoding: str = UTF_8
 
 
 def mac(**changes: Program | None) -> dict[str, Program]:
@@ -245,6 +253,7 @@ def mac_case(
     link: str | None = "/var/db/timezone/zoneinfo/Europe/Paris",
     link_unreadable: bool = False,
     rust: Instead | None = None,
+    encoding: str = UTF_8,
     **changes: Program | None,
 ) -> MacCase:
     return MacCase(
@@ -254,6 +263,7 @@ def mac_case(
         link=link,
         link_unreadable=link_unreadable,
         rust=rust,
+        encoding=encoding,
         scripts=scripts,
     )
 
@@ -401,6 +411,13 @@ CASES: tuple[Case, ...] = (
         rust=Instead(UNDESCRIBED),
     ),
     mac_case(
+        "mac-latin-1-locale-reads-font-names-in-latin-1",
+        encoding=LATIN_1,
+        scripts=Scripts(
+            fonts=Program(stdout_hex='["Café","Arial"]'.encode(LATIN_1).hex())
+        ),
+    ),
+    mac_case(
         "mac-profiler-prints-bytes-that-are-no-text",
         rust=Instead(PROFILER_UNANSWERED),
         **{PROFILER: Program(stdout_hex="7b22ff227d")},
@@ -499,6 +516,14 @@ CASES: tuple[Case, ...] = (
         connectors=(("card0-HDMI-A-1", "connected\n"),),
     ),
     Case("linux-fc-list-missing", LINUX, linux(**{FC_LIST: None}), NO_DISPLAY),
+    Case(
+        "linux-ascii-locale-refuses-font-names-beyond-ascii",
+        LINUX,
+        linux(**{FC_LIST: found(FC_LIST, stdout="Café\nArial\n")}),
+        NO_DISPLAY,
+        encoding=ASCII,
+        rust=Instead(FC_LIST_UNANSWERED),
+    ),
     Case(
         "linux-server-with-a-virtual-console",
         LINUX,
@@ -610,7 +635,9 @@ def run_case(case: Case) -> tuple[dict[str, object], list[list[str]]]:
             raise subprocess.TimeoutExpired(arguments, timeout)
         if isinstance(case, MacCase) and arguments[0] == OSASCRIPT:
             program = case.scripts.answer(arguments)
-        stdout = io.TextIOWrapper(io.BytesIO(program.raw()), encoding="utf-8").read()
+        stdout = io.TextIOWrapper(
+            io.BytesIO(program.raw()), encoding=case.encoding
+        ).read()
         return subprocess.CompletedProcess(arguments, program.status, stdout, "")
 
     def read_link(_path: Path) -> str:
@@ -680,6 +707,7 @@ def vector(case: Case) -> dict[str, object]:
             for name, program in case.programs.items()
         },
         "environment": dict(case.environment),
+        **({} if case.encoding == UTF_8 else {"encoding": case.encoding}),
         "local_time": {"link": case.link}
         if case.link is not None
         else {"failure": "unreadable" if case.link_unreadable else "missing"},

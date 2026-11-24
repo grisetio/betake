@@ -430,20 +430,26 @@ impl Run {
         self.apply_all(decisions)
     }
 
-    fn advance(&mut self, to_us: u64) -> Option<()> {
-        self.now_us = to_us;
-        while let Some(index) = self
-            .timers
+    fn next_due(&self, to_us: u64) -> Option<usize> {
+        self.timers
             .iter()
-            .position(|(.., due)| due.as_micros() <= self.now_us)
-        {
-            let (ticket, timer, _) = self.timers.remove(index);
+            .enumerate()
+            .filter(|(_, (.., due))| due.as_micros() <= to_us)
+            .min_by_key(|(index, (.., due))| (*due, *index))
+            .map(|(index, _)| index)
+    }
+
+    fn advance(&mut self, to_us: u64) -> Option<()> {
+        while let Some(index) = self.next_due(to_us) {
+            let (ticket, timer, due) = self.timers.remove(index);
+            self.now_us = self.now_us.max(due.as_micros());
             let decisions = match timer {
                 Timer::Wake => self.pacer.wake(ticket, self.now()),
                 Timer::GiveUp => self.pacer.give_up(ticket, self.now()),
             };
             self.apply_all(decisions)?;
         }
+        self.now_us = to_us;
         Some(())
     }
 

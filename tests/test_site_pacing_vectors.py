@@ -9,7 +9,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
+from betake.controllable_clock import ControllableClock
 from betake.page_classifier import LOOPBACK_SITE, ChallengeOutcome, PageClass
+from betake.protocol.clock import AdvanceClock
 from betake.protocol.errors import ProtocolError
 from betake.registry import (
     ACCOUNT_SITE_PACING,
@@ -346,14 +348,19 @@ SCRIPTS: Final[tuple[Script, ...]] = (
         (challenged(LOOPBACK_SITE), navigate("local", LOOPBACK_SITE)),
     ),
     Script(
-        "boundary: a gap start the float sum puts past the microsecond",
+        "boundary: a gap start the float sum puts past the microsecond wakes "
+        "at its rounded microsecond",
         (),
         (
             navigate("n0"),
             advance(100_000),
             *burst("example.com", 3, 1),
+            advance(1_999_999),
             advance(2_000_000),
-            advance(2_000_001),
+            navigate("n4"),
+            advance(3_999_999),
+            advance(4_000_000),
+            advance(4_000_001),
         ),
     ),
     Script(
@@ -535,34 +542,6 @@ class NavigationFailed(Exception):
     pass
 
 
-class MicrosecondClock:
-    def __init__(self, wall_epoch_us: int) -> None:
-        self.now_us = 0
-        self._wall_epoch_us = wall_epoch_us
-        self._waiters: list[tuple[float, asyncio.Event]] = []
-
-    def time(self) -> float:
-        return self.now_us / SECOND
-
-    def wall(self) -> datetime:
-        return UNIX_EPOCH + timedelta(microseconds=self._wall_epoch_us + self.now_us)
-
-    async def sleep_until(self, deadline: float) -> None:
-        if self.time() >= deadline:
-            return
-        waiter = asyncio.Event()
-        self._waiters.append((deadline, waiter))
-        await waiter.wait()
-
-    def advance_to(self, now_us: int) -> None:
-        self.now_us = now_us
-        now = self.time()
-        ready = [waiter for deadline, waiter in self._waiters if deadline <= now]
-        self._waiters = [item for item in self._waiters if item[0] > now]
-        for waiter in ready:
-            waiter.set()
-
-
 def pacing_object(pacing: SitePacing) -> dict[str, object]:
     return {"min_gap_seconds": pacing.min_gap_seconds, "burst": pacing.burst}
 
@@ -574,7 +553,10 @@ def refusal_object(error: ProtocolError) -> dict[str, object]:
 class ScriptRun:
     def __init__(self, script: Script) -> None:
         self._script = script
-        self._clock = MicrosecondClock(script.wall_epoch_us)
+        self._clock = ControllableClock(
+            UNIX_EPOCH + timedelta(microseconds=script.wall_epoch_us)
+        )
+        self._now_us = 0
         self._pacer = self._new_pacer()
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._releases: dict[str, asyncio.Future[bool]] = {}
@@ -587,7 +569,7 @@ class ScriptRun:
     def _new_pacer(self) -> SitePacer:
         return SitePacer(
             self._clock,
-            self._clock.wall,
+            self._clock.now,
             account_sites=self._script.account_sites,
             on_breaker=lambda site, breaker: self._persisted.append(
                 [site, breaker.level, breaker.reopens_at]
@@ -669,7 +651,8 @@ class ScriptRun:
         elif action == "advance":
             to_us = step["to_us"]
             assert isinstance(to_us, int)
-            self._clock.advance_to(to_us)
+            await self._clock.answer(AdvanceClock(us=to_us - self._now_us))
+            self._now_us = to_us
         elif action == "challenged":
             breaker = self._pacer.challenged(str(step["site"]))
             return [breaker.level, breaker.reopens_at]

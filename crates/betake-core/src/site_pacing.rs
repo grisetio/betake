@@ -12,6 +12,7 @@ pub use breaker::{
 };
 pub use error::PacingError;
 pub use page::{ChallengeOutcome, PageClass, opens_breaker};
+use time::{Due, Reached};
 pub use time::{Monotonic, Now, UnixSeconds, Wall};
 
 pub const LOOPBACK_SITE: &str = "<loopback>";
@@ -101,24 +102,23 @@ pub enum Step {
 #[derive(Debug, Clone, Copy)]
 struct Arrival {
     ticket: Ticket,
-    at: Monotonic,
+    at: f64,
     held: bool,
-    give_up_at: f64,
+    give_up: Due,
 }
 
 impl Arrival {
-    fn waited_ms(self, now: Monotonic) -> Option<NonZeroU64> {
+    fn waited_ms(self, time: f64) -> Option<NonZeroU64> {
         if !self.held {
             return None;
         }
-        let waited =
-            ((now.seconds() - self.at.seconds()) * MILLIS_PER_SECOND_F64).round_ties_even();
+        let waited = ((time - self.at) * MILLIS_PER_SECOND_F64).round_ties_even();
         NonZeroU64::new(waited as u64)
     }
 
     fn waiting_for_turn(self) -> Step {
         Step::WaitForTurn {
-            give_up_at: Monotonic::first_reaching(self.give_up_at),
+            give_up_at: self.give_up.tick,
         }
     }
 }
@@ -133,17 +133,17 @@ struct Bucket {
 enum Holder {
     Spacing {
         arrival: Arrival,
-        start_at: f64,
+        start: Due,
         remaining: f64,
     },
     Navigating(Ticket),
 }
 
 impl Holder {
-    fn waiting_until(arrival: Arrival, start_at: f64) -> Step {
+    fn waiting_until(arrival: Arrival, start: Due) -> Step {
         Step::WaitUntil {
-            start_at: Monotonic::first_reaching(start_at),
-            give_up_at: Monotonic::first_reaching(arrival.give_up_at),
+            start_at: start.tick,
+            give_up_at: arrival.give_up.tick,
         }
     }
 }
@@ -163,13 +163,14 @@ struct Gate<'a> {
     pacing: SitePacing,
     cooling: Option<SiteBreaker>,
     now: Monotonic,
+    time: f64,
 }
 
 impl Gate<'_> {
     fn refusal(&self, error: PacingError, arrival: Arrival) -> Step {
         Step::Refuse {
             error,
-            waited_ms: arrival.waited_ms(self.now),
+            waited_ms: arrival.waited_ms(self.time),
         }
     }
 
@@ -202,11 +203,11 @@ struct Lane {
 }
 
 impl Lane {
-    fn new(pacing: SitePacing, now: Monotonic) -> Self {
+    fn new(pacing: SitePacing, time: f64) -> Self {
         Self {
             bucket: Bucket {
                 tokens: f64::from(pacing.burst),
-                updated: now.seconds(),
+                updated: time,
             },
             turn: Turn::Free,
         }
@@ -217,7 +218,7 @@ impl Lane {
             return Err(refusal);
         }
         let gap = gate.pacing.min_gap_seconds();
-        let now = gate.now.seconds();
+        let now = gate.time;
         let tokens = f64::from(gate.pacing.burst)
             .min(self.bucket.tokens + (now - self.bucket.updated) / gap);
         let (start_at, remaining) = if tokens >= 1.0 {
@@ -225,7 +226,7 @@ impl Lane {
         } else {
             (now + (1.0 - tokens) * gap, 0.0)
         };
-        if start_at > arrival.give_up_at {
+        if start_at > arrival.give_up.seconds {
             return Err(gate.timeout(arrival));
         }
         if start_at > now {
@@ -233,16 +234,17 @@ impl Lane {
                 held: true,
                 ..arrival
             };
+            let start = Due::after(start_at, gate.now);
             return Ok((
                 Holder::Spacing {
                     arrival,
-                    start_at,
+                    start,
                     remaining,
                 },
-                Holder::waiting_until(arrival, start_at),
+                Holder::waiting_until(arrival, start),
             ));
         }
-        Ok(self.start(arrival, start_at, remaining, gate.now))
+        Ok(self.start(arrival, start_at, remaining, gate.time))
     }
 
     fn start(
@@ -250,7 +252,7 @@ impl Lane {
         arrival: Arrival,
         start_at: f64,
         remaining: f64,
-        now: Monotonic,
+        time: f64,
     ) -> (Holder, Step) {
         self.bucket = Bucket {
             tokens: remaining,
@@ -259,7 +261,7 @@ impl Lane {
         (
             Holder::Navigating(arrival.ticket),
             Step::Go {
-                waited_ms: arrival.waited_ms(now),
+                waited_ms: arrival.waited_ms(time),
             },
         )
     }
@@ -291,7 +293,7 @@ impl Lane {
             holder:
                 Holder::Spacing {
                     arrival,
-                    start_at,
+                    start,
                     remaining,
                 },
             queue,
@@ -299,14 +301,14 @@ impl Lane {
         else {
             return Vec::new();
         };
-        let (arrival, start_at, remaining) = (*arrival, *start_at, *remaining);
+        let (arrival, start, remaining) = (*arrival, *start, *remaining);
         if arrival.ticket != ticket {
             return Vec::new();
         }
-        if gate.now.seconds() < start_at {
+        if gate.now < start.tick {
             return vec![Decision {
                 ticket,
-                step: Holder::waiting_until(arrival, start_at),
+                step: Holder::waiting_until(arrival, start),
             }];
         }
         if let Some(refusal) = gate.cooling_refusal(arrival) {
@@ -318,7 +320,7 @@ impl Lane {
             decisions.extend(self.pass_turn(queue, gate));
             return decisions;
         }
-        let (holder, step) = self.start(arrival, start_at, remaining, gate.now);
+        let (holder, step) = self.start(arrival, start.seconds, remaining, gate.time);
         if let Turn::Taken { holder: held, .. } = &mut self.turn {
             *held = holder;
         }
@@ -340,7 +342,7 @@ impl Lane {
                 else {
                     return Vec::new();
                 };
-                if gate.now.seconds() < arrival.give_up_at {
+                if gate.now < arrival.give_up.tick {
                     return vec![Decision {
                         ticket,
                         step: arrival.waiting_for_turn(),
@@ -355,6 +357,20 @@ impl Lane {
         }
     }
 
+    fn pending(&self) -> Vec<Due> {
+        let Turn::Taken { holder, queue } = &self.turn else {
+            return Vec::new();
+        };
+        let spacing = match holder {
+            Holder::Spacing { arrival, start, .. } => vec![*start, arrival.give_up],
+            Holder::Navigating(_) => Vec::new(),
+        };
+        spacing
+            .into_iter()
+            .chain(queue.iter().map(|arrival| arrival.give_up))
+            .collect()
+    }
+
     fn finish(&mut self, ticket: Ticket, gate: &Gate<'_>) -> Vec<Decision> {
         let Turn::Taken { holder, queue } = &mut self.turn else {
             return Vec::new();
@@ -364,7 +380,7 @@ impl Lane {
             Holder::Spacing { arrival, .. } if arrival.ticket == ticket => Some(Decision {
                 ticket,
                 step: Step::Withdrawn {
-                    waited_ms: arrival.waited_ms(gate.now),
+                    waited_ms: arrival.waited_ms(gate.time),
                 },
             }),
             Holder::Navigating(_) | Holder::Spacing { .. } => {
@@ -376,7 +392,7 @@ impl Lane {
                     .map(|arrival| Decision {
                         ticket,
                         step: Step::Withdrawn {
-                            waited_ms: arrival.waited_ms(gate.now),
+                            waited_ms: arrival.waited_ms(gate.time),
                         },
                     })
                     .into_iter()
@@ -397,6 +413,7 @@ pub struct SitePacer {
     lanes: BTreeMap<String, Lane>,
     tickets: BTreeMap<Ticket, String>,
     issued: u64,
+    reached: Reached,
 }
 
 impl SitePacer {
@@ -415,6 +432,7 @@ impl SitePacer {
             lanes: BTreeMap::new(),
             tickets: BTreeMap::new(),
             issued: 0,
+            reached: Reached::default(),
         }
     }
 
@@ -431,6 +449,12 @@ impl SitePacer {
         I: IntoIterator<Item = (String, SiteBreaker)>,
     {
         self.breakers = breakers.into_iter().collect();
+    }
+
+    fn fire_due(&mut self, now: Monotonic) {
+        for due in self.lanes.values().flat_map(Lane::pending) {
+            self.reached.reach(due, now);
+        }
     }
 
     pub fn phase(&self, site: &str, wall: Wall) -> BreakerPhase {
@@ -480,22 +504,27 @@ impl SitePacer {
         self.issued += 1;
         let ticket = Ticket(self.issued);
         let pacing = self.pacing_for(site);
+        let time = self.reached.time(now.monotonic);
         let gate = Gate {
             site,
             pacing,
             cooling: self.phase(site, now.wall).cooling(),
             now: now.monotonic,
+            time,
         };
         let budget_ms = timeout_ms.saturating_sub(PACING_GRACE_MS).max(1);
         let lane = self
             .lanes
             .entry(site.to_owned())
-            .or_insert_with(|| Lane::new(pacing, now.monotonic));
+            .or_insert_with(|| Lane::new(pacing, time));
         let arrival = Arrival {
             ticket,
-            at: now.monotonic,
+            at: time,
             held: matches!(lane.turn, Turn::Taken { .. }),
-            give_up_at: now.monotonic.seconds() + budget_ms as f64 / MILLIS_PER_SECOND_F64,
+            give_up: Due::after(
+                time + budget_ms as f64 / MILLIS_PER_SECOND_F64,
+                now.monotonic,
+            ),
         };
         let step = match &mut lane.turn {
             Turn::Taken { queue, .. } => {
@@ -520,10 +549,12 @@ impl SitePacer {
     }
 
     pub fn wake(&mut self, ticket: Ticket, now: Now) -> Vec<Decision> {
+        self.fire_due(now.monotonic);
         self.on_lane(ticket, now, Lane::wake)
     }
 
     pub fn give_up(&mut self, ticket: Ticket, now: Now) -> Vec<Decision> {
+        self.fire_due(now.monotonic);
         self.on_lane(ticket, now, Lane::give_up)
     }
 
@@ -542,11 +573,13 @@ impl SitePacer {
         let Some(site) = self.tickets.get(&ticket).cloned() else {
             return Vec::new();
         };
+        let time = self.reached.time(now.monotonic);
         let gate = Gate {
             site: &site,
             pacing: self.pacing_for(&site),
             cooling: self.phase(&site, now.wall).cooling(),
             now: now.monotonic,
+            time,
         };
         let Some(lane) = self.lanes.get_mut(&site) else {
             return Vec::new();

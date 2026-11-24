@@ -1019,7 +1019,7 @@
           "waits": [
             [
               "example.com",
-              3000
+              2999
             ]
           ],
           "navigating": [
@@ -1098,7 +1098,7 @@
           "waits": [
             [
               "example.com",
-              1000
+              999
             ]
           ],
           "navigating": [
@@ -2443,7 +2443,7 @@
     ]
   },
   {
-    "name": "boundary: a gap start the float sum puts past the microsecond",
+    "name": "boundary: a gap start the float sum puts past the microsecond wakes at its rounded microsecond",
     "covers": [],
     "account_sites": [],
     "wall_epoch_us": 1800000000000000,
@@ -2503,7 +2503,7 @@
       },
       {
         "do": "advance",
-        "to_us": 2000000,
+        "to_us": 1999999,
         "expect": {
           "waiting": [
             "n3"
@@ -2512,7 +2512,7 @@
       },
       {
         "do": "advance",
-        "to_us": 2000001,
+        "to_us": 2000000,
         "expect": {
           "started": [
             "n3"
@@ -2524,6 +2524,47 @@
             ]
           ]
         }
+      },
+      {
+        "do": "navigate",
+        "nav": "n4",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "n4"
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 3999999,
+        "expect": {
+          "waiting": [
+            "n4"
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 4000000,
+        "expect": {
+          "started": [
+            "n4"
+          ],
+          "waits": [
+            [
+              "example.com",
+              2000
+            ]
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 4000001,
+        "expect": {}
       }
     ]
   },

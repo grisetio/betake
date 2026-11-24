@@ -2,7 +2,6 @@ use std::fmt;
 
 const MICROS_PER_SECOND: i64 = 1_000_000;
 const MICROS_PER_SECOND_F64: f64 = 1_000_000.0;
-const TICK_SEARCH: u64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Monotonic(u64);
@@ -20,13 +19,38 @@ impl Monotonic {
         self.0 as f64 / MICROS_PER_SECOND_F64
     }
 
-    pub(crate) fn first_reaching(seconds: f64) -> Self {
-        let guess = (seconds * MICROS_PER_SECOND_F64).ceil() as u64;
-        let last = guess.saturating_add(TICK_SEARCH);
-        (guess.saturating_sub(TICK_SEARCH)..=last)
-            .map(Self)
-            .find(|tick| tick.seconds() >= seconds)
-            .unwrap_or(Self(last))
+    fn rounded(seconds: f64) -> Self {
+        Self((seconds * MICROS_PER_SECOND_F64).round_ties_even() as u64)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Due {
+    pub(crate) seconds: f64,
+    pub(crate) tick: Monotonic,
+}
+
+impl Due {
+    pub(crate) fn after(seconds: f64, now: Monotonic) -> Self {
+        Self {
+            seconds,
+            tick: Monotonic::rounded(seconds).max(now),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Reached(f64);
+
+impl Reached {
+    pub(crate) fn reach(&mut self, due: Due, now: Monotonic) {
+        if due.tick <= now {
+            self.0 = self.0.max(due.seconds);
+        }
+    }
+
+    pub(crate) fn time(self, now: Monotonic) -> f64 {
+        now.seconds().max(self.0)
     }
 }
 

@@ -472,6 +472,205 @@ class RunTests(Scratch):
         )
         self.assertEqual([message["type"] for message in self.sent()], ["hello"])
 
+    def test_nothing_after_refused_or_a_violation_counts(self) -> None:
+        launched = (
+            '{"type":"event","event":"launch_configuration",'
+            '"data":{"configuration":null}}'
+        )
+        refusal = (
+            '{"type":"refused","error":{"code":"incompatible_protocol","detail":"no"}}'
+        )
+        violation = '{"type":"violation","reason":"invalid_message","detail":"no"}'
+
+        refused = self.scripted(
+            f"hear(); write({refusal!r}); write({launched!r}); sys.stdin.read()", []
+        )
+        violated = self.scripted(
+            f"hear(); welcome(); hear(); write({violation!r}); write({launched!r})\n"
+            "open('rest', 'wb').write(sys.stdin.buffer.read())",
+            [
+                {"send": {"type": "sync"}},
+                {"await": {"event": "launch_configuration"}},
+                {"send": {"type": "sync"}},
+            ],
+        )
+
+        self.assert_outcome(
+            refused,
+            refusal
+            + '\n{"type":"malformed","detail":"the adapter sent event after refused"}\n'
+            + EXITED,
+            NOT_MESSAGES,
+            1,
+        )
+        self.assert_outcome(
+            violated,
+            WELCOME
+            + violation
+            + '\n{"type":"malformed","detail":"the adapter sent event after a '
+            'violation"}\n' + EXITED,
+            "steps.jsonl:2: the adapter sent a violation, which ends the session\n"
+            + NOT_MESSAGES,
+            1,
+        )
+        self.assertEqual((self.directory / "rest").read_bytes(), b"")
+
+    def test_messages_before_a_malformed_frame_are_kept_however_they_arrive(
+        self,
+    ) -> None:
+        frames = (
+            f"frames = [{WELCOME.strip()!r}.encode(), b'[]']\n"
+            "framed = [struct.pack('>I', len(data)) + data for data in frames]\n"
+        )
+        together = (
+            "sys.stdout.buffer.write(b''.join(framed)); sys.stdout.buffer.flush()"
+        )
+        apart = (
+            "for data in framed:\n"
+            "    sys.stdout.buffer.write(data); sys.stdout.buffer.flush(); "
+            "time.sleep(0.1)"
+        )
+        for writes in (together, apart):
+            with self.subTest(writes=writes):
+                finished = self.scripted(
+                    f"hear()\n{frames}{writes}\nsys.stdin.read()", []
+                )
+                self.assert_outcome(
+                    finished,
+                    WELCOME
+                    + '{"type":"malformed","detail":"not_an_object: message is list, '
+                    'not an object"}\n' + EXITED,
+                    NOT_MESSAGES,
+                    1,
+                )
+
+    def test_a_request_id_is_tracked_once(self) -> None:
+        answer = '{"type":"result","request_id":1,"status":"succeeded","result":null}'
+        answers_every_request = (
+            "hear(); welcome()\n"
+            "while size := sys.stdin.buffer.read(4):\n"
+            "    sys.stdin.buffer.read(struct.unpack('>I', size)[0])\n"
+            f"    write({answer!r})"
+        )
+        raw_start = {
+            "send": {
+                "type": "request",
+                "request_id": 1,
+                "operation": "start",
+                "deadline_ms": 1000,
+                "arguments": {},
+            }
+        }
+        outcomes = [
+            (
+                [{"request": "start"}, raw_start],
+                (
+                    '{"type":"malformed","detail":"invalid_message: result for '
+                    'request 1, which is not pending"}\n'
+                ),
+                NOT_MESSAGES,
+            ),
+            (
+                [raw_start, {"request": "start"}],
+                "",
+                "steps.jsonl:2: request id 1 is taken by a send step above\n",
+            ),
+        ]
+        for steps, malformed, stderr in outcomes:
+            with self.subTest(steps=steps):
+                self.assert_outcome(
+                    self.scripted(answers_every_request, steps),
+                    WELCOME + STARTED + malformed + EXITED,
+                    stderr,
+                    1,
+                )
+
+    def test_an_attachment_over_the_frame_limit_is_refused_before_it_starts(
+        self,
+    ) -> None:
+        limit = 64 * 1024 * 1024
+        upload = {
+            "request": "upload",
+            "arguments": {
+                "tab_id": "t",
+                "file": {"name": "big", "content": 0},
+                "target": "e1",
+            },
+            "attachments_hex": ["00" * (limit + 1)],
+        }
+        self.write("steps.jsonl", json.dumps(upload) + "\n")
+
+        finished = client(self.directory, "run", "steps.jsonl", "--", "/nonexistent")
+
+        self.assert_outcome(
+            finished,
+            "",
+            f"steps.jsonl:1: attachment of {limit + 1} bytes exceeds the "
+            f"{limit}-byte limit; a send step writes it anyway\n",
+            2,
+        )
+
+    def test_a_send_whose_operation_is_no_name_reaches_the_adapter(self) -> None:
+        violation = '{"type":"violation","reason":"invalid_message","detail":"no"}'
+        odd_request = {
+            "type": "request",
+            "request_id": 1,
+            "operation": [],
+            "deadline_ms": 1,
+            "arguments": {},
+        }
+
+        finished = self.scripted(
+            f"hear(); welcome(); hear(); write({violation!r}); sys.stdin.read()",
+            [{"send": odd_request}],
+        )
+
+        self.assert_outcome(finished, WELCOME + violation + "\n" + EXITED, "", 0)
+
+    def test_a_descendant_left_when_the_adapter_exits_is_killed(self) -> None:
+        began = time.monotonic()
+
+        finished = self.scripted(
+            "hear(); welcome()\n"
+            "child = subprocess.Popen([sys.executable, '-c', "
+            "'import time; time.sleep(30)'], stdin=subprocess.DEVNULL, "
+            "stdout=subprocess.DEVNULL)\n"
+            "open('child', 'w').write(str(child.pid))",
+            [],
+            "--timeout",
+            "5",
+        )
+
+        self.assert_outcome(finished, WELCOME + EXITED, "", 0)
+        self.assertLess(time.monotonic() - began, 10)
+        child = int((self.directory / "child").read_text())
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail(f"the adapter's child {child} still runs")
+
+    def test_an_event_of_an_undeclared_capability_is_malformed(self) -> None:
+        download = '{"type":"event","event":"download_started","data":{"tab_id":"t"}}'
+
+        finished = self.scripted(
+            f"hear(); welcome(); write({download!r}); sys.stdin.read()",
+            [{"await": {"event": "download_started"}}],
+        )
+
+        self.assert_outcome(
+            finished,
+            WELCOME
+            + '{"type":"malformed","detail":"the adapter sent download_started, '
+            'which needs downloads, a capability it did not declare"}\n' + EXITED,
+            "steps.jsonl:1: the adapter wrote no more messages before a matching "
+            "download_started event\n" + NOT_MESSAGES,
+            1,
+        )
+
 
 class DiffTests(Scratch):
     def test_the_first_difference_left_after_dropping_named_fields(self) -> None:

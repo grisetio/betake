@@ -9,6 +9,7 @@ publish.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+betake-core = { path = "../betake-core" }
 serde_json.workspace = true
 
 [lints]

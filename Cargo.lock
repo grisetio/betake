@@ -22,6 +22,7 @@ dependencies = [
 name = "betake-installation"
 version = "0.1.0"
 dependencies = [
+ "betake-core",
  "serde_json",
  "thiserror",
 ]

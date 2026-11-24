@@ -4,9 +4,10 @@ use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
+use betake_core::inputs::SEARCH_ENGINES;
 use betake_installation::{
-    BrokerSettings, Environment, FirefoxSettings, IdentitySource, Pref, Settings, SettingsError,
-    Sources, Variable,
+    Environment, FirefoxSettings, PositiveSeconds, Pref, SearchEnginePlace, Settings,
+    SettingsError, Sources, Variable,
 };
 use serde_json::{Value, json};
 
@@ -22,6 +23,13 @@ fn vectors(file: &str) -> Option<Value> {
 
 fn cases(vectors: &Value) -> &[Value] {
     vectors["cases"].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn registry_engines() -> Option<Vec<SearchEnginePlace>> {
+    let engines = SEARCH_ENGINES.iter();
+    let places =
+        engines.map(|engine| SearchEnginePlace::new(engine.name, engine.host, engine.url_template));
+    places.collect()
 }
 
 fn text(path: &Path) -> Cow<'_, str> {
@@ -92,7 +100,7 @@ fn shown(settings: &Settings<PathBuf>) -> Vec<(&'static str, Value)> {
     ]
 }
 
-fn shown_launch(settings: &Settings<PathBuf>, defaults: &Value) -> Vec<(&'static str, Value)> {
+fn shown_launch(settings: &Settings<PathBuf>) -> Vec<(&'static str, Value)> {
     let prefs = settings.firefox_prefs.iter().map(|(name, pref)| {
         let value = match pref {
             Pref::Bool(held) => json!({"boolean": held}),
@@ -101,23 +109,7 @@ fn shown_launch(settings: &Settings<PathBuf>, defaults: &Value) -> Vec<(&'static
         };
         json!([name, value])
     });
-    let idle_stop = settings.private_idle_stop.map_or_else(
-        || defaults["private_idle_stop_seconds"].clone(),
-        |seconds| json!(format!("{:016x}", seconds.get().to_bits())),
-    );
-    let search_engines = settings.search_engines.as_ref().map_or_else(
-        || defaults["search_engines"].clone(),
-        |places| {
-            let places = places.iter().map(|place| {
-                json!({
-                    "name": place.name(),
-                    "host": place.host(),
-                    "url_template": place.url_template(),
-                })
-            });
-            places.collect()
-        },
-    );
+    let idle_stop = settings.private_idle_stop.get().to_bits();
     vec![
         ("firefox_prefs", json!(prefs.collect::<Vec<_>>())),
         (
@@ -132,20 +124,34 @@ fn shown_launch(settings: &Settings<PathBuf>, defaults: &Value) -> Vec<(&'static
             "browser_output",
             json!(settings.browser_output.as_deref().map(text)),
         ),
-        ("private_idle_stop_seconds", idle_stop),
+        (
+            "private_idle_stop_seconds",
+            json!(format!("{idle_stop:016x}")),
+        ),
         ("start_browser", json!(settings.start_browser)),
-        ("search_engines", search_engines),
+        ("search_engines", shown_places(&settings.search_engines)),
     ]
 }
 
-fn reads_no_launch_setting(settings: &Settings<PathBuf>) -> bool {
+fn shown_places(places: &[SearchEnginePlace]) -> Value {
+    let places = places.iter().map(|place| {
+        json!({
+            "name": place.name(),
+            "host": place.host(),
+            "url_template": place.url_template(),
+        })
+    });
+    places.collect()
+}
+
+fn reads_no_launch_setting(settings: &Settings<PathBuf>, defaults: &[SearchEnginePlace]) -> bool {
     settings.firefox_prefs.is_empty()
         && !settings.refuse_nonlocal_connections
         && settings.machine_identity.is_none()
         && settings.browser_output.is_none()
-        && settings.private_idle_stop.is_none()
+        && settings.private_idle_stop == PositiveSeconds::PRIVATE_IDLE_STOP
         && !settings.start_browser
-        && settings.search_engines.is_none()
+        && settings.search_engines == defaults
 }
 
 fn record(fields: Vec<(&'static str, Value)>) -> Value {
@@ -157,38 +163,12 @@ fn record(fields: Vec<(&'static str, Value)>) -> Value {
     )
 }
 
-fn seen_by_the_broker(settings: &Settings<PathBuf>, socket_path: PathBuf) -> BrokerSettings {
-    BrokerSettings {
-        socket_path,
-        data_dir: settings.data_dir.clone(),
-        runtime_dir: settings.runtime_dir.clone(),
-        browser_dir: settings.browser_dir.clone(),
-        engine: settings.engine,
-        release_line: settings.release_line,
-        account_sites: settings.account_sites.clone(),
-        tailnet: settings.tailnet(),
-        serve_view_on_loopback: settings.serve_view_on_loopback,
-        identity: match settings.machine_identity {
-            Some(_) => IdentitySource::Pinned,
-            None => IdentitySource::Measured,
-        },
-        start_browser: settings.start_browser,
-        search_engines: settings.search_engines.clone(),
-    }
-}
-
 #[test]
 fn settings_and_refusals_agree_with_python() {
+    let search_engines = registry_engines().unwrap();
     for (file, launch) in [(SETTINGS, false), (LAUNCH_SETTINGS, true)] {
         let vectors = vectors(file).unwrap();
-        let engines = vectors["search_engines"].as_array();
-        let engine_names: Vec<&str> = engines.map_or_else(Vec::new, |engines| {
-            let names = engines
-                .iter()
-                .map(|engine| engine["name"].as_str().unwrap());
-            names.collect()
-        });
-        assert_eq!(launch, !engine_names.is_empty());
+        assert_eq!(launch, vectors.get("search_engines").is_some());
         assert!(!cases(&vectors).is_empty());
         for case in cases(&vectors) {
             let name = &case["name"];
@@ -212,7 +192,7 @@ fn settings_and_refusals_agree_with_python() {
                 registrable_site: &registrable_site,
                 read_file: &read_file,
                 load_identity: &load_identity,
-                search_engine_names: &engine_names,
+                search_engines: &search_engines,
             };
             let environment = environment(case).unwrap();
 
@@ -220,26 +200,25 @@ fn settings_and_refusals_agree_with_python() {
             let installed = match &settings {
                 Ok(settings) if launch => {
                     let mut fields = shown(settings);
-                    fields.extend(shown_launch(settings, &vectors));
+                    fields.extend(shown_launch(settings));
                     json!({"settings": record(fields)})
                 }
                 Ok(settings) => {
-                    assert!(reads_no_launch_setting(settings), "{name}");
+                    assert!(reads_no_launch_setting(settings, &search_engines), "{name}");
                     json!({"settings": record(shown(settings))})
                 }
                 Err(error) => json!({"error": error.to_string()}),
             };
             assert_eq!(case["installation"], installed, "{name}");
 
-            let broker = BrokerSettings::from_env(&environment, &sources);
-            let served = match &broker {
-                Ok(broker) => json!({"socket_path": text(&broker.socket_path)}),
+            let views = Settings::broker_views_from_env(&environment, &sources);
+            let served = match &views {
+                Ok((broker, _)) => json!({"socket_path": text(&broker.socket_path)}),
                 Err(error) => json!({"error": error.to_string()}),
             };
             assert_eq!(case["broker"], served, "{name}");
-            if let (Ok(broker), Ok(settings)) = (&broker, &settings) {
-                let socket_path = broker.socket_path.clone();
-                assert_eq!(&seen_by_the_broker(settings, socket_path), broker, "{name}");
+            if let Ok(settings) = &settings {
+                assert_eq!(settings.clone().into_views(), views, "{name}");
             }
 
             let firefox = FirefoxSettings::from_env(&environment, &sources);
@@ -295,7 +274,7 @@ fn values_that_are_not_utf8_are_kept_as_paths_and_refused_as_choices() {
         registrable_site: &|_| None,
         read_file: &|_| Err(io::ErrorKind::NotFound.into()),
         load_identity: &|path| Ok(path.to_owned()),
-        search_engine_names: &[],
+        search_engines: &[],
     };
     let read = |name: &str| {
         let required = [

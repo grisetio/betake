@@ -223,6 +223,8 @@ impl Prefs {
 pub struct PositiveSeconds(f64);
 
 impl PositiveSeconds {
+    pub const PRIVATE_IDLE_STOP: Self = Self(60.0);
+
     pub fn get(self) -> f64 {
         self.0
     }
@@ -236,6 +238,14 @@ pub struct SearchEnginePlace {
 }
 
 impl SearchEnginePlace {
+    pub fn new(name: &str, host: &str, url_template: &str) -> Option<Self> {
+        (!host.is_empty() && url_template.contains(QUERY_PLACE)).then(|| Self {
+            name: name.to_owned(),
+            host: host.to_owned(),
+            url_template: url_template.to_owned(),
+        })
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -259,11 +269,12 @@ pub struct Sources<'a, Identity> {
     pub registrable_site: &'a dyn Fn(&str) -> Option<String>,
     pub read_file: &'a dyn Fn(&Path) -> io::Result<Vec<u8>>,
     pub load_identity: &'a dyn Fn(&Path) -> Result<Identity, String>,
-    pub search_engine_names: &'a [&'a str],
+    pub search_engines: &'a [SearchEnginePlace],
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings<Identity> {
+    pub socket_path: Option<PathBuf>,
     pub data_dir: DataDir,
     pub runtime_dir: RuntimeDir,
     pub browser_dir: PathBuf,
@@ -279,9 +290,9 @@ pub struct Settings<Identity> {
     pub refuse_nonlocal_connections: bool,
     pub machine_identity: Option<Identity>,
     pub browser_output: Option<PathBuf>,
-    pub private_idle_stop: Option<PositiveSeconds>,
+    pub private_idle_stop: PositiveSeconds,
     pub start_browser: bool,
-    pub search_engines: Option<Vec<SearchEnginePlace>>,
+    pub search_engines: Vec<SearchEnginePlace>,
 }
 
 impl<Identity> Settings<Identity> {
@@ -306,6 +317,7 @@ impl<Identity> Settings<Identity> {
             });
         };
         Ok(Self {
+            socket_path: path(environment, Variable::SocketPath),
             data_dir: DataDir(python::pure_path(data_dir)),
             runtime_dir: RuntimeDir(python::pure_path(runtime_dir)),
             browser_dir: python::pure_path(browser_dir),
@@ -325,6 +337,40 @@ impl<Identity> Settings<Identity> {
             start_browser: flag(environment, Variable::StartBrowser)?,
             search_engines: search_engines(environment, sources)?,
         })
+    }
+
+    pub fn broker_views_from_env(
+        environment: &Environment,
+        sources: &Sources<'_, Identity>,
+    ) -> Result<(BrokerSettings, FirefoxSettings<Identity>), SettingsError> {
+        if environment.filled(Variable::SocketPath).is_none() {
+            return Err(SettingsError::SocketNotConfigured);
+        }
+        Self::from_env(environment, sources)?.into_views()
+    }
+
+    pub fn into_views(self) -> Result<(BrokerSettings, FirefoxSettings<Identity>), SettingsError> {
+        let Some(socket_path) = self.socket_path.clone() else {
+            return Err(SettingsError::SocketNotConfigured);
+        };
+        let broker = BrokerSettings {
+            socket_path,
+            data_dir: self.data_dir.clone(),
+            runtime_dir: self.runtime_dir.clone(),
+            browser_dir: self.browser_dir.clone(),
+            engine: self.engine,
+            release_line: self.release_line,
+            account_sites: self.account_sites.clone(),
+            tailnet: self.tailnet(),
+            serve_view_on_loopback: self.serve_view_on_loopback,
+            identity: match self.machine_identity {
+                Some(_) => IdentitySource::Pinned,
+                None => IdentitySource::Measured,
+            },
+            start_browser: self.start_browser,
+            search_engines: self.search_engines.clone(),
+        };
+        Ok((broker, FirefoxSettings::from(self)))
     }
 
     pub fn tailnet(&self) -> Option<TailnetSettings> {
@@ -348,36 +394,7 @@ pub struct BrokerSettings {
     pub serve_view_on_loopback: bool,
     pub identity: IdentitySource,
     pub start_browser: bool,
-    pub search_engines: Option<Vec<SearchEnginePlace>>,
-}
-
-impl BrokerSettings {
-    pub fn from_env<Identity>(
-        environment: &Environment,
-        sources: &Sources<'_, Identity>,
-    ) -> Result<Self, SettingsError> {
-        let Some(socket_path) = environment.filled(Variable::SocketPath) else {
-            return Err(SettingsError::SocketNotConfigured);
-        };
-        let settings = Settings::from_env(environment, sources)?;
-        Ok(Self {
-            socket_path: python::pure_path(socket_path),
-            tailnet: settings.tailnet(),
-            data_dir: settings.data_dir,
-            runtime_dir: settings.runtime_dir,
-            browser_dir: settings.browser_dir,
-            engine: settings.engine,
-            release_line: settings.release_line,
-            account_sites: settings.account_sites,
-            serve_view_on_loopback: settings.serve_view_on_loopback,
-            identity: match settings.machine_identity {
-                Some(_) => IdentitySource::Pinned,
-                None => IdentitySource::Measured,
-            },
-            start_browser: settings.start_browser,
-            search_engines: settings.search_engines,
-        })
-    }
+    pub search_engines: Vec<SearchEnginePlace>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -394,7 +411,7 @@ pub struct FirefoxSettings<Identity> {
     pub refuse_nonlocal_connections: bool,
     pub machine_identity: Option<Identity>,
     pub browser_output: Option<PathBuf>,
-    pub private_idle_stop: Option<PositiveSeconds>,
+    pub private_idle_stop: PositiveSeconds,
 }
 
 impl<Identity> FirefoxSettings<Identity> {
@@ -556,15 +573,15 @@ fn identity<Identity>(
         .transpose()
 }
 
-fn seconds(environment: &Environment) -> Result<Option<PositiveSeconds>, SettingsError> {
+fn seconds(environment: &Environment) -> Result<PositiveSeconds, SettingsError> {
     let Some(value) = environment.filled(Variable::PrivateIdleStopSeconds) else {
-        return Ok(None);
+        return Ok(PositiveSeconds::PRIVATE_IDLE_STOP);
     };
     value
         .to_str()
         .and_then(python::float)
         .filter(|seconds| *seconds > 0.0 && *seconds < f64::INFINITY)
-        .map(|seconds| Some(PositiveSeconds(seconds)))
+        .map(PositiveSeconds)
         .ok_or(SettingsError::NotPositiveSeconds)
 }
 
@@ -577,22 +594,24 @@ fn text_part<'a>(parts: &'a [(String, Json)], name: &str) -> Option<&'a str> {
     }
 }
 
-fn place(place: &Json) -> Option<(String, String)> {
+fn place(name: &str, place: &Json) -> Option<SearchEnginePlace> {
     let Json::Object(parts) = place else {
         return None;
     };
     let host = text_part(parts, "host")?;
     let url_template = text_part(parts, "url_template")?;
-    (parts.len() == 2 && !host.is_empty() && url_template.contains(QUERY_PLACE))
-        .then(|| (host.to_owned(), url_template.to_owned()))
+    if parts.len() != 2 {
+        return None;
+    }
+    SearchEnginePlace::new(name, host, url_template)
 }
 
 fn search_engines<Identity>(
     environment: &Environment,
     sources: &Sources<'_, Identity>,
-) -> Result<Option<Vec<SearchEnginePlace>>, SettingsError> {
+) -> Result<Vec<SearchEnginePlace>, SettingsError> {
     let Some(document) = json_file(environment, Variable::SearchEngines, sources.read_file)? else {
-        return Ok(None);
+        return Ok(sources.search_engines.to_vec());
     };
     let Json::Object(chosen) = document else {
         return Err(SettingsError::NotSearchEngines);
@@ -603,22 +622,15 @@ fn search_engines<Identity>(
     chosen
         .into_iter()
         .map(|(name, held)| {
-            if !sources.search_engine_names.contains(&name.as_str()) {
-                let known = sources.search_engine_names.iter();
+            let mut known = sources.search_engines.iter().map(SearchEnginePlace::name);
+            if !known.any(|engine| engine == name) {
+                let known = sources.search_engines.iter();
                 return Err(SettingsError::UnknownSearchEngine {
                     name,
-                    known: known.map(|engine| (*engine).to_owned()).collect(),
+                    known: known.map(|engine| engine.name().to_owned()).collect(),
                 });
             }
-            match place(&held) {
-                Some((host, url_template)) => Ok(SearchEnginePlace {
-                    name,
-                    host,
-                    url_template,
-                }),
-                None => Err(SettingsError::MisplacedSearchEngine { name }),
-            }
+            place(&name, &held).ok_or(SettingsError::MisplacedSearchEngine { name })
         })
         .collect::<Result<Vec<_>, _>>()
-        .map(Some)
 }

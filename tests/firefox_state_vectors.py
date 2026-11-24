@@ -1338,6 +1338,23 @@ RESPONSE_SEQUENCES: Final[Sequence[Mapping[str, Any]]] = (
         ],
     },
     {
+        "name": "a document committed during a wait does not extend it",
+        "steps": [
+            *opened(ONE),
+            requested("h1", "1"),
+            {
+                "op": "captured",
+                "tab": "tab-1",
+                "timeout_ms": 200,
+                "during": [
+                    during(50, step)
+                    for step in document("h1", "2", "https://a.test/next")
+                ],
+            },
+            {"op": "captured", "tab": "tab-1", "timeout_ms": 200},
+        ],
+    },
+    {
         "name": "a new document stops counting the old requests",
         "steps": [
             *opened(ONE, TWO),

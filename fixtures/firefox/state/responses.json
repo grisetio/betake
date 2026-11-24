@@ -3950,6 +3950,131 @@
    ]
   },
   {
+   "name": "a document committed during a wait does not extend it",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "data_request",
+      "tab": "h1",
+      "request": "1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "network_request_started",
+        "tab": "tab-1",
+        "request": "1"
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "loading": 1,
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 200,
+     "during": [
+      {
+       "after_ms": 50,
+       "op": "event",
+       "message": {
+        "name": "data_response",
+        "tab": "h1",
+        "request": "2",
+        "url": "https://a.test/next",
+        "declared": "text/html",
+        "length": null,
+        "body": false,
+        "navigation": true
+       },
+       "expect": {
+        "tabs": {
+         "tab-1": {
+          "loading": 1,
+          "holding": 1,
+          "in_flight": 1
+         }
+        }
+       }
+      },
+      {
+       "after_ms": 50,
+       "op": "event",
+       "message": {
+        "name": "tab_navigated",
+        "tab": "h1",
+        "url": "https://a.test/next"
+       },
+       "expect": {
+        "tabs": {
+         "tab-1": {
+          "holding": 1,
+          "in_flight": 1
+         }
+        }
+       }
+      }
+     ],
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50
+       ],
+       "responses": []
+      },
+      "tabs": {
+       "tab-1": {
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "captured",
+     "tab": "tab-1",
+     "timeout_ms": 200,
+     "expect": {
+      "result": {
+       "pauses_ms": [
+        50,
+        50,
+        50,
+        50
+       ],
+       "responses": []
+      },
+      "tabs": {
+       "tab-1": {
+        "holding": 1,
+        "in_flight": 1
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
    "name": "a new document stops counting the old requests",
    "steps": [
     {

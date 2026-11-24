@@ -64,6 +64,13 @@ pub struct Redacted {
     pub content: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capture {
+    tab: TabId,
+    deadline: Duration,
+    fresh_until: Option<Duration>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureWait {
     Ready,
@@ -241,14 +248,22 @@ impl ResponseTap {
             .map_or(0, |state| state.requested.len() + state.reading.len())
     }
 
-    pub fn capture_wait(&self, tab: &TabId, now: Duration, deadline: Duration) -> CaptureWait {
-        let remaining = deadline.saturating_sub(now);
-        let fresh_until = self
-            .tabs
-            .get(tab)
-            .and_then(|state| state.committed)
-            .map(|committed| committed.saturating_add(self.limits.fresh_document));
-        let settled = self.loading(tab) == 0 && fresh_until.is_none_or(|until| now >= until);
+    pub fn capture(&self, tab: &TabId, now: Duration, timeout: Duration) -> Capture {
+        Capture {
+            tab: tab.clone(),
+            deadline: now.saturating_add(timeout),
+            fresh_until: self
+                .tabs
+                .get(tab)
+                .and_then(|state| state.committed)
+                .map(|committed| committed.saturating_add(self.limits.fresh_document)),
+        }
+    }
+
+    pub fn capture_wait(&self, capture: &Capture, now: Duration) -> CaptureWait {
+        let remaining = capture.deadline.saturating_sub(now);
+        let settled =
+            self.loading(&capture.tab) == 0 && capture.fresh_until.is_none_or(|until| now >= until);
         if remaining.is_zero() || settled {
             CaptureWait::Ready
         } else {

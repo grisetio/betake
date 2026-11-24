@@ -496,12 +496,15 @@ mod replayed {
         fn captured(&mut self, step: &Value, seen: &mut Seen) {
             let tab = Self::tab(step);
             let began = self.now;
-            let deadline = began + millis(&step["timeout_ms"]);
+            let capture = self
+                .book
+                .responses
+                .capture(&tab, began, millis(&step["timeout_ms"]));
             let during = step["during"].as_array().map_or(&[][..], Vec::as_slice);
             let mut due = during.iter().peekable();
             let mut pauses = Vec::new();
             while let CaptureWait::Pause(pause) =
-                self.book.responses.capture_wait(&tab, self.now, deadline)
+                self.book.responses.capture_wait(&capture, self.now)
             {
                 pauses.push(in_millis(pause));
                 self.now += pause;

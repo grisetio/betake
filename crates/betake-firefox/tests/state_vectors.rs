@@ -7,13 +7,17 @@ mod replayed {
     use betake_firefox::state::choosers::Upload;
     use betake_firefox::state::dialogs::DialogWatch;
     use betake_firefox::state::downloads::{AwaitPlan, MAX_PENDING_DOWNLOADS_PER_TAB, Outcome};
+    use betake_firefox::state::mirrors::{
+        MAX_EXTERNAL_APP_SCHEMES_PER_TAB, MAX_PENDING_DIALOGS_PER_TAB, MAX_PENDING_LOADS_PER_TAB,
+        Mirrors,
+    };
     use betake_firefox::state::requests::SETTLE_REQUEST_HOLD;
     use betake_firefox::state::responses::{
         CaptureWait, DATA_LOADING_POLL, Redacted, ResponseLimits, ResponseTap, decoded_body,
     };
     use betake_firefox::state::standin::{
         Command, Dialog, DialogHandle, DialogKind, DownloadFailure, DownloadHandle, Event,
-        Finished, HoldId, NetworkRequest, PageEvent, Response, TabId,
+        Finished, HoldId, NetworkRequest, PageEvent, PageLoad, Response, TabId,
     };
     use betake_firefox::state::{Bookkeeping, Effect};
     use serde_json::{Map, Value, json};
@@ -595,6 +599,79 @@ mod replayed {
         }
     }
 
+    fn mirrored(step: &Value) -> Option<Event> {
+        let tab_id = TabId::new(step["tab"].as_str()?);
+        let string = |field: &str| step[field].as_str().map(str::to_owned);
+        Some(match step["op"].as_str()? {
+            "dialog_opened" => Event::DialogOpened {
+                tab_id,
+                dialog: Dialog {
+                    kind: dialog_kind(step["kind"].as_str()?)?,
+                    message: string("message")?,
+                    default_value: String::new(),
+                },
+                held: false,
+            },
+            "file_chooser_opened" => Event::FileChooserOpened { tab_id },
+            "external_app_requested" => Event::ExternalAppRequested {
+                tab_id,
+                scheme: string("scheme")?,
+            },
+            "print_requested" => Event::PrintRequested { tab_id },
+            "page_loaded" => Event::PageLoaded {
+                tab_id,
+                load: PageLoad {
+                    url: string("url")?,
+                    status: step["status"].as_i64(),
+                },
+            },
+            _ => return None,
+        })
+    }
+
+    #[test]
+    fn the_broker_mirrors_keep_what_python_kept() {
+        let vectors = fixture("mirrors.json");
+        for sequence in entries(&vectors, "sequences") {
+            let name = sequence["name"].as_str().unwrap();
+            let mut mirrors = Mirrors::default();
+            for step in entries(sequence, "steps") {
+                let tab = || TabId::new(step["tab"].as_str().unwrap());
+                let expect = match step["op"].as_str().unwrap() {
+                    "forget" => {
+                        mirrors.forget(&tab());
+                        json!({})
+                    }
+                    "reset" => {
+                        mirrors.reset();
+                        json!({})
+                    }
+                    "take" => {
+                        let taken = mirrors.take(&tab());
+                        json!({
+                            "dialogs": taken.dialogs.iter().map(described).collect::<Vec<_>>(),
+                            "file_chooser": taken.file_chooser,
+                            "external_apps": taken.external_apps,
+                            "print": taken.print,
+                            "page_loads": taken
+                                .page_loads
+                                .iter()
+                                .map(|load| json!({"url": load.url, "status": load.status}))
+                                .collect::<Vec<_>>(),
+                        })
+                    }
+                    unknown => {
+                        let event = mirrored(step)
+                            .unwrap_or_else(|| panic!("{name}: unknown operation {unknown}"));
+                        mirrors.mirror(&event);
+                        json!({})
+                    }
+                };
+                assert_eq!(step["expect"], expect, "{name}: {step}");
+            }
+        }
+    }
+
     #[test]
     fn the_limits_match_python() {
         let described = fixture("limits.json");
@@ -604,6 +681,19 @@ mod replayed {
         assert_eq!(
             MAX_PENDING_DOWNLOADS_PER_TAB,
             size(&described["pending_downloads_per_tab"])
+        );
+        let mirrored = &fixture("mirrors.json")["limits"];
+        assert_eq!(
+            MAX_PENDING_DIALOGS_PER_TAB,
+            size(&mirrored["pending_dialogs_per_tab"])
+        );
+        assert_eq!(
+            MAX_EXTERNAL_APP_SCHEMES_PER_TAB,
+            size(&mirrored["external_app_schemes_per_tab"])
+        );
+        assert_eq!(
+            MAX_PENDING_LOADS_PER_TAB,
+            size(&mirrored["pending_loads_per_tab"])
         );
     }
 

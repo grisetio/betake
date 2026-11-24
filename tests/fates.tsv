@@ -261,7 +261,7 @@ tests.test_page_data	broker-core	rust-unit	open
 tests.test_page_loads	journal	broker-boundary	open	
 tests.test_page_media	broker-core	rust-unit	open	
 tests.test_page_settlement.DialogTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
-tests.test_page_settlement.PageActivityTrackerTests	broker-core	rust-unit	open	the adapter sends each of these as an event and the broker keeps the bounded queue; fixtures/firefox/state/mirrors.json records the bounds for the broker's test
+tests.test_page_settlement.PageActivityTrackerTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/mirrors.json, replayed by crates/betake-firefox/tests/state_vectors.rs against the mirrors of the adapter's events
 tests.test_page_settlement.RequestsInFlightTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/responses.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_private_browsing.PrivateBrokerTests	broker-core	broker-boundary	open	
 tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit	open	

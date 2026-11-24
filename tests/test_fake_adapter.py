@@ -218,3 +218,34 @@ class FakeAdapterTests(unittest.TestCase):
             [Event("input_visible", {"request_id": 9})],
         )
         self.assertEqual(record[-1]["received"]["deadline_ms"], 500)
+
+    def test_an_await_sync_reply_waits_for_the_next_sync_unless_it_is_cancelled(
+        self,
+    ) -> None:
+        script = {
+            "replies": [
+                {"operation": "get_url", "result": "about:blank", "await_sync": True},
+                {"operation": "get_title", "result": "Held", "await_sync": True},
+            ]
+        }
+        requests = [
+            Request(1, "get_url", None, {"tab_id": "tab-1"}),
+            Request(2, "get_title", None, {"tab_id": "tab-1"}),
+            Request(3, "sync", None, {}),
+        ]
+        finished, _ = run(script, Hello((0,)), *requests[:2], Cancel(2), requests[2])
+
+        received = decode(
+            finished.stdout,
+            {request.request_id: request.operation for request in requests},
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        cancelled = received[1]
+        assert isinstance(cancelled, Result)
+        self.assertEqual(
+            (cancelled.request_id, type(cancelled.error)), (2, asyncio.CancelledError)
+        )
+        self.assertEqual(
+            received[2:],
+            [Result(1, "get_url", "about:blank"), Result(3, "sync")],
+        )

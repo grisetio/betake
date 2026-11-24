@@ -48,6 +48,8 @@ In an `adapter` step, `sync` requests are left out, since they come from the clo
 
 Start these cases with the clock and move time only through it. The clock answers once the broker has nothing left to do and its adapter has answered everything, so after an `advance` the broker has finished what the time set off. It does not wait for a client: read a command's result before the next clock step, and when the broker goes on working after a result, as it does after its adapter dies, wait for the timer that work ends with by `clock.read` with `until_wait_us`, as `boundary/broker/cases/adapter-dies-mid-request/case.json` does.
 
+A reply with `await_sync` holds its result until the adapter's next `sync`, which only a clock step sends, so the request stays pending while the client hangs up, as `boundary/broker/cases/hang-up-after-acceptance/case.json` does.
+
 ## Placeholders
 
 Values that differ between runs are written as `<uuid:NAME>` (a UUIDv4), `<time:NAME>` (a UTC time with six fraction digits and `Z`) or `<int:NAME>` (a non-negative integer; a whole JSON number is written as the string `"<int:NAME>"`). The value must have that shape, a name that recurs anywhere in the case must have the same value each time, whether it stands for a JSON number or for text inside a string, and two `uuid` names must have different values. A `time` and an `int` that share a name are one instant, the `int` in microseconds since the epoch, so a timestamp in a reply and `timestamp_us` in the journal must agree.

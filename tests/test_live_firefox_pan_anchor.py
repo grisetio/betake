@@ -10,7 +10,7 @@ from unittest import mock
 from betake.driver import DriverPoint, PanGesture, PanPhase, PointerAim, PointerMove
 from betake.firefox_driver import FirefoxDriver
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import engine_neutral, parallel_live
+from tests.live_engines import engine_neutral, serial_live
 
 PAGE: Final = """<!doctype html><meta charset="utf-8"><title>pan</title>
 <style>
@@ -116,7 +116,7 @@ CASES: Final = (
 )
 
 
-@parallel_live
+@serial_live("stops a real-time pointer glide after a 100 ms sleep")
 @engine_neutral
 class FirefoxPanAnchorTests(FirefoxCase):
     async def asyncSetUp(self) -> None:

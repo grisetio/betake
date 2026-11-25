@@ -357,22 +357,29 @@ pub fn refuse_start(view_refusal: Option<&str>, pointer_held: bool) -> Result<()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error(
-    "tab {tab} is with the person until you take it back, or until its timeout ends the handoff \
-     {ending}; if you have not yet given them its link, run handoff again for it, then end your \
-     turn and wait for their reply in chat; take the tab back with {take_back} only after they \
-     reply, and work in another tab meanwhile{note}"
-)]
-pub struct WithPerson {
-    tab: TabId,
-    ending: EndingTime,
-    take_back: Invocation,
-    note: FallbackNote,
+pub enum CommandRefusal {
+    #[error(
+        "tab {tab} is with the person until you take it back, or until its timeout ends the \
+         handoff {ending}; if you have not yet given them its link, run handoff again for it, \
+         then end your turn and wait for their reply in chat; take the tab back with \
+         {take_back} only after they reply, and work in another tab meanwhile{note}"
+    )]
+    WithPerson {
+        tab: TabId,
+        ending: EndingTime,
+        take_back: Invocation,
+        note: FallbackNote,
+    },
+    #[error("{}", HandoffError::HandedBack)]
+    HandedBack,
 }
 
-impl WithPerson {
-    pub const fn code(&self) -> ErrorCode {
-        ErrorCode::TabHandedOver
+impl CommandRefusal {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::WithPerson { .. } => ErrorCode::TabHandedOver,
+            Self::HandedBack => HandoffError::HandedBack.code(),
+        }
     }
 }
 
@@ -551,9 +558,9 @@ impl Custody {
         tab: TabId,
         current: bool,
         now: Wall,
-    ) -> Result<(), WithPerson> {
+    ) -> Result<(), CommandRefusal> {
         match self {
-            Self::Person(handoff) => Err(WithPerson {
+            Self::Person(handoff) => Err(CommandRefusal::WithPerson {
                 tab,
                 ending: handoff.ends_at.from(now),
                 take_back: Invocation::take_back(tab, current),
@@ -563,12 +570,12 @@ impl Custody {
         }
     }
 
-    pub const fn refuse_blind_action(&self) -> Result<(), HandoffError> {
+    pub const fn refuse_blind_action(&self) -> Result<(), CommandRefusal> {
         match self {
             Self::Agent {
                 seen: PageSeen::Changed,
                 ..
-            } => Err(HandoffError::HandedBack),
+            } => Err(CommandRefusal::HandedBack),
             Self::Agent {
                 seen: PageSeen::Seen,
                 ..

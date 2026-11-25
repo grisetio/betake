@@ -111,7 +111,7 @@ pub fn fallback_warning(tab: TabId, fallback: ViewFallback) -> Object {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Invocation {
+pub struct Invocation {
     command: &'static str,
     tab: TabId,
     current: bool,

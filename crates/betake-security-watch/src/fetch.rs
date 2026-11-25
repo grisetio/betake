@@ -1,4 +1,4 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,6 +7,8 @@ use std::time::Duration;
 use ureq::config::AutoHeaderValue;
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_pem};
 use ureq::{Agent, Proxy};
+
+use crate::proxy::{ProxySettings, SystemProxies, environment_proxies};
 
 pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
@@ -29,22 +31,38 @@ pub trait Fetch {
 }
 
 pub struct Environment {
-    pub https_proxy: Option<String>,
-    pub no_proxy: Option<String>,
+    pub proxies: ProxySettings,
     pub cert_file: Option<PathBuf>,
     pub cert_directory: Option<String>,
 }
 
 impl Environment {
-    pub fn from_variables(lookup: impl Fn(&str) -> Option<String>) -> Self {
-        let pick = |lower: &str, upper: &str| lookup(lower).or_else(|| lookup(upper));
+    pub fn from_variables(
+        variables: impl IntoIterator<Item = (OsString, OsString)>,
+        system_proxies: impl FnOnce() -> SystemProxies,
+    ) -> Self {
+        let variables: Vec<(OsString, OsString)> = variables.into_iter().collect();
+        let lookup = |name: &str| {
+            variables
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        let found = environment_proxies(&variables);
+        let proxies = if found.is_empty() {
+            ProxySettings::System(system_proxies())
+        } else {
+            ProxySettings::Environment {
+                https: found.get("https").cloned(),
+                no_proxy: found.get("no").cloned(),
+            }
+        };
         Self {
-            https_proxy: pick("https_proxy", "HTTPS_PROXY").filter(|value| !value.is_empty()),
-            no_proxy: pick("no_proxy", "NO_PROXY").filter(|value| !value.is_empty()),
+            proxies,
             cert_file: lookup("NIX_SSL_CERT_FILE")
                 .or_else(|| lookup("SSL_CERT_FILE"))
                 .map(PathBuf::from),
-            cert_directory: lookup("SSL_CERT_DIR"),
+            cert_directory: lookup("SSL_CERT_DIR").and_then(|value| value.into_string().ok()),
         }
     }
 }
@@ -133,7 +151,7 @@ fn host_of(url: &str) -> &str {
 pub struct PublicFetch {
     agent: Option<Agent>,
     no_proxy_agent: Agent,
-    no_proxy: Option<String>,
+    proxies: ProxySettings,
 }
 
 fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
@@ -161,7 +179,7 @@ fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
 
 impl PublicFetch {
     pub fn new(environment: &Environment) -> Self {
-        let agent_for_proxy = match environment.https_proxy.as_deref().map(Proxy::new) {
+        let agent_for_proxy = match environment.proxies.https().map(Proxy::new) {
             None => Some(agent(environment, None)),
             Some(Ok(proxy)) => Some(agent(environment, Some(proxy))),
             Some(Err(_)) => None,
@@ -169,7 +187,7 @@ impl PublicFetch {
         Self {
             agent: agent_for_proxy,
             no_proxy_agent: agent(environment, None),
-            no_proxy: environment.no_proxy.clone(),
+            proxies: environment.proxies.clone(),
         }
     }
 }
@@ -180,10 +198,13 @@ impl Fetch for PublicFetch {
         if !url.starts_with("https://") || !url.is_ascii() {
             return Err(refused);
         }
-        let direct = self
-            .no_proxy
-            .as_deref()
-            .is_some_and(|no_proxy| bypasses_proxy(host_of(url), no_proxy));
+        let host = host_of(url);
+        let direct = match &self.proxies {
+            ProxySettings::Environment { no_proxy, .. } => no_proxy
+                .as_deref()
+                .is_some_and(|no_proxy| bypasses_proxy(host, no_proxy)),
+            ProxySettings::System(system) => system.bypasses(host),
+        };
         let agent = if direct {
             &self.no_proxy_agent
         } else {
@@ -213,10 +234,11 @@ impl Fetch for PublicFetch {
 #[cfg(test)]
 mod tests {
     use super::{Environment, Fetch, PublicFetch, bypasses_proxy, hashed_name};
+    use crate::proxy::{ProxySettings, SystemProxies};
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
     use rustls::{ServerConfig, ServerConnection, StreamOwned};
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::path::PathBuf;
@@ -266,8 +288,10 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let server = thread::spawn(move || serve_once(listener));
         let mut fetch = PublicFetch::new(&Environment {
-            https_proxy: None,
-            no_proxy: None,
+            proxies: ProxySettings::Environment {
+                https: None,
+                no_proxy: None,
+            },
             cert_file: Some(tls_fixture("certificate.pem")),
             cert_directory: None,
         });
@@ -277,6 +301,25 @@ mod tests {
         let headers: Vec<&str> = head.split("\r\n").skip(1).collect();
         assert!(headers.contains(&"accept-encoding: identity"), "{head}");
         assert!(headers.contains(&"user-agent: betake"), "{head}");
+    }
+
+    #[test]
+    fn the_system_proxy_is_read_only_without_proxy_variables() {
+        let system = || SystemProxies {
+            https: Some("http://proxy.example:8443".to_owned()),
+            ..SystemProxies::default()
+        };
+        let variable = |name: &str, value: &str| (OsString::from(name), OsString::from(value));
+        let quiet = Environment::from_variables([variable("HOME", "/")], system);
+        assert_eq!(ProxySettings::System(system()), quiet.proxies);
+        let no_proxy_only = Environment::from_variables([variable("no_proxy", "x")], system);
+        assert_eq!(
+            ProxySettings::Environment {
+                https: None,
+                no_proxy: Some("x".to_owned()),
+            },
+            no_proxy_only.proxies
+        );
     }
 
     #[test]

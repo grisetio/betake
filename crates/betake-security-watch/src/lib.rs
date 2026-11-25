@@ -5,6 +5,7 @@ pub mod crash;
 pub mod fetch;
 pub mod hold;
 pub mod protected_fs;
+pub mod proxy;
 pub mod pydate;
 pub mod pyjson;
 pub mod pynum;

@@ -121,8 +121,13 @@ with its license, source repository, pinned version, and local changes.
 - Adapted: `crates/betake-security-watch/src/pydate.rs` follows
   `datetime.fromisoformat` in `Modules/_datetimemodule.c`;
   `src/pynum.rs` follows `int()`, `float()`, float `repr` and `round`; and
-  `src/advisory.rs` follows `html.unescape` and `_strptime` for `%B %d, %Y`.
-- Local changes: only the behaviour the security watch reaches is ported.
+  `src/advisory.rs` follows `html.unescape` and `_strptime` for `%B %d, %Y`;
+  `src/proxy.rs` follows `getproxies_environment` and
+  `_proxy_bypass_macosx_sysconf` in `Lib/urllib/request.py`, `translate` in
+  `Lib/fnmatch.py`, and the settings `Modules/_scproxy.c` reads.
+- Local changes: only the behaviour the security watch reaches is ported;
+  macOS proxy settings come from `scutil --proxy` instead of the
+  SystemConfiguration framework.
 
 ## HowardHinnant/HowardHinnant.github.io civil date algorithms
 

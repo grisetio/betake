@@ -63,7 +63,11 @@ fn node(depth: i64, role: &str, name: Option<&str>, token: Option<&str>) -> Snap
 
 impl Lab {
     async fn connected() -> (Self, FromAdapter) {
-        let (pipe, theirs) = tokio::io::duplex(1 << 20);
+        Self::connected_through(1 << 20).await
+    }
+
+    async fn connected_through(pipe_bytes: usize) -> (Self, FromAdapter) {
+        let (pipe, theirs) = tokio::io::duplex(pipe_bytes);
         let (input, output) = tokio::io::split(theirs);
         let backend = FakeBackend::default();
         let served = tokio::spawn(serve(backend.clone(), input, output));
@@ -79,7 +83,11 @@ impl Lab {
     }
 
     async fn started() -> Self {
-        let (mut lab, _) = Self::connected().await;
+        Self::started_through(1 << 20).await
+    }
+
+    async fn started_through(pipe_bytes: usize) -> Self {
+        let (mut lab, _) = Self::connected_through(pipe_bytes).await;
         lab.next().await;
         lab.call(ops::Start {}).await.1.unwrap();
         let created = lab
@@ -863,4 +871,17 @@ async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_ar
             ))),
         })
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_input_stops_the_engine_while_the_output_is_full_and_unread() {
+    let mut lab = Lab::started_through(4096).await;
+
+    lab.backend.flood_requests(1000);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.pipe.shutdown().await.unwrap();
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(matches!(served, Ok(Ok(Ok(())))), "{served:?}");
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
 }

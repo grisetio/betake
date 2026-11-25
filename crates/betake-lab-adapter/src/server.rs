@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, Capability, EngineInfo};
 use betake_adapter_protocol::{
-    AdapterSession, Call, Event, FromBroker, HoldId, Incoming, MINORS, Operation, Received,
-    RequestId, StreamId, TabId, Violation, ops,
+    AdapterSession, Call, Encoded, Event, FromBroker, HoldId, Incoming, MINORS, Operation,
+    Received, RequestId, StreamId, TabId, Violation, ops,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -30,6 +30,13 @@ pub const SERVED: &[Capability] = &[
 ];
 
 const READ_BYTES: usize = 64 * 1024;
+const INPUT_WHILE_WRITING: usize = 16 * READ_BYTES;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flushed {
+    Written,
+    InputClosed,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
@@ -347,24 +354,47 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    async fn flush(&mut self, output: &mut (impl AsyncWrite + Unpin)) -> std::io::Result<()> {
-        let mut wrote = false;
-        while let Some(encoded) = self.session.poll_transmit() {
-            for chunk in encoded.chunks() {
-                output.write_all(chunk).await?;
+    async fn flush(
+        &mut self,
+        input: &mut (impl AsyncRead + Unpin),
+        output: &mut (impl AsyncWrite + Unpin),
+    ) -> std::io::Result<Flushed> {
+        let outgoing: Vec<Encoded> = std::iter::from_fn(|| self.session.poll_transmit()).collect();
+        if outgoing.is_empty() {
+            return Ok(Flushed::Written);
+        }
+        let written = async {
+            for encoded in &outgoing {
+                for chunk in encoded.chunks() {
+                    output.write_all(chunk).await?;
+                }
             }
-            wrote = true;
+            output.flush().await
+        };
+        tokio::pin!(written);
+        loop {
+            let buffer = self.session.buffer_mut();
+            let room = buffer.len() < INPUT_WHILE_WRITING;
+            buffer.reserve(READ_BYTES);
+            tokio::select! {
+                biased;
+                done = &mut written => {
+                    done?;
+                    return Ok(Flushed::Written);
+                }
+                read = input.read_buf(buffer), if room => {
+                    if read? == 0 {
+                        return Ok(Flushed::InputClosed);
+                    }
+                }
+            }
         }
-        if wrote {
-            output.flush().await?;
-        }
-        Ok(())
     }
 
     async fn serve(
         &mut self,
         mut items: mpsc::UnboundedReceiver<Timeline>,
-        mut input: impl AsyncRead + Unpin,
+        input: &mut (impl AsyncRead + Unpin),
         output: &mut (impl AsyncWrite + Unpin),
     ) -> Result<(), ServeError> {
         loop {
@@ -373,12 +403,14 @@ impl<B: Backend> Server<B> {
                     Ok(Some(message)) => self.message(message)?,
                     Ok(None) => break,
                     Err(violation) => {
-                        self.flush(output).await?;
+                        self.flush(input, output).await?;
                         return Err(violation.into());
                     }
                 }
             }
-            self.flush(output).await?;
+            if self.flush(input, output).await? == Flushed::InputClosed {
+                return Ok(());
+            }
             self.session.buffer_mut().reserve(READ_BYTES);
             tokio::select! {
                 read = input.read_buf(self.session.buffer_mut()) => {
@@ -401,7 +433,7 @@ impl<B: Backend> Server<B> {
 
 pub async fn serve<B: Backend>(
     backend: B,
-    input: impl AsyncRead + Unpin,
+    mut input: impl AsyncRead + Unpin,
     mut output: impl AsyncWrite + Unpin,
 ) -> Result<(), ServeError> {
     let capabilities = declared::<B>()?;
@@ -422,9 +454,9 @@ pub async fn serve<B: Backend>(
         opening_streams: HashMap::new(),
         requests: JoinSet::new(),
     };
-    let served = server.serve(items, input, &mut output).await;
-    let flushed = server.flush(&mut output).await;
+    let served = server.serve(items, &mut input, &mut output).await;
+    let flushed = server.flush(&mut input, &mut output).await;
     drop(server);
     core.backend.stop().await;
-    served.and(flushed.map_err(ServeError::from))
+    served.and(flushed.map(drop).map_err(ServeError::from))
 }

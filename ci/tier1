@@ -48,11 +48,26 @@ rust-test)
 package)
   if [ "$#" -gt 0 ]; then
     out=$1
+    skill=${2-}
   else
-    out=$(nix --extra-experimental-features 'nix-command flakes' build --option allow-import-from-derivation false --no-link --print-out-paths .#default)
+    outputs=$(
+      nix --extra-experimental-features 'nix-command flakes' build --option allow-import-from-derivation false --no-link --json '.#default^out,skill' |
+        python -c 'import json, sys
+outputs = json.load(sys.stdin)[0]["outputs"]
+print(outputs["out"], outputs["skill"])'
+    )
+    read -r out skill <<<"$outputs"
   fi
   if [ ! -d "$out" ]; then
     echo "package: $out is not a directory; pass the package output, or no argument to build it" >&2
+    exit 2
+  fi
+  if [ -z "$skill" ]; then
+    echo "package: pass the package's skill output after $out, or no argument to build both" >&2
+    exit 2
+  fi
+  if [ ! -d "$skill" ]; then
+    echo "package: $skill is not a directory; pass the package's skill output after $out, or no argument to build both" >&2
     exit 2
   fi
   binaries=$(
@@ -65,11 +80,37 @@ for package in json.load(sys.stdin)["packages"]:
   )
   status=0
   for binary in $binaries; do
-    if [ ! -x "$out/bin/$binary" ]; then
+    if grep -qxF "$binary" nix/build-only-binaries; then
+      if [ -e "$out/bin/$binary" ]; then
+        echo "package: $out/bin has $binary, which nix/build-only-binaries lists as build-only; make nix/package.nix remove it" >&2
+        status=1
+      fi
+    elif [ ! -x "$out/bin/$binary" ]; then
       echo "package: the workspace has the binary target $binary and $out/bin lacks it; make nix/package.nix build and install it" >&2
       status=1
     fi
   done
+  extra=$(find "$skill" -mindepth 1 ! -path "$skill/SKILL.md")
+  if [ -n "$extra" ]; then
+    printf 'package: the skill output must hold only SKILL.md, and it also holds:\n%s\n' "$extra" >&2
+    status=1
+  fi
+  if [ ! -f "$skill/SKILL.md" ]; then
+    echo "package: $skill lacks the file SKILL.md; make nix/package.nix write it with betake-skill" >&2
+    status=1
+  else
+    expected=$(mktemp)
+    trap 'rm -f "$expected"' EXIT
+    python -m betake.skill >"$expected"
+    if ! cmp -s "$expected" "$skill/SKILL.md"; then
+      echo "package: $skill/SKILL.md differs from python -m betake.skill; make crates/betake-cli/src/skill.rs render src/betake/skill.py's text:" >&2
+      diff "$expected" "$skill/SKILL.md" | head -n 12 >&2 || true
+      status=1
+    fi
+    if [ -x "$out/bin/betake" ]; then
+      python -m boundary.cli.skill_hash "$out/bin/betake" "$skill/SKILL.md" || status=1
+    fi
+  fi
   if [ -x "$out/bin/betake" ]; then
     BETAKE_BIN="$out/bin/betake" "$0" boundary || status=$?
   fi

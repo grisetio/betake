@@ -5,4 +5,8 @@ disallowed-methods = [
     { path = "std::time::Instant::now", reason = "read the time through the clock module" },
     { path = "std::time::SystemTime::now", reason = "read the time through the clock module" },
     { path = "std::thread::sleep", reason = "wait through the clock module" },
+    { path = "tokio::spawn", reason = "start a task through the broker's task set" },
+    { path = "tokio::task::spawn_local", reason = "start a task through the broker's task set" },
+    { path = "tokio::task::JoinSet::spawn", reason = "start a task through the broker's task set" },
+    { path = "tokio::task::JoinSet::spawn_local", reason = "start a task through the broker's task set" },
 ]

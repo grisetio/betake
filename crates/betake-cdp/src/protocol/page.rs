@@ -78,11 +78,6 @@ pub struct LayoutMetrics {
 
 command!(GetLayoutMetrics => "Page.getLayoutMetrics", PageScope, LayoutMetrics);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
-pub struct Crash {}
-
-command!(Crash => "Page.crash", PageScope, Empty);
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {

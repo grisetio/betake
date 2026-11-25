@@ -347,6 +347,8 @@ def view_unavailable(stage: Stage) -> None:
     stage.hand_over()
     stage.entry_instead = ViewEntry(None, None, "the certificate is not ready yet")
     stage.hand_over()
+    stage.entry_instead = ViewEntry(None, "")
+    stage.hand_over()
     stage.entry_instead = ViewEntry("https://view.example/h/token/", None, "slow")
     stage.hand_over()
     stage.take_back()

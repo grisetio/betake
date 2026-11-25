@@ -12505,6 +12505,46 @@
         "pointer_held": false,
         "view_opens": true,
         "entry": {
+          "link": null,
+          "unavailable": "",
+          "warning": null
+        },
+        "result": {
+          "tab_id": "tab-1",
+          "ends_at": "2026-11-14T13:00:00Z",
+          "ends": "at 2026-11-14T13:00:00Z, in 60 minutes",
+          "viewing": false,
+          "already_handed_over": true,
+          "unavailable": "the live view is unavailable",
+          "next": "tell the person in your reply why the view cannot open and what to do about it, then end your turn and wait for their reply in chat; once they say it is fixed, run handoff again for the link",
+          "handoff_again": "betake handoff REASON",
+          "take_back": "betake takeback"
+        },
+        "warnings": [],
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": null,
+            "viewing": false,
+            "armed": true
+          }
+        }
+      },
+      {
+        "do": "hand_over",
+        "tab": "tab-1",
+        "current": true,
+        "reason": "Sign in with your password",
+        "timeout_us": 3600000000,
+        "site": "example.com",
+        "mono_us": 0,
+        "wall_us": 1794657600000000,
+        "view_refusal": null,
+        "pointer_held": false,
+        "view_opens": true,
+        "entry": {
           "link": "<link>",
           "unavailable": null,
           "warning": "slow"

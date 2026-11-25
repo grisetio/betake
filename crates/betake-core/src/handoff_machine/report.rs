@@ -196,7 +196,12 @@ impl HandoffStarted<'_> {
             ViewAccess::Unavailable(reason) => {
                 report.insert(
                     "unavailable",
-                    text(reason.as_deref().unwrap_or(VIEW_UNAVAILABLE)),
+                    text(
+                        reason
+                            .as_deref()
+                            .filter(|reason| !reason.is_empty())
+                            .unwrap_or(VIEW_UNAVAILABLE),
+                    ),
                 );
                 report.insert("next", text(UNAVAILABLE_NEXT));
                 report.insert(

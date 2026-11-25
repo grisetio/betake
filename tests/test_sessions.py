@@ -26,6 +26,7 @@ from tests.broker_test_support import (
     run_cli,
     workspace_id_for,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 FIRST = "first"
 SECOND = "second"
@@ -33,7 +34,7 @@ SECOND = "second"
 
 def first_reply(socket_path: Path, **fields: object) -> dict[str, object]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(2)
+        connection.settimeout(HANG_GUARD_SECONDS)
         connection.connect(str(socket_path))
         connection.sendall(
             encode_frame(

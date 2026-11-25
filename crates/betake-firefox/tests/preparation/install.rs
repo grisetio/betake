@@ -457,7 +457,10 @@ const SIGNED_INFO: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 </dict></plist>\n";
 
 #[cfg(target_os = "macos")]
-const STRICT: [&str; 3] = ["--verify", "--deep", "--strict"];
+const STRICT: [&str; 4] = ["--verify", "--deep", "--strict", "-vvvv"];
+
+#[cfg(target_os = "macos")]
+const ADDED_TO_THE_SEAL: &str = "file added: ";
 
 #[cfg(target_os = "macos")]
 fn codesign(arguments: &[&str], app: &Path) -> io::Result<bool> {
@@ -467,6 +470,19 @@ fn codesign(arguments: &[&str], app: &Path) -> io::Result<bool> {
         .output()?
         .status
         .success())
+}
+
+#[cfg(target_os = "macos")]
+fn added_to_the_seal(app: &Path) -> io::Result<Vec<PathBuf>> {
+    let verified = std::process::Command::new("codesign")
+        .args(STRICT)
+        .arg(app)
+        .output()?;
+    Ok(String::from_utf8_lossy(&verified.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix(ADDED_TO_THE_SEAL))
+        .map(PathBuf::from)
+        .collect())
 }
 
 #[cfg(target_os = "macos")]
@@ -488,7 +504,7 @@ fn signed_app(root: &Path) -> io::Result<PathBuf> {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn the_copied_app_keeps_the_signature_of_the_app() {
+fn the_cached_copy_keeps_the_seal_and_the_install_adds_only_its_policies() {
     let scratch = scratch().unwrap();
     let app = signed_app(scratch.path()).unwrap();
     let home = scratch.path().join("home");
@@ -508,8 +524,14 @@ fn the_copied_app_keeps_the_signature_of_the_app() {
 
     assert!(codesign(&STRICT, &copy).unwrap());
     assert!(!codesign(&STRICT, &install).unwrap());
-    fs::remove_dir_all(install.join(Platform::Macos.distribution())).unwrap();
-    assert!(codesign(&STRICT, &install).unwrap());
+    assert_eq!(
+        vec![
+            fs::canonicalize(install.join(Platform::Macos.distribution()))
+                .unwrap()
+                .join(POLICIES)
+        ],
+        added_to_the_seal(&install).unwrap()
+    );
     for name in [
         "Contents/MacOS/firefox",
         "Contents/MacOS/XUL",

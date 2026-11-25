@@ -503,3 +503,18 @@ with its license, source repository, pinned version, and local changes.
   nameprep mapping, prohibited and bidirectional tables, Python's decimal,
   word and space classes, and the case variants `re.IGNORECASE` gives each
   ASCII letter.
+
+## NixOS/nixpkgs Playwright Chromium packaging
+
+- Source repository: https://github.com/NixOS/nixpkgs
+- License: MIT, copied at `licenses/nixpkgs-MIT.txt`. It is not included in
+  the wheel, because the adapted code builds the dev shell's browser.
+- Pinned version: c8f90650c15282fa8656a041bfbbd2403997a9a7, the nixpkgs that
+  `devenv.lock`'s devenv-nixpkgs imports
+  (`pkgs/development/web/playwright/chromium.nix`, `chromium-linux`)
+- Adapted into `engine/chrome/package.nix` for Linux:
+  - Fetches the archive `engine/chrome/pin.json` pins by its SHA-256 instead
+    of Playwright's build.
+  - Sets `FONTCONFIG_FILE` instead of defaulting it, and its font file names
+    only fonts from the store and fontconfig's own rules, not the host's.
+  - Drops `SSL_CERT_FILE`, `gobject-introspection` and `patchelf`.

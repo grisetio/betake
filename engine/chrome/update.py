@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+LAST_KNOWN_GOOD_URL = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
+CHANNEL = "Stable"
+PLATFORMS = ("linux-arm64", "mac-arm64")
+PIN = Path(__file__).resolve().parent / "pin.json"
+VERSION = re.compile(r"\d+(?:\.\d+){3}")
+ARCHIVE_URL = re.compile(r"https://[^\s/]+/\S+\.zip")
+CHUNK_BYTES = 1 << 20
+
+
+class ListingError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Release:
+    version: str
+    urls: Mapping[str, str]
+
+
+def stable_release(listing: Any) -> Release:
+    try:
+        channel = listing["channels"][CHANNEL]
+        version = channel["version"]
+        published = {
+            entry["platform"]: entry["url"] for entry in channel["downloads"]["chrome"]
+        }
+    except (KeyError, TypeError) as error:
+        raise ListingError(
+            f"the last known good list has no {CHANNEL} chrome downloads"
+        ) from error
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        raise ListingError(
+            f"the last known good list names {CHANNEL} version {version!r}"
+        )
+    missing = [platform for platform in PLATFORMS if platform not in published]
+    if missing:
+        raise ListingError(
+            f"{CHANNEL} {version} publishes no chrome archive for {', '.join(missing)}"
+        )
+    urls = {platform: published[platform] for platform in PLATFORMS}
+    for platform, url in urls.items():
+        if not isinstance(url, str) or not ARCHIVE_URL.fullmatch(url):
+            raise ListingError(
+                f"{CHANNEL} {version} names {url!r} as the {platform} archive"
+            )
+    return Release(version, urls)
+
+
+def pin_text(release: Release, digests: Mapping[str, str]) -> str:
+    archives = {
+        platform: {"url": release.urls[platform], "sha256": digests[platform]}
+        for platform in PLATFORMS
+    }
+    return (
+        json.dumps({"version": release.version, "archives": archives}, indent=2) + "\n"
+    )
+
+
+def pinned_version(pin: Path) -> str | None:
+    try:
+        version = json.loads(pin.read_text(encoding="utf-8"))["version"]
+    except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError):
+        return None
+    return version if isinstance(version, str) else None
+
+
+def update(
+    pin: Path, listing: Any, digest: Callable[[str], str]
+) -> tuple[Release, bool]:
+    release = stable_release(listing)
+    if pinned_version(pin) == release.version:
+        return release, False
+    digests = {platform: digest(release.urls[platform]) for platform in PLATFORMS}
+    pin.write_text(pin_text(release, digests), encoding="utf-8")
+    return release, True
+
+
+def fetch_listing() -> Any:
+    with urllib.request.urlopen(LAST_KNOWN_GOOD_URL, timeout=60) as response:
+        return json.load(response)
+
+
+def archive_digest(url: str) -> str:
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=60) as response:
+        while chunk := response.read(CHUNK_BYTES):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    argparse.ArgumentParser(
+        description=f"Pin the Chrome for Testing {CHANNEL} build that the last known good list names."
+    ).parse_args(argv)
+    try:
+        release, changed = update(PIN, fetch_listing(), archive_digest)
+    except ListingError as error:
+        print(f"engine/chrome/update.py: {error}", file=sys.stderr)
+        return 1
+    state = "pinned" if changed else "already pinned"
+    print(f"{state}: Chrome for Testing {release.version}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

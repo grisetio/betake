@@ -102,10 +102,13 @@ class RecorderHarness(unittest.IsolatedAsyncioTestCase):
     def recorded(self) -> list[PageLoadEvent]:
         return [event for event in self.events if isinstance(event, PageLoadEvent)]
 
-    async def record_past_the_budget(self, reading: asyncio.Event) -> None:
-        recording = asyncio.ensure_future(
-            self.recorder.record_pending(CONTEXT, "workspace-1")
+    async def record_pending(self, workspace_id: str | None) -> None:
+        await asyncio.wait_for(
+            self.recorder.record_pending(CONTEXT, workspace_id), HANG_GUARD_SECONDS
         )
+
+    async def record_past_the_budget(self, reading: asyncio.Event) -> None:
+        recording = asyncio.ensure_future(self.record_pending("workspace-1"))
         await asyncio.wait_for(reading.wait(), HANG_GUARD_SECONDS)
         self.clock.advance_to(CLASSIFICATION_BUDGET_SECONDS)
         await asyncio.wait_for(recording, HANG_GUARD_SECONDS)
@@ -116,7 +119,7 @@ class PageLoadRecorderTests(RecorderHarness):
         self,
     ) -> None:
         self.driver.queue_page_load("tab-1", SECRET_URL, 403)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
         (event,) = self.recorded()
         self.assertEqual("secret-host.example", event.site)
         self.assertIs(PageClass.CHALLENGE, event.page_class)
@@ -133,7 +136,7 @@ class PageLoadRecorderTests(RecorderHarness):
         self.driver.page_signals = plain
         self.recorder.launch_config = HEADED.config_id
         self.driver.queue_page_load("tab-1", "http://127.0.0.1:9/", 200)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
         (event,) = self.recorded()
         self.assertEqual("<loopback>", event.site)
         self.assertEqual(
@@ -147,7 +150,7 @@ class PageLoadRecorderTests(RecorderHarness):
 
         self.driver.page_signals = plain
         self.driver.queue_page_load("tab-1", "http://127.0.0.1:9/", None)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
         (event,) = self.recorded()
         self.assertEqual(
             ("<loopback>", PageClass.OK, None),
@@ -181,7 +184,7 @@ class PageLoadRecorderTests(RecorderHarness):
 
         self.driver.page_signals = failing
         self.driver.queue_page_load("tab-1", SECRET_URL, 200)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
         (event,) = self.recorded()
         self.assertIs(PageClass.UNCLASSIFIED, event.page_class)
 
@@ -212,12 +215,12 @@ class PageLoadRecorderTests(RecorderHarness):
 
         self.recorder = PageLoadRecorder(self.driver, self.recorder._owner_of, broken)
         self.driver.queue_page_load("tab-1", SECRET_URL, 200)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
 
     async def test_non_http_schemes_are_not_recorded(self) -> None:
         for url in ("about:blank", "data:text/html,hi", "file:///tmp/x", "blob:x"):
             self.driver.queue_page_load("tab-1", url, 200)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
         self.assertEqual([], self.recorded())
 
     async def test_only_tabs_owned_by_the_requesting_scope_are_drained(self) -> None:
@@ -225,10 +228,10 @@ class PageLoadRecorderTests(RecorderHarness):
         self.owners["tab-3"] = None
         for tab in ("tab-1", "tab-2", "tab-3"):
             self.driver.queue_page_load(tab, SECRET_URL, 200)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
         self.assertEqual(1, len(self.recorded()))
         self.assertEqual(("tab-2", "tab-3"), self.driver.page_load_tab_ids())
-        await self.recorder.record_pending(CONTEXT, None)
+        await self.record_pending(None)
         self.assertEqual(("tab-2",), self.driver.page_load_tab_ids())
 
 
@@ -255,7 +258,7 @@ class ReplacedDocumentTests(RecorderHarness):
         self.driver.queue_page_load("tab-1", SECRET_URL, 403)
         self.driver.queue_page_load("tab-1", SECRET_URL, 200)
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
 
         self.assertEqual([DriverPageLoad(SECRET_URL, 200)], reads)
         self.assertEqual(
@@ -282,7 +285,7 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
         self.driver.queue_page_load("tab-1", SECRET_URL, 403)
         self.recorder.resolved("tab-1", self.resolution(SECRET_URL))
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
 
         (event,) = self.recorded()
         self.assertIs(PageClass.CHALLENGE, event.page_class)
@@ -295,7 +298,7 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
         self.driver.queue_page_load("tab-1", SECRET_URL, 403)
         self.recorder.resolved("tab-1", self.resolution(SECRET_URL))
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
 
         self.assertEqual(
             [ChallengeOutcome.CLEARED_BY_CLICK, None],
@@ -307,8 +310,8 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
             "tab-1", self.resolution(SECRET_URL, ChallengeOutcome.UNRESOLVED)
         )
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
+        await self.record_pending("workspace-1")
 
         (event,) = self.recorded()
         self.assertIs(ChallengeOutcome.UNRESOLVED, event.challenge_outcome)
@@ -333,7 +336,7 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
             ),
         )
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
 
         self.assertEqual(DriverPageLoad(SECRET_URL, 403), landing)
         self.assertEqual(
@@ -356,7 +359,7 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
             "tab-1", self.resolution(SECRET_URL, ChallengeOutcome.UNRESOLVED)
         )
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
 
         self.assertEqual(
             [ChallengeOutcome.UNRESOLVED, None, None],
@@ -370,7 +373,7 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
         self.driver.queue_page_load("tab-1", SECRET_URL, 403)
         self.recorder.resolved("tab-1", self.resolution(SECRET_URL))
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
 
         (event,) = self.recorded()
         self.assertIs(ChallengeOutcome.CLEARED_BY_CLICK, event.challenge_outcome)
@@ -379,9 +382,9 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
         self.owners["tab-2"] = "workspace-2"
         self.recorder.resolved("tab-2", self.resolution(SECRET_URL))
 
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_pending("workspace-1")
         self.assertEqual([], self.recorded())
-        await self.recorder.record_pending(CONTEXT, "workspace-2")
+        await self.record_pending("workspace-2")
 
         self.assertEqual(1, len(self.recorded()))
 

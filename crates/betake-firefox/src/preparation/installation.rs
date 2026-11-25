@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::directory::PrivateDirectory;
+use super::directory::{Directory, PrivateDirectory};
 use super::error::{PrepareError, ensure_directory};
 use super::private_files::PrivateFiles;
 
@@ -10,6 +10,10 @@ pub struct CheckedProfile(PrivateDirectory);
 impl CheckedProfile {
     pub fn path(&self) -> &Path {
         self.0.path()
+    }
+
+    pub(crate) fn directory(&self) -> &Directory {
+        &self.0
     }
 }
 

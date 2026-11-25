@@ -297,12 +297,6 @@ pub(crate) fn staged_name(name: &OsStr) -> OsString {
     staged
 }
 
-pub(crate) fn read_without_following(source: &Path) -> io::Result<Vec<u8>> {
-    let mut content = Vec::new();
-    File::from(open_source(source)?).read_to_end(&mut content)?;
-    Ok(content)
-}
-
 fn staged_file_name(name: &OsStr) -> OsString {
     let mut staged = OsString::from(".");
     staged.push(name);

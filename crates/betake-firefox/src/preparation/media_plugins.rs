@@ -1,13 +1,10 @@
 use std::ffi::OsStr;
-use std::fs;
 use std::io;
-use std::path::Path;
 
 use rustix::fs::Mode;
 
-use super::directory::{PrivateDirectory, read_without_following};
+use super::directory::{Directory, PrivateDirectory};
 use super::error::{At, PrepareError, create_directory_in};
-use super::install::is_file_itself;
 use super::private_files::PrivateFiles;
 use super::python_json::{Json, loads};
 use super::python_text::{read_text, split_lines, strip};
@@ -58,8 +55,9 @@ fn pref_line(line: &str) -> Option<PrefLine<'_>> {
     (!name.is_empty() && !name.contains('\\')).then_some(PrefLine { name, value })
 }
 
-fn read_pref_lines(profile: &Path) -> Vec<(String, String)> {
-    let Some(text) = fs::read(profile.join(PREFS_FILE)).ok().and_then(read_text) else {
+fn read_pref_lines(profile: &Directory) -> Vec<(String, String)> {
+    let found = profile.read_file(OsStr::new(PREFS_FILE)).ok().flatten();
+    let Some(text) = found.and_then(read_text) else {
         return Vec::new();
     };
     let mut lines: Vec<(String, String)> = Vec::new();
@@ -102,17 +100,12 @@ fn copy_plugin<F: PrivateFiles>(
     files: &F,
     plugin: &MediaPlugin,
     version: &str,
-    source: &Path,
+    source: &Directory,
     target: &PrivateDirectory,
 ) -> bool {
-    let installed = source.join(plugin.plugin_id).join(version);
-    if !plugin
-        .files
-        .iter()
-        .all(|name| is_file_itself(&installed.join(name)))
-    {
+    let Some(payloads) = plugin_files(plugin, version, source) else {
         return false;
-    }
+    };
     let plugin_name = OsStr::new(plugin.plugin_id);
     let copy = || -> Result<(), PrepareError> {
         let taken = || io::Error::from(io::ErrorKind::AlreadyExists);
@@ -122,11 +115,9 @@ fn copy_plugin<F: PrivateFiles>(
         let copied = create_directory_in(files, &plugin_dir, OsStr::new(version))?
             .ok_or_else(taken)
             .at(&plugin_dir.join(version))?;
-        for name in plugin.files {
-            let from = installed.join(name);
-            let payload = read_without_following(&from).at(&from)?;
+        for (name, payload) in plugin.files.iter().zip(&payloads) {
             copied
-                .write_new(OsStr::new(name), &payload, OWNER_ONLY_FILE)
+                .write_new(OsStr::new(name), payload, OWNER_ONLY_FILE)
                 .at(&copied.join(name))?;
         }
         Ok(())
@@ -138,9 +129,21 @@ fn copy_plugin<F: PrivateFiles>(
     carried
 }
 
+fn plugin_files(plugin: &MediaPlugin, version: &str, source: &Directory) -> Option<Vec<Vec<u8>>> {
+    let installed = source
+        .open_in(OsStr::new(plugin.plugin_id))
+        .and_then(|plugin_dir| plugin_dir.open_in(OsStr::new(version)))
+        .ok()?;
+    plugin
+        .files
+        .iter()
+        .map(|name| installed.read_file(OsStr::new(name)).ok().flatten())
+        .collect()
+}
+
 pub fn carry_media_plugins<F: PrivateFiles>(
     files: &F,
-    source: &Path,
+    source: &Directory,
     target: &PrivateDirectory,
 ) -> Vec<&'static str> {
     let lines = read_pref_lines(source);

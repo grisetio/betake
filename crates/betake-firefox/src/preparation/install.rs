@@ -60,10 +60,6 @@ pub(crate) fn is_directory_itself(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
 }
 
-pub(crate) fn is_file_itself(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|found| found.is_file())
-}
-
 pub(crate) fn file_name(path: &Path) -> Result<&OsStr, PrepareError> {
     path.file_name()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))

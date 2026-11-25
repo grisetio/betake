@@ -75,7 +75,7 @@ impl Scratch {
             return Err(PrepareError::PrivateProfileInsidePersistent);
         }
         let claimed = ensure_directory(files, &profile)?;
-        let carried = carry_media_plugins(files, &persistent, &claimed);
+        let carried = carry_media_plugins(files, installation.profile().directory(), &claimed);
         Ok((installation.with_profile(claimed), carried))
     }
 

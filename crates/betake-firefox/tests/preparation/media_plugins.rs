@@ -3,7 +3,7 @@ use std::io;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use betake_firefox::preparation::{PrivateFiles, Scratch, carry_media_plugins};
+use betake_firefox::preparation::{Directory, PrivateFiles, Scratch, carry_media_plugins, prepare};
 
 use super::support::{OwnerOnlyFiles, Refusal};
 use super::{OWNER_ONLY_DIRECTORY, mode, scratch};
@@ -56,7 +56,8 @@ impl Profiles {
 
     fn carry_from(&self, main: &Path) -> Result<Vec<&'static str>, Refusal> {
         let private = OwnerOnlyFiles.ensure_directory(&self.private)?;
-        Ok(carry_media_plugins(&OwnerOnlyFiles, main, &private))
+        let main = Directory::open(main)?;
+        Ok(carry_media_plugins(&OwnerOnlyFiles, &main, &private))
     }
 
     fn private_files(&self) -> io::Result<Vec<String>> {
@@ -242,15 +243,35 @@ fn a_version_that_leaves_the_plugin_directory_is_refused() {
 }
 
 #[test]
-fn a_missing_main_profile_carries_nothing() {
+fn a_main_profile_without_prefs_carries_nothing() {
     let profiles = Profiles::new().unwrap();
 
-    assert!(
-        profiles
-            .carry_from(&profiles.main.join("absent"))
-            .unwrap()
-            .is_empty()
-    );
+    assert!(profiles.carry().unwrap().is_empty());
+    assert_eq!(0, profiles.private_entries().unwrap());
+    profiles.scratch.remove();
+}
+
+#[test]
+fn plugins_are_carried_from_the_profile_the_installation_checked() {
+    let profiles = Profiles::new().unwrap();
+    install_openh264(&profiles.main, OPENH264_VERSION_LINE).unwrap();
+    let installation = prepare(&OwnerOnlyFiles, &profiles.main).unwrap();
+    let checked = profiles.scratch.path().join("checked");
+    fs::rename(&profiles.main, &checked).unwrap();
+    fs::create_dir(&profiles.main).unwrap();
+    let claiming = Scratch::at(profiles.scratch.path().join("claiming"));
+
+    let (_, carried) = claiming
+        .claim_profile(&OwnerOnlyFiles, installation)
+        .unwrap();
+
+    assert_eq!(vec![OPENH264], carried);
+    for name in OPENH264_FILES {
+        assert_eq!(
+            fs::read(checked.join(OPENH264_DIR).join(name)).unwrap(),
+            fs::read(claiming.profile().join(OPENH264_DIR).join(name)).unwrap()
+        );
+    }
     profiles.scratch.remove();
 }
 

@@ -290,8 +290,10 @@ pub fn run_step(root: &Path, step: &Value) -> Result<Value, String> {
         let target = OwnerOnlyFiles
             .ensure_directory(&root.join(text(asked, "target")?))
             .map_err(|error| error.to_string())?;
-        let carried =
-            carry_media_plugins(&OwnerOnlyFiles, &root.join(text(asked, "source")?), &target);
+        let carried = match Directory::open(&root.join(text(asked, "source")?)) {
+            Ok(source) => carry_media_plugins(&OwnerOnlyFiles, &source, &target),
+            Err(_) => Vec::new(),
+        };
         Ok(json!({"carried": carried}))
     } else if let Some(name) = step.get("remove_scratch").and_then(Value::as_str) {
         remove_scratch(root.join(name));

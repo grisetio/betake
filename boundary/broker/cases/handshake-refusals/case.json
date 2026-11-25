@@ -1,0 +1,160 @@
+{
+  "steps": [
+    {
+      "send": "newer-major",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 2,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "receive": "newer-major",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "incompatible_protocol",
+          "detail": "client supports protocol major 2, broker supports major 1"
+        }
+      }
+    },
+    {
+      "closed": "newer-major"
+    },
+    {
+      "send": "empty-session",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": ""
+      }
+    },
+    {
+      "receive": "empty-session",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "invalid_session",
+          "detail": "session must not be empty"
+        }
+      }
+    },
+    {
+      "closed": "empty-session"
+    },
+    {
+      "send": "longest-session",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+      }
+    },
+    {
+      "receive": "longest-session",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-5dbb9529738ae602f76a348645d43c4a",
+        "session": {
+          "id": "session-5dbb9529738ae602f76a348645d43c4a"
+        }
+      }
+    },
+    {
+      "hang_up": "longest-session"
+    },
+    {
+      "send": "over-long-session",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+      }
+    },
+    {
+      "receive": "over-long-session",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "invalid_session",
+          "detail": "session exceeds 256 UTF-8 bytes"
+        }
+      }
+    },
+    {
+      "closed": "over-long-session"
+    },
+    {
+      "send": "events-role",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "events",
+        "session": "agent"
+      }
+    },
+    {
+      "receive": "events-role",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "protocol_violation",
+          "detail": "invalid_handshake: this broker path requires a command connection"
+        }
+      }
+    },
+    {
+      "closed": "events-role"
+    },
+    {
+      "journal": "events",
+      "rows": [
+        {
+          "sequence": 1,
+          "timestamp_us": "<int:timestamp_us>",
+          "event_type": "broker.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": "<int:record_bytes>"
+        }
+      ]
+    }
+  ]
+}

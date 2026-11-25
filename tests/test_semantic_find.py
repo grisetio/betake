@@ -21,6 +21,7 @@ from tests.broker_test_support import (
     receive_message,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class SemanticFindContractTests(unittest.TestCase):
@@ -87,7 +88,7 @@ class SemanticFindContractTests(unittest.TestCase):
                     capture_output=True,
                     env=environment,
                     check=False,
-                    timeout=10,
+                    timeout=HANG_GUARD_SECONDS,
                 )
 
         envelopes = [json.loads(line) for line in completed.stdout.splitlines()]

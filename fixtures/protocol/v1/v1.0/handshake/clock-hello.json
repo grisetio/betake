@@ -1,0 +1,14 @@
+{
+  "kind": "handshake",
+  "message": {
+    "type": "hello",
+    "protocol": {
+      "major": 1,
+      "minors": [
+        0
+      ]
+    },
+    "role": "clock"
+  },
+  "bytes_hex": "000000437b2274797065223a2268656c6c6f222c2270726f746f636f6c223a7b226d616a6f72223a312c226d696e6f7273223a5b305d7d2c22726f6c65223a22636c6f636b227d"
+}

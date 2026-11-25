@@ -1,0 +1,1751 @@
+{
+  "policies": [
+    {
+      "overrides": {},
+      "probe_timeout_us": 5000000,
+      "probe_attempts": 2,
+      "probe_retry_pause_us": 500000,
+      "watchdog_interval_us": 15000000,
+      "drain_timeout_us": 10000000,
+      "stable_after_us": 60000000,
+      "restart_delay_us": [
+        {
+          "failures": 0,
+          "delay_us": 0
+        },
+        {
+          "failures": 1,
+          "delay_us": 0
+        },
+        {
+          "failures": 2,
+          "delay_us": 1000000
+        },
+        {
+          "failures": 3,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 4,
+          "delay_us": 4000000
+        },
+        {
+          "failures": 5,
+          "delay_us": 8000000
+        },
+        {
+          "failures": 6,
+          "delay_us": 16000000
+        },
+        {
+          "failures": 7,
+          "delay_us": 32000000
+        },
+        {
+          "failures": 8,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 9,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 10,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 11,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 12,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 63,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 64,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 65,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 1000,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 10000,
+          "delay_us": 60000000
+        }
+      ],
+      "retry_hint_seconds": [
+        {
+          "wait_us": 0,
+          "seconds": 5
+        },
+        {
+          "wait_us": 1,
+          "seconds": 6
+        },
+        {
+          "wait_us": 999999,
+          "seconds": 6
+        },
+        {
+          "wait_us": 1000000,
+          "seconds": 6
+        },
+        {
+          "wait_us": 2100000,
+          "seconds": 8
+        },
+        {
+          "wait_us": 59500000,
+          "seconds": 65
+        }
+      ],
+      "needs_user": [
+        {
+          "launch_failures": 0,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 1,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 2,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 3,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 4,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 5,
+          "needs_user": true
+        }
+      ],
+      "after_crash": [
+        {
+          "streak": 0,
+          "ran_for_us": null,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 0,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": null,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 59999999,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": null,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 0,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 59999999,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": null,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 0,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 59999999,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": null,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 0,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 59999999,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        }
+      ],
+      "after_failed_restart": [
+        {
+          "streak": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "next_streak": 2
+        },
+        {
+          "streak": 2,
+          "next_streak": 3
+        },
+        {
+          "streak": 3,
+          "next_streak": 4
+        },
+        {
+          "streak": 4,
+          "next_streak": 5
+        }
+      ]
+    },
+    {
+      "overrides": {
+        "initial_delay": 0.5,
+        "backoff_base": 0.25,
+        "backoff_factor": 3.0,
+        "backoff_cap": 10.0
+      },
+      "probe_timeout_us": 5000000,
+      "probe_attempts": 2,
+      "probe_retry_pause_us": 500000,
+      "watchdog_interval_us": 15000000,
+      "drain_timeout_us": 10000000,
+      "stable_after_us": 60000000,
+      "restart_delay_us": [
+        {
+          "failures": 0,
+          "delay_us": 500000
+        },
+        {
+          "failures": 1,
+          "delay_us": 500000
+        },
+        {
+          "failures": 2,
+          "delay_us": 250000
+        },
+        {
+          "failures": 3,
+          "delay_us": 750000
+        },
+        {
+          "failures": 4,
+          "delay_us": 2250000
+        },
+        {
+          "failures": 5,
+          "delay_us": 6750000
+        },
+        {
+          "failures": 6,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 7,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 8,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 9,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 10,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 11,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 12,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 63,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 64,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 65,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 1000,
+          "delay_us": 10000000
+        },
+        {
+          "failures": 10000,
+          "delay_us": 10000000
+        }
+      ],
+      "retry_hint_seconds": [
+        {
+          "wait_us": 0,
+          "seconds": 5
+        },
+        {
+          "wait_us": 1,
+          "seconds": 6
+        },
+        {
+          "wait_us": 999999,
+          "seconds": 6
+        },
+        {
+          "wait_us": 1000000,
+          "seconds": 6
+        },
+        {
+          "wait_us": 2100000,
+          "seconds": 8
+        },
+        {
+          "wait_us": 59500000,
+          "seconds": 65
+        }
+      ],
+      "needs_user": [
+        {
+          "launch_failures": 0,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 1,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 2,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 3,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 4,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 5,
+          "needs_user": true
+        }
+      ],
+      "after_crash": [
+        {
+          "streak": 0,
+          "ran_for_us": null,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 0,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": null,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 59999999,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": null,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 0,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 59999999,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": null,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 0,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 59999999,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": null,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 0,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 59999999,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        }
+      ],
+      "after_failed_restart": [
+        {
+          "streak": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "next_streak": 2
+        },
+        {
+          "streak": 2,
+          "next_streak": 3
+        },
+        {
+          "streak": 3,
+          "next_streak": 4
+        },
+        {
+          "streak": 4,
+          "next_streak": 5
+        }
+      ]
+    },
+    {
+      "overrides": {
+        "backoff_factor": 1.0,
+        "backoff_base": 2.0
+      },
+      "probe_timeout_us": 5000000,
+      "probe_attempts": 2,
+      "probe_retry_pause_us": 500000,
+      "watchdog_interval_us": 15000000,
+      "drain_timeout_us": 10000000,
+      "stable_after_us": 60000000,
+      "restart_delay_us": [
+        {
+          "failures": 0,
+          "delay_us": 0
+        },
+        {
+          "failures": 1,
+          "delay_us": 0
+        },
+        {
+          "failures": 2,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 3,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 4,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 5,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 6,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 7,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 8,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 9,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 10,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 11,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 12,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 63,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 64,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 65,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 1000,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 10000,
+          "delay_us": 2000000
+        }
+      ],
+      "retry_hint_seconds": [
+        {
+          "wait_us": 0,
+          "seconds": 5
+        },
+        {
+          "wait_us": 1,
+          "seconds": 6
+        },
+        {
+          "wait_us": 999999,
+          "seconds": 6
+        },
+        {
+          "wait_us": 1000000,
+          "seconds": 6
+        },
+        {
+          "wait_us": 2100000,
+          "seconds": 8
+        },
+        {
+          "wait_us": 59500000,
+          "seconds": 65
+        }
+      ],
+      "needs_user": [
+        {
+          "launch_failures": 0,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 1,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 2,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 3,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 4,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 5,
+          "needs_user": true
+        }
+      ],
+      "after_crash": [
+        {
+          "streak": 0,
+          "ran_for_us": null,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 0,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": null,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 59999999,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": null,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 0,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 59999999,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": null,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 0,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 59999999,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": null,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 0,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 59999999,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        }
+      ],
+      "after_failed_restart": [
+        {
+          "streak": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "next_streak": 2
+        },
+        {
+          "streak": 2,
+          "next_streak": 3
+        },
+        {
+          "streak": 3,
+          "next_streak": 4
+        },
+        {
+          "streak": 4,
+          "next_streak": 5
+        }
+      ]
+    },
+    {
+      "overrides": {
+        "backoff_base": 0.0
+      },
+      "probe_timeout_us": 5000000,
+      "probe_attempts": 2,
+      "probe_retry_pause_us": 500000,
+      "watchdog_interval_us": 15000000,
+      "drain_timeout_us": 10000000,
+      "stable_after_us": 60000000,
+      "restart_delay_us": [
+        {
+          "failures": 0,
+          "delay_us": 0
+        },
+        {
+          "failures": 1,
+          "delay_us": 0
+        },
+        {
+          "failures": 2,
+          "delay_us": 0
+        },
+        {
+          "failures": 3,
+          "delay_us": 0
+        },
+        {
+          "failures": 4,
+          "delay_us": 0
+        },
+        {
+          "failures": 5,
+          "delay_us": 0
+        },
+        {
+          "failures": 6,
+          "delay_us": 0
+        },
+        {
+          "failures": 7,
+          "delay_us": 0
+        },
+        {
+          "failures": 8,
+          "delay_us": 0
+        },
+        {
+          "failures": 9,
+          "delay_us": 0
+        },
+        {
+          "failures": 10,
+          "delay_us": 0
+        },
+        {
+          "failures": 11,
+          "delay_us": 0
+        },
+        {
+          "failures": 12,
+          "delay_us": 0
+        },
+        {
+          "failures": 63,
+          "delay_us": 0
+        },
+        {
+          "failures": 64,
+          "delay_us": 0
+        },
+        {
+          "failures": 65,
+          "delay_us": 0
+        },
+        {
+          "failures": 1000,
+          "delay_us": 0
+        },
+        {
+          "failures": 10000,
+          "delay_us": 60000000
+        }
+      ],
+      "retry_hint_seconds": [
+        {
+          "wait_us": 0,
+          "seconds": 5
+        },
+        {
+          "wait_us": 1,
+          "seconds": 6
+        },
+        {
+          "wait_us": 999999,
+          "seconds": 6
+        },
+        {
+          "wait_us": 1000000,
+          "seconds": 6
+        },
+        {
+          "wait_us": 2100000,
+          "seconds": 8
+        },
+        {
+          "wait_us": 59500000,
+          "seconds": 65
+        }
+      ],
+      "needs_user": [
+        {
+          "launch_failures": 0,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 1,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 2,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 3,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 4,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 5,
+          "needs_user": true
+        }
+      ],
+      "after_crash": [
+        {
+          "streak": 0,
+          "ran_for_us": null,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 0,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": null,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 59999999,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": null,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 0,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 59999999,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": null,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 0,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 59999999,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": null,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 0,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 59999999,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        }
+      ],
+      "after_failed_restart": [
+        {
+          "streak": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "next_streak": 2
+        },
+        {
+          "streak": 2,
+          "next_streak": 3
+        },
+        {
+          "streak": 3,
+          "next_streak": 4
+        },
+        {
+          "streak": 4,
+          "next_streak": 5
+        }
+      ]
+    },
+    {
+      "overrides": {
+        "restart_hint": 0.0,
+        "launch_failure_limit": 1
+      },
+      "probe_timeout_us": 5000000,
+      "probe_attempts": 2,
+      "probe_retry_pause_us": 500000,
+      "watchdog_interval_us": 15000000,
+      "drain_timeout_us": 10000000,
+      "stable_after_us": 60000000,
+      "restart_delay_us": [
+        {
+          "failures": 0,
+          "delay_us": 0
+        },
+        {
+          "failures": 1,
+          "delay_us": 0
+        },
+        {
+          "failures": 2,
+          "delay_us": 1000000
+        },
+        {
+          "failures": 3,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 4,
+          "delay_us": 4000000
+        },
+        {
+          "failures": 5,
+          "delay_us": 8000000
+        },
+        {
+          "failures": 6,
+          "delay_us": 16000000
+        },
+        {
+          "failures": 7,
+          "delay_us": 32000000
+        },
+        {
+          "failures": 8,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 9,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 10,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 11,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 12,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 63,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 64,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 65,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 1000,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 10000,
+          "delay_us": 60000000
+        }
+      ],
+      "retry_hint_seconds": [
+        {
+          "wait_us": 0,
+          "seconds": 1
+        },
+        {
+          "wait_us": 1,
+          "seconds": 1
+        },
+        {
+          "wait_us": 999999,
+          "seconds": 1
+        },
+        {
+          "wait_us": 1000000,
+          "seconds": 1
+        },
+        {
+          "wait_us": 2100000,
+          "seconds": 3
+        },
+        {
+          "wait_us": 59500000,
+          "seconds": 60
+        }
+      ],
+      "needs_user": [
+        {
+          "launch_failures": 0,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 1,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 2,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 3,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 4,
+          "needs_user": true
+        },
+        {
+          "launch_failures": 5,
+          "needs_user": true
+        }
+      ],
+      "after_crash": [
+        {
+          "streak": 0,
+          "ran_for_us": null,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 0,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": null,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 59999999,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": null,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 0,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 59999999,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": null,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 0,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 59999999,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": null,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 0,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 59999999,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        }
+      ],
+      "after_failed_restart": [
+        {
+          "streak": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "next_streak": 2
+        },
+        {
+          "streak": 2,
+          "next_streak": 3
+        },
+        {
+          "streak": 3,
+          "next_streak": 4
+        },
+        {
+          "streak": 4,
+          "next_streak": 5
+        }
+      ]
+    },
+    {
+      "overrides": {
+        "restart_hint": 2.5,
+        "launch_failure_limit": 5,
+        "stable_after": 0.5
+      },
+      "probe_timeout_us": 5000000,
+      "probe_attempts": 2,
+      "probe_retry_pause_us": 500000,
+      "watchdog_interval_us": 15000000,
+      "drain_timeout_us": 10000000,
+      "stable_after_us": 500000,
+      "restart_delay_us": [
+        {
+          "failures": 0,
+          "delay_us": 0
+        },
+        {
+          "failures": 1,
+          "delay_us": 0
+        },
+        {
+          "failures": 2,
+          "delay_us": 1000000
+        },
+        {
+          "failures": 3,
+          "delay_us": 2000000
+        },
+        {
+          "failures": 4,
+          "delay_us": 4000000
+        },
+        {
+          "failures": 5,
+          "delay_us": 8000000
+        },
+        {
+          "failures": 6,
+          "delay_us": 16000000
+        },
+        {
+          "failures": 7,
+          "delay_us": 32000000
+        },
+        {
+          "failures": 8,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 9,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 10,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 11,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 12,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 63,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 64,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 65,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 1000,
+          "delay_us": 60000000
+        },
+        {
+          "failures": 10000,
+          "delay_us": 60000000
+        }
+      ],
+      "retry_hint_seconds": [
+        {
+          "wait_us": 0,
+          "seconds": 3
+        },
+        {
+          "wait_us": 1,
+          "seconds": 3
+        },
+        {
+          "wait_us": 999999,
+          "seconds": 4
+        },
+        {
+          "wait_us": 1000000,
+          "seconds": 4
+        },
+        {
+          "wait_us": 2100000,
+          "seconds": 5
+        },
+        {
+          "wait_us": 59500000,
+          "seconds": 62
+        }
+      ],
+      "needs_user": [
+        {
+          "launch_failures": 0,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 1,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 2,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 3,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 4,
+          "needs_user": false
+        },
+        {
+          "launch_failures": 5,
+          "needs_user": true
+        }
+      ],
+      "after_crash": [
+        {
+          "streak": 0,
+          "ran_for_us": null,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 0,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 0,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": null,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 1,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": null,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 0,
+          "next_streak": 3
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 2,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": null,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 0,
+          "next_streak": 4
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 3,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": null,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 0,
+          "next_streak": 5
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 59999999,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 60000000,
+          "next_streak": 1
+        },
+        {
+          "streak": 4,
+          "ran_for_us": 3600000000,
+          "next_streak": 1
+        }
+      ],
+      "after_failed_restart": [
+        {
+          "streak": 0,
+          "next_streak": 2
+        },
+        {
+          "streak": 1,
+          "next_streak": 2
+        },
+        {
+          "streak": 2,
+          "next_streak": 3
+        },
+        {
+          "streak": 3,
+          "next_streak": 4
+        },
+        {
+          "streak": 4,
+          "next_streak": 5
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "field": "probe_attempts",
+      "value": "0"
+    },
+    {
+      "field": "launch_failure_limit",
+      "value": "0"
+    },
+    {
+      "field": "backoff_factor",
+      "value": "0.5"
+    },
+    {
+      "field": "backoff_cap",
+      "value": "-1.0"
+    },
+    {
+      "field": "probe_timeout",
+      "value": "inf"
+    },
+    {
+      "field": "watchdog_interval",
+      "value": "nan"
+    }
+  ]
+}

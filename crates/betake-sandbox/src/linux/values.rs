@@ -1,8 +1,21 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-const HOST_DIRECTORIES: [&str; 11] = [
-    "/run", "/var", "/tmp", "/home", "/root", "/proc", "/sys", "/dev", "/etc", "/nix", "/nix/var",
+const HOST_DIRECTORIES: [&str; 14] = [
+    "/run",
+    "/var",
+    "/var/run",
+    "/tmp",
+    "/home",
+    "/root",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/etc",
+    "/nix",
+    "/nix/var",
+    "/nix/var/nix",
+    "/nix/var/nix/daemon-socket",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -94,8 +107,20 @@ mod tests {
     #[test]
     fn a_directory_that_holds_the_hosts_sockets_is_never_a_sandbox_path() {
         for directory in [
-            "/run", "/var", "/tmp", "/home", "/root", "/proc", "/sys", "/dev", "/etc", "/nix",
+            "/run",
+            "/var",
+            "/var/run",
+            "/tmp",
+            "/home",
+            "/root",
+            "/proc",
+            "/sys",
+            "/dev",
+            "/etc",
+            "/nix",
             "/nix/var",
+            "/nix/var/nix",
+            "/nix/var/nix/daemon-socket",
         ] {
             assert_eq!(
                 SandboxPath::new(directory),

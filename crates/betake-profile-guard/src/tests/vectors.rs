@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::support::{
-    Holder, Workspace, acquire, dead_pid, own_pid, own_start, private_directory, probe,
+    Holder, Workspace, acquire, dead_pid, exit_proof, own_pid, own_start, private_directory, probe,
     repository_root,
 };
 use crate::error::ProfileGuardError;
@@ -184,4 +184,24 @@ fn firefoxs_own_lock_is_judged_as_python_judges_it() {
         );
         drop(holders);
     }
+}
+
+#[test]
+fn a_parent_lock_held_through_fcntl_by_another_process_refuses_the_claim_until_it_exits() {
+    let vectors = vectors();
+    let holder = vectors["parent_lock_holder"].as_str().unwrap();
+    let probe = probe();
+    let space = Workspace::new();
+    let parent_lock = space.profile_dir.join(".parentlock");
+    let locker = Holder::python(holder, &[&parent_lock]).ready();
+
+    let while_locked = acquire(&space, &probe).err();
+    let record_left = space.authority_path.exists();
+    locker.kill();
+    let lease = acquire(&space, &probe).unwrap();
+
+    assert_eq!(Some(ProfileGuardError::ProfileInUse), while_locked);
+    assert!(!record_left);
+    assert!(lease.held());
+    lease.release(exit_proof(&space.profile_dir)).unwrap();
 }

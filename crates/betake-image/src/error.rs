@@ -1,5 +1,22 @@
 use betake_observation::ObservationError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorCode {
+    BrowserCrashed,
+    InvalidTarget,
+    Observation(betake_observation::ErrorCode),
+}
+
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BrowserCrashed => "browser_crashed",
+            Self::InvalidTarget => "invalid_target",
+            Self::Observation(code) => code.as_str(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ImageError {
     #[error("cannot identify the image as PNG or WebP")]
@@ -31,4 +48,23 @@ pub enum ImageError {
     Fft(String),
     #[error(transparent)]
     Observation(#[from] ObservationError),
+}
+
+impl ImageError {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Unidentified
+            | Self::DecompressionBomb { .. }
+            | Self::Decode(_)
+            | Self::Encode(_)
+            | Self::TooLarge
+            | Self::InvalidDimensions
+            | Self::ShapeMismatch
+            | Self::MismatchedViewCounts
+            | Self::NonFinite
+            | Self::Fft(_) => ErrorCode::BrowserCrashed,
+            Self::InvalidCrop | Self::InvalidBox => ErrorCode::InvalidTarget,
+            Self::Observation(error) => ErrorCode::Observation(error.code()),
+        }
+    }
 }

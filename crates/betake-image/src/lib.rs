@@ -10,7 +10,7 @@ mod resample;
 mod types;
 
 pub use codec::{MAX_IMAGE_PIXELS, decode_gray, decode_rgb, encode_png_rgb};
-pub use error::ImageError;
+pub use error::{ErrorCode, ImageError};
 pub use look::{
     CapturedLook, LOOK_MAX_EDGE, LOOK_MAX_ZOOM, LOOK_ZOOM_EDGE, LookPlan, LookScope,
     READ_REF_LIMIT, VISUAL_REF_ROLE,
@@ -36,6 +36,8 @@ pub use types::{
 
 #[cfg(test)]
 mod tests {
+    use betake_observation::ObservationError;
+
     use super::{
         CropArea, ImageError, LookPlan, LookScope, PixelBox, Plane, ResampleFilter, RgbBuffer,
         ScaleOptions, View, best_matches, change_between, decode_rgb, encode_png_rgb, gray_crop,
@@ -114,5 +116,37 @@ mod tests {
         );
         assert!((look_zoom(200.0, 100.0, 1280, 1.0, None) - 1.0).abs() < 1e-15);
         Ok(())
+    }
+
+    #[test]
+    fn image_failures_carry_the_code_python_reports() {
+        let malformed = View::new(b"not-an-image".to_vec(), 10, 10, Vec::new());
+        let failure = scale_view(&malformed, ScaleOptions::new(1280));
+        assert_eq!(Err(ImageError::Unidentified), failure);
+        for (error, code) in [
+            (ImageError::Unidentified, "browser_crashed"),
+            (
+                ImageError::DecompressionBomb {
+                    pixels: 178_956_971,
+                },
+                "browser_crashed",
+            ),
+            (ImageError::Decode(String::new()), "browser_crashed"),
+            (ImageError::Encode(String::new()), "browser_crashed"),
+            (ImageError::TooLarge, "browser_crashed"),
+            (ImageError::InvalidDimensions, "browser_crashed"),
+            (ImageError::ShapeMismatch, "browser_crashed"),
+            (ImageError::MismatchedViewCounts, "browser_crashed"),
+            (ImageError::NonFinite, "browser_crashed"),
+            (ImageError::Fft(String::new()), "browser_crashed"),
+            (ImageError::InvalidCrop, "invalid_target"),
+            (ImageError::InvalidBox, "invalid_target"),
+            (
+                ImageError::Observation(ObservationError::StaleRef),
+                "stale_ref",
+            ),
+        ] {
+            assert_eq!(code, error.code().as_str(), "{error:?}");
+        }
     }
 }

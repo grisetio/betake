@@ -7,14 +7,16 @@ use std::time::Duration;
 
 use ureq::config::AutoHeaderValue;
 use ureq::http::Uri;
-use ureq::http::header::LOCATION;
+use ureq::http::header::{HOST, LOCATION};
 use ureq::http::uri::{Authority, PathAndQuery};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_pem};
 use ureq::{Agent, Proxy};
 
 use crate::crash::Crash;
 use crate::proxy::{ProxySettings, SystemProxies, environment_proxies};
-use crate::pyurl::{Redirect, Request, connection_host, has_control_character, redirect_url};
+use crate::pyurl::{
+    Endpoint, Port, Redirect, Request, connection_host, has_control_character, redirect_url,
+};
 
 pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
@@ -23,6 +25,7 @@ pub const MAX_RESPONSE_BYTES: usize = 4 << 20;
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REPEATS: u32 = 4;
 const MAX_REDIRECTIONS: usize = 10;
+const HTTPS_PORT: u16 = 443;
 const URI: &str = "uri";
 #[cfg(target_os = "macos")]
 const DEFAULT_CERT_FILE: &str = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
@@ -154,19 +157,27 @@ fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
         })
 }
 
-fn request_uri(request: &Request, host: &str) -> Option<Uri> {
-    if host.contains('@') {
+fn request_uri(request: &Request, endpoint: Endpoint<'_>) -> Option<Uri> {
+    let port = match endpoint.port {
+        Port::Default => HTTPS_PORT,
+        Port::Number(port) => port,
+        Port::Unreachable => return None,
+    };
+    if endpoint.name.contains('@') {
         return None;
     }
+    let authority = if endpoint.name.contains(':') {
+        format!("[{}]:{port}", endpoint.name)
+    } else {
+        format!("{}:{port}", endpoint.name)
+    };
     let selector = if request.selector.is_empty() {
         "/"
     } else {
         request.selector.as_str()
     };
-    let uri: Uri = format!("{}://{host}{selector}", request.scheme)
-        .parse()
-        .ok()?;
-    let carried = uri.authority().map(Authority::as_str) == Some(host)
+    let uri: Uri = format!("https://{authority}{selector}").parse().ok()?;
+    let carried = uri.authority().map(Authority::as_str) == Some(authority.as_str())
         && uri.path_and_query().map(PathAndQuery::as_str) == Some(selector);
     carried.then_some(uri)
 }
@@ -247,12 +258,16 @@ impl Fetch for PublicFetch {
                 .filter(|host| !host.is_empty())
                 .ok_or(refused)?;
             let (agent, direct) = self.route(&host).ok_or(refused)?;
-            let name = connection_host(&host).map_err(|_| invalid_url)?;
-            if direct && has_control_character(name) {
+            let endpoint = connection_host(&host).map_err(|_| invalid_url)?;
+            if direct && has_control_character(endpoint.name) {
                 return Err(invalid_url);
             }
-            let uri = request_uri(&request, &host).ok_or(refused)?;
-            let response = agent.get(&uri).call().map_err(|_| refused)?;
+            let uri = request_uri(&request, endpoint).ok_or(refused)?;
+            let response = agent
+                .get(&uri)
+                .header(HOST, &host)
+                .call()
+                .map_err(|_| refused)?;
             let status = response.status().as_u16();
             if !REDIRECT_STATUSES.contains(&status) {
                 break response;
@@ -408,18 +423,73 @@ mod tests {
     ) -> (Result<Vec<u8>, FetchError>, Vec<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        let (result, heads) = fetch_heads(
+            listener,
+            &format!("https://127.0.0.1:{port}{start}"),
+            |_| responses,
+        );
+        let paths = heads
+            .iter()
+            .map(|head| head.split(' ').nth(1).unwrap().to_owned())
+            .collect();
+        (result, paths)
+    }
+
+    fn fetch_heads(
+        listener: TcpListener,
+        url: &str,
+        responses: impl FnOnce(u16) -> Vec<Vec<u8>>,
+    ) -> (Result<Vec<u8>, FetchError>, Vec<String>) {
+        let responses = responses(listener.local_addr().unwrap().port());
         let server = thread::spawn(move || {
             responses
                 .iter()
                 .map(|response| {
                     let (socket, _) = listener.accept().unwrap();
-                    let head = serve_tls(socket, response);
-                    head.split(' ').nth(1).unwrap().to_owned()
+                    serve_tls(socket, response)
                 })
                 .collect::<Vec<_>>()
         });
-        let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}{start}"));
+        let result = direct_fetch().fetch(url);
         (result, server.join().unwrap())
+    }
+
+    fn underscored(port: u16) -> String {
+        let digits = port.to_string();
+        let (first, rest) = digits.split_at(1);
+        format!("{first}_{rest}")
+    }
+
+    #[test]
+    fn a_port_is_read_as_int_reads_it_and_its_text_stays_in_the_host_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("https://127.0.0.1:{}/start", underscored(port));
+        let (result, heads) = fetch_heads(listener, &url, |port| {
+            vec![
+                redirect(302, &format!("https://127.0.0.1:+{port}/done")),
+                ok(),
+            ]
+        });
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        let hosts: Vec<String> = heads
+            .iter()
+            .map(|head| {
+                head.lines()
+                    .find_map(|line| line.strip_prefix("host: "))
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(
+            vec![
+                format!("127.0.0.1:{}", underscored(port)),
+                format!("127.0.0.1:+{port}")
+            ],
+            hosts
+        );
+        let (result, _) = fetch_through(vec![redirect(302, "https://127.0.0.1:65536/x")]);
+        assert_eq!(Err(FetchError::Refused { status: None }), result);
     }
 
     fn redirects_through(locations: &[&str]) -> (Result<Vec<u8>, FetchError>, Vec<String>) {

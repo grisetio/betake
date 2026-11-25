@@ -357,20 +357,39 @@ impl Request {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NonnumericPort;
 
-pub fn connection_host(host: &str) -> Result<&str, NonnumericPort> {
-    let name = match host.rsplit_once(':') {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Port {
+    Default,
+    Number(u16),
+    Unreachable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Endpoint<'a> {
+    pub name: &'a str,
+    pub port: Port,
+}
+
+pub fn connection_host(host: &str) -> Result<Endpoint<'_>, NonnumericPort> {
+    let (name, port) = match host.rsplit_once(':') {
         Some((name, port)) if !port.contains(']') => {
-            if !port.is_empty() && parse_int(port, 10).is_err() {
-                return Err(NonnumericPort);
-            }
-            name
+            let port = if port.is_empty() {
+                Port::Default
+            } else {
+                parse_int(port, 10)
+                    .map_err(|_| NonnumericPort)?
+                    .as_u16()
+                    .map_or(Port::Unreachable, Port::Number)
+            };
+            (name, port)
         }
-        _ => host,
+        _ => (host, Port::Default),
     };
-    Ok(name
+    let name = name
         .strip_prefix('[')
         .and_then(|inner| inner.strip_suffix(']'))
-        .unwrap_or(name))
+        .unwrap_or(name);
+    Ok(Endpoint { name, port })
 }
 
 pub fn has_control_character(host: &str) -> bool {
@@ -380,7 +399,7 @@ pub fn has_control_character(host: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Redirect, Request, connection_host, redirect_url};
+    use super::{Endpoint, Port, Redirect, Request, connection_host, redirect_url};
 
     fn resolve(base: &str, location: &[u8]) -> String {
         match redirect_url(base, location) {
@@ -440,8 +459,34 @@ mod tests {
         assert_eq!("https", request.scheme);
         let trailing = Request::new("https://h/a#b#").unwrap();
         assert_eq!("https://h/a#b", trailing.full_url);
-        assert_eq!(Ok("h"), connection_host("h:"));
-        assert_eq!(Ok("::1"), connection_host("[::1]:+443"));
         assert!(connection_host("h:abc").is_err());
+    }
+
+    #[test]
+    fn hosts_connect_to_the_port_int_reads() {
+        let endpoint = |name, port| Ok(Endpoint { name, port });
+        assert_eq!(endpoint("h", Port::Default), connection_host("h"));
+        assert_eq!(endpoint("h", Port::Default), connection_host("h:"));
+        assert_eq!(
+            endpoint("::1", Port::Number(443)),
+            connection_host("[::1]:+443")
+        );
+        assert_eq!(endpoint("::1", Port::Default), connection_host("[::1]"));
+        assert_eq!(
+            endpoint("h", Port::Number(41234)),
+            connection_host("h:4_1234")
+        );
+        assert_eq!(
+            endpoint("h", Port::Number(8443)),
+            connection_host("h: 8443 ")
+        );
+        assert_eq!(endpoint("h", Port::Number(0)), connection_host("h:0"));
+        for unreachable in ["h:65536", "h:-1", "h:18446744073709551616"] {
+            assert_eq!(
+                endpoint("h", Port::Unreachable),
+                connection_host(unreachable),
+                "{unreachable}"
+            );
+        }
     }
 }

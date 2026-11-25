@@ -187,6 +187,15 @@ impl PyInt {
         Self { negative, ..number }.normalise()
     }
 
+    pub fn as_u16(&self) -> Option<u16> {
+        match self.limbs.as_slice() {
+            _ if self.negative => None,
+            [] => Some(0),
+            [limb] => u16::try_from(*limb).ok(),
+            _ => None,
+        }
+    }
+
     pub fn as_f64(&self) -> Option<f64> {
         let text = self.decimal().ok()?;
         text.parse::<f64>().ok().filter(|value| value.is_finite())

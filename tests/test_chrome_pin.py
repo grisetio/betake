@@ -154,12 +154,17 @@ class ChromePinTests(unittest.TestCase):
                 json.loads(pin.read_text(encoding="utf-8")),
             )
 
-    def test_the_pinned_version_keeps_its_first_digests_without_a_download(
+    def test_a_valid_pin_of_the_stable_version_keeps_its_digests_without_a_download(
         self,
     ) -> None:
+        release = update.stable_release(
+            listing("158.0.8127.88", ("linux-arm64", "mac-arm64"))
+        )
         with tempfile.TemporaryDirectory() as scratch:
             pin = Path(scratch) / "pin.json"
-            before = '{"version": "158.0.8127.88", "archives": {"mac-arm64": {"sha256": "first"}}}\n'
+            before = update.pin_text(
+                release, {"linux-arm64": "c" * 64, "mac-arm64": "d" * 64}
+            )
             pin.write_text(before, encoding="utf-8")
 
             def digest(url: str) -> str:
@@ -171,6 +176,51 @@ class ChromePinTests(unittest.TestCase):
 
             self.assertFalse(changed)
             self.assertEqual(before, pin.read_text(encoding="utf-8"))
+
+    def test_an_invalid_pin_of_the_stable_version_is_downloaded_again(self) -> None:
+        stable = listing("158.0.8127.88", ("linux-arm64", "mac-arm64"))
+        release = update.stable_release(stable)
+        valid = json.loads(
+            update.pin_text(release, {"linux-arm64": "c" * 64, "mac-arm64": "d" * 64})
+        )
+        no_linux = json.loads(json.dumps(valid))
+        del no_linux["archives"]["linux-arm64"]
+        odd_digest = json.loads(json.dumps(valid))
+        odd_digest["archives"]["mac-arm64"]["sha256"] = "first"
+        odd_url = json.loads(json.dumps(valid))
+        odd_url["archives"]["linux-arm64"]["url"] = "https://example.test/chrome.zip"
+        extra = json.loads(json.dumps(valid))
+        extra["archives"]["win64"] = valid["archives"]["mac-arm64"]
+        no_url = json.loads(json.dumps(valid))
+        del no_url["archives"]["mac-arm64"]["url"]
+        cases = {
+            "no linux-arm64 archive": no_linux,
+            "a mac-arm64 digest that is not SHA-256": odd_digest,
+            "another linux-arm64 url": odd_url,
+            "an archive for another platform": extra,
+            "a mac-arm64 archive without its url": no_url,
+            "archives that are a list": {
+                "version": "158.0.8127.88",
+                "archives": ["linux-arm64", "mac-arm64"],
+            },
+        }
+        for name, pinned in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as scratch:
+                pin = Path(scratch) / "pin.json"
+                pin.write_text(json.dumps(pinned) + "\n", encoding="utf-8")
+
+                def digest(url: str) -> str:
+                    return ("a" if "linux" in url else "b") * 64
+
+                _, changed = update.update(pin, stable, digest)
+
+                self.assertTrue(changed)
+                self.assertEqual(
+                    update.pin_text(
+                        release, {"linux-arm64": "a" * 64, "mac-arm64": "b" * 64}
+                    ),
+                    pin.read_text(encoding="utf-8"),
+                )
 
 
 if __name__ == "__main__":

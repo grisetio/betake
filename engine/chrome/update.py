@@ -18,6 +18,7 @@ PLATFORMS = ("linux-arm64", "mac-arm64")
 PIN = Path(__file__).resolve().parent / "pin.json"
 VERSION = re.compile(r"\d+(?:\.\d+){3}")
 ARCHIVE_URL = re.compile(r"https://[^\s/]+/\S+\.zip")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 CHUNK_BYTES = 1 << 20
 
 
@@ -70,19 +71,32 @@ def pin_text(release: Release, digests: Mapping[str, str]) -> str:
     )
 
 
-def pinned_version(pin: Path) -> str | None:
+def pinned_digests(pin: Path, release: Release) -> dict[str, str] | None:
     try:
-        version = json.loads(pin.read_text(encoding="utf-8"))["version"]
+        pinned = json.loads(pin.read_text(encoding="utf-8"))
+        archives = pinned["archives"]
+        if pinned["version"] != release.version or set(archives) != set(PLATFORMS):
+            return None
+        entries = {platform: archives[platform] for platform in PLATFORMS}
+        digests = {platform: entry["sha256"] for platform, entry in entries.items()}
+        urls = {platform: entry["url"] for platform, entry in entries.items()}
     except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError):
         return None
-    return version if isinstance(version, str) else None
+    if urls != dict(release.urls):
+        return None
+    if not all(
+        isinstance(digest, str) and SHA256.fullmatch(digest)
+        for digest in digests.values()
+    ):
+        return None
+    return digests
 
 
 def update(
     pin: Path, listing: Any, digest: Callable[[str], str]
 ) -> tuple[Release, bool]:
     release = stable_release(listing)
-    if pinned_version(pin) == release.version:
+    if pinned_digests(pin, release) is not None:
         return release, False
     digests = {platform: digest(release.urls[platform]) for platform in PLATFORMS}
     pin.write_text(pin_text(release, digests), encoding="utf-8")

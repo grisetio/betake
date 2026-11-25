@@ -53,6 +53,7 @@ PRODUCT_DETAILS_FIXTURE = "mozilla-product-details/firefox.json"
 NOW = datetime(2026, 10, 28, 12, tzinfo=UTC)
 LAST_CODE_POINT = 0x10FFFF
 CONSOLE_SCRIPT_MAIN_FRAME = 3
+UNCAUGHT_EXCEPTION_STATUS = 1
 PARSE_ADVISORY_FRAME = 8
 PYTHON_CRASHES = (
     ArithmeticError,
@@ -2259,7 +2260,12 @@ def run_entry(
         ):
             code = security_watch.main(list(argv), environ)
     except PYTHON_CRASHES as error:
-        return {**failure(error), "stdout": out.getvalue()}
+        return {
+            **failure(error),
+            "exit": UNCAUGHT_EXCEPTION_STATUS,
+            "stdout": out.getvalue(),
+            "stderr_names_crash": True,
+        }
     return {"exit": code, "stdout": out.getvalue(), "stderr": err.getvalue()}
 
 

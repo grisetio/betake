@@ -325,7 +325,12 @@ mod python_watch {
         match crash {
             Some(name) => vec![
                 (PyStr::from("crash"), str_value(&name)),
+                (PyStr::from("exit"), JsonValue::Int(code.to_string())),
                 (PyStr::from("stdout"), str_value(stdout)),
+                (
+                    PyStr::from("stderr_names_crash"),
+                    JsonValue::Bool(stderr.contains(&name)),
+                ),
             ],
             None => vec![
                 (PyStr::from("exit"), JsonValue::Int(code.to_string())),
@@ -662,7 +667,7 @@ mod python_watch {
                 result.crash.map(|crash| crash.to_string()),
             ));
             let mut expected_fields = vec![];
-            for key in ["exit", "stdout", "stderr", "crash"] {
+            for key in ["crash", "exit", "stdout", "stderr", "stderr_names_crash"] {
                 if let Some(value) = case.get(key) {
                     expected_fields.push((PyStr::from(key), value.clone()));
                 }

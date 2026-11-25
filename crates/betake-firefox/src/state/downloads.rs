@@ -153,8 +153,10 @@ impl Downloads {
         if self.awaited.get(&taken.handle) == Some(&taken.slot) {
             self.awaited.remove(&taken.handle);
         }
+        let current = taken.session == self.session;
         let outcome = match self.finished.remove(&taken.slot).flatten() {
             None => Outcome::Failed(DownloadFailure::Unfinished),
+            Some(_) if !current => Outcome::Failed(DownloadFailure::Failed),
             Some(Finished {
                 failure: Some(failure),
                 ..
@@ -175,7 +177,7 @@ impl Downloads {
             filename: taken.filename,
             declared: taken.declared,
             outcome,
-            discard: (taken.session == self.session).then_some(Command::DownloadDiscard {
+            discard: current.then_some(Command::DownloadDiscard {
                 download: taken.handle,
             }),
         }

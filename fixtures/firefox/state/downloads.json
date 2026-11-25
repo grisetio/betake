@@ -1721,6 +1721,131 @@
    }
   },
   {
+   "name": "a take the browser stopped under reads no file from the old session",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "1",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_started",
+      "tab": "h1",
+      "download": "2",
+      "filename": "report.csv",
+      "declared": "text/csv"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "download_started",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "download_finished",
+      "tab": "h1",
+      "download": "1",
+      "path": "{downloads}/download-1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "take_downloads",
+     "tab": "tab-1",
+     "timeout_ms": 20,
+     "during": [
+      {
+       "op": "reset",
+       "expect": {}
+      },
+      {
+       "op": "open",
+       "handle": "h1",
+       "tab": "tab-1",
+       "expect": {}
+      },
+      {
+       "op": "event",
+       "message": {
+        "name": "download_started",
+        "tab": "h1",
+        "download": "3",
+        "filename": "next.csv",
+        "declared": "text/csv"
+       },
+       "expect": {
+        "events": [
+         {
+          "event": "download_started",
+          "tab": "tab-1"
+         }
+        ]
+       }
+      },
+      {
+       "op": "event",
+       "message": {
+        "name": "download_finished",
+        "tab": "h1",
+        "download": "3",
+        "path": "{downloads}/download-1"
+       },
+       "expect": {}
+      }
+     ],
+     "expect": {
+      "result": [
+       {
+        "download": "1",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "failed"
+       },
+       {
+        "download": "2",
+        "filename": "report.csv",
+        "declared": "text/csv",
+        "failure": "unfinished"
+       }
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
    "name": "a malformed download is ignored",
    "steps": [
     {

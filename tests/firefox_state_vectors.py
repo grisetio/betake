@@ -1043,6 +1043,26 @@ DOWNLOAD_SEQUENCES: Final[Sequence[Mapping[str, Any]]] = (
         ],
     },
     {
+        "name": "a take the browser stopped under reads no file from the old session",
+        "steps": [
+            *opened(ONE),
+            started("h1", "1"),
+            started("h1", "2"),
+            stored("h1", "1"),
+            {
+                "op": "take_downloads",
+                "tab": "tab-1",
+                "timeout_ms": 20,
+                "during": [
+                    {"op": "reset"},
+                    *opened(ONE),
+                    started("h1", "3", "next.csv"),
+                    finished("h1", "3", path=f"{DOWNLOADS_PLACEHOLDER}/download-1"),
+                ],
+            },
+        ],
+    },
+    {
         "name": "a malformed download is ignored",
         "steps": [
             *opened(ONE),

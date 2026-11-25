@@ -136,6 +136,8 @@ class FirefoxDownloads:
                 return DownloadedFile(
                     name, mime_type, failure=DownloadFailure.UNFINISHED
                 )
+            if pending.session != self._download_session:
+                return DownloadedFile(name, mime_type, failure=DownloadFailure.FAILED)
             outcome = pending.finished.result()
             failure = outcome.get("failure")
             if failure is not None:

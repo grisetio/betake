@@ -1,0 +1,1 @@
+betake: BETAKE_SOCKET_PATH is too long for a socket path; tell the user, and run the command again once they say it is fixed

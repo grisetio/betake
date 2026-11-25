@@ -39,8 +39,10 @@ from tests.live_engines import (
     Platform,
     engine_neutral,
     engine_specific,
+    parallel_live,
     platform_specific,
     quarantined,
+    serial_live,
 )
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_live_native_windows import (
@@ -520,14 +522,17 @@ class FirefoxInputFixture(_FixtureBase):
     async def opened(
         self, prefs: dict[str, object] | None = None, path: str = "/"
     ) -> tuple[FirefoxDriver, str]:
-        config = self.config()
-        driver = await self.started(
-            FirefoxDriver(
-                dataclasses.replace(
-                    config, extra_prefs={**config.extra_prefs, **(prefs or {})}
+        if prefs is None:
+            driver = await self.started()
+        else:
+            config = self.config()
+            driver = await self.started(
+                FirefoxDriver(
+                    dataclasses.replace(
+                        config, extra_prefs={**config.extra_prefs, **prefs}
+                    )
                 )
             )
-        )
         tab = await driver.create_tab(self.server.url + path.removeprefix("/"))
         await self.server.take()
         return driver, tab.tab_id
@@ -595,9 +600,25 @@ class FirefoxInputFixture(_FixtureBase):
         for event in events:
             self.assertEqual([], missing_marks(event, self.server.url), event)
 
+    async def stock_paste(
+        self, driver: FirefoxDriver, tab: str
+    ) -> tuple[list[Event], FirefoxTarget]:
+        source = await at(driver, tab, "#fill")
+        for chord in (f"{EDITING.command}+a", f"{EDITING.command}+c"):
+            await driver.press(tab, chord, target=source, mark_visible_input=unmarked)
+        await self.server.take()
+        field = await at(driver, tab, "#type")
+        await driver.click(tab, target=field, mark_visible_input=unmarked)
+        await self.server.take()
+        await self.raw_chord(driver, tab, *EDITING.paste)
+        return await self.server.take(), field
 
+
+@parallel_live
 @engine_neutral
 class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
+    shared_driver = True
+
     async def test_presses_approach_aim_off_centre_hold_and_carry_buttons(
         self,
     ) -> None:
@@ -655,61 +676,6 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual(2, len(of(events, "pointerdown")))
         self.assertEqual(2, len(of(events, "change")))
 
-    async def stock_paste(
-        self, driver: FirefoxDriver, tab: str
-    ) -> tuple[list[Event], FirefoxTarget]:
-        source = await at(driver, tab, "#fill")
-        for chord in (f"{EDITING.command}+a", f"{EDITING.command}+c"):
-            await driver.press(tab, chord, target=source, mark_visible_input=unmarked)
-        await self.server.take()
-        field = await at(driver, tab, "#type")
-        await driver.click(tab, target=field, mark_visible_input=unmarked)
-        await self.server.take()
-        await self.raw_chord(driver, tab, *EDITING.paste)
-        return await self.server.take(), field
-
-    @platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
-    async def test_fill_presses_command_v_on_the_browser_clipboard_as_stock_does(
-        self,
-    ) -> None:
-        driver, tab = await self.opened()
-        pasteboard = pasteboard_change_count()
-        stock, field = await self.stock_paste(driver, tab)
-        self.assertEqual(pasteboard, pasteboard_change_count())
-        await driver.fill(
-            tab, "pasted value", target=field, mark_visible_input=unmarked
-        )
-        events = await self.server.take()
-        self.assertEqual(pasteboard, pasteboard_change_count())
-        self.assert_real(stock)
-        self.assert_real(events)
-
-        self.assertEqual(command_v("seed"), sequence(stock))
-        select_all = [*command("a")[0], *command("a")[1]]
-        self.assertEqual([*select_all, *command_v("pasted value")], sequence(events))
-        self.assertEqual("pasted value", of(events, "input")[-1]["value"])
-        self.assertEqual([], of(events, "copy") + of(events, "cut"))
-
-        second = (await driver.create_tab(self.server.url + "?second")).tab_id
-        await driver.click(
-            second,
-            target=await at(driver, second, "#fill"),
-            mark_visible_input=unmarked,
-        )
-        await self.server.take()
-        await self.raw_chord(driver, second, *EDITING.paste)
-        later = await self.server.take()
-        self.assertEqual(pasteboard, pasteboard_change_count())
-        (paste,) = of(later, "paste")
-        self.assertEqual("", paste["clip"], "fill leaves nothing on the clipboard")
-        self.assertEqual([], of(later, "input"))
-        self.assertEqual(
-            "seed",
-            await driver.run_page_script(
-                second, "() => document.querySelector('#fill').value"
-            ),
-        )
-
     async def test_fill_inserts_nothing_when_the_page_cancels_the_paste(
         self,
     ) -> None:
@@ -734,9 +700,11 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                         tab, "() => document.querySelector('#type').value"
                     ),
                 )
-                (paste,) = await self.pasted_into(driver, await self.elsewhere(driver))
+                other = await self.elsewhere(driver)
+                (paste,) = await self.pasted_into(driver, other)
                 self.assertEqual("", paste["clip"])
-                await driver.stop()
+                await driver.close_tab(other)
+                await driver.close_tab(tab)
 
     async def test_fill_and_type_reach_fields_inside_open_shadow_roots(
         self,
@@ -1042,6 +1010,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual(1, len(clicked(await self.server.take(), "click")))
         (paste,) = await self.pasted_into(driver, other)
         self.assertEqual("", paste["clip"])
+        await self.discard_shared_driver()
 
     async def test_a_click_that_opens_confirm_frees_input_for_the_next_session(
         self,
@@ -1314,6 +1283,56 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             )
         self.assertEqual(QUICK_FIND_SEEN, seen)
 
+
+@serial_live("probes system pasteboard changeCount")
+@engine_neutral
+class FirefoxInputClipboardTests(FirefoxInputFixture, FirefoxCase):
+    @platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
+    async def test_fill_presses_command_v_on_the_browser_clipboard_as_stock_does(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        pasteboard = pasteboard_change_count()
+        stock, field = await self.stock_paste(driver, tab)
+        self.assertEqual(pasteboard, pasteboard_change_count())
+        await driver.fill(
+            tab, "pasted value", target=field, mark_visible_input=unmarked
+        )
+        events = await self.server.take()
+        self.assertEqual(pasteboard, pasteboard_change_count())
+        self.assert_real(stock)
+        self.assert_real(events)
+
+        self.assertEqual(command_v("seed"), sequence(stock))
+        select_all = [*command("a")[0], *command("a")[1]]
+        self.assertEqual([*select_all, *command_v("pasted value")], sequence(events))
+        self.assertEqual("pasted value", of(events, "input")[-1]["value"])
+        self.assertEqual([], of(events, "copy") + of(events, "cut"))
+
+        second = (await driver.create_tab(self.server.url + "?second")).tab_id
+        await driver.click(
+            second,
+            target=await at(driver, second, "#fill"),
+            mark_visible_input=unmarked,
+        )
+        await self.server.take()
+        await self.raw_chord(driver, second, *EDITING.paste)
+        later = await self.server.take()
+        self.assertEqual(pasteboard, pasteboard_change_count())
+        (paste,) = of(later, "paste")
+        self.assertEqual("", paste["clip"], "fill leaves nothing on the clipboard")
+        self.assertEqual([], of(later, "input"))
+        self.assertEqual(
+            "seed",
+            await driver.run_page_script(
+                second, "() => document.querySelector('#fill').value"
+            ),
+        )
+
+
+@serial_live("watches host on-screen windows")
+@engine_neutral
+class FirefoxInputWindowTests(FirefoxInputFixture, FirefoxCase):
     async def test_a_file_chooser_stays_open_unanswered_without_a_panel(self) -> None:
         driver, tab = await self.opened()
         with watched_windows() as appeared:
@@ -1356,6 +1375,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertFalse(driver.take_unanswered_file_chooser(other))
 
 
+@parallel_live
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=POINTER_TESTS)
 class FirefoxDragLiveTests(FirefoxInputFixture, FirefoxCase):
     @quarantined(574, Platform.LINUX)

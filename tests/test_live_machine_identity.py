@@ -9,6 +9,7 @@ from tests.live_engines import (
     alternative_to,
     engine_specific,
     quarantined,
+    serial_live,
 )
 from tests.machine_identity_fixtures import SYNTHETIC_CAPTURE, SYNTHETIC_IDENTITY
 from tests.presented_device import (
@@ -34,6 +35,7 @@ DISPLAY_CHANGED: Final = "the display woke or slept during the sample"
 MACHINE_IDENTITY: Final = "#260"
 
 
+@serial_live("measures machine identity timing and display properties")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=MACHINE_IDENTITY)
 class FirefoxMachineIdentityTests(PresentedDeviceCase):
     @alternative_to("test_frames_keep_the_claimed_rate_with_the_display_awake")

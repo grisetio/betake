@@ -83,6 +83,12 @@ fn write_string(out: &mut Vec<u8>, text: &JsonString) {
     out.push(b'"');
 }
 
+pub fn float_repr(float: FiniteF64) -> String {
+    let mut out = Vec::new();
+    write_float(&mut out, float);
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn write_float(out: &mut Vec<u8>, float: FiniteF64) {
     let value = float.get();
     if value.is_sign_negative() {

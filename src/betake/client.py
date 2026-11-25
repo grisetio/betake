@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import errno
 import os
 import socket
 import uuid
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Final, Protocol, cast
 
 from .diagnostics import DebugTrace
 from .protocol import (
@@ -21,6 +22,36 @@ from .protocol import (
 from .session import SESSION_ENVIRONMENT_VARIABLE
 
 _READ_CHUNK_BYTES = 64 * 1024
+_TELL_THE_USER: Final = (
+    "tell the user, and run the command again once they say it is fixed"
+)
+BROKER_NOT_RUNNING: Final = (
+    "the broker is not running; tell the user, and run the command again once "
+    "they say it is running"
+)
+BROKER_DENIED: Final = (
+    f"betake may not connect to the broker's socket; {_TELL_THE_USER}"
+)
+BROKER_UNREACHABLE: Final = f"betake cannot reach the broker; {_TELL_THE_USER}"
+SOCKET_PATH_UNSET: Final = f"BETAKE_SOCKET_PATH is not set; {_TELL_THE_USER}"
+SOCKET_PATH_TOO_LONG: Final = (
+    f"BETAKE_SOCKET_PATH is too long for a socket path; {_TELL_THE_USER}"
+)
+BROKER_CLOSED_BEFORE_START: Final = (
+    "the broker closed the connection before the command started; run it again, "
+    "and tell the user if it closes again"
+)
+_NO_LISTENER_ERRNOS: Final = frozenset(
+    {
+        errno.ENOENT,
+        errno.ECONNREFUSED,
+        errno.ENOTSOCK,
+        errno.ENOTDIR,
+        errno.ELOOP,
+        errno.EPROTOTYPE,
+    }
+)
+_DENIED_ERRNOS: Final = frozenset({errno.EACCES, errno.EPERM})
 
 
 class SemanticCommand(Protocol):
@@ -44,6 +75,24 @@ class ClientResult:
 
 class MalformedBrokerResponse(RuntimeError):
     pass
+
+
+class BrokerClosed(RuntimeError):
+    pass
+
+
+class BrokerUnreachable(RuntimeError):
+    pass
+
+
+def connect_failure(error: OSError) -> str:
+    if error.errno is None or error.errno == errno.ENAMETOOLONG:
+        return SOCKET_PATH_TOO_LONG
+    if error.errno in _NO_LISTENER_ERRNOS:
+        return BROKER_NOT_RUNNING
+    if error.errno in _DENIED_ERRNOS:
+        return BROKER_DENIED
+    return BROKER_UNREACHABLE
 
 
 class ClientOperationError(Exception):
@@ -73,7 +122,7 @@ class _MessageReceiver:
         while not self._messages:
             data = self._connection.recv(_READ_CHUNK_BYTES)
             if not data:
-                raise RuntimeError("broker closed the connection")
+                raise BrokerClosed("broker closed the connection")
             self._messages.extend(self._decoder.feed(data))
         return self._messages.popleft()
 
@@ -106,13 +155,16 @@ def dispatch(
 
     socket_value = os.environ.get("BETAKE_SOCKET_PATH")
     if not socket_value:
-        raise RuntimeError("BETAKE_SOCKET_PATH must name the local broker")
+        raise BrokerUnreachable(SOCKET_PATH_UNSET)
     identity = _identity()
 
     request_id = str(uuid.uuid4())
     request_sent = False
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.connect(socket_value)
+        try:
+            connection.connect(socket_value)
+        except OSError as error:
+            raise BrokerUnreachable(connect_failure(error)) from error
         receiver = _MessageReceiver(connection)
         try:
             _send_message(
@@ -179,4 +231,6 @@ def dispatch(
         except (OSError, RuntimeError) as error:
             if request_sent:
                 raise RuntimeError(f"{error}; request_id={request_id}") from error
+            if isinstance(error, (OSError, BrokerClosed)):
+                raise BrokerUnreachable(BROKER_CLOSED_BEFORE_START) from error
             raise

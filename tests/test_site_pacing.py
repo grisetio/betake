@@ -25,6 +25,7 @@ from betake.site_pacing import (
     SitePacer,
     opens_breaker,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 EPOCH = 1_800_000_000
 HOUR = 3_600
@@ -180,7 +181,7 @@ class PerSiteLimitTests(PacerCase):
             async with pacer.navigation("example.com", 30_000):
                 raise RuntimeError
 
-        await asyncio.wait_for(self.navigate(pacer, "example.com"), 1)
+        await asyncio.wait_for(self.navigate(pacer, "example.com"), HANG_GUARD_SECONDS)
 
     async def test_waiting_for_a_slot_is_reported(self) -> None:
         pacer = self.pacer()
@@ -299,7 +300,7 @@ class DeadlineTests(PacerCase):
 
         release.set()
         await holder
-        await asyncio.wait_for(self.navigate(pacer, "example.com"), 1)
+        await asyncio.wait_for(self.navigate(pacer, "example.com"), HANG_GUARD_SECONDS)
 
     async def test_a_timed_out_waiter_does_not_consume_the_slot(self) -> None:
         pacer = self.pacer()

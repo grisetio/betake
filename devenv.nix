@@ -105,6 +105,7 @@ in
     ci/tier1 go
     ci/tier1 rust-lint
     ci/tier1 rust-test
+    ci/tier1 package
     python --version
     uv --version
     cargo --version

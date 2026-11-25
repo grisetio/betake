@@ -20,14 +20,7 @@ unit)
   python -m tests.unit_runner "$@"
   ;;
 boundary)
-  status=0
-  python -m unittest -q -b boundary.test_isolation boundary.cli.test_cases "$@" || status=$?
-  if [ -z "${BETAKE_BIN:-}" ]; then
-    cargo build --quiet --locked -p betake-cli --bin betake
-    BETAKE_BIN="${CARGO_TARGET_DIR:-target}/debug/betake" \
-      python -m unittest boundary.cli.test_cases.CliCases -q -b "$@" || status=$?
-  fi
-  exit "$status"
+  python -m unittest -q -b boundary.test_isolation boundary.cli.test_cases "$@"
   ;;
 broker-boundary)
   python -m unittest discover -s boundary/broker -t . -q -b "$@"

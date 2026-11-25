@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use betake_firefox::extension;
 use betake_firefox::preparation::{
-    AddonId, EXTENSION_ID, LaunchFiles, Platform, Policies, Pref, PrepareError, ProfileLayout,
-    Scratch, UBLOCK_ID, experiment_path, policies_document, prepare_profile, user_js,
+    AddonId, EXTENSION_ID, LaunchFiles, Platform, Policies, Pref, PrepareError,
+    PreparedInstallation, ProfileLayout, Scratch, UBLOCK_ID, experiment_path, policies_document,
+    prepare, prepare_profile, user_js,
 };
 
 use super::support::OwnerOnlyFiles;
@@ -90,11 +91,15 @@ impl Launch {
     }
 
     fn prepare(&self) -> Result<PathBuf, PrepareError> {
-        let (profile, home) = (self.profile(), self.home());
+        self.prepare_checked(prepare(&OwnerOnlyFiles, &self.profile())?)
+    }
+
+    fn prepare_checked(&self, installation: PreparedInstallation) -> Result<PathBuf, PrepareError> {
+        let home = self.home();
         prepare_profile(
             &OwnerOnlyFiles,
+            installation,
             &ProfileLayout {
-                profile: &profile,
                 browser_home: &home,
                 app_copy_home: None,
                 app: &self.app,
@@ -283,5 +288,26 @@ fn links_planted_at_the_staged_and_written_names_are_not_followed() {
         b"launcher".as_slice(),
         fs::read(launch.install().join("firefox")).unwrap()
     );
+    launch.remove().unwrap();
+}
+
+#[test]
+fn preparation_writes_through_the_profile_the_installation_checked() {
+    let launch = Launch::linux().unwrap();
+    let installation = prepare(&OwnerOnlyFiles, &launch.profile()).unwrap();
+    let checked = launch.scratch.path().join("checked");
+    fs::rename(launch.profile(), &checked).unwrap();
+    let outside = launch.scratch.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, launch.profile()).unwrap();
+
+    launch.prepare_checked(installation).unwrap();
+
+    assert_eq!(0, fs::read_dir(&outside).unwrap().count());
+    assert_eq!(
+        user_js(&launch.prefs),
+        fs::read_to_string(checked.join("user.js")).unwrap()
+    );
+    assert!(experiment_path(&checked).is_file());
     launch.remove().unwrap();
 }

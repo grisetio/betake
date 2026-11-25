@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::addons::remove_what_it_can;
 use super::directory::Directory;
 use super::error::{At, PrepareError, create_directory_in, ensure_directory};
+use super::installation::PreparedInstallation;
 use super::media_plugins::carry_media_plugins;
 use super::paths::{absolute, resolved, sibling};
 use super::platform::Platform;
@@ -66,15 +67,17 @@ impl Scratch {
     pub fn claim_profile<F: PrivateFiles>(
         &self,
         files: &F,
-        persistent_profile: &Path,
-    ) -> Result<Vec<&'static str>, PrepareError> {
+        installation: PreparedInstallation,
+    ) -> Result<(PreparedInstallation, Vec<&'static str>), PrepareError> {
         let profile = self.profile();
-        let persistent = resolved(persistent_profile).at(persistent_profile)?;
+        let persistent = installation.profile().path();
+        let persistent = resolved(persistent).at(persistent)?;
         if resolved(&profile).at(&profile)?.starts_with(&persistent) {
             return Err(PrepareError::PrivateProfileInsidePersistent);
         }
         let claimed = ensure_directory(files, &profile)?;
-        Ok(carry_media_plugins(files, &persistent, &claimed))
+        let carried = carry_media_plugins(files, &persistent, &claimed);
+        Ok((installation.with_profile(claimed), carried))
     }
 
     pub fn retire(&mut self) {

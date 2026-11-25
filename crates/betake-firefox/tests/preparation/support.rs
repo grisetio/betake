@@ -7,7 +7,8 @@ use std::process::Command;
 
 use betake_firefox::preparation::{
     Addon, AddonId, Directory, LaunchFiles, Platform, Pref, PrepareError, PrivateDirectory,
-    PrivateFiles, ProfileLayout, Scratch, carry_media_plugins, policies_document, prepare_profile,
+    PrivateFiles, ProfileLayout, Scratch, carry_media_plugins, policies_document, prepare,
+    prepare_profile,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
@@ -219,7 +220,7 @@ pub fn texts(listed: &Value) -> Result<Vec<&str>, String> {
         .ok_or_else(|| format!("{listed} is not a list of texts"))
 }
 
-fn prepare(root: &Path, asked: &Value) -> Result<Value, String> {
+fn prepared(root: &Path, asked: &Value) -> Result<Value, String> {
     let platform = match text(asked, "platform")? {
         "macos" => Platform::Macos,
         "linux" => Platform::Linux,
@@ -243,10 +244,14 @@ fn prepare(root: &Path, asked: &Value) -> Result<Value, String> {
     );
     let app_copy_home = optional_path(root, asked, "app_copy_home");
     let phishing_list = optional_path(root, asked, "phishing_list");
+    let installation = match prepare(&OwnerOnlyFiles, &profile) {
+        Ok(installation) => installation,
+        Err(error) => return Ok(failure(root, &error)),
+    };
     let prepared = prepare_profile(
         &OwnerOnlyFiles,
+        installation,
         &ProfileLayout {
-            profile: &profile,
             browser_home: &home,
             app_copy_home: app_copy_home.as_deref(),
             app: &app,
@@ -280,7 +285,7 @@ fn remove_scratch(path: PathBuf) {
 
 pub fn run_step(root: &Path, step: &Value) -> Result<Value, String> {
     if let Some(asked) = step.get("prepare") {
-        prepare(root, asked)
+        prepared(root, asked)
     } else if let Some(asked) = step.get("carry") {
         let target = OwnerOnlyFiles
             .ensure_directory(&root.join(text(asked, "target")?))

@@ -8,6 +8,7 @@ use crate::extension;
 use super::addons::{Addon, install_addons, installed_addons};
 use super::error::{At, PrepareError, ensure_directory, ensure_directory_in};
 use super::install::{app_copy, launch_install, prepare_launch_install, write_if_changed};
+use super::installation::PreparedInstallation;
 use super::platform::Platform;
 use super::policies::Policies;
 use super::private_files::PrivateFiles;
@@ -30,7 +31,6 @@ pub enum Pref {
 
 #[derive(Debug, Clone, Copy)]
 pub struct ProfileLayout<'a> {
-    pub profile: &'a Path,
     pub browser_home: &'a Path,
     pub app_copy_home: Option<&'a Path>,
     pub app: &'a Path,
@@ -71,10 +71,11 @@ pub fn user_js(prefs: &[(String, Pref)]) -> String {
 
 pub fn prepare_profile<F: PrivateFiles>(
     files: &F,
+    installation: PreparedInstallation,
     layout: &ProfileLayout<'_>,
     launch: &LaunchFiles<'_>,
 ) -> Result<PathBuf, PrepareError> {
-    let profile = ensure_directory(files, layout.profile)?;
+    let profile = installation.into_profile();
     let home = ensure_directory(files, layout.browser_home)?;
     for name in HOME_DIRECTORIES {
         ensure_directory_in(files, &home, OsStr::new(name))?;

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use betake_firefox::extension;
 use betake_firefox::preparation::{
-    EXTENSION_ID, Platform, PolicyError, PrepareError, Scratch, policies_document, user_js,
+    EXTENSION_ID, Platform, PolicyError, PrepareError, Scratch, policies_document, prepare, user_js,
 };
 use serde_json::{Value, json};
 use support::{OwnerOnlyFiles, ROOT, prefs, run_step, texts};
@@ -348,17 +348,22 @@ fn a_private_profile_inside_the_persistent_one_is_refused() {
     fs::create_dir(&persistent).unwrap();
     symlink(&persistent, parent.path().join("linked")).unwrap();
 
+    let installation = || prepare(&OwnerOnlyFiles, &persistent).unwrap();
+
     let inside = Scratch::at(parent.path().join("linked/scratch"));
-    let refused = inside.claim_profile(&OwnerOnlyFiles, &persistent);
+    let refused = inside.claim_profile(&OwnerOnlyFiles, installation());
     let outside = Scratch::at(parent.path().join("scratch"));
-    let claimed = outside.claim_profile(&OwnerOnlyFiles, &persistent);
+    let (claimed, carried) = outside
+        .claim_profile(&OwnerOnlyFiles, installation())
+        .unwrap();
 
     assert!(matches!(
         refused,
         Err(PrepareError::PrivateProfileInsidePersistent)
     ));
     assert!(!persistent.join("scratch").exists());
-    assert_eq!(Vec::<&str>::new(), claimed.unwrap());
+    assert_eq!(Vec::<&str>::new(), carried);
+    assert_eq!(outside.profile(), claimed.profile().path());
     assert_eq!(OWNER_ONLY_DIRECTORY, mode(&outside.profile()).unwrap());
     parent.remove();
 }

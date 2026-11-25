@@ -24,7 +24,6 @@ from benchmark.studio_fixtures import (
 )
 from benchmark.tasks import KNOWN_TASKS
 from betake.downloads import DOWNLOAD_MAX_BYTES
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
@@ -82,15 +81,12 @@ class EndlessDownload:
 @parallel_live
 @engine_neutral
 class LiveDownloadTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
-        with (
-            FixtureServer() as server,
-            RunningBroker(self.broker(), start_browser=False),
-        ):
-            self.start_browser()
+        with FixtureServer() as server, self.running_broker():
             yield server, self.session_name()
-            self.stop_browser()
 
     def open_studio(self, server: FixtureServer, session: str, path: str) -> str:
         self.session_result(session, "tab", "new", server.base_url + path)

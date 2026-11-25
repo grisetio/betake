@@ -4,7 +4,6 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
@@ -159,6 +158,8 @@ EDGES = (
 @parallel_live
 @engine_neutral
 class LiveLookTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
@@ -169,7 +170,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         from PIL import Image
 
         url = self.fixture_url("studio.html", STUDIO)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -204,7 +205,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("builder.html", BUILDER)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -223,7 +224,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
 
     def test_look_gives_refs_to_the_visible_labels_of_hidden_choices(self) -> None:
         url = self.fixture_url("choices.html", CHOICES)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -240,7 +241,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("components.html", COMPONENTS)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -261,7 +262,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("tile-tools.html", TILE_TOOLS)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -290,7 +291,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
 
     def test_elements_keep_their_refs_across_page_and_ref_looks(self) -> None:
         url = self.fixture_url("tile-tools.html", TILE_TOOLS)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -321,7 +322,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("edges.html", EDGES)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
@@ -345,7 +346,7 @@ class LiveLookTests(LiveHarness, unittest.TestCase):
         from PIL import Image
 
         url = self.fixture_url("fading.html", FADING)
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)

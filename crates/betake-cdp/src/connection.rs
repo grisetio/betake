@@ -22,8 +22,6 @@ const READ_CHUNK_BYTES: usize = 64 * 1024;
 pub(crate) const EVENT_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 const EXIT_POLL: Duration = Duration::from_millis(5);
-const GROUP_GRACE: Duration = Duration::from_secs(1);
-const GROUP_POLL: Duration = Duration::from_millis(1);
 const GROUP_POLLS: usize = 100_000;
 
 pub(crate) type Exit = Result<ExitStatus, io::ErrorKind>;
@@ -58,24 +56,7 @@ impl Coordinator {
         !self.claimed.swap(true, Ordering::AcqRel)
     }
 
-    async fn settle(&self) {
-        let _ = blocking(&self.peer, |peer| {
-            let _ = peer.stop();
-        })
-        .await;
-        let gone = tokio::time::timeout(GROUP_GRACE, async {
-            while blocking(&self.peer, |peer| peer.lingering()).await != Some(false) {
-                tokio::time::sleep(GROUP_POLL).await;
-            }
-        })
-        .await;
-        if gone.is_ok() {
-            let _ = blocking(&self.peer, |peer| peer.clean()).await;
-        }
-        self.done.send_replace(true);
-    }
-
-    fn settle_here(&self) {
+    fn settle(&self) {
         let mut peer = lock(&self.peer);
         let _ = peer.stop();
         for _ in 0..GROUP_POLLS {
@@ -113,16 +94,18 @@ impl Teardown {
 
     pub(crate) fn finish_here(&self) {
         if self.0.claim() {
-            self.0.settle_here();
+            self.0.settle();
         }
     }
 
     pub(crate) async fn finish(&self) {
         let mut done = self.0.done.subscribe();
-        if self.0.claim() {
-            let coordinator = Arc::clone(&self.0);
-            drop(tokio::spawn(async move { coordinator.settle().await }));
-        }
+        let coordinator = Arc::clone(&self.0);
+        drop(tokio::task::spawn_blocking(move || {
+            if coordinator.claim() {
+                coordinator.settle();
+            }
+        }));
         drop(done.wait_for(|done| *done).await);
     }
 
@@ -668,6 +651,31 @@ mod tests {
         let fake = lock(&peer);
         assert_eq!(1, fake.stops);
         assert!(!fake.released);
+    }
+
+    #[test]
+    fn the_owner_still_tears_down_when_a_cancelled_finish_never_reached_the_blocking_pool() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let peer = Arc::new(Mutex::new(Fake::default()));
+        let teardown = Teardown::new(Arc::clone(&peer));
+        let (release, released) = mpsc::channel::<()>();
+        drop(runtime.spawn_blocking(move || released.recv_timeout(HELD)));
+
+        let cancelled = runtime.block_on(async {
+            tokio::time::timeout(Duration::from_millis(50), teardown.finish()).await
+        });
+        assert!(cancelled.is_err());
+        runtime.shutdown_timeout(Duration::ZERO);
+        release.send(()).unwrap();
+        teardown.finish_here();
+
+        let fake = lock(&peer);
+        assert_eq!(1, fake.stops);
+        assert!(fake.released);
     }
 
     #[tokio::test(flavor = "current_thread")]

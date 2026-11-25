@@ -32,10 +32,10 @@ from tests.broker_client import (
 )
 from tests.live_engines import (
     BROKER_BIN_ENV,
+    BROWSER_DIR_ENVS,
     BrowsingSettings,
     Engine,
     LiveEngineCase,
-    LiveEngineSetupError,
     PublicTarget,
     browser_output_dir,
     declaration_of,
@@ -48,7 +48,7 @@ BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
 START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
-BROKER_ENGINES = frozenset({Engine.FIREFOX_PATCHED})
+BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
 BROKER_READY_SECONDS = 30.0
 BROKER_STOP_SECONDS = 60.0
 BROKER_LOG_TAIL_BYTES = 4000
@@ -1381,32 +1381,35 @@ class LiveHarness(LiveEngineCase):
 
     def launch_environment(self) -> dict[str, str]:
         engine = self.engine.name
-        if engine not in BROKER_ENGINES:
-            served = ", ".join(sorted(BROKER_ENGINES))
-            raise LiveEngineSetupError(
-                f"{broker_bin()} serves {served}, not {engine}; "
-                f"run the live suite on {served}"
-            )
         settings = self.browsing_settings()
         prefs = write_private_json(
             self.root / "launch" / "firefox-prefs.json", launch_prefs(settings)
-        )
-        identity = write_private_json(
-            self.root / "launch" / "machine-identity.json", SYNTHETIC_IDENTITY.record()
         )
         return {
             **isolated_environment(os.environ),
             "BETAKE_DATA_DIR": str(self.data_dir),
             "BETAKE_RUNTIME_DIR": str(self.runtime_dir),
             "BETAKE_SOCKET_PATH": str(self.socket_path),
-            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(self.engine.browser_dir),
+            BROKER_ENGINE_ENV: engine.value,
+            BROWSER_DIR_ENVS[engine]: str(self.engine.browser_dir),
             "BETAKE_SERVE_VIEW_ON_LOOPBACK": "1",
             "BETAKE_DISABLE_ADDONS": "1" if settings.disable_addons else "0",
             "BETAKE_FIREFOX_PREFS": str(prefs),
             "BETAKE_REFUSE_NONLOCAL_CONNECTIONS": (
                 "0" if settings.outside_network else "1"
             ),
-            "BETAKE_MACHINE_IDENTITY": str(identity),
+            **(
+                {
+                    "BETAKE_MACHINE_IDENTITY": str(
+                        write_private_json(
+                            self.root / "launch" / "machine-identity.json",
+                            SYNTHETIC_IDENTITY.record(),
+                        )
+                    )
+                }
+                if engine is Engine.FIREFOX_PATCHED
+                else {}
+            ),
             "BETAKE_PRIVATE_IDLE_STOP_SECONDS": str(settings.idle_stop_seconds),
             **(
                 {}

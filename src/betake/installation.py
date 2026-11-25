@@ -55,12 +55,18 @@ from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
 
 class BrokerEngine(StrEnum):
     FIREFOX_PATCHED = "firefox-patched"
+    FIREFOX_SIGNED = "firefox-signed"
 
 
 BROKER_ENGINE_ENV: Final = "BETAKE_BROKER_ENGINE"
 DEFAULT_BROKER_ENGINE: Final = BrokerEngine.FIREFOX_PATCHED
 BROWSER_DIR_ENVS: Final[Mapping[BrokerEngine, str]] = {
     BrokerEngine.FIREFOX_PATCHED: "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+    BrokerEngine.FIREFOX_SIGNED: "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
+}
+FIREFOX_BUILDS: Final[Mapping[BrokerEngine, FirefoxBuild]] = {
+    BrokerEngine.FIREFOX_PATCHED: FirefoxBuild.PATCHED,
+    BrokerEngine.FIREFOX_SIGNED: FirefoxBuild.SIGNED,
 }
 _REQUIRED_ENVIRONMENT = (
     "BETAKE_DATA_DIR",
@@ -252,6 +258,14 @@ class InstallationPaths:
             raise RuntimeError(
                 "installation paths are not configured: " + ", ".join(missing)
             )
+        if (
+            environ.get(MACHINE_IDENTITY_ENV)
+            and FIREFOX_BUILDS[engine] is not FirefoxBuild.PATCHED
+        ):
+            raise RuntimeError(
+                f"{MACHINE_IDENTITY_ENV} applies only to "
+                f"{BrokerEngine.FIREFOX_PATCHED}, not {engine}"
+            )
         return cls(
             data_dir=Path(environ["BETAKE_DATA_DIR"]),
             runtime_dir=Path(environ["BETAKE_RUNTIME_DIR"]),
@@ -350,7 +364,7 @@ def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
     return FirefoxDriverConfig(
         profile_dir=paths.firefox_profile_dir,
         browser_dir=paths.browser_dir,
-        build=FirefoxBuild.PATCHED,
+        build=FIREFOX_BUILDS[paths.engine],
         release=read_release(find_app(paths.browser_dir)),
         profile_authority_path=paths.firefox_profile_authority_path,
         addon_paths=paths.addon_paths,
@@ -410,7 +424,8 @@ def setup_firefox_installation(
     _ensure_private_directories(
         paths.data_dir, paths.runtime_dir, paths.firefox_profile_dir
     )
-    check_patched_build(config, paths.release_line)
+    if config.build is FirefoxBuild.PATCHED:
+        check_patched_build(config, paths.release_line)
     if machine is None:
         return
     try:
@@ -490,6 +505,7 @@ def create_production_broker(
     machine = (
         None
         if paths.machine_identity is not None
+        or FIREFOX_BUILDS[paths.engine] is not FirefoxBuild.PATCHED
         else MachineSetup(paths.data_dir, measure=measure_machine)
         if machine_setup is None
         else machine_setup

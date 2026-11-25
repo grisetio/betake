@@ -68,6 +68,8 @@ from tests.broker_test_support import (
     run_cli,
     tell_clock,
 )
+from tests.live_engines import LiveEngine
+from tests.live_support import LiveHarness
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
 
 PATCHED_VERSION = "159.0"
@@ -87,6 +89,12 @@ def make_patched_build(
         f"[App]\nVersion={version}\nBuildID={PATCHED_BUILD_ID}\n", encoding="utf-8"
     )
     write_patch_manifest(browser_dir, {"format": 1, "tag": tag, "patches": []})
+    return browser_dir
+
+
+def make_signed_build(root: Path) -> Path:
+    browser_dir = make_patched_build(root)
+    (browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).unlink()
     return browser_dir
 
 
@@ -435,8 +443,34 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         ):
             InstallationPaths.from_environment(environment)
 
-    def test_no_build_but_the_patched_one_can_be_selected(self) -> None:
-        for value in ("camoufox", "firefox-signed", "firefox", "chromium"):
+    def test_the_signed_build_reads_its_own_browser_directory(self) -> None:
+        environment = self.environment(
+            BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+            BETAKE_FIREFOX_SIGNED_BROWSER_DIR="/store/firefox-signed",
+            **{BROKER_ENGINE_ENV: "firefox-signed"},
+        )
+
+        paths = InstallationPaths.from_environment(environment)
+
+        self.assertIs(BrokerEngine.FIREFOX_SIGNED, paths.engine)
+        self.assertEqual(Path("/store/firefox-signed"), paths.browser_dir)
+
+    def test_only_the_patched_build_presents_a_machine_identity(self) -> None:
+        environment = self.environment(
+            BETAKE_FIREFOX_SIGNED_BROWSER_DIR="/store/firefox-signed",
+            BETAKE_MACHINE_IDENTITY="/store/identity.json",
+            **{BROKER_ENGINE_ENV: "firefox-signed"},
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "BETAKE_MACHINE_IDENTITY applies only to firefox-patched, "
+            "not firefox-signed$",
+        ):
+            InstallationPaths.from_environment(environment)
+
+    def test_no_build_but_the_firefox_ones_can_be_selected(self) -> None:
+        for value in ("camoufox", "firefox", "chromium"):
             with self.subTest(value=value):
                 environment = self.environment(
                     BETAKE_CAMOUFOX_BROWSER_DIR="/store/camoufox",
@@ -445,7 +479,8 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(
                     RuntimeError,
-                    f"{BROKER_ENGINE_ENV} must be unset or one of 'firefox-patched'$",
+                    f"{BROKER_ENGINE_ENV} must be unset or one of "
+                    "'firefox-patched', 'firefox-signed'$",
                 ):
                     InstallationPaths.from_environment(environment)
 
@@ -484,6 +519,39 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 self.assertFalse(
                     live_engines.live_suite_enabled({BROKER_ENGINE_ENV: engine.value})
                 )
+
+
+class LiveHarnessLaunchTests(unittest.TestCase):
+    def test_the_broker_accepts_the_signed_builds_launch_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            browser_dir = make_signed_build(Path(directory))
+
+            class SignedHarness(LiveHarness):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            harness = SignedHarness()
+            harness.setUp()
+            self.addCleanup(harness._temporary.cleanup)
+            self.addCleanup(harness.pages.close)
+
+            paths = InstallationPaths.from_environment(harness.launch_environment())
+            broker = create_production_broker(harness.socket_path, paths)
+            setup_firefox_installation(paths, firefox_driver_config(paths), None)
+
+        driving = broker._driver
+        assert isinstance(driving, PrivateBrowsing)
+        main = driving._main
+        assert isinstance(main, FirefoxDriver)
+        self.assertIs(BrokerEngine.FIREFOX_SIGNED, paths.engine)
+        self.assertEqual(browser_dir, paths.browser_dir)
+        self.assertIs(FirefoxBuild.SIGNED, main._config.build)
+        self.assertIsNone(main._config.machine_identity)
+        self.assertIsNone(main._machine)
+        self.assertIsNone(broker._security_hold)
 
 
 class FirefoxInstallationTests(unittest.TestCase):

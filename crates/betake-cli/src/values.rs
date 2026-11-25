@@ -116,16 +116,17 @@ fn duration(text: &str, maximum: u64) -> Result<u64, Problem> {
         .find_map(|(suffix, unit)| text.strip_suffix(suffix).map(|number| (number, *unit)))
         .ok_or(Problem::NotADuration)?;
     let (whole, fraction) = match number.split_once('.') {
-        Some((whole, fraction)) => (whole, Some(fraction)),
-        None => (number, None),
+        Some((whole, fraction)) => (whole, fraction),
+        None => (number, ""),
     };
-    let fraction_is_digits = fraction.is_none_or(|digits| {
-        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-    });
-    if natural(whole, u64::MAX) == Err(NumberProblem::Malformed) || !fraction_is_digits {
+    let whole_is_natural =
+        whole.is_empty() || natural(whole, u64::MAX) != Err(NumberProblem::Malformed);
+    let fraction_is_digits = fraction.bytes().all(|byte| byte.is_ascii_digit());
+    if !whole_is_natural || !fraction_is_digits || (whole.is_empty() && fraction.is_empty()) {
         return Err(Problem::NotADuration);
     }
-    let fraction = fraction.unwrap_or_default().trim_end_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let fraction = fraction.trim_end_matches('0');
     if whole.len() > maximum.to_string().len() {
         return Err(Problem::AboveMaximumDuration(maximum));
     }
@@ -251,6 +252,9 @@ mod tests {
             ("0.50m", 30_000),
             ("2h", 7_200_000),
             ("2147483647ms", BROWSER_TIMER_LIMIT_MS),
+            (".5s", 500),
+            ("5.s", 5_000),
+            ("1.001s", 1_001),
         ];
         for (text, milliseconds) in accepted {
             assert_eq!(
@@ -260,7 +264,7 @@ mod tests {
             );
         }
         for text in [
-            "", "5", ".5s", "5.s", "05s", "+5s", "5 s", "5S", "٥s", "1e3ms", "1_0s",
+            "", "5", ".s", "s", "05s", "1.5.0s", ".-5s", "+5s", "5 s", "5S", "٥s", "1e3ms", "1_0s",
         ] {
             assert_eq!(
                 Err(Problem::NotADuration),

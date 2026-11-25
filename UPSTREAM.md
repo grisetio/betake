@@ -515,6 +515,9 @@ with its license, source repository, pinned version, and local changes.
 - Adapted into `engine/chrome/package.nix` for Linux:
   - Fetches the archive `engine/chrome/pin.json` pins by its SHA-256 instead
     of Playwright's build.
-  - Sets `FONTCONFIG_FILE` instead of defaulting it, and its font file names
-    only fonts from the store and fontconfig's own rules, not the host's.
+  - Sets `FONTCONFIG_FILE` instead of defaulting it, to the file
+    `engine/chrome/fontconfig.nix` writes instead of `makeFontsConf`'s. It
+    names only fonts from the store and fontconfig's own rules without the
+    ones that include user or local files, and its build fails when a font
+    planted in the home directory or a user rule is listed.
   - Drops `SSL_CERT_FILE`, `gobject-introspection` and `patchelf`.

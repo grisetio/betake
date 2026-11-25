@@ -6,8 +6,7 @@
   unzip,
   autoPatchelfHook,
   makeWrapper,
-  makeFontsConf,
-  fontconfig,
+  callPackage,
   alsa-lib,
   at-spi2-atk,
   atk,
@@ -66,14 +65,12 @@ let
     dontBuild = true;
     meta.platforms = builtins.attrNames platforms;
   };
-  fonts = makeFontsConf {
+  fonts = callPackage ./fontconfig.nix {
     fontDirectories = [
       dejavu_fonts
       liberation_ttf
       noto-fonts-color-emoji
     ];
-    impureFontDirectories = [ ];
-    includes = [ "${fontconfig.out}/etc/fonts/conf.d" ];
   };
 in
 if stdenv.hostPlatform.isDarwin then
@@ -124,7 +121,7 @@ else
       installPhase = ''
         runHook preInstall
         cp -R . "$out"
-        wrapProgram "$out/chrome" --set FONTCONFIG_FILE ${fonts}
+        wrapProgram "$out/chrome" --set FONTCONFIG_FILE ${fonts}/fonts.conf
         runHook postInstall
       '';
       postFixup = ''

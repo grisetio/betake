@@ -25,7 +25,6 @@ boundary)
   if [ -z "${BETAKE_BIN:-}" ]; then
     cargo build --quiet --locked -p betake-cli --bin betake
     BETAKE_BIN="${CARGO_TARGET_DIR:-target}/debug/betake" \
-      BETAKE_PENDING=boundary/cli/rust-pending.txt \
       python -m unittest boundary.cli.test_cases.CliCases -q -b "$@" || status=$?
   fi
   exit "$status"

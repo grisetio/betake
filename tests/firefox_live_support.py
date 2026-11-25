@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import os
@@ -10,7 +11,7 @@ import unittest
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Final, Self
+from typing import Any, ClassVar, Final, Self, cast
 
 from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig, read_release
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
@@ -30,6 +31,7 @@ from tests.live_engines import (
     LiveEngineSetupError,
     Platform,
     firefox_config,
+    kill_browsers_launched_under,
     platform_specific,
     release_tree_acls,
 )
@@ -121,7 +123,85 @@ def mozilla_app(patched: Path) -> Path:
     return mozilla
 
 
+SHARED_DRIVER_RESET_TIMEOUT_SECONDS: Final = 10.0
+
+
 class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
+    shared_driver: ClassVar[bool] = False
+    _shared_runner: ClassVar[asyncio.Runner | None] = None
+    _shared_driver: ClassVar[FirefoxDriver | None] = None
+    _shared_temporary: ClassVar[tempfile.TemporaryDirectory[str] | None] = None
+    _shared_root: ClassVar[Path | None] = None
+    _shared_runs: ClassVar[int] = 0
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        if cls.shared_driver:
+            cls._shared_runner = None
+            cls._shared_driver = None
+            cls._shared_temporary = None
+            cls._shared_root = None
+            cls._shared_runs = 0
+            cls.addClassCleanup(cls._teardown_shared_driver)
+
+    @classmethod
+    def _ensure_shared_runner(cls) -> asyncio.Runner:
+        runner = cls.__dict__.get("_shared_runner")
+        if runner is None:
+            runner = asyncio.Runner(debug=True)
+            cls._shared_runner = runner
+        return runner
+
+    @classmethod
+    def _ensure_shared_root(cls) -> Path:
+        root = cls.__dict__.get("_shared_root")
+        if root is None:
+            temporary = tempfile.TemporaryDirectory()
+            cls._shared_temporary = temporary
+            root = Path(temporary.name)
+            cls._shared_root = root
+        return root
+
+    @classmethod
+    def _teardown_shared_driver(cls) -> None:
+        driver = cls.__dict__.get("_shared_driver")
+        runner = cls.__dict__.get("_shared_runner")
+        temporary = cls.__dict__.get("_shared_temporary")
+        root = cls.__dict__.get("_shared_root")
+        cls._shared_driver = None
+        cls._shared_runner = None
+        cls._shared_temporary = None
+        cls._shared_root = None
+        try:
+            if driver is not None and runner is not None:
+                with contextlib.suppress(Exception):
+                    runner.run(driver.stop())
+        finally:
+            if runner is not None:
+                runner.close()
+            if root is not None:
+                left = [record.command for record in kill_browsers_launched_under(root)]
+                release_tree_acls(root)
+                if temporary is not None:
+                    temporary.cleanup()
+                if left:
+                    raise AssertionError(
+                        f"{cls.__name__} left shared browsers running: {left}"
+                    )
+
+    def _setupAsyncioRunner(self) -> None:
+        if type(self).shared_driver:
+            self._asyncioRunner = type(self)._ensure_shared_runner()
+            return
+        cast("Any", super())._setupAsyncioRunner()
+
+    def _tearDownAsyncioRunner(self) -> None:
+        if type(self).shared_driver:
+            self._asyncioRunner = None
+            return
+        cast("Any", super())._tearDownAsyncioRunner()
+
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -130,9 +210,10 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.assert_no_browser_left, self.root)
         self.runs = 0
 
-    def config(self, **changes: object) -> FirefoxDriverConfig:
-        self.runs += 1
-        root = self.root / f"run-{self.runs}"
+    def _config_under(
+        self, base: Path, run: int, **changes: object
+    ) -> FirefoxDriverConfig:
+        root = base / f"run-{run}"
         config = firefox_config(
             FIREFOX_BUILDS[self.engine.name],
             self.engine.browser_dir,
@@ -146,7 +227,43 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         )
         return dataclasses.replace(config, **changes)
 
+    def config(self, **changes: object) -> FirefoxDriverConfig:
+        self.runs += 1
+        return self._config_under(self.root, self.runs, **changes)
+
+    async def discard_shared_driver(self) -> None:
+        cls = type(self)
+        driver = cls.__dict__.get("_shared_driver")
+        cls._shared_driver = None
+        if driver is not None:
+            with contextlib.suppress(Exception):
+                await driver.stop()
+
+    async def _reset_shared_driver(self) -> None:
+        cls = type(self)
+        driver = cls.__dict__.get("_shared_driver")
+        if driver is None:
+            return
+        try:
+            async with asyncio.timeout(SHARED_DRIVER_RESET_TIMEOUT_SECONDS):
+                for tab_id in list(driver._tabs):
+                    await driver.close_tab(tab_id)
+                await driver.check_health()
+        except Exception:  # noqa: BLE001
+            await self.discard_shared_driver()
+
     async def started(self, driver: FirefoxDriver | None = None) -> FirefoxDriver:
+        cls = type(self)
+        if driver is None and cls.shared_driver:
+            shared = cls.__dict__.get("_shared_driver")
+            if shared is None:
+                cls._shared_runs += 1
+                config = self._config_under(cls._ensure_shared_root(), cls._shared_runs)
+                shared = FirefoxDriver(config)
+                await shared.start()
+                cls._shared_driver = shared
+            self.addAsyncCleanup(self._reset_shared_driver)
+            return shared
         driver = FirefoxDriver(self.config()) if driver is None else driver
         await driver.start()
         self.addAsyncCleanup(driver.stop)

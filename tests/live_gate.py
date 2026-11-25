@@ -59,6 +59,38 @@ CLIPBOARD_CLASSES = frozenset(
 )
 LIVE_WORKERS_ENV = "BETAKE_LIVE_WORKERS"
 SHORT_TMPDIR_THRESHOLD = 40
+DEFAULT_TEST_WEIGHT = 12.0
+CLASS_WEIGHTS: Mapping[str, float] = {
+    "tests.test_live_choices.LiveChoiceTests": 210.0,
+    "tests.test_live_firefox_input.FirefoxInputLiveTests": 184.0,
+    "tests.test_live_actions.LiveActionTests": 119.0,
+    "tests.test_live_firefox_driver.FirefoxChannelLiveTests": 116.0,
+    "tests.test_live_pointer.LivePointerTests": 107.0,
+    "tests.test_live_modals.LiveModalTests": 78.0,
+    "tests.test_live_challenges.LiveChallengeTests": 67.0,
+    "tests.test_live_loopback_only.LoopbackOnlyTests": 67.0,
+    "tests.test_live_recovery.LiveRecoveryTests": 66.0,
+    "tests.test_live_handoff.LiveHandoffTests": 65.0,
+    "tests.test_live_firefox_private.FirefoxPrivateBrowserTests": 64.0,
+    "tests.test_live_read_refs.LiveReadRefTests": 60.0,
+    "tests.test_live_dialogs_uploads.LiveDialogUploadTests": 57.0,
+    "tests.test_live_real_input.LiveRealInputTests": 56.0,
+    "tests.test_live_acceptance.LiveAcceptanceTests": 55.0,
+    "tests.test_live_late_reads.LiveLateReadTests": 45.0,
+    "tests.test_live_search_fetch.LiveSearchFetchTests": 44.0,
+    "tests.test_live_action_changes.LiveActionChangeTests": 39.0,
+    "tests.test_live_frame_changes.LiveFrameChangeTests": 39.0,
+    "tests.test_live_save.LiveSaveTests": 33.0,
+    "tests.test_live_swapped_input.FirefoxSwappedInputRefusalTests": 27.0,
+    "tests.test_live_look.LiveLookTests": 25.0,
+    "tests.test_live_downloads.LiveDownloadTests": 22.0,
+    "tests.test_live_page_data.LivePageDataTests": 21.0,
+    "tests.test_live_repeated_names.LiveRepeatedNameTests": 19.0,
+    "tests.test_live_scroll.LiveScrollTests": 19.0,
+    "tests.test_live_swapped_input.LiveSwappedInputTests": 18.0,
+    "tests.test_live_shown_documents.LiveShownDocumentTests": 16.0,
+    "tests.test_live_pdf_viewer.LivePdfViewerTests": 11.0,
+}
 
 
 VALID_OUTCOMES = frozenset({"passed", "failed", "error", "skipped"})
@@ -395,6 +427,19 @@ class LiveClassPlan:
     tests: tuple[str, ...]
     parallel: bool
     clipboard: bool
+    weight: float = 0.0
+
+    def effective_weight(self) -> float:
+        if self.weight > 0:
+            return self.weight
+        return float(max(1, len(self.tests)))
+
+
+def class_weight(class_id: str, test_count: int) -> float:
+    configured = CLASS_WEIGHTS.get(class_id)
+    if configured is not None and configured > 0:
+        return configured
+    return max(1, test_count) * DEFAULT_TEST_WEIGHT
 
 
 def class_id_of(case_type: type) -> str:
@@ -453,6 +498,7 @@ def discover_live_classes(pattern: str) -> list[LiveClassPlan]:
             tests=tuple(case.id() for case in cases),
             parallel=isinstance(lane_of(class_types[cid]), ParallelLane),
             clipboard=cid in CLIPBOARD_CLASSES,
+            weight=class_weight(cid, len(cases)),
         )
         for cid, cases in grouped.items()
     ]
@@ -480,13 +526,16 @@ def pack_class_shards(
     if not plans:
         return []
     count = max(1, min(workers, len(plans)))
-    ordered = sorted(plans, key=lambda plan: (-len(plan.tests), plan.class_id))
+    ordered = sorted(
+        plans,
+        key=lambda plan: (-plan.effective_weight(), -len(plan.tests), plan.class_id),
+    )
     buckets: list[list[LiveClassPlan]] = [[] for _ in range(count)]
-    totals = [0] * count
+    totals = [0.0] * count
     for plan in ordered:
         index = min(range(count), key=lambda i: (totals[i], len(buckets[i]), i))
         buckets[index].append(plan)
-        totals[index] += max(1, len(plan.tests))
+        totals[index] += plan.effective_weight()
     return [bucket for bucket in buckets if bucket]
 
 

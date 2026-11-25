@@ -315,3 +315,41 @@ fn a_signal_for_a_start_the_process_no_longer_has_leaves_it_running() {
     assert!(survived);
     assert_eq!(Some(TERMINATE), child.exit().signal());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_profile_outside_ascii_is_recognised_only_under_a_utf8_locale_as_in_python() {
+    let ps_under = |locale: &str| {
+        PsProcessTable::new(std::env::vars_os().chain([
+            (OsString::from("LANG"), OsString::from(locale)),
+            (OsString::from("LC_ALL"), OsString::from(locale)),
+        ]))
+    };
+    let space = Workspace::with_profile("profil\u{e9}");
+    let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
+    let clock = SystemClock::new();
+    let portable = OnlySpawned::over(ps_under("C"), &[&child]);
+    let french = OnlySpawned::over(ps_under(FRENCH), &[&child]);
+
+    let unseen_lease = acquire(&space, &probe()).unwrap();
+    let unseen = tracked(&space, patient_policy()).close(&unseen_lease, &portable, &clock);
+    let CloseOutcome::Exited { proof, phase } = unseen else {
+        panic!("a close under the C locale was stuck");
+    };
+    let released_while_running = unseen_lease.release(proof).is_ok() && child.is_running();
+    let seen_lease = acquire(&space, &probe()).unwrap();
+    let seen = tracked(&space, patient_policy()).close(&seen_lease, &french, &clock);
+
+    assert_eq!(ClosePhase::Graceful, phase);
+    assert_eq!(Vec::<(i64, Signal)>::new(), portable.sent());
+    assert!(released_while_running);
+    assert!(matches!(
+        seen,
+        CloseOutcome::Exited {
+            phase: ClosePhase::Terminate,
+            ..
+        }
+    ));
+    assert_eq!(vec![(pid(&child), Signal::Terminate)], french.sent());
+    assert_eq!(Some(TERMINATE), child.exit().signal());
+}

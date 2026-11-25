@@ -29,6 +29,10 @@ pub(crate) struct Workspace {
 
 impl Workspace {
     pub(crate) fn new() -> Self {
+        Self::with_profile("profile")
+    }
+
+    pub(crate) fn with_profile(profile: &str) -> Self {
         let root = loop {
             let name = format!(
                 "betake-profile-guard-{}-{}",
@@ -40,7 +44,7 @@ impl Workspace {
                 break resolve(&candidate).unwrap();
             }
         };
-        let profile_dir = root.join("profile");
+        let profile_dir = root.join(profile);
         private_directory(&profile_dir).unwrap();
         let runtime_dir = root.join("runtime");
         private_directory(&runtime_dir).unwrap();

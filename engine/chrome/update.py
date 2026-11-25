@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -103,14 +105,35 @@ def update(
     return release, True
 
 
+class HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise ListingError(
+                f"{req.full_url} redirects to {newurl}, which is not HTTPS"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_https(url: str) -> Any:
+    return urllib.request.build_opener(HttpsRedirects).open(url, timeout=60)
+
+
 def fetch_listing() -> Any:
-    with urllib.request.urlopen(LAST_KNOWN_GOOD_URL, timeout=60) as response:
+    with open_https(LAST_KNOWN_GOOD_URL) as response:
         return json.load(response)
 
 
 def archive_digest(url: str) -> str:
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=60) as response:
+    with open_https(url) as response:
         while chunk := response.read(CHUNK_BYTES):
             digest.update(chunk)
     return digest.hexdigest()

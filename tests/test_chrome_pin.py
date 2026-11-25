@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+import hashlib
+import http.client
 import importlib.util
+import io
 import json
 import sys
 import tempfile
 import unittest
+import urllib.request
+import urllib.response
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest import mock
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 CHROME_ENGINE = REPOSITORY / "engine" / "chrome"
@@ -25,6 +33,34 @@ def load_update() -> ModuleType:
 
 
 update: Any = load_update()
+
+ARCHIVE = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/mac-arm64/chrome-mac-arm64.zip"
+
+
+class Response(urllib.response.addinfourl):
+    msg = "Found"
+
+
+def response(url: str, code: int, body: bytes, location: str | None) -> Any:
+    headers = http.client.HTTPMessage()
+    if location is not None:
+        headers["Location"] = location
+    return Response(io.BytesIO(body), headers, url, code)
+
+
+@contextmanager
+def served(redirects: Mapping[str, str], body: bytes) -> Iterator[None]:
+    def open_url(_: Any, request: urllib.request.Request) -> Any:
+        url = request.full_url
+        location = redirects.get(url)
+        return response(url, 302 if location else 200, body, location)
+
+    with (
+        mock.patch.object(urllib.request.HTTPSHandler, "https_open", open_url),
+        mock.patch.object(urllib.request.HTTPHandler, "http_open", open_url),
+        mock.patch.object(urllib.request.FTPHandler, "ftp_open", open_url),
+    ):
+        yield
 
 
 def archive(version: str, platform: str) -> dict[str, str]:
@@ -221,6 +257,33 @@ class ChromePinTests(unittest.TestCase):
                     ),
                     pin.read_text(encoding="utf-8"),
                 )
+
+    def test_an_https_redirect_is_followed_to_the_bytes_it_hashes(self) -> None:
+        moved = "https://mirror.example.test/chrome-mac-arm64.zip"
+        with served({ARCHIVE: moved}, b"archive"):
+            digest = update.archive_digest(ARCHIVE)
+
+        self.assertEqual(hashlib.sha256(b"archive").hexdigest(), digest)
+
+    def test_a_redirect_that_leaves_https_is_refused(self) -> None:
+        for insecure in (
+            "http://mirror.example.test/chrome.zip",
+            "ftp://mirror.example.test/chrome.zip",
+        ):
+            for name, fetch, url in (
+                ("archive", lambda: update.archive_digest(ARCHIVE), ARCHIVE),
+                ("listing", update.fetch_listing, update.LAST_KNOWN_GOOD_URL),
+            ):
+                with (
+                    self.subTest(name, to=insecure),
+                    served({url: insecure}, b'{"channels": {}}'),
+                ):
+                    with self.assertRaises(update.ListingError) as raised:
+                        fetch()
+                    self.assertEqual(
+                        f"{url} redirects to {insecure}, which is not HTTPS",
+                        str(raised.exception),
+                    )
 
 
 if __name__ == "__main__":

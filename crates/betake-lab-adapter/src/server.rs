@@ -11,6 +11,7 @@ use betake_adapter_protocol::{
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::backend::{Backend, EventSink, PageKey};
 use crate::mirror::{Mirror, Timeline};
@@ -92,6 +93,19 @@ struct Server<B> {
     requests: JoinSet<()>,
 }
 
+async fn within<T>(
+    deadline: Instant,
+    work: impl Future<Output = Result<T, Refusal>>,
+) -> Result<T, AdapterError> {
+    if Instant::now() >= deadline {
+        return Err(AdapterError::DeadlineExpired);
+    }
+    match tokio::time::timeout_at(deadline, work).await {
+        Ok(done) => done.map_err(AdapterError::from),
+        Err(_) => Err(AdapterError::DeadlineExpired),
+    }
+}
+
 async fn until_cancelled(cancelled: oneshot::Receiver<()>) {
     if cancelled.await.is_err() {
         std::future::pending::<()>().await;
@@ -110,18 +124,15 @@ impl<B: Backend> Server<B> {
         let (cancel, cancelled) = oneshot::channel();
         self.cancels.insert(id, cancel);
         let opens_stream = C::OPERATION == Operation::StreamFramesOpen;
-        let deadline =
-            Duration::from_millis(u64::try_from(responder.deadline().get()).unwrap_or(0));
+        let deadline = Instant::now()
+            + Duration::from_millis(u64::try_from(responder.deadline().get()).unwrap_or(0));
         let mirror = Arc::clone(&self.core.mirror);
         let work = work(Arc::clone(&self.core), call);
         self.requests.spawn(async move {
             let outcome = tokio::select! {
                 biased;
                 () = until_cancelled(cancelled) => Err(AdapterError::Cancelled),
-                finished = tokio::time::timeout(deadline, work) => match finished {
-                    Ok(done) => done.map_err(AdapterError::from),
-                    Err(_) => Err(AdapterError::DeadlineExpired),
-                },
+                finished = within(deadline, work) => finished,
             };
             mirror.answer(
                 id,

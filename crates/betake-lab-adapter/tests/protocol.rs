@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+use std::time::Duration;
+
 use betake_adapter_protocol::types::{
     AdapterError, Capabilities, Capability, Dialog, DialogKind, ElementMatch, ErrorCode, Frame,
     HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind, ObservationFailed,
@@ -272,6 +274,23 @@ async fn a_cancelled_request_and_an_expired_one_each_end_with_exactly_one_result
     );
     assert_eq!(sent.elapsed().as_millis(), 50);
     lab.quiet().await;
+}
+
+#[tokio::test]
+async fn a_request_that_waits_to_run_past_its_deadline_expires_before_it_reaches_the_engine() {
+    let mut lab = Lab::started().await;
+    lab.backend.hog("window_room", Duration::from_millis(100));
+
+    let hogging = lab.send(ops::WindowRoom { tab_id: tab() }, 30_000);
+    let late = lab.send(ops::CheckHealth {}, 20);
+    lab.flush().await;
+
+    assert!(lab.finish(&hogging).await.1.is_ok());
+    assert_eq!(
+        lab.finish(&late).await,
+        (Vec::new(), Err(AdapterError::DeadlineExpired))
+    );
+    assert!(!lab.backend.calls().contains(&"round_trip".to_owned()));
 }
 
 #[tokio::test(start_paused = true)]

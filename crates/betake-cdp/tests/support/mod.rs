@@ -53,8 +53,8 @@ pub async fn processes() -> Vec<Listed> {
             let entry = entry.unwrap();
             entry.file_name().to_str()?.parse::<u32>().ok()?;
             let dir = entry.path();
-            let stat = unless_exited(std::fs::read(dir.join("stat")))?;
-            let cmdline = unless_exited(std::fs::read(dir.join("cmdline")))?;
+            let stat = read_stat(std::fs::read(dir.join("stat")))?;
+            let cmdline = read_cmdline(std::fs::read(dir.join("cmdline")))?;
             Some(from_proc(&stat, &cmdline).unwrap_or_else(|| {
                 panic!(
                     "unparsable {}: {}",
@@ -66,16 +66,29 @@ pub async fn processes() -> Vec<Listed> {
         .collect()
 }
 
-#[cfg(target_os = "linux")]
-fn unless_exited(read: std::io::Result<Vec<u8>>) -> Option<Vec<u8>> {
+#[cfg(any(target_os = "linux", test))]
+fn is_exited(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
+        || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn read_stat(read: std::io::Result<Vec<u8>>) -> Option<Vec<u8>> {
     match read {
         Ok(bytes) => Some(bytes),
-        Err(error)
-            if error.kind() == std::io::ErrorKind::NotFound
-                || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) =>
-        {
+        Err(error) if is_exited(&error) || error.kind() == std::io::ErrorKind::PermissionDenied => {
             None
         }
+        Err(error) => panic!("{error}"),
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn read_cmdline(read: std::io::Result<Vec<u8>>) -> Option<Vec<u8>> {
+    match read {
+        Ok(bytes) => Some(bytes),
+        Err(error) if is_exited(&error) => None,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Some(Vec::new()),
         Err(error) => panic!("{error}"),
     }
 }
@@ -147,6 +160,15 @@ fn reads_proc_stat_and_cmdline() {
     assert!(zombie.zombie());
     assert_eq!(from_proc(b"80 sh S 1 70 70 0\n", b""), None);
     assert_eq!(from_proc(b"81 (sh) S 1\n", b""), None);
+    let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
+    let esrch = || std::io::Error::from_raw_os_error(rustix::io::Errno::SRCH.raw_os_error());
+    assert_eq!(read_stat(Err(denied())), None);
+    assert_eq!(read_stat(Err(missing())), None);
+    assert_eq!(read_stat(Err(esrch())), None);
+    assert_eq!(read_cmdline(Err(denied())), Some(Vec::new()));
+    assert_eq!(read_cmdline(Err(missing())), None);
+    assert_eq!(read_cmdline(Err(esrch())), None);
 }
 
 pub async fn reaped(leader: u32) -> bool {

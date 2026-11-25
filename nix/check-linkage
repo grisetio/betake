@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage='usage: check-linkage elf ALLOWED INTERPRETER BINARY... | check-linkage macho ALLOWED BINARY...'
+format=${1:?$usage}
+allowed=${2:?$usage}
+shift 2
+case "$format" in
+elf)
+  [ "$#" -ge 1 ] || {
+    echo "$usage" >&2
+    exit 2
+  }
+  interpreter=$1
+  shift
+  ;;
+macho) ;;
+*)
+  echo "$usage" >&2
+  exit 2
+  ;;
+esac
+
+refused=0
+refuse() {
+  echo "$1" >&2
+  refused=1
+}
+
+linked() {
+  case "$format" in
+  elf) "${READELF:-readelf}" --wide --dynamic "$1" | sed -n 's/^.*(NEEDED)[^[]*\[\(.*\)\]$/\1/p' ;;
+  macho) "${OTOOL:-otool}" -L "$1" | sed -n 's/^[[:space:]]\{1,\}\(.*\) (compatibility version [^)]*)$/\1/p' ;;
+  esac
+}
+
+for binary in "$@"; do
+  [ -f "$binary" ] || continue
+  name=$(basename "$binary")
+  libraries=$(linked "$binary")
+  while IFS= read -r library; do
+    [ -n "$library" ] || continue
+    grep -Fxq -- "$library" "$allowed" ||
+      refuse "$name links $library, which nix/dynamic-libraries.nix does not allow"
+  done <<<"$libraries"
+  [ "$format" = elf ] || continue
+  headers=$("${READELF:-readelf}" --wide --program-headers "$binary")
+  found=$(sed -n 's/^[[:space:]]*\[Requesting program interpreter: \(.*\)\]$/\1/p' <<<"$headers")
+  if [ -z "$interpreter" ]; then
+    if grep -Eq '^[[:space:]]*INTERP[[:space:]]' <<<"$headers"; then
+      refuse "$name has the program interpreter ${found:-that readelf did not name}, and a static binary must have none"
+    fi
+  elif [ "$found" != "$interpreter" ]; then
+    refuse "$name has the program interpreter ${found:-none}, and the approved loader is $interpreter"
+  fi
+done
+exit "$refused"

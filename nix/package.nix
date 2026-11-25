@@ -8,18 +8,30 @@ let
   workspace = (lib.importTOML ../Cargo.toml).workspace;
   host = stdenv.hostPlatform;
   dynamicLibraries = import ./dynamic-libraries.nix;
-  allowedLibraries =
-    if host.isStatic then
-      [ ]
-    else if host.isDarwin then
-      dynamicLibraries.darwin
-    else
-      dynamicLibraries.linux;
-  linkedLibraries =
+  linkage =
     if host.isDarwin then
-      ''otool -L "$binary" | sed -n 's/^[[:space:]]\{1,\}\([^ ]*\) (.*/\1/p' ''
+      {
+        format = "macho";
+        allowed = dynamicLibraries.darwin;
+        interpreter = [ ];
+      }
+    else if host.isStatic then
+      {
+        format = "elf";
+        allowed = [ ];
+        interpreter = [ "" ];
+      }
     else
-      ''"$READELF" -d "$binary" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' '';
+      let
+        loader = dynamicLibraries.linux.loaders.${host.parsed.cpu.name};
+        inherit (stdenv.cc.bintools) dynamicLinker;
+      in
+      assert baseNameOf dynamicLinker == loader;
+      {
+        format = "elf";
+        allowed = dynamicLibraries.linux.libraries ++ [ loader ];
+        interpreter = [ dynamicLinker ];
+      };
 in
 rustPlatform.buildRustPackage {
   pname = "betake";
@@ -43,21 +55,8 @@ rustPlatform.buildRustPackage {
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
-    refused=0
-    for binary in "$out"/bin/*; do
-      [ -f "$binary" ] || continue
-      linked=$(${linkedLibraries})
-      for library in $linked; do
-        case " ${toString allowedLibraries} " in
-          *" $library "*) ;;
-          *)
-            echo "$(basename "$binary") links $library, which nix/dynamic-libraries.nix does not allow" >&2
-            refused=1
-            ;;
-        esac
-      done
-    done
-    [ "$refused" = 0 ]
+    printf '%s\n' ${lib.escapeShellArgs linkage.allowed} > allowed-libraries
+    bash ${./check-linkage} ${linkage.format} allowed-libraries ${lib.escapeShellArgs linkage.interpreter} "$out"/bin/*
     runHook postInstallCheck
   '';
 

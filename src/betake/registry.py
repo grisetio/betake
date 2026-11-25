@@ -166,6 +166,12 @@ class ArgumentType(Enum):
     FILE = "file"
 
 
+_NUMERIC_LIMITS: Final = {
+    ArgumentType.DURATION: "max_duration_ms",
+    ArgumentType.POSITIVE_INTEGER: "maximum",
+}
+
+
 class OutputBound(Enum):
     NONE = "none"
     CONTENT = "content"
@@ -216,9 +222,22 @@ class Argument:
     required: bool = True
     choices: tuple[str, ...] = ()
     default: object | None = None
-    max_duration_ms: int = WIRE_INTEGER_LIMIT
-    maximum: int = WIRE_INTEGER_LIMIT
+    max_duration_ms: int | None = None
+    maximum: int | None = None
     max_items: int | None = None
+
+    def __post_init__(self) -> None:
+        for kind, field in _NUMERIC_LIMITS.items():
+            if self.kind is not kind:
+                assert getattr(self, field) is None, f"{self.name} takes no {field}"
+            elif getattr(self, field) is None:
+                object.__setattr__(self, field, WIRE_INTEGER_LIMIT)
+
+    @property
+    def limit(self) -> int:
+        limit = getattr(self, _NUMERIC_LIMITS[self.kind])
+        assert isinstance(limit, int)
+        return limit
 
     @property
     def is_option(self) -> bool:
@@ -263,9 +282,9 @@ class Argument:
             return value
         if self.kind is ArgumentType.POSITIVE_INTEGER:
             try:
-                number = natural_number(value, self.maximum)
+                number = natural_number(value, self.limit)
             except AboveMaximum:
-                raise ValueError(f"{label} must not exceed {self.maximum}") from None
+                raise ValueError(f"{label} must not exceed {self.limit}") from None
             except ValueError:
                 number = 0
             if number <= 0:
@@ -273,10 +292,10 @@ class Argument:
             return number
         if self.kind is ArgumentType.DURATION:
             try:
-                return duration_ms(value, self.max_duration_ms)
+                return duration_ms(value, self.limit)
             except AboveMaximum:
                 raise ValueError(
-                    f"{label} must not exceed {self.max_duration_ms} milliseconds"
+                    f"{label} must not exceed {self.limit} milliseconds"
                 ) from None
             except FractionalMilliseconds:
                 raise ValueError(
@@ -351,12 +370,7 @@ class Argument:
         elif self.kind is ArgumentType.IDENTIFIER:
             valid = isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
         elif self.kind in {ArgumentType.POSITIVE_INTEGER, ArgumentType.DURATION}:
-            maximum = (
-                self.max_duration_ms
-                if self.kind is ArgumentType.DURATION
-                else self.maximum
-            )
-            valid = type(value) is int and 0 < value <= maximum
+            valid = type(value) is int and 0 < value <= self.limit
         elif self.kind is ArgumentType.CHOICE:
             valid = isinstance(value, str) and value in self.choices
         elif self.kind is ArgumentType.BOOLEAN:

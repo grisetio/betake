@@ -1,6 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -8,6 +8,7 @@ use std::time::Duration;
 use rustix::io::Errno;
 use rustix::process::{Pid, test_kill_process};
 
+use crate::clock::{Clock, SystemClock};
 use crate::python;
 
 const EVERY_CATEGORY: &str = "LC_ALL";
@@ -16,6 +17,7 @@ const TIME_CATEGORY: &str = "LC_TIME";
 const FIXED_LOCALE: &str = "C";
 const START_TIME_LIMIT: Duration = Duration::from_secs(2);
 const LINUX_START_TIME_FIELD: usize = 21;
+const EXIT_POLL: Duration = Duration::from_millis(5);
 
 pub trait ProcessProbe {
     fn exists(&self, pid: i32) -> bool;
@@ -134,26 +136,47 @@ pub(crate) fn run_ps(
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let mut output = child.stdout.take()?;
+    let clock = SystemClock::new();
+    let Some(mut output) = child.stdout.take() else {
+        reap(&mut child);
+        return None;
+    };
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let mut listing = Vec::new();
         let read = output.read_to_end(&mut listing).map(|_| listing);
         let _ = sender.send(read);
     });
-    match receiver.recv_timeout(limit) {
-        Ok(Ok(listing)) => {
-            let status = child.wait().ok()?;
-            if status.success() {
-                String::from_utf8(listing).ok()
-            } else {
-                None
-            }
-        }
-        Ok(Err(_)) | Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            None
-        }
+    let finished = receiver
+        .recv_timeout(limit)
+        .ok()
+        .and_then(Result::ok)
+        .and_then(|listing| Some((listing, exit_within(&mut child, limit, &clock)?)));
+    let Some((listing, status)) = finished else {
+        reap(&mut child);
+        return None;
+    };
+    if status.success() {
+        String::from_utf8(listing).ok()
+    } else {
+        None
     }
+}
+
+fn exit_within(child: &mut Child, limit: Duration, clock: &impl Clock) -> Option<ExitStatus> {
+    loop {
+        if let Some(status) = child.try_wait().ok()? {
+            return Some(status);
+        }
+        let remaining = limit.saturating_sub(clock.now());
+        if remaining.is_zero() {
+            return None;
+        }
+        clock.sleep(EXIT_POLL.min(remaining));
+    }
+}
+
+fn reap(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }

@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::fs;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::Command;
@@ -8,13 +9,14 @@ use std::time::Duration;
 
 use super::support::{Holder, Workspace, acquire, fast_policy, private_directory, probe};
 use crate::authority::Authority;
-use crate::clock::SystemClock;
+use crate::clock::{Clock, SystemClock};
 use crate::error::ProfileGuardError;
-use crate::probe::{ProcessProbe, SystemProbe};
+use crate::probe::{ProcessProbe, SystemProbe, run_ps};
 use crate::processes::{BrowserProcesses, CloseOutcome, ClosePhase, ShutdownPolicy};
 use crate::python::strip;
 use crate::table::{
-    ProcessKey, ProcessRecord, ProcessTable, ProcessTableError, PsProcessTable, Signal,
+    PROCESS_COLUMNS, ProcessKey, ProcessRecord, ProcessTable, ProcessTableError, PsProcessTable,
+    Signal,
 };
 
 const LEAVES_WHEN_ASKED: &str = "import sys;print('ready',flush=True);sys.stdin.read()";
@@ -23,6 +25,8 @@ print('ready',flush=True);sys.stdin.read()";
 const TERMINATE: i32 = 15;
 const KILL: i32 = 9;
 const FRENCH: &str = "fr_FR.UTF-8";
+const PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS: &str =
+    "#!/bin/sh\necho $$ > \"$0.pid\"\nexec >&-\nexec /bin/sleep 30\n";
 
 struct OnlySpawned<T> {
     table: T,
@@ -253,4 +257,31 @@ fn a_french_locale_reads_the_start_that_the_c_locale_prints() {
     if cfg!(target_os = "macos") {
         assert_eq!(Some(format!("darwin:{}", strip(&printed))), probed);
     }
+}
+
+#[test]
+fn a_ps_that_closes_its_output_and_stays_is_killed_at_the_deadline() {
+    let space = Workspace::new();
+    let directory = space.root.join("stays");
+    private_directory(&directory).unwrap();
+    space.install(
+        "stays/ps",
+        PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS.as_bytes(),
+        0o700,
+    );
+    let path = [(OsString::from("PATH"), directory.clone().into_os_string())];
+    let clock = SystemClock::new();
+
+    let listed = run_ps(&["-axwwo", PROCESS_COLUMNS], &path, Duration::from_secs(2));
+    let waited = clock.now();
+    let stayed: i32 = strip(&fs::read_to_string(directory.join("ps.pid")).unwrap())
+        .parse()
+        .unwrap();
+
+    assert_eq!(None, listed);
+    assert!(
+        waited < Duration::from_secs(10),
+        "ps was waited on for {waited:?}"
+    );
+    assert!(!probe().exists(stayed));
 }

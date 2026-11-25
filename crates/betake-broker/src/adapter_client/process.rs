@@ -22,6 +22,7 @@ const LEFT_BYTES: usize = 16 * READ_BYTES;
 pub struct Waits {
     pub welcome: Duration,
     pub exit: Duration,
+    pub write: Duration,
 }
 
 impl Default for Waits {
@@ -29,6 +30,7 @@ impl Default for Waits {
         Self {
             welcome: Duration::from_secs(10),
             exit: Duration::from_secs(5),
+            write: Duration::from_secs(30),
         }
     }
 }
@@ -159,6 +161,7 @@ async fn greet(
                 .map_err(|_| ConnectError::NoWelcome)?;
         }
     }
+    session.transmitted();
     let mut chunk = vec![0; READ_BYTES];
     loop {
         match session.poll_message() {
@@ -209,7 +212,7 @@ impl EngineDriver {
             _ = child.wait() => Wake::Exited,
             () = stopped(&shared) => Wake::Asked,
             end = read(&shared, &mut stdout, &mut chunk) => Wake::Ended(end),
-            end = write(&shared, &mut stdin) => Wake::Ended(end),
+            end = write(&shared, &mut stdin, waits.write) => Wake::Ended(end),
             end = expire(&shared) => Wake::Ended(end),
         };
         match wake {
@@ -261,13 +264,18 @@ fn read_what_is_left(shared: &Shared, stdout: &ChildStdout, chunk: &mut [u8]) ->
     }
 }
 
-async fn write(shared: &Shared, stdin: &mut ChildStdin) -> LinkEnd {
+async fn write(shared: &Shared, stdin: &mut ChildStdin, within: Duration) -> LinkEnd {
     loop {
         while let Some(encoded) = shared.next_to_write() {
-            for chunk in encoded.chunks() {
-                if stdin.write_all(chunk).await.is_err() {
-                    return LinkEnd::Lost;
+            let written = tokio::time::timeout(within, async {
+                for chunk in encoded.chunks() {
+                    stdin.write_all(chunk).await?;
                 }
+                std::io::Result::Ok(())
+            })
+            .await;
+            if !matches!(written, Ok(Ok(()))) {
+                return LinkEnd::Lost;
             }
             shared.wrote();
         }

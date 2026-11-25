@@ -139,6 +139,7 @@ pub struct BrokerSession {
     key: SessionKey,
     reader: FrameReader,
     outbox: VecDeque<(Option<RequestId>, Encoded)>,
+    transmitting: Vec<RequestId>,
     offered: Vec<i64>,
     state: State,
     last_id: Option<RequestId>,
@@ -155,6 +156,7 @@ impl BrokerSession {
             key: SessionKey::fresh(),
             reader: FrameReader::default(),
             outbox: VecDeque::from([(None, hello)]),
+            transmitting: Vec::new(),
             offered: minors,
             state: State::AwaitingWelcome,
             last_id: None,
@@ -175,13 +177,18 @@ impl BrokerSession {
 
     pub fn poll_transmit(&mut self) -> Option<Encoded> {
         let (cleanup, frame) = self.outbox.pop_front()?;
-        if let Some(id) = cleanup
-            && let Some(pending) = self.pending.get_mut(&id)
-            && let Origin::Session(Timer::Queued(deadline)) = pending.origin
-        {
-            pending.origin = Origin::Session(Timer::Unarmed(deadline));
-        }
+        self.transmitting.extend(cleanup);
         Some(frame)
+    }
+
+    pub fn transmitted(&mut self) {
+        for id in core::mem::take(&mut self.transmitting) {
+            if let Some(pending) = self.pending.get_mut(&id)
+                && let Origin::Session(Timer::Queued(deadline)) = pending.origin
+            {
+                pending.origin = Origin::Session(Timer::Unarmed(deadline));
+            }
+        }
     }
 
     pub fn capabilities(&self) -> Option<Capabilities> {
@@ -522,6 +529,7 @@ impl BrokerSession {
                 .collect(),
             streams: {
                 self.closing.clear();
+                self.transmitting.clear();
                 core::mem::take(&mut self.streams).into_keys().collect()
             },
             holds: core::mem::take(&mut self.holds).into_keys().collect(),

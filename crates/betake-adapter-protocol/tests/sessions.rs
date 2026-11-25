@@ -34,6 +34,7 @@ fn to_adapter(broker: &mut BrokerSession, adapter: &mut AdapterSession) {
     while let Some(encoded) = broker.poll_transmit() {
         encoded.chunks().for_each(|chunk| adapter.extend(chunk));
     }
+    broker.transmitted();
 }
 
 fn to_broker(adapter: &mut AdapterSession, broker: &mut BrokerSession) -> Vec<FromAdapter> {
@@ -458,6 +459,48 @@ fn a_cleanup_does_not_arm_while_its_close_stays_in_the_outbox() {
     let sent = MonotonicMs(past_budget.0 + 500);
     let due = at(deadline(), sent);
     assert_eq!(broker.poll_deadline(sent), Some(due));
+    assert_eq!(broker.expire_due(MonotonicMs(due.0 - 1)), Ok(()));
+    assert_eq!(broker.expire_due(due), Err(unanswered(&close)));
+}
+
+#[test]
+fn a_cleanup_does_not_arm_while_its_close_is_taken_but_not_yet_transmitted() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::StreamFramesOpen(incoming))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream open");
+    };
+    adapter.answer(incoming.responder, Ok(())).unwrap();
+    assert_eq!(broker.cancel(&open), Ok(true));
+    to_adapter(&mut broker, &mut adapter);
+    let [answer] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert_eq!(
+        open.claim(completion(answer)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+
+    let close = broker.poll_transmit().unwrap();
+    let writing = MonotonicMs(1_000);
+    let past_budget = at(deadline(), writing);
+    assert_eq!(broker.poll_deadline(writing), None);
+    assert_eq!(broker.expire_due(past_budget), Ok(()));
+    assert_eq!(broker.poll_deadline(past_budget), None);
+
+    close.chunks().for_each(|chunk| adapter.extend(chunk));
+    broker.transmitted();
+    let Ok([FromBroker::Call(Received::StreamClose(close))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream close");
+    };
+    let written = MonotonicMs(past_budget.0 + 500);
+    let due = at(deadline(), written);
+    assert_eq!(broker.poll_deadline(written), Some(due));
     assert_eq!(broker.expire_due(MonotonicMs(due.0 - 1)), Ok(()));
     assert_eq!(broker.expire_due(due), Err(unanswered(&close)));
 }

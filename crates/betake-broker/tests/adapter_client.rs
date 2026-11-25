@@ -278,6 +278,7 @@ fn a_handshake_ends_when_the_adapter_exits_or_stays_silent_while_its_output_stay
     let silent = AdapterCommand::new("sh", ["-c", "exec sleep 120"]).waiting(Waits {
         welcome: SHORT,
         exit: SHORT,
+        ..Waits::default()
     });
 
     let (exited, unanswered) = run(async {
@@ -834,6 +835,49 @@ fn a_process_that_exits_is_lost_while_another_keeps_writing_to_its_output() {
         .status();
 
     assert_eq!((failure, end), (Err(EngineError::Lost), LinkEnd::Lost));
+}
+
+#[test]
+fn an_adapter_that_stops_reading_its_input_is_lost_once_a_write_stalls() {
+    let fake = Fake::new(
+        "stops-reading",
+        &json!({"replies": [{"operation": "check_health", "exit": 0}]}),
+    );
+    let command = fake.command_ignoring_closed_input().waiting(Waits {
+        welcome: Waits::default().welcome,
+        exit: SHORT,
+        write: SHORT,
+    });
+
+    let (checking, navigating, end) = run(async {
+        let engine = Engine::start(&command).await;
+        let checking = engine.link.send(ops::CheckHealth {}, &deadline()).unwrap();
+        let navigating = engine
+            .link
+            .send(
+                ops::Navigate {
+                    tab_id: tab(),
+                    url: "x".repeat(1 << 20),
+                    wait_until: LoadState::Domcontentloaded,
+                },
+                &deadline(),
+            )
+            .unwrap();
+        (
+            checking.await,
+            navigating.await,
+            engine.driver.await.unwrap(),
+        )
+    });
+
+    assert_eq!(
+        (checking, navigating, end),
+        (
+            Err(EngineError::Lost),
+            Err(EngineError::Lost),
+            LinkEnd::Lost
+        )
+    );
 }
 
 #[test]

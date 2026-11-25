@@ -133,6 +133,7 @@ impl Shared {
     }
 
     pub(super) fn wrote(&self) {
+        self.state.borrow_mut().session.transmitted();
         self.sent.notify_one();
     }
 

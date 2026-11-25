@@ -23,7 +23,9 @@ impl Pipe {
                 self.input.write_all(chunk)?;
             }
         }
-        Ok(self.input.flush()?)
+        self.input.flush()?;
+        self.session.transmitted();
+        Ok(())
     }
 
     fn next(&mut self) -> Result<FromAdapter, Failure> {

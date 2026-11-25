@@ -1,0 +1,216 @@
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use betake_adapter_protocol::types::{
+    DialogKind, LaunchConfiguration, PageLoad, PageOpened, StreamEndReason,
+};
+use betake_adapter_protocol::{AdapterSession, Event, RequestId, SendError};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use crate::backend::{BackendEvent, PageKey, PageKeys};
+use crate::tabs::Tabs;
+
+pub(crate) type Answer = Box<dyn FnOnce(&mut AdapterSession) -> Result<(), SendError> + Send>;
+
+pub(crate) enum Timeline {
+    Emit(Event),
+    Dismiss(PageKey),
+    Answer {
+        id: RequestId,
+        opens_stream: bool,
+        answer: Answer,
+    },
+}
+
+#[derive(Debug)]
+pub(crate) struct Mirror {
+    tabs: Mutex<Tabs>,
+    timeline: mpsc::UnboundedSender<Timeline>,
+    pub(crate) pages: PageKeys,
+}
+
+impl std::fmt::Debug for Timeline {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Emit(event) => write!(formatter, "Emit({})", event.name()),
+            Self::Dismiss(page) => write!(formatter, "Dismiss({page:?})"),
+            Self::Answer { id, .. } => write!(formatter, "Answer({id})"),
+        }
+    }
+}
+
+impl Mirror {
+    pub(crate) fn new(timeline: mpsc::UnboundedSender<Timeline>) -> Self {
+        Self {
+            tabs: Mutex::new(Tabs::default()),
+            timeline,
+            pages: PageKeys::default(),
+        }
+    }
+
+    pub(crate) fn tabs(&self) -> MutexGuard<'_, Tabs> {
+        self.tabs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn send(&self, item: Timeline) {
+        drop(self.timeline.send(item));
+    }
+
+    pub(crate) fn emit(&self, event: Event) {
+        self.send(Timeline::Emit(event));
+    }
+
+    pub(crate) fn answer(&self, id: RequestId, opens_stream: bool, answer: Answer) {
+        self.send(Timeline::Answer {
+            id,
+            opens_stream,
+            answer,
+        });
+    }
+
+    pub(crate) fn stopped(&self) {
+        let mut tabs = self.tabs();
+        for (tab_id, state) in tabs.drain() {
+            for stream in state.streams {
+                self.emit(Event::StreamEnded {
+                    stream,
+                    reason: StreamEndReason::EngineStopped,
+                });
+            }
+            self.emit(Event::PageClosed { tab_id });
+        }
+        self.launched(None);
+    }
+
+    pub(crate) fn launched(&self, configuration: Option<LaunchConfiguration>) {
+        self.emit(Event::LaunchConfiguration { configuration });
+    }
+
+    pub(crate) fn dialog_closed(&self, page: PageKey) {
+        let mut tabs = self.tabs();
+        if let Some((tab_id, state)) = tabs.on_page(page)
+            && state.dialog.take().is_some()
+        {
+            state.touch();
+            self.emit(Event::DialogClosed { tab_id });
+        }
+    }
+
+    pub(crate) fn apply(&self, event: BackendEvent) {
+        let mut tabs = self.tabs();
+        match event {
+            BackendEvent::PageOpened {
+                page,
+                opener,
+                url,
+                title,
+            } => {
+                let opener_tab_id = opener.and_then(|opener| tabs.of_page(opener).cloned());
+                if let Ok(tab) = tabs.open(None, page, url, title)
+                    && let Ok(tab) = tabs.describe(&tab)
+                {
+                    self.emit(Event::PageOpened {
+                        opened: PageOpened {
+                            tab,
+                            opener_tab_id,
+                            private: false,
+                        },
+                    });
+                }
+            }
+            BackendEvent::PageClosed { page } => {
+                let Some(tab_id) = tabs.of_page(page).cloned() else {
+                    return;
+                };
+                let Some(state) = tabs.close(&tab_id) else {
+                    return;
+                };
+                for stream in state.streams {
+                    self.emit(Event::StreamEnded {
+                        stream,
+                        reason: StreamEndReason::TabClosed,
+                    });
+                }
+                if !state.closing {
+                    self.emit(Event::PageClosed { tab_id });
+                }
+            }
+            BackendEvent::Navigated { page, url } => {
+                if let Some((tab_id, state)) = tabs.on_page(page) {
+                    state.url.clone_from(&url);
+                    state.touch();
+                    self.emit(Event::TabNavigated { tab_id, url });
+                }
+            }
+            BackendEvent::Titled { page, title } => {
+                if let Some((_, state)) = tabs.on_page(page) {
+                    state.title = title;
+                }
+            }
+            BackendEvent::Loaded { page, url, status } => {
+                if let Some((tab_id, _)) = tabs.on_page(page) {
+                    self.emit(Event::PageLoaded {
+                        tab_id,
+                        load: PageLoad { url, status },
+                    });
+                }
+            }
+            BackendEvent::RequestStarted { page, request } => {
+                if let Some((tab_id, state)) = tabs.on_page(page) {
+                    state.requests.insert(request.clone(), Instant::now());
+                    state.touch();
+                    self.emit(Event::NetworkRequestStarted { tab_id, request });
+                }
+            }
+            BackendEvent::RequestEnded { page, request } => {
+                if let Some((tab_id, state)) = tabs.on_page(page) {
+                    state.requests.remove(&request);
+                    state.touch();
+                    self.emit(Event::NetworkRequestEnded { tab_id, request });
+                }
+            }
+            BackendEvent::DialogOpened { page, dialog } => {
+                let Some((tab_id, state)) = tabs.on_page(page) else {
+                    return;
+                };
+                let held = !state.holds.is_empty()
+                    && state.dialog.is_none()
+                    && dialog.kind != DialogKind::Alert;
+                self.emit(Event::DialogOpened {
+                    tab_id,
+                    dialog: dialog.clone(),
+                    held,
+                });
+                if held {
+                    state.dialog = Some(dialog);
+                    state.touch();
+                } else {
+                    self.send(Timeline::Dismiss(page));
+                }
+            }
+            BackendEvent::DialogClosed { page } => {
+                drop(tabs);
+                self.dialog_closed(page);
+            }
+            BackendEvent::FileChooserOpened { page } => {
+                if let Some((tab_id, _)) = tabs.on_page(page) {
+                    self.emit(Event::FileChooserOpened { tab_id });
+                }
+            }
+            BackendEvent::Frame { page, frame } => {
+                if let Some((_, state)) = tabs.on_page(page) {
+                    for stream in &state.streams {
+                        self.emit(Event::StreamFrame {
+                            stream: *stream,
+                            frame: frame.clone(),
+                        });
+                    }
+                }
+            }
+            BackendEvent::Stopped => {
+                drop(tabs);
+                self.stopped();
+            }
+        }
+    }
+}

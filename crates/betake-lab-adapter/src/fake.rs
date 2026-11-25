@@ -1,0 +1,439 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use betake_adapter_protocol::Bytes;
+use betake_adapter_protocol::types::{
+    BrowserMode, Capability, Dialog, DialogKind, Frame, HistoryDirection, LaunchConfiguration,
+    LaunchFailed, LoadState, NavigationFailureReason, ShownDocument, ShownDocumentState, ShownFile,
+    WindowRoom, WindowSize,
+};
+use serde_json::{Value, json};
+
+use crate::backend::{
+    Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
+    NavigateFailure, PageKey,
+};
+use crate::scripts;
+
+pub const NEVER_LOADS: &str = "https://fake.test/never";
+pub const REFUSES: &str = "https://fake.test/refused";
+pub const OPENS_A_PAGE: &str = "https://fake.test/popup";
+pub const OPENED_PAGE: &str = "https://fake.test/opened";
+pub const CONFIRMS: &str = "https://fake.test/confirm";
+pub const FRAMED: &str = "https://fake.test/framed";
+pub const INNER: &str = "https://fake.test/inner";
+pub const TITLE_SCRIPT: &str = "() => document.title";
+pub const ECHO_SCRIPT: &str = "(value) => value";
+pub const THROWING_SCRIPT: &str = "() => { throw new Error('no'); }";
+pub const JPEG: &[u8] = b"\xff\xd8fake frame\xff\xd9";
+
+const TOP: &str = "top";
+const CHILD: &str = "child";
+
+#[derive(Debug, Default)]
+struct FakePage {
+    url: String,
+    title: String,
+    installed: HashSet<FrameKey>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    events: Option<EventSink>,
+    pages: HashMap<PageKey, FakePage>,
+    streaming: HashSet<PageKey>,
+    frames: i64,
+    requests: u64,
+    calls: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FakeBackend {
+    state: Arc<Mutex<State>>,
+}
+
+impl FakeBackend {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn started(&self, call: &str) -> Result<EventSink, Failure> {
+        let mut state = self.state();
+        state.calls.push(call.to_owned());
+        state.events.clone().ok_or(Failure::Stopped)
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.state().calls.clone()
+    }
+
+    pub fn crash(&self) {
+        let events = {
+            let mut state = self.state();
+            state.pages.clear();
+            state.streaming.clear();
+            state.events.take()
+        };
+        if let Some(events) = events {
+            events.send(BackendEvent::Stopped);
+        }
+    }
+
+    fn frame(&self, events: &EventSink, page: PageKey) {
+        let width = {
+            let mut state = self.state();
+            state.frames += 1;
+            state.frames
+        };
+        events.send(BackendEvent::Frame {
+            page,
+            frame: Frame {
+                jpeg: Bytes::from_static(JPEG),
+                width,
+                height: 1,
+            },
+        });
+    }
+
+    fn load(&self, events: &EventSink, page: PageKey, url: &str) -> Result<(), NavigateFailure> {
+        let request = {
+            let mut state = self.state();
+            state.requests += 1;
+            let title = format!("Fake {url}");
+            let shown = state.pages.get_mut(&page).ok_or(Failure::Gone)?;
+            shown.url = url.to_owned();
+            shown.title.clone_from(&title);
+            shown.installed.clear();
+            format!("request-{}", state.requests)
+        };
+        let url = url.to_owned();
+        for event in [
+            BackendEvent::RequestStarted {
+                page,
+                request: request.clone(),
+            },
+            BackendEvent::Navigated {
+                page,
+                url: url.clone(),
+            },
+            BackendEvent::Titled {
+                page,
+                title: format!("Fake {url}"),
+            },
+            BackendEvent::Loaded {
+                page,
+                url: url.clone(),
+                status: Some(200),
+            },
+            BackendEvent::RequestEnded { page, request },
+        ] {
+            events.send(event);
+        }
+        if url == OPENS_A_PAGE {
+            let opened = events.new_page();
+            self.state().pages.insert(
+                opened,
+                FakePage {
+                    url: OPENED_PAGE.to_owned(),
+                    ..FakePage::default()
+                },
+            );
+            events.send(BackendEvent::PageOpened {
+                page: opened,
+                opener: Some(page),
+                url: OPENED_PAGE.to_owned(),
+                title: String::new(),
+            });
+        }
+        if url == CONFIRMS {
+            events.send(BackendEvent::DialogOpened {
+                page,
+                dialog: Dialog {
+                    kind: DialogKind::Confirm,
+                    message: "Proceed?".to_owned(),
+                    default_value: String::new(),
+                },
+            });
+        }
+        Ok(())
+    }
+
+    fn observed(&self, page: PageKey, frame: &FrameKey, argument: &Value) -> Value {
+        if frame.as_str() == CHILD {
+            return json!({
+                "ready": true,
+                "document": "inner",
+                "url": INNER,
+                "entries": [
+                    {"depth": 0, "role": "document"},
+                    {"depth": 1, "role": "button", "name": "Inner", "ref": "e1"},
+                ],
+            });
+        }
+        let url = self
+            .state()
+            .pages
+            .get(&page)
+            .map(|shown| shown.url.clone())
+            .unwrap_or_default();
+        let mut entries = vec![
+            json!({"depth": 0, "role": "document"}),
+            json!({"depth": 1, "role": "heading", "name": "Fake page", "ref": "e1"}),
+            json!({"depth": 1, "role": "link", "name": "More", "ref": "e2", "hit": true}),
+            json!({"depth": 1, "role": "textbox", "name": "Search", "ref": "e3", "value": "typed"}),
+            json!({"depth": 1, "role": "paragraph"}),
+            json!({"depth": 2, "role": "text", "value": "Plain words"}),
+        ];
+        if let Some(child) = argument.pointer("/frames/0") {
+            entries.push(json!({"depth": 1, "role": "iframe", "ref": "e4", "frame": child}));
+        }
+        json!({"ready": true, "document": "main", "url": url, "entries": entries})
+    }
+
+    fn ran(&self, page: PageKey, frame: &FrameKey, source: &str, argument: &Value) -> Value {
+        let receiver = argument
+            .pointer("/receiver/$document")
+            .and_then(Value::as_str);
+        if receiver.is_some_and(|document| document != "main" && document != "inner") {
+            return json!({"stale": true});
+        }
+        let value = if source == scripts::OBSERVE {
+            self.observed(page, frame, argument)
+        } else if source == scripts::RENDERED_BODY {
+            json!({"frames": [], "parts": [{"text": "Fake page\n"}]})
+        } else if source == scripts::CONNECTED || source == scripts::VISIBILITY {
+            json!(true)
+        } else if source == scripts::LINK_URL {
+            json!("https://fake.test/more")
+        } else if source == TITLE_SCRIPT {
+            let title = self
+                .state()
+                .pages
+                .get(&page)
+                .map(|shown| shown.title.clone());
+            json!(title)
+        } else if source == ECHO_SCRIPT {
+            argument.get("arg").cloned().unwrap_or(Value::Null)
+        } else if source == THROWING_SCRIPT {
+            return json!({"thrown": "Error: no"});
+        } else {
+            Value::Null
+        };
+        json!({ "value": value })
+    }
+}
+
+impl Backend for FakeBackend {
+    const ENGINE: &'static str = "fake";
+    const CAPABILITIES: &'static [Capability] = &[
+        Capability::Core,
+        Capability::Observe,
+        Capability::PageScript,
+        Capability::PageActivity,
+        Capability::Dialogs,
+        Capability::FrameStream,
+        Capability::Window,
+    ];
+
+    fn version(&self) -> String {
+        "1.0".to_owned()
+    }
+
+    async fn start(&self, events: EventSink) -> Result<LaunchConfiguration, LaunchFailed> {
+        let mut state = self.state();
+        state.calls.push("start".to_owned());
+        state.events = Some(events);
+        Ok(LaunchConfiguration {
+            browser_mode: BrowserMode::Headless,
+            browser_build: "fake 1.0".to_owned(),
+            addons: Vec::new(),
+            identity_digest: "fake".to_owned(),
+        })
+    }
+
+    async fn stop(&self) {
+        let mut state = self.state();
+        state.calls.push("stop".to_owned());
+        state.events = None;
+        state.pages.clear();
+        state.streaming.clear();
+    }
+
+    async fn round_trip(&self) -> Result<(), Failure> {
+        let events = self.started("round_trip")?;
+        let mut streaming: Vec<PageKey> = self.state().streaming.iter().copied().collect();
+        streaming.sort();
+        for page in streaming {
+            self.frame(&events, page);
+        }
+        Ok(())
+    }
+
+    async fn open_page(&self, page: PageKey) -> Result<(), Failure> {
+        self.started("open_page")?;
+        self.state().pages.insert(
+            page,
+            FakePage {
+                url: "about:blank".to_owned(),
+                ..FakePage::default()
+            },
+        );
+        Ok(())
+    }
+
+    async fn close_page(&self, page: PageKey) -> Result<(), Failure> {
+        self.started("close_page")?;
+        let mut state = self.state();
+        state.streaming.remove(&page);
+        state.pages.remove(&page).map(drop).ok_or(Failure::Gone)
+    }
+
+    async fn navigate(
+        &self,
+        page: PageKey,
+        url: &str,
+        _: LoadState,
+    ) -> Result<(), NavigateFailure> {
+        let events = self.started("navigate")?;
+        if url == NEVER_LOADS {
+            return std::future::pending().await;
+        }
+        if url == REFUSES {
+            return Err(NavigateFailure::Refused(
+                NavigationFailureReason::ConnectionRefused,
+            ));
+        }
+        self.load(&events, page, url)
+    }
+
+    async fn reload(&self, page: PageKey, _: LoadState) -> Result<(), NavigateFailure> {
+        let events = self.started("reload")?;
+        let url = self
+            .state()
+            .pages
+            .get(&page)
+            .map(|shown| shown.url.clone())
+            .ok_or(Failure::Gone)?;
+        self.load(&events, page, &url)
+    }
+
+    async fn traverse_history(
+        &self,
+        page: PageKey,
+        _: HistoryDirection,
+        _: LoadState,
+    ) -> Result<(), NavigateFailure> {
+        let events = self.started("traverse_history")?;
+        self.load(&events, page, "about:blank")
+    }
+
+    async fn frames(&self, page: PageKey) -> Result<Vec<FrameInfo>, Failure> {
+        let state = self.state();
+        let shown = state.pages.get(&page).ok_or(Failure::Gone)?;
+        let mut frames = vec![FrameInfo {
+            frame: FrameKey::new(TOP),
+            parent: None,
+            url: shown.url.clone(),
+        }];
+        if shown.url == FRAMED {
+            frames.push(FrameInfo {
+                frame: FrameKey::new(CHILD),
+                parent: Some(FrameKey::new(TOP)),
+                url: INNER.to_owned(),
+            });
+        }
+        Ok(frames)
+    }
+
+    async fn evaluate(
+        &self,
+        page: PageKey,
+        frame: &FrameKey,
+        evaluation: Evaluation,
+    ) -> Result<Value, EvaluateFailure> {
+        let installing = evaluation.function == scripts::install();
+        let installed = {
+            let mut state = self.state();
+            let shown = state.pages.get_mut(&page).ok_or(Failure::Gone)?;
+            let installed = shown.installed.contains(frame);
+            if installing {
+                shown.installed.insert(frame.clone());
+                state.calls.push(format!("install {}", frame.as_str()));
+            }
+            installed
+        };
+        if installing {
+            return Ok(json!({"installed": true}));
+        }
+        let Some(source) = scripts::called(&evaluation.function) else {
+            return Err(EvaluateFailure::Thrown(
+                "the fake page runs only the adapter's calls".to_owned(),
+            ));
+        };
+        if !installed {
+            return Ok(json!({"missing": true}));
+        }
+        Ok(self.ran(page, frame, source, &evaluation.argument))
+    }
+
+    async fn shown_document(&self, page: PageKey) -> Result<ShownDocument, Failure> {
+        let state = self.state();
+        let shown = state.pages.get(&page).ok_or(Failure::Gone)?;
+        Ok(ShownDocument {
+            url: shown.url.clone(),
+            state: ShownDocumentState::WebPage,
+            body: None,
+            file_name: String::new(),
+        })
+    }
+
+    async fn shown_file(&self, page: PageKey) -> Result<Option<ShownFile>, Failure> {
+        self.state()
+            .pages
+            .get(&page)
+            .map(|_| None)
+            .ok_or(Failure::Gone)
+    }
+
+    async fn answer_dialog(
+        &self,
+        _: PageKey,
+        accept: bool,
+        text: Option<String>,
+    ) -> Result<(), Failure> {
+        self.started(&format!("answer_dialog {accept} {text:?}"))
+            .map(drop)
+    }
+
+    async fn start_frames(&self, page: PageKey) -> Result<(), Failure> {
+        let events = self.started("start_frames")?;
+        self.state().streaming.insert(page);
+        self.frame(&events, page);
+        Ok(())
+    }
+
+    async fn stop_frames(&self, page: PageKey) -> Result<(), Failure> {
+        self.started("stop_frames")?;
+        self.state().streaming.remove(&page);
+        Ok(())
+    }
+
+    async fn window_room(&self, _: PageKey) -> Result<Option<WindowRoom>, Failure> {
+        self.started("window_room")?;
+        Ok(Some(WindowRoom {
+            normal: WindowSize {
+                width: 1280,
+                height: 800,
+            },
+            chrome: WindowSize {
+                width: 0,
+                height: 80,
+            },
+            available_height: 900,
+        }))
+    }
+
+    async fn size_window(&self, _: PageKey, size: Option<WindowSize>) -> Result<(), Failure> {
+        self.started(&format!("size_window {size:?}")).map(drop)
+    }
+}

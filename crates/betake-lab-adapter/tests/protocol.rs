@@ -1,0 +1,771 @@
+#![cfg(test)]
+
+use betake_adapter_protocol::types::{
+    AdapterError, Capabilities, Capability, Dialog, DialogKind, ElementMatch, ErrorCode, Frame,
+    HistoryDirection, LaunchConfiguration, LaunchFailed, LoadState, LookupKind, ObservationFailed,
+    ObservationFailure, PageLoad, PageOpened, PlainFailure, ShownDocument, ShownFile,
+    SnapshotEntry, SnapshotFrame, SnapshotNode, StreamEndReason, Tab, WindowRoom, WindowSize,
+};
+use betake_adapter_protocol::{
+    AdapterMessage, AnyCall, AnyOutcome, BrokerMessage, BrokerSession, Bytes, Call, DeadlineMs,
+    ElementTarget, Event, FrameReader, FromAdapter, HoldId, Json, MINORS, Operation, Outcome,
+    Reply, Request, RequestId, StreamId, TabId, Ticket, decode_from_adapter, ops,
+};
+use betake_lab_adapter::fake::{
+    CONFIRMS, ECHO_SCRIPT, FRAMED, FakeBackend, INNER, JPEG, NEVER_LOADS, OPENED_PAGE,
+    OPENS_A_PAGE, REFUSES, THROWING_SCRIPT, TITLE_SCRIPT,
+};
+use betake_lab_adapter::{
+    Backend, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey, NavigateFailure,
+    PageKey, ServeError, declared, serve,
+};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+
+const PAGE: &str = "https://fake.test/page";
+
+struct Lab {
+    session: BrokerSession,
+    pipe: DuplexStream,
+    backend: FakeBackend,
+    served: JoinHandle<Result<(), ServeError>>,
+}
+
+fn tab() -> TabId {
+    TabId::new("tab-a")
+}
+
+fn failed(code: ErrorCode, detail: &str) -> AdapterError {
+    AdapterError::Failed(PlainFailure {
+        code,
+        detail: detail.to_owned(),
+    })
+}
+
+fn target(token: &str) -> Option<ElementTarget> {
+    ElementTarget::new(token)
+}
+
+fn node(depth: i64, role: &str, name: Option<&str>, token: Option<&str>) -> SnapshotEntry {
+    SnapshotEntry::Node(SnapshotNode {
+        depth,
+        role: role.to_owned(),
+        name: name.map(str::to_owned),
+        states: Vec::new(),
+        target: token.and_then(target),
+        interactive: matches!(role, "link" | "textbox" | "button"),
+    })
+}
+
+impl Lab {
+    async fn connected() -> (Self, FromAdapter) {
+        let (pipe, theirs) = tokio::io::duplex(1 << 20);
+        let (input, output) = tokio::io::split(theirs);
+        let backend = FakeBackend::default();
+        let served = tokio::spawn(serve(backend.clone(), input, output));
+        let mut lab = Self {
+            session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+            pipe,
+            backend,
+            served,
+        };
+        lab.flush().await;
+        let welcome = lab.next().await;
+        (lab, welcome)
+    }
+
+    async fn started() -> Self {
+        let (mut lab, _) = Self::connected().await;
+        lab.next().await;
+        lab.call(ops::Start {}).await.1.unwrap();
+        let created = lab
+            .call(ops::CreateTab {
+                url: None,
+                tab_id: Some(tab()),
+                jar: None,
+            })
+            .await;
+        assert_eq!(created.0, []);
+        lab
+    }
+
+    async fn flush(&mut self) {
+        while let Some(encoded) = self.session.poll_transmit() {
+            for chunk in encoded.chunks() {
+                self.pipe.write_all(chunk).await.unwrap();
+            }
+        }
+    }
+
+    async fn next(&mut self) -> FromAdapter {
+        loop {
+            if let Some(message) = self.session.poll_message().unwrap() {
+                return message;
+            }
+            let read = self.pipe.read_buf(self.session.buffer_mut()).await.unwrap();
+            assert_ne!(read, 0, "the adapter closed its output");
+        }
+    }
+
+    fn send<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {
+        self.session
+            .send(call, DeadlineMs::new(deadline_ms).unwrap())
+            .unwrap()
+    }
+
+    async fn finish<C: Call>(&mut self, ticket: &Ticket<C>) -> (Vec<Event>, Outcome<C::Output>) {
+        self.flush().await;
+        let mut events = Vec::new();
+        loop {
+            match self.next().await {
+                FromAdapter::Event(event) => events.push(event),
+                FromAdapter::Completed(completion) => {
+                    let outcome = ticket
+                        .claim(completion)
+                        .unwrap_or_else(|other| panic!("a result for request {}", other.id()));
+                    return (events, outcome);
+                }
+                other @ (FromAdapter::Welcomed(_)
+                | FromAdapter::Refused(_)
+                | FromAdapter::Violation(_)) => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+
+    async fn call<C: Call>(&mut self, call: C) -> (Vec<Event>, Outcome<C::Output>) {
+        let ticket = self.send(call, 30_000);
+        self.finish(&ticket).await
+    }
+
+    async fn navigate(&mut self, url: &str) -> (Vec<Event>, Outcome<Tab>) {
+        self.call(ops::Navigate {
+            tab_id: tab(),
+            url: url.to_owned(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+        .await
+    }
+
+    async fn quiet(&mut self) {
+        assert_eq!(self.call(ops::Sync {}).await, (Vec::new(), Ok(())));
+    }
+}
+
+fn loading(url: &str, request: &str) -> Vec<Event> {
+    vec![
+        Event::NetworkRequestStarted {
+            tab_id: tab(),
+            request: request.to_owned(),
+        },
+        Event::TabNavigated {
+            tab_id: tab(),
+            url: url.to_owned(),
+        },
+        Event::PageLoaded {
+            tab_id: tab(),
+            load: PageLoad {
+                url: url.to_owned(),
+                status: Some(200),
+            },
+        },
+        Event::NetworkRequestEnded {
+            tab_id: tab(),
+            request: request.to_owned(),
+        },
+    ]
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_welcome_names_the_engine_and_declares_exactly_its_static_capabilities() {
+    let (mut lab, welcome) = Lab::connected().await;
+
+    let FromAdapter::Welcomed(welcome) = welcome else {
+        panic!("no welcome: {welcome:?}");
+    };
+    assert_eq!(
+        (
+            welcome.engine.name.as_str(),
+            welcome.engine.version.as_str()
+        ),
+        ("fake", "1.0")
+    );
+    assert_eq!(
+        Some(welcome.capabilities),
+        Capabilities::new(FakeBackend::CAPABILITIES.iter().copied())
+    );
+    assert!(matches!(
+        lab.next().await,
+        FromAdapter::Event(Event::LaunchConfiguration {
+            configuration: None
+        })
+    ));
+    let (events, started) = lab.call(ops::Start {}).await;
+    assert!(matches!(
+        events.as_slice(),
+        [Event::LaunchConfiguration {
+            configuration: Some(_)
+        }]
+    ));
+    assert_eq!(started, Ok(()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn events_the_engine_reported_precede_the_result_and_the_result_reflects_them() {
+    let mut lab = Lab::started().await;
+
+    let (events, navigated) = lab.navigate(PAGE).await;
+    assert_eq!(events, loading(PAGE, "request-1"));
+    assert_eq!(
+        navigated,
+        Ok(Tab {
+            tab_id: tab(),
+            url: PAGE.to_owned(),
+            title: format!("Fake {PAGE}"),
+        })
+    );
+
+    let (events, _) = lab.navigate(OPENS_A_PAGE).await;
+    let mut expected = loading(OPENS_A_PAGE, "request-2");
+    expected.push(Event::PageOpened {
+        opened: PageOpened {
+            tab: Tab {
+                tab_id: TabId::new("tab-1"),
+                url: OPENED_PAGE.to_owned(),
+                title: String::new(),
+            },
+            opener_tab_id: Some(tab()),
+            private: false,
+        },
+    });
+    assert_eq!(events, expected);
+
+    let (events, refused) = lab.navigate(REFUSES).await;
+    assert_eq!(events, []);
+    assert!(matches!(refused, Err(AdapterError::NavigationFailed(_))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_request_and_an_expired_one_each_end_with_exactly_one_result() {
+    let mut lab = Lab::started().await;
+    let never = ops::Navigate {
+        tab_id: tab(),
+        url: NEVER_LOADS.to_owned(),
+        wait_until: LoadState::Domcontentloaded,
+    };
+
+    let cancelled = lab.send(never.clone(), 30_000);
+    lab.flush().await;
+    assert!(lab.session.cancel(&cancelled).unwrap());
+    assert_eq!(
+        lab.finish(&cancelled).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    lab.quiet().await;
+
+    let expired = lab.send(never, 50);
+    let sent = Instant::now();
+    assert_eq!(
+        lab.finish(&expired).await,
+        (Vec::new(), Err(AdapterError::DeadlineExpired))
+    );
+    assert_eq!(sent.elapsed().as_millis(), 50);
+    lab.quiet().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_snapshot_reads_the_page_and_its_frames_through_the_injected_code() {
+    let mut lab = Lab::started().await;
+    lab.navigate(FRAMED).await.1.unwrap();
+
+    let (_, captured) = lab
+        .call(ops::Capture {
+            tab_id: tab(),
+            target: None,
+        })
+        .await;
+    let captured = captured.unwrap();
+    assert_eq!(captured.url, FRAMED);
+    assert_eq!(
+        captured.document.entries.entries(),
+        [
+            node(0, "document", None, None),
+            node(1, "heading", Some("Fake page"), Some("0:main:e1")),
+            node(1, "link", Some("More"), Some("0:main:e2")),
+            node(1, "textbox", Some("Search"), Some("0:main:e3")),
+            node(2, "text", Some("typed"), None),
+            node(1, "paragraph", None, None),
+            node(2, "text", Some("Plain words"), None),
+            SnapshotEntry::Frame(SnapshotFrame {
+                depth: 1,
+                loaded: true,
+                target: target("0:main:e4"),
+                url: Some(INNER.to_owned()),
+            }),
+            node(2, "document", None, None),
+            node(3, "button", Some("Inner"), Some("1:inner:e1")),
+        ]
+    );
+    let installs: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("install"))
+        .collect();
+    assert_eq!(installs, ["install top", "install child"]);
+
+    let (_, link) = lab
+        .call(ops::Find {
+            tab_id: tab(),
+            kind: LookupKind::Role,
+            query: " Link ".to_owned(),
+            name: Some("more".to_owned()),
+            limit: Some(1),
+        })
+        .await;
+    assert_eq!(
+        link,
+        Ok(vec![ElementMatch {
+            role: "link".to_owned(),
+            name: Some("More".to_owned()),
+            target: target("0:main:e2"),
+            text: None,
+            name_mismatch: false,
+        }])
+    );
+
+    let (_, detached) = lab
+        .call(ops::Capture {
+            tab_id: tab(),
+            target: target("0:gone:e9"),
+        })
+        .await;
+    assert_eq!(
+        detached.unwrap_err(),
+        AdapterError::ObservationFailed(ObservationFailed {
+            failure: ObservationFailure::TargetDetached,
+        })
+    );
+
+    let (_, unknown) = lab
+        .call(ops::Capture {
+            tab_id: TabId::new("nowhere"),
+            target: None,
+        })
+        .await;
+    assert_eq!(
+        unknown.unwrap_err(),
+        failed(ErrorCode::NotFound, "tab was not found")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn page_reads_answer_from_the_page_and_waits_keep_their_own_budgets() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let script = |script: &str, argument: Json| ops::RunPageScript {
+        tab_id: tab(),
+        script: script.to_owned(),
+        argument,
+    };
+
+    let (_, title) = lab.call(script(TITLE_SCRIPT, Json::Null)).await;
+    assert_eq!(title, Ok(Json::String(format!("Fake {PAGE}"))));
+    let echoed = Json::Array(vec![Json::Int(7), Json::String("é".to_owned()), Json::Null].into());
+    let (_, echo) = lab.call(script(ECHO_SCRIPT, echoed.clone())).await;
+    assert_eq!(echo, Ok(echoed));
+    let (_, thrown) = lab.call(script(THROWING_SCRIPT, Json::Null)).await;
+    assert!(matches!(thrown, Err(AdapterError::DriverFailure(_))));
+
+    let wait = |text: &str| ops::WaitForText {
+        tab_id: tab(),
+        text: text.to_owned(),
+        timeout_ms: 300,
+    };
+    assert_eq!(lab.call(wait("Fake page")).await.1, Ok(()));
+    let asked = Instant::now();
+    assert_eq!(
+        lab.call(wait("absent")).await.1,
+        Err(failed(ErrorCode::WaitTimeout, "text wait timed out"))
+    );
+    assert_eq!(asked.elapsed().as_millis(), 300);
+
+    let (_, url) = lab
+        .call(ops::WaitForUrl {
+            tab_id: tab(),
+            url_glob: "https://*.test/pa?e".to_owned(),
+            timeout_ms: 300,
+        })
+        .await;
+    assert_eq!(url, Ok(()));
+    let asked = Instant::now();
+    let (_, settled) = lab
+        .call(ops::Settle {
+            tab_id: tab(),
+            quiet_ms: 500,
+            timeout_ms: 5000,
+        })
+        .await;
+    assert_eq!((settled, asked.elapsed().as_millis()), (Ok(()), 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_stream_carries_frames_from_its_open_to_its_close_and_no_further() {
+    let mut lab = Lab::started().await;
+    let frame = |width| Frame {
+        jpeg: Bytes::from_static(JPEG),
+        width,
+        height: 1,
+    };
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    let stream = StreamId::from(open.id());
+    assert_eq!(lab.finish(&open).await, (Vec::new(), Ok(())));
+    let FromAdapter::Event(first) = lab.next().await else {
+        panic!("no frame followed the open");
+    };
+    assert_eq!(
+        first,
+        Event::StreamFrame {
+            stream,
+            frame: frame(1)
+        }
+    );
+    let (events, _) = lab.call(ops::Sync {}).await;
+    assert_eq!(
+        events,
+        [Event::StreamFrame {
+            stream,
+            frame: frame(2)
+        }]
+    );
+    assert_eq!(
+        lab.call(ops::StreamClose { stream }).await,
+        (Vec::new(), Ok(()))
+    );
+    lab.quiet().await;
+
+    let unopened = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    assert!(lab.session.cancel(&unopened).unwrap());
+    assert_eq!(
+        lab.finish(&unopened).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    lab.quiet().await;
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    let stream = StreamId::from(open.id());
+    lab.finish(&open).await.1.unwrap();
+    assert!(matches!(
+        lab.next().await,
+        FromAdapter::Event(Event::StreamFrame { .. })
+    ));
+    assert_eq!(
+        lab.call(ops::CloseTab { tab_id: tab() }).await,
+        (
+            vec![Event::StreamEnded {
+                stream,
+                reason: StreamEndReason::TabClosed,
+            }],
+            Ok(())
+        )
+    );
+    assert_eq!(
+        lab.call(ops::StreamClose { stream }).await,
+        (Vec::new(), Ok(()))
+    );
+    let frames: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.ends_with("_frames"))
+        .collect();
+    assert_eq!(
+        frames,
+        ["start_frames", "stop_frames", "start_frames", "stop_frames"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
+    let mut lab = Lab::started().await;
+    let confirm = Dialog {
+        kind: DialogKind::Confirm,
+        message: "Proceed?".to_owned(),
+        default_value: String::new(),
+    };
+    let opened = |held| Event::DialogOpened {
+        tab_id: tab(),
+        dialog: confirm.clone(),
+        held,
+    };
+    let answer = ops::AnswerDialog {
+        tab_id: tab(),
+        accept: true,
+        text: None,
+    };
+
+    let hold = lab.send(ops::HoldDialogs { tab_id: tab() }, 30_000);
+    assert_eq!(lab.finish(&hold).await, (Vec::new(), Ok(())));
+    let (events, _) = lab.navigate(CONFIRMS).await;
+    assert_eq!(events.last(), Some(&opened(true)));
+    let asked = Instant::now();
+    let (_, settled) = lab
+        .call(ops::Settle {
+            tab_id: tab(),
+            quiet_ms: 500,
+            timeout_ms: 5000,
+        })
+        .await;
+    assert_eq!((settled, asked.elapsed().as_millis()), (Ok(()), 0));
+    assert_eq!(
+        lab.call(answer.clone()).await,
+        (vec![Event::DialogClosed { tab_id: tab() }], Ok(()))
+    );
+    assert_eq!(
+        lab.call(answer).await,
+        (
+            Vec::new(),
+            Err(failed(ErrorCode::NotFound, "no dialog is open"))
+        )
+    );
+
+    let release = ops::ReleaseDialogs {
+        hold: HoldId::from(hold.id()),
+    };
+    assert_eq!(lab.call(release).await, (Vec::new(), Ok(())));
+    let (events, _) = lab.navigate(CONFIRMS).await;
+    assert_eq!(events.last(), Some(&opened(false)));
+    lab.quiet().await;
+    let answers: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("answer_dialog"))
+        .collect();
+    assert_eq!(
+        answers,
+        ["answer_dialog true None", "answer_dialog false None"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stopped_engine_takes_its_tabs_and_a_closed_input_stops_the_engine() {
+    let mut lab = Lab::started().await;
+
+    lab.backend.crash();
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(
+        events,
+        [
+            Event::PageClosed { tab_id: tab() },
+            Event::LaunchConfiguration {
+                configuration: None
+            },
+        ]
+    );
+    assert_eq!(
+        synced,
+        Err(failed(
+            ErrorCode::BrowserCrashed,
+            "the browser is not running"
+        ))
+    );
+
+    lab.pipe.shutdown().await.unwrap();
+    lab.served.await.unwrap().unwrap();
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+macro_rules! delegate_backend {
+    ($name:ident, $engine:literal, $capabilities:expr) => {
+        #[derive(Clone, Default)]
+        struct $name(FakeBackend);
+
+        impl Backend for $name {
+            const ENGINE: &'static str = $engine;
+            const CAPABILITIES: &'static [Capability] = $capabilities;
+
+            fn version(&self) -> String {
+                self.0.version()
+            }
+
+            async fn start(&self, events: EventSink) -> Result<LaunchConfiguration, LaunchFailed> {
+                self.0.start(events).await
+            }
+
+            async fn stop(&self) {
+                self.0.stop().await;
+            }
+
+            async fn round_trip(&self) -> Result<(), Failure> {
+                self.0.round_trip().await
+            }
+
+            async fn open_page(&self, page: PageKey) -> Result<(), Failure> {
+                self.0.open_page(page).await
+            }
+
+            async fn close_page(&self, page: PageKey) -> Result<(), Failure> {
+                self.0.close_page(page).await
+            }
+
+            async fn navigate(
+                &self,
+                page: PageKey,
+                url: &str,
+                wait_until: LoadState,
+            ) -> Result<(), NavigateFailure> {
+                self.0.navigate(page, url, wait_until).await
+            }
+
+            async fn reload(
+                &self,
+                page: PageKey,
+                wait_until: LoadState,
+            ) -> Result<(), NavigateFailure> {
+                self.0.reload(page, wait_until).await
+            }
+
+            async fn traverse_history(
+                &self,
+                page: PageKey,
+                direction: HistoryDirection,
+                wait_until: LoadState,
+            ) -> Result<(), NavigateFailure> {
+                self.0.traverse_history(page, direction, wait_until).await
+            }
+
+            async fn frames(&self, page: PageKey) -> Result<Vec<FrameInfo>, Failure> {
+                self.0.frames(page).await
+            }
+
+            async fn evaluate(
+                &self,
+                page: PageKey,
+                frame: &FrameKey,
+                evaluation: Evaluation,
+            ) -> Result<Value, EvaluateFailure> {
+                self.0.evaluate(page, frame, evaluation).await
+            }
+
+            async fn shown_document(&self, page: PageKey) -> Result<ShownDocument, Failure> {
+                self.0.shown_document(page).await
+            }
+
+            async fn shown_file(&self, page: PageKey) -> Result<Option<ShownFile>, Failure> {
+                self.0.shown_file(page).await
+            }
+
+            async fn answer_dialog(
+                &self,
+                page: PageKey,
+                accept: bool,
+                text: Option<String>,
+            ) -> Result<(), Failure> {
+                self.0.answer_dialog(page, accept, text).await
+            }
+
+            async fn start_frames(&self, page: PageKey) -> Result<(), Failure> {
+                self.0.start_frames(page).await
+            }
+
+            async fn stop_frames(&self, page: PageKey) -> Result<(), Failure> {
+                self.0.stop_frames(page).await
+            }
+
+            async fn window_room(&self, page: PageKey) -> Result<Option<WindowRoom>, Failure> {
+                self.0.window_room(page).await
+            }
+
+            async fn size_window(
+                &self,
+                page: PageKey,
+                size: Option<WindowSize>,
+            ) -> Result<(), Failure> {
+                self.0.size_window(page, size).await
+            }
+        }
+    };
+}
+
+delegate_backend!(CoreOnly, "core-only", &[Capability::Core]);
+delegate_backend!(
+    UnservedBackend,
+    "unserved",
+    &[Capability::Core, Capability::Input]
+);
+delegate_backend!(CorelessBackend, "coreless", &[Capability::Observe]);
+
+#[tokio::test(start_paused = true)]
+async fn an_undeclared_capability_gets_unsupported_operation_and_invalid_sets_are_refused() {
+    assert!(matches!(
+        declared::<UnservedBackend>(),
+        Err(ServeError::Unserved(Capability::Input))
+    ));
+    assert!(matches!(
+        declared::<CorelessBackend>(),
+        Err(ServeError::CoreUndeclared)
+    ));
+
+    let (pipe, theirs) = tokio::io::duplex(1 << 20);
+    let (input, output) = tokio::io::split(theirs);
+    let backend = CoreOnly::default();
+    let served = tokio::spawn(serve(backend.clone(), input, output));
+    let mut lab = Lab {
+        session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+        pipe,
+        backend: backend.0,
+        served,
+    };
+    lab.flush().await;
+    let FromAdapter::Welcomed(welcome) = lab.next().await else {
+        panic!("no welcome");
+    };
+    assert_eq!(
+        Some(welcome.capabilities),
+        Capabilities::new(CoreOnly::CAPABILITIES.iter().copied())
+    );
+    assert!(matches!(
+        lab.next().await,
+        FromAdapter::Event(Event::LaunchConfiguration {
+            configuration: None
+        })
+    ));
+
+    let request_id = RequestId::new(1).unwrap();
+    let encoded = BrokerMessage::Request(Request {
+        id: request_id,
+        deadline: DeadlineMs::new(30_000).unwrap(),
+        call: AnyCall::Capture(ops::Capture {
+            tab_id: tab(),
+            target: None,
+        }),
+    })
+    .encode()
+    .unwrap();
+    for chunk in encoded.chunks() {
+        lab.pipe.write_all(chunk).await.unwrap();
+    }
+    let mut reader = FrameReader::default();
+    let raw = loop {
+        if let Some(raw) = reader.next_message().unwrap() {
+            break raw;
+        }
+        let read = lab.pipe.read_buf(reader.buffer_mut()).await.unwrap();
+        assert_ne!(read, 0, "the adapter closed its output");
+    };
+    let reply =
+        decode_from_adapter(&raw, |id| (id == request_id).then_some(Operation::Capture)).unwrap();
+    assert_eq!(
+        reply,
+        AdapterMessage::Reply(Reply {
+            id: request_id,
+            outcome: AnyOutcome::Capture(Err(failed(
+                ErrorCode::UnsupportedOperation,
+                "this adapter does not support capture",
+            ))),
+        })
+    );
+}

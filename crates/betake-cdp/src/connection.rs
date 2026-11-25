@@ -22,7 +22,9 @@ const READ_CHUNK_BYTES: usize = 64 * 1024;
 pub(crate) const EVENT_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 const EXIT_POLL: Duration = Duration::from_millis(5);
-const GROUP_POLLS: usize = 100_000;
+const GROUP_GRACE: Duration = Duration::from_secs(1);
+const GROUP_POLL_FIRST: Duration = Duration::from_millis(1);
+const GROUP_POLL_MOST: Duration = Duration::from_millis(100);
 
 pub(crate) type Exit = Result<ExitStatus, io::ErrorKind>;
 
@@ -45,6 +47,14 @@ async fn blocking<T: Send + 'static>(
         .ok()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "teardown must finish on a blocking thread or in drop, where no runtime timer is available"
+)]
+fn pause(interval: Duration) {
+    std::thread::sleep(interval);
+}
+
 struct Coordinator {
     peer: Shared,
     claimed: AtomicBool,
@@ -59,12 +69,19 @@ impl Coordinator {
     fn settle(&self) {
         let mut peer = lock(&self.peer);
         let _ = peer.stop();
-        for _ in 0..GROUP_POLLS {
+        let mut waited = Duration::ZERO;
+        let mut interval = GROUP_POLL_FIRST;
+        loop {
             if !peer.lingering() {
                 peer.clean();
                 break;
             }
-            std::thread::yield_now();
+            if waited >= GROUP_GRACE {
+                break;
+            }
+            pause(interval);
+            waited += interval;
+            interval = (interval * 2).min(GROUP_POLL_MOST);
         }
         drop(peer);
         self.done.send_replace(true);

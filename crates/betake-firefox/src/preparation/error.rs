@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::private_files::PrivateFiles;
+use super::python_text::repr;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PrepareError {
@@ -24,6 +25,8 @@ pub enum PrepareError {
         #[source]
         source: Box<PrepareError>,
     },
+    #[error("the add-on id {} is not one file name", repr(.0))]
+    AddonIdNotAFileName(String),
     #[error("the private profile lies inside the persistent one")]
     PrivateProfileInsidePersistent,
     #[error("{} is not JSON", .0.display())]
@@ -48,6 +51,7 @@ impl PrepareError {
             | Self::PhishingListUnlisted(_)
             | Self::PhishingListWithoutSources
             | Self::PhishingListNotTaken { .. }
+            | Self::AddonIdNotAFileName(_)
             | Self::PrivateProfileInsidePersistent => true,
             Self::NotJson(_)
             | Self::PathNotUnicode(_)

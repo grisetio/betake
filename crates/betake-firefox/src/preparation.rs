@@ -11,7 +11,7 @@ mod python_json;
 mod python_text;
 mod scratch;
 
-pub use addons::{Addon, UBLOCK_ID, install_addons, installed_addons};
+pub use addons::{Addon, AddonId, UBLOCK_ID, install_addons, installed_addons};
 pub use error::PrepareError;
 pub use install::{app_copy, launch_install, prepare_launch_install};
 pub use media_plugins::carry_media_plugins;

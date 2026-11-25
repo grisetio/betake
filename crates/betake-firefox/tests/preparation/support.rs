@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use betake_firefox::preparation::{
-    Addon, LaunchFiles, Platform, Pref, PrepareError, PrivateFiles, ProfileLayout, Scratch,
+    Addon, AddonId, LaunchFiles, Platform, Pref, PrepareError, PrivateFiles, ProfileLayout, Scratch,
     carry_media_plugins, policies_document, prepare_profile,
 };
 use serde_json::{Value, json};
@@ -177,7 +177,7 @@ fn prepare(root: &Path, asked: &Value) -> Result<Value, String> {
         .into_iter()
         .map(|(id, directory)| {
             Ok(Addon {
-                id: id.to_owned(),
+                id: AddonId::new(id).map_err(|error| error.to_string())?,
                 directory: root.join(directory.as_str().ok_or("an add-on without a directory")?),
             })
         })

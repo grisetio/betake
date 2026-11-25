@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from typing import cast
 
+from betake.firefox_addons import install_addons
 from betake.firefox_install import (
     MACOS,
     app_copy,
@@ -65,6 +66,23 @@ class UnportedBehaviourTests(unittest.TestCase):
             {"policies": {"A": ["x", *[None] * 9, "y"]}},
             policies_document(("-A__0", "x", "-A__ +1_0 ", "y")),
         )
+
+    def test_an_addon_id_is_joined_to_the_extensions_directory_as_a_path(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            addon = root / "addon"
+            addon.mkdir()
+
+            with self.assertRaisesRegex(ValueError, "Invalid name"):
+                install_addons(root / "profile", {"../outside": addon})
+            with self.assertRaises(IsADirectoryError):
+                install_addons(root / "profile", {".": addon})
+
+            self.assertEqual(
+                str(addon), (root / "profile" / "...staged").read_text("utf-8")
+            )
 
     @unittest.skipUnless(sys.platform == "darwin", "clonefile is APFS-only")
     def test_copying_a_linked_app_opens_the_directories_of_the_app_it_links_to(

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use betake_firefox::extension;
 use betake_firefox::preparation::{
-    EXTENSION_ID, LaunchFiles, Platform, Policies, Pref, PrepareError, ProfileLayout, Scratch,
+    AddonId, EXTENSION_ID, UBLOCK_ID, LaunchFiles, Platform, Policies, Pref, PrepareError, ProfileLayout, Scratch,
     experiment_path, policies_document, prepare_profile, user_js,
 };
 
@@ -211,4 +211,30 @@ fn the_browser_starts_from_a_private_install_carrying_the_policies() {
         fs::read_link(launch.install().join("libxul.so")).unwrap()
     );
     launch.remove().unwrap();
+}
+
+#[test]
+fn an_addon_id_that_is_not_one_file_name_is_refused() {
+    for id in [
+        "/etc/passwd",
+        "/",
+        "../outside",
+        "..",
+        ".",
+        "",
+        "a/../../b",
+        "a/b",
+        "a\0b",
+    ] {
+        let refused = AddonId::new(id).unwrap_err();
+
+        assert!(
+            matches!(&refused, PrepareError::AddonIdNotAFileName(found) if found == id),
+            "{refused:?}"
+        );
+        assert!(refused.refuses_the_launch_as_a_crash(), "{id}");
+        assert!(refused.to_string().contains("not one file name"), "{id}");
+    }
+    assert_eq!(UBLOCK_ID, AddonId::new(UBLOCK_ID).unwrap().as_str());
+    assert_eq!("..x", AddonId::new("..x").unwrap().as_str());
 }

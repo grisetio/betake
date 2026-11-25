@@ -24,8 +24,27 @@ const OWNER_ONLY_DIRECTORY: u32 = 0o700;
 const OWNER_ONLY_FILE: u32 = 0o600;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddonId(String);
+
+impl AddonId {
+    pub fn new(id: impl Into<String>) -> Result<Self, PrepareError> {
+        let id = id.into();
+        let one_name = !matches!(id.as_str(), "" | "." | "..") && !id.contains(['/', '\0']);
+        if one_name {
+            Ok(Self(id))
+        } else {
+            Err(PrepareError::AddonIdNotAFileName(id))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Addon {
-    pub id: String,
+    pub id: AddonId,
     pub directory: PathBuf,
 }
 
@@ -48,7 +67,7 @@ pub fn install_addons<F: PrivateFiles>(
         }
     }
     for addon in addons {
-        let pointer = directory.join(&addon.id);
+        let pointer = directory.join(addon.id.as_str());
         let target = absolute(&addon.directory).at(&addon.directory)?;
         let target = target
             .to_str()
@@ -75,7 +94,7 @@ pub fn installed_addons<F: PrivateFiles>(
     directory: &Path,
 ) -> Result<Vec<Addon>, PrepareError> {
     let mut installed = addons.to_vec();
-    let ublock = installed.iter_mut().find(|addon| addon.id == UBLOCK_ID);
+    let ublock = installed.iter_mut().find(|addon| addon.id.as_str() == UBLOCK_ID);
     if let (Some(ublock), Some(phishing_list)) = (ublock, phishing_list) {
         ublock.directory = ublock_shipping_phishing_list(
             files,
@@ -135,6 +154,7 @@ fn ublock_shipping_phishing_list<F: PrivateFiles>(
             | PrepareError::PhishingListUnlisted(_)
             | PrepareError::PhishingListWithoutSources
             | PrepareError::PhishingListNotTaken { .. }
+            | PrepareError::AddonIdNotAFileName(_)
             | PrepareError::PrivateProfileInsidePersistent
             | PrepareError::PrivateFiles(_) => error,
         });

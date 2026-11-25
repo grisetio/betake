@@ -1,5 +1,7 @@
 use std::cell::Cell;
+use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -7,10 +9,11 @@ use super::support::{
     FakeClock, FakeTable, Workspace, acquire, dead_pid, exit_proof, private_directory, probe,
     processes_of,
 };
-use crate::authority::Authority;
+use crate::authority::{Authority, ProfileLease};
 use crate::error::ProfileGuardError;
 use crate::host::hostname;
 use crate::probe::ProcessProbe;
+use crate::processes::CloseOutcome;
 use crate::proof::LeftoversCleared;
 use crate::record::AuthorityRecord;
 use crate::table::{ProcessRecord, Signal};
@@ -272,4 +275,60 @@ fn an_authority_for_one_profile_does_not_reap_the_leftovers_of_another() {
     assert!(refused_table.records.borrow().contains_key(&500));
     assert!(reaped.is_ok());
     assert_eq!(vec![(500, Signal::Terminate)], *reaped_table.sent.borrow());
+}
+
+#[test]
+fn a_profile_path_that_is_not_utf8_never_matches_its_lossy_spelling() {
+    let space = Workspace::new();
+    let unreadable = space.root.join(OsStr::from_bytes(b"profil\xff"));
+    let lossy = space.root.join("profil\u{fffd}");
+    let table = FakeTable::default();
+    table.put([
+        ProcessRecord {
+            pid: 400,
+            parent_pid: i64::from(std::process::id()),
+            ..orphaned_browser(&space, &lossy)
+        },
+        orphaned_browser(&space, &lossy),
+    ]);
+    let lease = ProfileLease::unbacked(lossy.to_str().unwrap());
+    let mut processes = processes_of(&unreadable);
+
+    let outcome = processes.close(&lease, &table, &FakeClock::default());
+    let cleared = processes.reap(
+        || true,
+        &space.root.join("firefox"),
+        &table,
+        &FakeClock::default(),
+    );
+
+    assert!(matches!(outcome, CloseOutcome::Stuck));
+    assert!(!cleared);
+    assert_eq!(Vec::<(i64, Signal)>::new(), *table.sent.borrow());
+    assert_eq!(
+        vec![400, 500],
+        table.records.borrow().keys().copied().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_browser_executable_that_is_not_utf8_reaps_nothing() {
+    let space = Workspace::new();
+    let table = FakeTable::default();
+    table.put([orphaned_browser(&space, &space.profile_dir)]);
+    let executable = space.root.join("firefox");
+    let unreadable_executable = space.root.join(OsStr::from_bytes(b"firefox\xff"));
+    let processes = processes_of(&space.profile_dir);
+
+    let unreadable = processes.reap(
+        || true,
+        &unreadable_executable,
+        &table,
+        &FakeClock::default(),
+    );
+    let readable = processes.reap(|| true, &executable, &table, &FakeClock::default());
+
+    assert!(!unreadable);
+    assert!(readable);
+    assert_eq!(vec![(500, Signal::Terminate)], *table.sent.borrow());
 }

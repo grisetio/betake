@@ -155,7 +155,7 @@ fn grow_tree<'a>(live: &Live<'a>, known: &mut Started, roots: Vec<i64>) -> Vec<&
 
 #[derive(Debug)]
 pub struct BrowserProcesses {
-    profile: String,
+    profile: Option<String>,
     profile_paths: BTreeSet<String>,
     profile_arguments: Vec<String>,
     owner_pid: i64,
@@ -167,10 +167,17 @@ impl BrowserProcesses {
     #[must_use]
     pub fn new(profile_dir: &Path, owner_pid: u32, policy: ShutdownPolicy) -> Self {
         let given = path_text(profile_dir);
-        let resolved = resolve(profile_dir).map_or_else(|| given.clone(), |path| path_text(&path));
-        let profile_paths = BTreeSet::from([given, resolved.clone()]);
+        let resolved = match resolve(profile_dir) {
+            Some(path) => path_text(&path),
+            None => given.clone(),
+        };
+        let (profile, profile_paths) = if let (Some(given), Some(resolved)) = (given, resolved) {
+            (Some(resolved.clone()), BTreeSet::from([given, resolved]))
+        } else {
+            (None, BTreeSet::new())
+        };
         Self {
-            profile: resolved,
+            profile,
             profile_arguments: profile_paths
                 .iter()
                 .map(|path| format!(" {PROFILE_FLAG} {path}"))
@@ -269,16 +276,12 @@ impl BrowserProcesses {
         } else {
             None
         };
-        match phase {
-            Some(phase) => {
-                self.members.clear();
-                CloseOutcome::Exited {
-                    proof: ExitProof::of(self.profile.clone(), window.claim),
-                    phase,
-                }
-            }
-            None => CloseOutcome::Stuck,
-        }
+        let (Some(phase), Some(profile)) = (phase, &self.profile) else {
+            return CloseOutcome::Stuck;
+        };
+        let proof = ExitProof::of(profile.clone(), window.claim);
+        self.members.clear();
+        CloseOutcome::Exited { proof, phase }
     }
 
     pub fn reap_leftovers(
@@ -288,12 +291,12 @@ impl BrowserProcesses {
         table: &impl ProcessTable,
         clock: &impl Clock,
     ) -> Result<LeftoversCleared, ProfileGuardError> {
-        let claim = authority
-            .claim_id()
-            .ok_or(ProfileGuardError::ProfileInUse)?;
-        let permitted = || authority.permits_reaping(&self.profile);
+        let (Some(claim), Some(profile)) = (authority.claim_id(), &self.profile) else {
+            return Err(ProfileGuardError::ProfileInUse);
+        };
+        let permitted = || authority.permits_reaping(profile);
         if self.reap(permitted, executable, table, clock) {
-            Ok(LeftoversCleared::of(self.profile.clone(), claim))
+            Ok(LeftoversCleared::of(profile.clone(), claim))
         } else {
             Err(ProfileGuardError::OutsideBrowser)
         }
@@ -385,8 +388,12 @@ impl BrowserProcesses {
         live: &Live<'a>,
         executable: &Path,
     ) -> Option<Vec<&'a ProcessRecord>> {
-        let given = path_text(executable);
-        let resolved = resolve(executable).map_or_else(|| given.clone(), |path| path_text(&path));
+        self.profile.as_ref()?;
+        let given = path_text(executable)?;
+        let resolved = match resolve(executable) {
+            Some(path) => path_text(&path)?,
+            None => given.clone(),
+        };
         let executables = [given, resolved];
         let ambiguous = executables
             .iter()

@@ -155,7 +155,7 @@ pub(crate) fn split_fields(text: &str, most_splits: usize) -> Vec<&str> {
     fields
 }
 
-pub(crate) fn path_text(path: &Path) -> String {
+pub(crate) fn path_text(path: &Path) -> Option<String> {
     let mut normal = PathBuf::new();
     for component in path.components() {
         match component {
@@ -167,14 +167,14 @@ pub(crate) fn path_text(path: &Path) -> String {
         }
     }
     if normal.as_os_str().is_empty() {
-        return ".".to_owned();
+        return Some(".".to_owned());
     }
-    let text = normal.to_string_lossy();
-    if has_implementation_defined_root(path) {
+    let text = normal.to_str()?;
+    Some(if has_implementation_defined_root(path) {
         format!("{ALTERNATE_ROOT_PREFIX}{text}")
     } else {
-        text.into_owned()
-    }
+        text.to_owned()
+    })
 }
 
 fn has_implementation_defined_root(path: &Path) -> bool {

@@ -1795,7 +1795,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
         import time
 
-        delayed_sweeps: list[float] = []
+        delayed_sweeps: list[bool] = []
+        finally_completed = False
 
         class DelayCancelDriver:
             def __init__(self, config: object) -> None:
@@ -1812,10 +1813,12 @@ class LaneDeclarationTests(unittest.TestCase):
                 raise RuntimeError("wedged")
 
             async def stop(self) -> None:
+                nonlocal finally_completed
                 try:
                     await asyncio.Event().wait()
                 finally:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(5.0)
+                    finally_completed = True
 
         class DelayCancelCase(firefox_live_support.FirefoxCase):
             shared_driver = True
@@ -1833,7 +1836,7 @@ class LaneDeclarationTests(unittest.TestCase):
         started_at = time.monotonic()
 
         def record_timed_sweep(root: Path) -> list[object]:
-            delayed_sweeps.append(time.monotonic() - started_at)
+            delayed_sweeps.append(finally_completed)
             return []
 
         delay_suite = unittest.TestLoader().loadTestsFromTestCase(DelayCancelCase)
@@ -1861,8 +1864,9 @@ class LaneDeclarationTests(unittest.TestCase):
             delay_result.wasSuccessful(), (delay_result.errors, delay_result.failures)
         )
         self.assertTrue(delayed_sweeps)
-        self.assertLess(delayed_sweeps[0], 0.15)
-        self.assertLess(elapsed, 0.2)
+        self.assertFalse(delayed_sweeps[0])
+        self.assertFalse(finally_completed)
+        self.assertLess(elapsed, 4.0)
 
         failing_roots: list[Path] = []
         failing_cleanups: list[str] = []

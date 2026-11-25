@@ -1,0 +1,2393 @@
+{
+ "cases": [
+  {
+   "name": "only-the-required-variables",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "socket-path-missing",
+   "environment": {
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "error": "BETAKE_SOCKET_PATH is not configured"
+   }
+  },
+  {
+   "name": "socket-path-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "error": "BETAKE_SOCKET_PATH is not configured"
+   }
+  },
+  {
+   "name": "socket-path-and-data-dir-missing",
+   "environment": {
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_DATA_DIR"
+   },
+   "broker": {
+    "error": "BETAKE_SOCKET_PATH is not configured"
+   }
+  },
+  {
+   "name": "socket-path-normalised",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run//betake/./broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "data-dir-missing",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_DATA_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_DATA_DIR"
+   }
+  },
+  {
+   "name": "data-dir-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_DATA_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_DATA_DIR"
+   }
+  },
+  {
+   "name": "runtime-dir-missing",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_RUNTIME_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_RUNTIME_DIR"
+   }
+  },
+  {
+   "name": "runtime-dir-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_RUNTIME_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_RUNTIME_DIR"
+   }
+  },
+  {
+   "name": "browser-dir-missing",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+   }
+  },
+  {
+   "name": "browser-dir-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+   }
+  },
+  {
+   "name": "every-required-path-missing",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_RUNTIME_DIR": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_DATA_DIR, BETAKE_RUNTIME_DIR, BETAKE_FIREFOX_PATCHED_BROWSER_DIR"
+   }
+  },
+  {
+   "name": "engine-patched",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_BROKER_ENGINE": "firefox-patched"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "engine-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_BROKER_ENGINE": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "engine-unknown",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_BROKER_ENGINE": "camoufox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   },
+   "broker": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   }
+  },
+  {
+   "name": "engine-other-case",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_BROKER_ENGINE": "Firefox-Patched"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   },
+   "broker": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   }
+  },
+  {
+   "name": "engine-retired",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_BROKER_ENGINE": "firefox-signed"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   },
+   "broker": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   }
+  },
+  {
+   "name": "engine-unknown-before-missing-paths",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_BROKER_ENGINE": "chrome"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   },
+   "broker": {
+    "error": "BETAKE_BROKER_ENGINE must be unset or one of 'firefox-patched'"
+   }
+  },
+  {
+   "name": "release-line-rapid",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": "rapid"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "release-line-esr",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": "esr"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "esr",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "release-line-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "release-line-unknown",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": "beta"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   }
+  },
+  {
+   "name": "release-line-other-case",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": "ESR"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   }
+  },
+  {
+   "name": "release-line-padded",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": " esr"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   }
+  },
+  {
+   "name": "addon-paths-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "addon-paths-single",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/ublock"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [
+      "/addons/ublock"
+     ],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "addon-paths-keep-their-order",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/z:/addons/a:/addons/m"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [
+      "/addons/z",
+      "/addons/a",
+      "/addons/m"
+     ],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "addon-paths-relative",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "addons/ublock:./addons/consent"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [
+      "addons/ublock",
+      "addons/consent"
+     ],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "addon-paths-leading-empty-entry",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": ":/addons/a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   }
+  },
+  {
+   "name": "addon-paths-trailing-empty-entry",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/a:"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   }
+  },
+  {
+   "name": "addon-paths-inner-empty-entry",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/a::/addons/b"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   }
+  },
+  {
+   "name": "addon-paths-only-a-separator",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": ":"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   }
+  },
+  {
+   "name": "addon-paths-repeated",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/a:/addons/b:/addons/a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "addon-paths-repeated-behind-a-trailing-slash",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/a:/addons/a/"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "addon-paths-repeated-behind-a-dot",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/a:/addons/./a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "addon-paths-repeated-behind-slashes",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons//a:/addons/a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "addon-paths-repeated-relative",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "./a:a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "addon-paths-repeated-current-directory",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": ".:./"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "addon-paths-two-and-one-leading-slashes-differ",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "//addons/a:/addons/a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [
+      "//addons/a",
+      "/addons/a"
+     ],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "addon-paths-three-leading-slashes-are-one",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "///addons/a:/addons/a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "addon-paths-parent-steps-are-kept",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/addons/x/../a:/addons/a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [
+      "/addons/x/../a",
+      "/addons/a"
+     ],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "addon-paths-empty-entry-before-a-repeat",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/a:/a:"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not contain empty entries"
+   }
+  },
+  {
+   "name": "disable-addons-off",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_DISABLE_ADDONS": "0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "disable-addons-on",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_DISABLE_ADDONS": "1",
+    "BETAKE_ADDON_PATHS": "/addons/a"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [
+      "/addons/a"
+     ],
+     "disable_addons": true,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "disable-addons-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_DISABLE_ADDONS": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   }
+  },
+  {
+   "name": "disable-addons-word",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_DISABLE_ADDONS": "true"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   }
+  },
+  {
+   "name": "disable-addons-padded",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_DISABLE_ADDONS": " 1"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   }
+  },
+  {
+   "name": "disable-addons-two-digits",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_DISABLE_ADDONS": "01"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   }
+  },
+  {
+   "name": "phishing-list",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_UBLOCK_PHISHING_LIST": "/lists//phishing.txt"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": "/lists/phishing.txt",
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "phishing-list-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_UBLOCK_PHISHING_LIST": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-single",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "example.com"
+   },
+   "registrable_sites": {
+    "https://example.com/": "example.com"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "example.com"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-are-trimmed-and-lowered",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": " Example.COM ,\tExample.Co.UK\n"
+   },
+   "registrable_sites": {
+    "https://example.com/": "example.com",
+    "https://example.co.uk/": "example.co.uk"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "example.com",
+      "example.co.uk"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-keep-order-and-repeats",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "b.example,a.example,b.example"
+   },
+   "registrable_sites": {
+    "https://b.example/": "b.example",
+    "https://a.example/": "a.example"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "b.example",
+      "a.example",
+      "b.example"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-trailing-comma",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "example.com,"
+   },
+   "registrable_sites": {
+    "https://example.com/": "example.com",
+    "https:///": null
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-only-spaces",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "  "
+   },
+   "registrable_sites": {
+    "https:///": null
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-only-a-comma",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": ","
+   },
+   "registrable_sites": {
+    "https:///": null
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-top-level-domain",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "com"
+   },
+   "registrable_sites": {
+    "https://com/": "<private>"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-inner-space",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "a b"
+   },
+   "registrable_sites": {
+    "https://a b/": "<private>"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-subdomain",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "www.example.com"
+   },
+   "registrable_sites": {
+    "https://www.example.com/": "example.com"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-public-suffix",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "co.uk"
+   },
+   "registrable_sites": {
+    "https://co.uk/": "co.uk"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "co.uk"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-below-a-public-suffix",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "example.co.uk"
+   },
+   "registrable_sites": {
+    "https://example.co.uk/": "example.co.uk"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "example.co.uk"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-url",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "https://example.com"
+   },
+   "registrable_sites": {
+    "https://https://example.com/": "<private>"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-with-a-path",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "example.com/login"
+   },
+   "registrable_sites": {
+    "https://example.com/login/": "example.com"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-with-a-port",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "example.com:8443"
+   },
+   "registrable_sites": {
+    "https://example.com:8443/": "example.com"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-trailing-dot",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "example.com."
+   },
+   "registrable_sites": {
+    "https://example.com./": "example.com"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-localhost",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "localhost"
+   },
+   "registrable_sites": {
+    "https://localhost/": "<loopback>"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-single-label",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "intranet"
+   },
+   "registrable_sites": {
+    "https://intranet/": "<private>"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-public-address",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "8.8.8.8"
+   },
+   "registrable_sites": {
+    "https://8.8.8.8/": "8.8.8.8"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "8.8.8.8"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-private-address",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "192.168.1.10"
+   },
+   "registrable_sites": {
+    "https://192.168.1.10/": "<private>"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-international-name",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "b\u00fccher.de"
+   },
+   "registrable_sites": {
+    "https://b\u00fccher.de/": "xn--bcher-kva.de"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "account-sites-punycode-name",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "xn--bcher-kva.de"
+   },
+   "registrable_sites": {
+    "https://xn--bcher-kva.de/": "xn--bcher-kva.de"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "xn--bcher-kva.de"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-separator-control-is-trimmed",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "\u001cexample.com\u001f"
+   },
+   "registrable_sites": {
+    "https://example.com/": "example.com"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "example.com"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-no-break-space-is-trimmed",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "\u00a0example.com\u3000"
+   },
+   "registrable_sites": {
+    "https://example.com/": "example.com"
+   },
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [
+      "example.com"
+     ],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "account-sites-second-entry-refused",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "example.com,www.example.org"
+   },
+   "registrable_sites": {
+    "https://example.com/": "example.com",
+    "https://www.example.org/": "example.org"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "tailnet-helper",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_TAILNET_HELPER": "/opt/betake/bin/betake-tailnet"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": "/opt/betake/bin/betake-tailnet",
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": {
+      "helper": "/opt/betake/bin/betake-tailnet",
+      "state_dir": "/data/betake/tailnet"
+     }
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "tailnet-helper-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_TAILNET_HELPER": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "tailnet-helper-under-a-relative-data-dir",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": ".",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_TAILNET_HELPER": "helper"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": ".",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": "helper",
+     "serve_view_on_loopback": false,
+     "journal_dir": "journal",
+     "capture_dir": "capture",
+     "look_dir": "looks",
+     "download_dir": "downloads",
+     "firefox_profile_dir": "firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "profile/machine-identity.json",
+     "tailnet": {
+      "helper": "helper",
+      "state_dir": "tailnet"
+     }
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "serve-view-on-loopback-off",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": "0"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "serve-view-on-loopback-on",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": "1"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake",
+     "runtime_dir": "/run/betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": true,
+     "journal_dir": "/data/betake/journal",
+     "capture_dir": "/data/betake/capture",
+     "look_dir": "/data/betake/looks",
+     "download_dir": "/data/betake/downloads",
+     "firefox_profile_dir": "/data/betake/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "serve-view-on-loopback-empty",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": ""
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SERVE_VIEW_ON_LOOPBACK must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_SERVE_VIEW_ON_LOOPBACK must be unset, '0', or '1'"
+   }
+  },
+  {
+   "name": "serve-view-on-loopback-word",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": "yes"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_SERVE_VIEW_ON_LOOPBACK must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_SERVE_VIEW_ON_LOOPBACK must be unset, '0', or '1'"
+   }
+  },
+  {
+   "name": "paths-normalised",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data//betake/./state/",
+    "BETAKE_RUNTIME_DIR": "/run/betake/../betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "///opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/data/betake/state",
+     "runtime_dir": "/run/betake/../betake",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/data/betake/state/journal",
+     "capture_dir": "/data/betake/state/capture",
+     "look_dir": "/data/betake/state/looks",
+     "download_dir": "/data/betake/state/downloads",
+     "firefox_profile_dir": "/data/betake/state/firefox-profile",
+     "firefox_profile_authority_path": "/run/betake/../betake/firefox-profile-authority.json",
+     "machine_identity_path": "/data/betake/state/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "paths-with-two-leading-slashes",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "//data",
+    "BETAKE_RUNTIME_DIR": "//",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "//opt//firefox/"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "//data",
+     "runtime_dir": "//",
+     "browser_dir": "//opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "//data/journal",
+     "capture_dir": "//data/capture",
+     "look_dir": "//data/looks",
+     "download_dir": "//data/downloads",
+     "firefox_profile_dir": "//data/firefox-profile",
+     "firefox_profile_authority_path": "//firefox-profile-authority.json",
+     "machine_identity_path": "//data/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "paths-relative",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "state/data",
+    "BETAKE_RUNTIME_DIR": "./",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "./firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "state/data",
+     "runtime_dir": ".",
+     "browser_dir": "firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "state/data/journal",
+     "capture_dir": "state/data/capture",
+     "look_dir": "state/data/looks",
+     "download_dir": "state/data/downloads",
+     "firefox_profile_dir": "state/data/firefox-profile",
+     "firefox_profile_authority_path": "firefox-profile-authority.json",
+     "machine_identity_path": "state/data/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "paths-at-the-root",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/",
+    "BETAKE_RUNTIME_DIR": "/",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "settings": {
+     "data_dir": "/",
+     "runtime_dir": "/",
+     "browser_dir": "/opt/firefox",
+     "engine": "firefox-patched",
+     "release_line": "rapid",
+     "addon_paths": [],
+     "disable_addons": false,
+     "phishing_list": null,
+     "account_sites": [],
+     "tailnet_helper": null,
+     "serve_view_on_loopback": false,
+     "journal_dir": "/journal",
+     "capture_dir": "/capture",
+     "look_dir": "/looks",
+     "download_dir": "/downloads",
+     "firefox_profile_dir": "/firefox-profile",
+     "firefox_profile_authority_path": "/firefox-profile-authority.json",
+     "machine_identity_path": "/profile/machine-identity.json",
+     "tailnet": null
+    }
+   },
+   "broker": {
+    "socket_path": "/run/betake/broker.sock"
+   }
+  },
+  {
+   "name": "errors-release-line-first",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": "nightly",
+    "BETAKE_ADDON_PATHS": "/a:/a",
+    "BETAKE_DISABLE_ADDONS": "x",
+    "BETAKE_ACCOUNT_TIER_SITES": "a.b.c.example"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   },
+   "broker": {
+    "error": "BETAKE_FIREFOX_RELEASE_LINE must be one of rapid, esr"
+   }
+  },
+  {
+   "name": "errors-addon-paths-second",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ADDON_PATHS": "/a:/a",
+    "BETAKE_DISABLE_ADDONS": "x",
+    "BETAKE_ACCOUNT_TIER_SITES": "www.example.com",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": "x"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   },
+   "broker": {
+    "error": "BETAKE_ADDON_PATHS must not repeat an add-on"
+   }
+  },
+  {
+   "name": "errors-disable-addons-third",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_DISABLE_ADDONS": "x",
+    "BETAKE_ACCOUNT_TIER_SITES": "www.example.com",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": "x"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   },
+   "broker": {
+    "error": "BETAKE_DISABLE_ADDONS must be unset, '0', or '1'"
+   }
+  },
+  {
+   "name": "errors-account-sites-fourth",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_RUNTIME_DIR": "/run/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_ACCOUNT_TIER_SITES": "www.example.com",
+    "BETAKE_SERVE_VIEW_ON_LOOPBACK": "x"
+   },
+   "registrable_sites": {
+    "https://www.example.com/": "example.com"
+   },
+   "installation": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   },
+   "broker": {
+    "error": "BETAKE_ACCOUNT_TIER_SITES must list registrable domains separated by commas"
+   }
+  },
+  {
+   "name": "errors-missing-paths-before-release-line",
+   "environment": {
+    "BETAKE_SOCKET_PATH": "/run/betake/broker.sock",
+    "BETAKE_DATA_DIR": "/data/betake",
+    "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": "/opt/firefox",
+    "BETAKE_FIREFOX_RELEASE_LINE": "nightly"
+   },
+   "registrable_sites": {},
+   "installation": {
+    "error": "installation paths are not configured: BETAKE_RUNTIME_DIR"
+   },
+   "broker": {
+    "error": "installation paths are not configured: BETAKE_RUNTIME_DIR"
+   }
+  }
+ ]
+}

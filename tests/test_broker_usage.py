@@ -25,6 +25,7 @@ from tests.broker_test_support import (
     project_cli,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_broker_journal import stored_events
 
 
@@ -38,7 +39,7 @@ def run_cli_discarding_stderr(root: Path, arguments: tuple[str, ...]) -> int:
         stderr=subprocess.DEVNULL,
         env=environment,
         check=False,
-        timeout=10,
+        timeout=HANG_GUARD_SECONDS,
     ).returncode
 
 
@@ -133,7 +134,7 @@ class BrokerUsageTests(unittest.TestCase):
                 recorded = broker._page_loads.recorded_site(tab_id)
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed(tab_id), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 forgotten = broker._page_loads.recorded_site(tab_id)
 
         self.assertEqual(0, opened.returncode, opened.stderr)

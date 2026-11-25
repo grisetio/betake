@@ -83,6 +83,12 @@ fn write_string(out: &mut Vec<u8>, text: &JsonString) {
     out.push(b'"');
 }
 
+pub fn float_repr(float: FiniteF64) -> String {
+    let mut out = Vec::new();
+    write_float(&mut out, float);
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn write_float(out: &mut Vec<u8>, float: FiniteF64) {
     let value = float.get();
     if value.is_sign_negative() {
@@ -123,6 +129,14 @@ fn write_float(out: &mut Vec<u8>, float: FiniteF64) {
         out.extend_from_slice(whole);
         out.push(b'.');
         out.extend_from_slice(fraction);
+    }
+}
+
+impl std::fmt::Display for FiniteF64 {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut text = Vec::new();
+        write_float(&mut text, *self);
+        formatter.write_str(&String::from_utf8_lossy(&text))
     }
 }
 
@@ -219,6 +233,7 @@ mod tests {
             (2.0_f64.powi(-24), "5.960464477539063e-08"),
         ] {
             assert_eq!(text, float_text(value), "{value:e}");
+            assert_eq!(text, FiniteF64::new(value).unwrap().to_string());
         }
     }
 

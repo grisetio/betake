@@ -24,6 +24,14 @@ let
     '';
     dontFixup = true;
   };
+  chromeForTestingExecutable =
+    {
+      aarch64-darwin = "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+      x86_64-linux = "chrome-linux64/chrome";
+      aarch64-linux = "chrome-linux/chrome";
+    }
+    .${pkgs.stdenv.hostPlatform.system} or null;
+  chromeForTesting = "${pkgs.playwright-driver.browsers-chromium}/chromium-${pkgs.playwright-driver.browsersJSON.chromium.revision}/${chromeForTestingExecutable}";
 in
 {
   packages = [
@@ -83,6 +91,9 @@ in
     lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
       export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
     ''
+    + lib.optionalString (chromeForTestingExecutable != null) ''
+      export BETAKE_CHROME_FOR_TESTING="''${BETAKE_CHROME_FOR_TESTING:-${chromeForTesting}}"
+    ''
     + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
       export BETAKE_BUBBLEWRAP="''${BETAKE_BUBBLEWRAP:-${lib.getExe pkgs.bubblewrap}}"
       export BETAKE_LAB_SANDBOX_REQUIRED="''${BETAKE_LAB_SANDBOX_REQUIRED:-1}"
@@ -94,6 +105,7 @@ in
     typecheck
     ci/tier1 unit
     ci/tier1 boundary
+    ci/tier1 broker-boundary
     ci/tier1 go
     ci/tier1 rust-lint
     ci/tier1 rust-test

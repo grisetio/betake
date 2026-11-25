@@ -1,0 +1,16 @@
+{
+  "kind": "handshake",
+  "message": {
+    "type": "welcome",
+    "protocol": {
+      "major": 2,
+      "minor": 7
+    },
+    "broker_instance_id": "broker-instance-1",
+    "principal": "session-research",
+    "session": {
+      "id": "session-research"
+    }
+  },
+  "bytes_hex": "0000009f7b2274797065223a2277656c636f6d65222c2270726f746f636f6c223a7b226d616a6f72223a322c226d696e6f72223a377d2c2262726f6b65725f696e7374616e63655f6964223a2262726f6b65722d696e7374616e63652d31222c227072696e636970616c223a2273657373696f6e2d7265736561726368222c2273657373696f6e223a7b226964223a2273657373696f6e2d7265736561726368227d7d"
+}

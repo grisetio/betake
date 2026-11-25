@@ -1,4 +1,4 @@
-use crate::decode::{FrameProblem, Violation, parse_object};
+use crate::decode::{DuplicateKeys, FrameProblem, Violation, parse_object};
 use crate::encode::{self, EncodeError};
 use crate::value::Object;
 
@@ -26,10 +26,14 @@ fn encode_frame_within(message: &Object, limit: usize) -> Result<Vec<u8>, Encode
 }
 
 pub fn decode_payload(payload: &[u8]) -> Result<Object, Violation> {
+    decode_payload_with(payload, DuplicateKeys::Refused)
+}
+
+pub fn decode_payload_with(payload: &[u8], duplicates: DuplicateKeys) -> Result<Object, Violation> {
     let text = std::str::from_utf8(payload).map_err(|error| Violation::InvalidUtf8 {
         valid_up_to: error.valid_up_to(),
     })?;
-    parse_object(text)
+    parse_object(text, duplicates)
 }
 
 fn declared_length(prefix: [u8; PREFIX_BYTES], limit: usize) -> Result<usize, Violation> {

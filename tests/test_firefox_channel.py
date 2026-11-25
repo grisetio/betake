@@ -40,6 +40,7 @@ from betake.protocol.errors import (
     STALE_REF,
     UNSUPPORTED_OPERATION,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 HELLO = {"type": "hello", "protocol": PROTOCOL_NAME, "versions": [1]}
 CHECK_CAUSES = (
@@ -316,7 +317,7 @@ class FirefoxChannelTests(unittest.IsolatedAsyncioTestCase):
         channel.set_binary_handler(binaries.append)
 
         call = asyncio.ensure_future(
-            channel.call("describe_tab", {"tab": "t1"}, timeout=5)
+            channel.call("describe_tab", {"tab": "t1"}, timeout=HANG_GUARD_SECONDS)
         )
         request = (await self.browser_frame()).message
         self.browser_writer.write(
@@ -339,7 +340,9 @@ class FirefoxChannelTests(unittest.IsolatedAsyncioTestCase):
     async def test_an_error_response_raises_its_mapped_class(self) -> None:
         channel = await self.connected()
 
-        call = asyncio.ensure_future(channel.call("navigate", timeout=5))
+        call = asyncio.ensure_future(
+            channel.call("navigate", timeout=HANG_GUARD_SECONDS)
+        )
         request = (await self.browser_frame()).message
         self.browser_writer.write(
             encode_message(
@@ -363,7 +366,7 @@ class FirefoxChannelTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_closed_channel_fails_pending_and_later_requests(self) -> None:
         channel = await self.connected()
 
-        call = asyncio.ensure_future(channel.call("ping", timeout=5))
+        call = asyncio.ensure_future(channel.call("ping", timeout=HANG_GUARD_SECONDS))
         await self.browser_frame()
         self.browser_writer.close()
 
@@ -371,7 +374,7 @@ class FirefoxChannelTests(unittest.IsolatedAsyncioTestCase):
             await call
         await channel.closed.wait()
         with self.assertRaises(DriverFailureError) as later:
-            await channel.call("ping", timeout=5)
+            await channel.call("ping", timeout=HANG_GUARD_SECONDS)
         for caught in (pending, later):
             self.assertEqual(
                 SanitizedCause.ENGINE_TRANSPORT_FAILURE, caught.exception.cause

@@ -11,7 +11,7 @@ from typing import cast
 from urllib.parse import parse_qs, urlparse
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     QuietHandler,
@@ -333,6 +333,7 @@ class Delivery:
     received: list[Event]
 
 
+@parallel_live
 @engine_neutral
 class LiveRealInputTests(LiveHarness, unittest.TestCase):
     def setUp(self) -> None:

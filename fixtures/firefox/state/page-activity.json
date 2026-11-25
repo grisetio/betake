@@ -1,0 +1,550 @@
+{
+ "reading": "Each step is one extension event or one call, with what the Python adapter did: events are the adapter events the broker must receive to keep what the driver would have answered, commands are the requests sent to the extension, read is the body handed to redaction with what redaction returned, and tabs holds each tab's state where it is not empty. A download that was taken carries the path the adapter went on to read, or the failure it reported without reading. Absent keys mean none.",
+ "sequences": [
+  {
+   "name": "a file chooser no upload answered is reported",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "file_chooser_opened",
+      "tab": "h1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "file_chooser_opened",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "file_chooser_opened",
+      "tab": "h1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "file_chooser_opened",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "an upload's chooser is never reported",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "upload",
+     "tab": "tab-1",
+     "answered": true,
+     "during": [
+      {
+       "op": "event",
+       "message": {
+        "name": "file_chooser_opened",
+        "tab": "h1"
+       },
+       "expect": {}
+      },
+      {
+       "op": "event",
+       "message": {
+        "name": "file_chooser_opened",
+        "tab": "h2"
+       },
+       "expect": {
+        "events": [
+         {
+          "event": "file_chooser_opened",
+          "tab": "tab-2"
+         }
+        ]
+       }
+      }
+     ],
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "file_chooser_opened",
+      "tab": "h1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "file_chooser_opened",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "the chooser of an upload that failed is reported when it ends",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "upload",
+     "tab": "tab-1",
+     "answered": false,
+     "during": [
+      {
+       "op": "event",
+       "message": {
+        "name": "file_chooser_opened",
+        "tab": "h1"
+       },
+       "expect": {}
+      },
+      {
+       "op": "event",
+       "message": {
+        "name": "file_chooser_opened",
+        "tab": "h1"
+       },
+       "expect": {}
+      }
+     ],
+     "expect": {
+      "events": [
+       {
+        "event": "file_chooser_opened",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "upload",
+     "tab": "tab-1",
+     "answered": false,
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "closing the tab drops the chooser an upload was waiting on",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "upload",
+     "tab": "tab-1",
+     "answered": false,
+     "during": [
+      {
+       "op": "event",
+       "message": {
+        "name": "file_chooser_opened",
+        "tab": "h1"
+       },
+       "expect": {}
+      },
+      {
+       "op": "event",
+       "message": {
+        "name": "tab_closed",
+        "tab": "h1"
+       },
+       "expect": {}
+      }
+     ],
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "external application and print requests are reported",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": "mailto"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "external_app_requested",
+        "tab": "tab-1",
+        "scheme": "mailto"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": "mailto"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "external_app_requested",
+        "tab": "tab-1",
+        "scheme": "mailto"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h2",
+      "scheme": "web+app.v1-x"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "external_app_requested",
+        "tab": "tab-2",
+        "scheme": "web+app.v1-x"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "external_app_requested",
+        "tab": "tab-1",
+        "scheme": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": "Mailto"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": "1tel"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": ""
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": "tel\n"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1",
+      "scheme": 7
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "external_app_requested",
+      "tab": "h1"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "print_requested",
+      "tab": "h1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "print_requested",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "print_requested",
+      "tab": "h1"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "print_requested",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "page loads are reported with their status",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "url": "https://a.test/",
+      "status": 200
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "page_loaded",
+        "tab": "tab-1",
+        "load": {
+         "url": "https://a.test/",
+         "status": 200
+        }
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h2",
+      "url": "https://b.test/missing",
+      "status": 404
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "page_loaded",
+        "tab": "tab-2",
+        "load": {
+         "url": "https://b.test/missing",
+         "status": 404
+        }
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "url": "",
+      "status": 0
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "page_loaded",
+        "tab": "tab-1",
+        "load": {
+         "url": "",
+         "status": 0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "url": "https://a.test/",
+      "status": true
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "url": "https://a.test/",
+      "status": 200.0
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "url": "https://a.test/",
+      "status": "200"
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "url": "https://a.test/",
+      "status": null
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "url": 7,
+      "status": 200
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "page_load",
+      "tab": "h1",
+      "status": 200
+     },
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  }
+ ]
+}

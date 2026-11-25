@@ -4,8 +4,7 @@ import asyncio
 import os
 import queue
 import socket
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 
 from betake.firefox_channel import (
     BinaryFrame,
@@ -14,9 +13,9 @@ from betake.firefox_channel import (
     encode_message,
 )
 from betake.tailnet_view import HelperConnection, TailnetView
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 HOST = "view.example.ts.net"
-HELPER_TIMEOUT = 10.0
 RUNNING: Mapping[str, object] = {
     "type": "node",
     "state": "running",
@@ -38,7 +37,7 @@ class _Exited:
 class FakeHelper:
     def __init__(self, connection: socket.socket) -> None:
         self.connection = connection
-        self.connection.settimeout(HELPER_TIMEOUT)
+        self.connection.settimeout(HANG_GUARD_SECONDS)
         self.decoder = FrameDecoder()
         self.frames: list[MessageFrame | BinaryFrame] = []
         self.received: list[MessageFrame | BinaryFrame] = []
@@ -92,7 +91,7 @@ class InProcessHelpers:
         return HelperConnection(reader, writer, _Exited())
 
     def accept(self) -> FakeHelper:
-        return FakeHelper(self.started.get(timeout=HELPER_TIMEOUT))
+        return FakeHelper(self.started.get(timeout=HANG_GUARD_SECONDS))
 
     def next(self) -> FakeHelper:
         helper = self.accept()
@@ -113,15 +112,7 @@ class RecordedSpawns(InProcessHelpers):
         return _Exited()
 
 
-def wait_until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + HELPER_TIMEOUT
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("the condition never held")
-        time.sleep(0.01)
-
-
 async def serving(view: TailnetView) -> None:
-    async with asyncio.timeout(HELPER_TIMEOUT):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while not view.serving:
             await asyncio.sleep(0.01)

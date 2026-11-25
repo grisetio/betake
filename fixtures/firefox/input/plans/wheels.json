@@ -1,0 +1,4786 @@
+{
+ "bursts": [
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 900,
+   "view_size": 600.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9361657386703772
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.016116382092514068
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8189941738658251
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.029864335992087362
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9298244314953668
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.022534034909737835
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2215540934812545
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04008787976766072
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9591930917801403
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03747086853878499
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7839811961414294
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.038918309598618486
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.802432667452798
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04467905142919812
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8341090268343042
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.020670576673144488
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1950474460682787
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.1608562659199898
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0741675845061442
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 94
+    },
+    {
+     "kind": "wheel",
+     "at": 16.116,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 82
+    },
+    {
+     "kind": "wheel",
+     "at": 45.981,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 93
+    },
+    {
+     "kind": "wheel",
+     "at": 68.515,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 122
+    },
+    {
+     "kind": "wheel",
+     "at": 108.603,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 96
+    },
+    {
+     "kind": "wheel",
+     "at": 146.074,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 78
+    },
+    {
+     "kind": "wheel",
+     "at": 184.992,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 80
+    },
+    {
+     "kind": "wheel",
+     "at": 229.671,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 83
+    },
+    {
+     "kind": "wheel",
+     "at": 250.341,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 120
+    },
+    {
+     "kind": "wheel",
+     "at": 411.198,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 52
+    }
+   ],
+   "elapsed_ms": 411.19770492173586,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 702.3174754139095
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 900,
+   "view_size": 600.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.755064388580581
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02390413217308297
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7612730997203461
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.027392464062708802
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1024391664107585
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.029558259997572944
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9452523619527148
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02080245153257668
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.992605984508565
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.028301832292982346
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9859173596671851
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0319567541005077
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7701894202490751
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03861611193673156
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9515236167136232
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.023634609051319037
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0670751624868708
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.1812716499848937
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2179422957450239
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 76
+    },
+    {
+     "kind": "wheel",
+     "at": 23.904,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 76
+    },
+    {
+     "kind": "wheel",
+     "at": 51.297,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 110
+    },
+    {
+     "kind": "wheel",
+     "at": 80.855,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 95
+    },
+    {
+     "kind": "wheel",
+     "at": 101.657,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 99
+    },
+    {
+     "kind": "wheel",
+     "at": 129.959,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 99
+    },
+    {
+     "kind": "wheel",
+     "at": 161.916,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 77
+    },
+    {
+     "kind": "wheel",
+     "at": 200.532,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 95
+    },
+    {
+     "kind": "wheel",
+     "at": 224.167,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 107
+    },
+    {
+     "kind": "wheel",
+     "at": 405.438,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 66
+    }
+   ],
+   "elapsed_ms": 405.43826513237576,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 695.9820916456133
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 900,
+   "view_size": 600.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.026778264487427
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.042182300245836024
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0784088669314809
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.019767606172832377
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9496688403869916
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.033264144544098796
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0555302654329215
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.041602972013893944
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0704059536676678
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02118313469828139
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0409039308181156
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.025294706656484787
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8544486844417869
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04488816323802143
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9363853042886946
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.035950666484399846
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9235233347225718
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.16212832277819414
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8816486279006281
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 103
+    },
+    {
+     "kind": "wheel",
+     "at": 42.182,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 108
+    },
+    {
+     "kind": "wheel",
+     "at": 61.95,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 95
+    },
+    {
+     "kind": "wheel",
+     "at": 95.214,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 106
+    },
+    {
+     "kind": "wheel",
+     "at": 136.817,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 107
+    },
+    {
+     "kind": "wheel",
+     "at": 158.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 104
+    },
+    {
+     "kind": "wheel",
+     "at": 183.295,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 85
+    },
+    {
+     "kind": "wheel",
+     "at": 228.183,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 94
+    },
+    {
+     "kind": "wheel",
+     "at": 264.134,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 92
+    },
+    {
+     "kind": "wheel",
+     "at": 426.262,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": 6
+    }
+   ],
+   "elapsed_ms": 426.2620168320427,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 718.888218515247
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": false,
+   "sign": -1,
+   "distance": 37,
+   "view_size": 200.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8176268401785953
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": -37
+    }
+   ],
+   "elapsed_ms": 0.0,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 250.0
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": false,
+   "sign": -1,
+   "distance": 37,
+   "view_size": 200.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8793401715951401
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": -37
+    }
+   ],
+   "elapsed_ms": 0.0,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 250.0
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": false,
+   "sign": -1,
+   "distance": 37,
+   "view_size": 200.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0602970049962896
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 0,
+     "dy": -37
+    }
+   ],
+   "elapsed_ms": 0.0,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 250.0
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": true,
+   "sign": 1,
+   "distance": 300,
+   "view_size": 500.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0905133820205188
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03393534821247218
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1095356532618244
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03921276318230552
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0376753845924578
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 109,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 33.935,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 111,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 73.148,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 80,
+     "dy": 0
+    }
+   ],
+   "elapsed_ms": 73.14811139477771,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 330.4629225342555
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": true,
+   "sign": 1,
+   "distance": 300,
+   "view_size": 500.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8922258764140474
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03550932448595247
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2062901191890345
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.020385752688134917
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1845167408682464
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 89,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 35.509,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 121,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 55.895,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 90,
+     "dy": 0
+    }
+   ],
+   "elapsed_ms": 55.89507717408739,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 311.4845848914961
+  },
+  {
+   "point": [
+    10.0,
+    10.0
+   ],
+   "horizontal": true,
+   "sign": 1,
+   "distance": 300,
+   "view_size": 500.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 6
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0252255552974592
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.028026375345665516
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9020073473365798
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02712537517165514
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1749136897497876
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 103,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 28.026,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 90,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 55.152,
+     "x": 10.0,
+     "y": 10.0,
+     "dx": 107,
+     "dy": 0
+    }
+   ],
+   "elapsed_ms": 55.151750517320664,
+   "pointer": [
+    10.0,
+    10.0
+   ],
+   "admitted_ms": 310.66692556905275
+  },
+  {
+   "point": [
+    1.25,
+    2.5
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 50,
+   "view_size": 500.0,
+   "lead": 0.2,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0698054728752613
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 200.0,
+     "x": 1.25,
+     "y": 2.5,
+     "dx": 0,
+     "dy": 50
+    }
+   ],
+   "elapsed_ms": 200.0,
+   "pointer": [
+    1.25,
+    2.5
+   ],
+   "admitted_ms": 470.0
+  },
+  {
+   "point": [
+    1.25,
+    2.5
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 50,
+   "view_size": 500.0,
+   "lead": 0.2,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9496839828928769
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 200.0,
+     "x": 1.25,
+     "y": 2.5,
+     "dx": 0,
+     "dy": 50
+    }
+   ],
+   "elapsed_ms": 200.0,
+   "pointer": [
+    1.25,
+    2.5
+   ],
+   "admitted_ms": 470.0
+  },
+  {
+   "point": [
+    1.25,
+    2.5
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 50,
+   "view_size": 500.0,
+   "lead": 0.2,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7757305118231819
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 200.0,
+     "x": 1.25,
+     "y": 2.5,
+     "dx": 0,
+     "dy": 50
+    }
+   ],
+   "elapsed_ms": 200.0,
+   "pointer": [
+    1.25,
+    2.5
+   ],
+   "admitted_ms": 470.0
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": true,
+   "sign": -1,
+   "distance": 3000,
+   "view_size": 800.0,
+   "lead": 0.1873,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 6
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1892757023666065
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.044216789173864034
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1800825419932917
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04189467822185497
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8429478368277203
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0281657691445538
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2389047454113593
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.032033001258117776
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9407991460697834
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.020548486633715904
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0630328710166352
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.1914344535194548
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.903616101816974
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02508016341021771
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.20867794471151
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.044344955553718896
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.851574235183516
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04038820329081583
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.14268396971376
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04274856458695159
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9158023221345007
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.016802294278283003
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0486566317275963
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.017776859065003328
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9475895098189228
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.2226291763075187
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9136251771653041
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03605115721048796
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1807999743222075
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.037424149177660876
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.841686258083308
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018433907834644044
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8094186714801328
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03922917305389015
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7874023443237749
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03909266130657746
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8889161193083778
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03853675135081344
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8814445816740893
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.021574510768878
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8475960848488582
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 6
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.24210563012577013
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8683941243214848
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02630534821469866
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1469803248393453
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.019284698825694842
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1165287048735733
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.041427539395216595
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9778412988211835
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 187.3,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -149,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 231.517,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -148,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 273.411,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -105,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 301.577,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -155,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 333.61,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -118,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 354.159,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -133,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 545.593,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -113,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 570.673,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -151,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 615.018,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -106,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 655.407,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -143,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 698.155,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -114,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 714.957,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -131,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 732.734,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -118,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 955.363,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -114,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 991.415,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -148,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1028.839,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -105,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1047.273,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -101,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1086.502,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -98,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1125.594,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -111,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1164.131,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -110,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1185.706,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -106,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1427.811,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -109,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1454.117,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -143,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1473.401,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -140,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1514.829,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -31,
+     "dy": 0
+    }
+   ],
+   "elapsed_ms": 1514.8289217084027,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 1916.3118138792431
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": true,
+   "sign": -1,
+   "distance": 3000,
+   "view_size": 800.0,
+   "lead": 0.1873,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9845890630688543
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03269873565848833
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1680902178863226
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03806084030227693
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9270633537824583
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.027133106101538303
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.167733392420685
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018652158820156587
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8660159336720934
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.1903667327062635
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8979867451512391
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.042287609972779944
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9805877982628473
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.044468928882666084
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0264702776315242
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0441955841779273
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1611830628344413
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.026770914315270344
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.143995693528141
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.038468085373375815
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9522485948418072
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03288092084395064
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8642343658387579
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 6
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.17519794589498822
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9377279749018901
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.039773273024821976
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7603867499526811
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.028599532719319753
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1005374513874977
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.01848970722847654
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8332516681940165
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02822092102093758
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2385381807985048
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.023662412160158595
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.999174678463387
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.21375710256344582
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.921329851065322
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018296949225481963
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9394144696236582
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.019071501181219037
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8936220304169522
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04368107929051024
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2471471269114651
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.030799535917298677
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0447175345799888
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.12751421940193958
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9568806063130482
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 187.3,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -123,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 219.999,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -146,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 258.06,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -116,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 285.193,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -146,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 303.845,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -108,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 494.212,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -112,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 536.499,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -123,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 580.968,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -128,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 625.164,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -145,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 651.935,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -143,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 690.403,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -119,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 723.284,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -108,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 898.482,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -117,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 938.255,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -95,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 966.854,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -138,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 985.344,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -104,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1013.565,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -155,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1037.227,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -125,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1250.985,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -115,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1269.281,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -117,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1288.353,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -112,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1332.034,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -156,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1362.834,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -131,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1490.348,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -118,
+     "dy": 0
+    }
+   ],
+   "elapsed_ms": 1490.3477967832919,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 1889.3825764616213
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": true,
+   "sign": -1,
+   "distance": 3000,
+   "view_size": 800.0,
+   "lead": 0.1873,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7691105819184818
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02244814738032791
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0318597954820206
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03920229553053475
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8589483822029577
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.033715668781361174
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8175854129996942
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03281423011286265
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7696680906059932
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018201297114576392
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9920990136446152
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03125378059224284
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2188173118869268
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.14039629468329748
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9942045954862225
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03565723468133567
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9354029939271762
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0322576822080758
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2103978962055941
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.01606718573866548
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2358274694091107
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018446932598188227
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8229785183639604
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.20350623083870123
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8944690042208142
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02260506622166766
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.980386787990319
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03387788220554404
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1071346996894984
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.037509333212164715
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0869826869380534
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.025147319757543328
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.916740177275631
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03360904748568433
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1990098340446598
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.016869240880924997
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0983608762554242
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.13465433361587795
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2317344654664752
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02867190134649865
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7510139832477519
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.043889497041730174
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0028325731924885
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.019001938229663583
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7642857000212797
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.039863600882604086
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1033935454435202
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03238833138473714
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.974743653455885
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 187.3,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -96,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 209.748,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -129,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 248.95,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -107,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 282.666,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -102,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 315.48,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -96,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 333.682,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -124,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 364.935,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -152,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 505.332,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -124,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 540.989,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -117,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 573.247,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -151,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 589.314,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -154,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 607.761,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -103,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 811.267,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -112,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 833.872,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -123,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 867.75,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -138,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 905.259,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -136,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 930.407,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -115,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 964.016,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -150,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 980.885,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -137,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1115.539,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -154,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1144.211,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -94,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1188.101,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -125,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1207.103,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -96,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1246.966,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -138,
+     "dy": 0
+    },
+    {
+     "kind": "wheel",
+     "at": 1279.354,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": -27,
+     "dy": 0
+    }
+   ],
+   "elapsed_ms": 1279.3544725248103,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 1657.2899197772913
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 1,
+   "view_size": 800.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0635864763255165
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    }
+   ],
+   "elapsed_ms": 0.0,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 250.0
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 1,
+   "view_size": 800.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8397790076684338
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    }
+   ],
+   "elapsed_ms": 0.0,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 250.0
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 1,
+   "view_size": 800.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9638078514726949
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    }
+   ],
+   "elapsed_ms": 0.0,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 250.0
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 0,
+   "view_size": 800.0,
+   "lead": 0.15,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    }
+   ],
+   "steps": [],
+   "elapsed_ms": 150.0,
+   "pointer": null,
+   "admitted_ms": 415.0
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 0,
+   "view_size": 800.0,
+   "lead": 0.15,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    }
+   ],
+   "steps": [],
+   "elapsed_ms": 150.0,
+   "pointer": null,
+   "admitted_ms": 415.0
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 0,
+   "view_size": 800.0,
+   "lead": 0.15,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    }
+   ],
+   "steps": [],
+   "elapsed_ms": 150.0,
+   "pointer": null,
+   "admitted_ms": 415.0
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 12,
+   "view_size": 0.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1371217552506416
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.037063889710079734
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8651184324167932
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0433371115446928
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9435564634841296
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.017296511390727923
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2487966690248937
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02488034027687164
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0207795394089465
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04037347359709986
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9472010925452774
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.022879336038935376
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.191170989648276
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.024985211416896635
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.02265795922073
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03701415111544901
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1306187866691715
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.24079457455520542
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.01214999019698
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.02328902744970781
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7721986840299779
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04116578924309073
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8950159239221369
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 37.064,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 80.401,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 97.698,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 122.578,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 162.951,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 185.831,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 210.816,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 247.83,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 488.625,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 511.914,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 553.079,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    }
+   ],
+   "elapsed_ms": 553.079416338757,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 858.3873579726328
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 12,
+   "view_size": 0.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8283108411625855
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.044149592864828044
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9436251738818751
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.043900094555947664
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2097893303312386
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03494485253892622
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9470755452004715
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.041847030547963154
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2082969113717283
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018921454939382083
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8178471337756317
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.022977400532018993
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9883457811318588
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.034821945855348944
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0947571761026713
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03800398693140135
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.991834497351195
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.19470367792960488
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9092676800448534
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018062121691571023
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1682749658411846
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.024499503527069824
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2267130440186098
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 44.15,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 88.05,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 122.995,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 164.842,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 183.763,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 206.74,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 241.562,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 279.566,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 474.27,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 492.332,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 516.832,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    }
+   ],
+   "elapsed_ms": 516.8316619140622,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 818.5148281054685
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": 1,
+   "distance": 12,
+   "view_size": 0.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 9
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.01376029507204
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.030890631252881752
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9655592866266041
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04401839138364769
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8391377872648363
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.039370468407243224
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9792020180466803
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04297612384061851
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2334014537272038
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.01756303113361693
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7825306449593701
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.029175337838277263
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9434491177572194
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018615754282112082
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1923021058645293
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018988713465331628
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8326770271350579
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.1932515998177463
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1283537650966329
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.034516855889796916
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.003689782666775
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03649484185646916
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.946939991846756
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 30.891,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 74.909,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 114.279,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 157.256,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 174.819,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 203.994,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 222.61,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 241.598,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 434.85,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 469.367,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    },
+    {
+     "kind": "wheel",
+     "at": 505.862,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": 1
+    }
+   ],
+   "elapsed_ms": 505.86174916774155,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 806.4479240845158
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": -1,
+   "distance": 600,
+   "view_size": 90.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 5
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8047415369817317
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04377293389525422
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7681504725148023
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.01931089782988776
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.9988649497813702
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03921382704177792
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1972625667693637
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.036482406834822984
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8167724466380759
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.20608957162725106
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0995091952875966
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.020050526616157235
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8998304728884268
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.029699263003079762
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0303660044750775
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03593379225431864
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.065567690900142
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.039567985249252716
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0315642599611108
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -58
+    },
+    {
+     "kind": "wheel",
+     "at": 43.773,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -55
+    },
+    {
+     "kind": "wheel",
+     "at": 63.084,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 102.298,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 138.78,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -59
+    },
+    {
+     "kind": "wheel",
+     "at": 344.87,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 364.92,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -65
+    },
+    {
+     "kind": "wheel",
+     "at": 394.619,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 430.553,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 470.121,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -3
+    }
+   ],
+   "elapsed_ms": 470.1212043518023,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 767.1333247869826
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": -1,
+   "distance": 600,
+   "view_size": 90.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2197532277793002
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.033122549303901336
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.7556539775206699
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.041385922671484165
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1151345913478683
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03266552360320837
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8286496567495101
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.018583424751826953
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1291690085351573
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04153133336081094
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8064019644926617
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.027692011593795952
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8078361717260549
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03274272885083817
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2147394733626096
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 8
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.18304805300066906
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8206723806200285
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.038584350073579424
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.185794682704466
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 33.123,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -54
+    },
+    {
+     "kind": "wheel",
+     "at": 74.508,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 107.174,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -60
+    },
+    {
+     "kind": "wheel",
+     "at": 125.757,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 167.289,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -58
+    },
+    {
+     "kind": "wheel",
+     "at": 194.981,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -58
+    },
+    {
+     "kind": "wheel",
+     "at": 227.723,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 410.772,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -59
+    },
+    {
+     "kind": "wheel",
+     "at": 449.356,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -23
+    }
+   ],
+   "elapsed_ms": 449.35589721011434,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 744.2914869311257
+  },
+  {
+   "point": [
+    640.0,
+    400.0
+   ],
+   "horizontal": false,
+   "sign": -1,
+   "distance": 600,
+   "view_size": 90.0,
+   "lead": 0.0,
+   "draws": [
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 6
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.0517752763053148
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.028693895281411322
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8142992111930683
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0318042052126762
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.8344334654030533
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.03757896419704317
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 0.921283163325902
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0337538180354465
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.213795744092279
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.044988566110816704
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1773395778505766
+    },
+    {
+     "kind": "integer",
+     "low": 5,
+     "high": 9,
+     "value": 7
+    },
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.26,
+     "value": 0.22921905487352
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1654426209135131
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.0188849065526952
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.2051245550702658
+    },
+    {
+     "kind": "uniform",
+     "low": 0.016,
+     "high": 0.045,
+     "value": 0.04351160325685773
+    },
+    {
+     "kind": "uniform",
+     "low": 0.75,
+     "high": 1.25,
+     "value": 1.1066663433003041
+    }
+   ],
+   "steps": [
+    {
+     "kind": "wheel",
+     "at": 0.0,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 28.694,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -59
+    },
+    {
+     "kind": "wheel",
+     "at": 60.498,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -60
+    },
+    {
+     "kind": "wheel",
+     "at": 98.077,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -66
+    },
+    {
+     "kind": "wheel",
+     "at": 131.831,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 176.819,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 406.039,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 424.923,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -72
+    },
+    {
+     "kind": "wheel",
+     "at": 468.435,
+     "x": 640.0,
+     "y": 400.0,
+     "dx": 0,
+     "dy": -55
+    }
+   ],
+   "elapsed_ms": 468.43501352046684,
+   "pointer": [
+    640.0,
+    400.0
+   ],
+   "admitted_ms": 765.2785148725136
+  }
+ ],
+ "leads": [
+  {
+   "still": false,
+   "same": false,
+   "wheeled": 100.0,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.16153902086465763
+    }
+   ],
+   "lead": 0.16153902086465763
+  },
+  {
+   "still": false,
+   "same": false,
+   "wheeled": 100.0,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.2416720776757363
+    }
+   ],
+   "lead": 0.2416720776757363
+  },
+  {
+   "still": false,
+   "same": false,
+   "wheeled": 100.0,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.21424019212447587
+    }
+   ],
+   "lead": 0.21424019212447587
+  },
+  {
+   "still": true,
+   "same": true,
+   "wheeled": 100.0,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.13408321621087585
+    }
+   ],
+   "lead": 0.13408321621087585
+  },
+  {
+   "still": true,
+   "same": true,
+   "wheeled": 100.0,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.16179593769479103
+    }
+   ],
+   "lead": 0.16179593769479103
+  },
+  {
+   "still": true,
+   "same": true,
+   "wheeled": 100.0,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.16021718991089617
+    }
+   ],
+   "lead": 0.16021718991089617
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": 99.6,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.19435129696802367
+    }
+   ],
+   "lead": 1.294351296968018
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": 99.6,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.20580740733681377
+    }
+   ],
+   "lead": 1.305807407336808
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": 99.6,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.1835220206443383
+    }
+   ],
+   "lead": 1.2835220206443325
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": 97.5,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.1904606638905308
+    }
+   ],
+   "lead": 0.1904606638905308
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": 97.5,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.24732169543234764
+    }
+   ],
+   "lead": 0.24732169543234764
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": 97.5,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.23279830829053744
+    }
+   ],
+   "lead": 0.23279830829053744
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": null,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.18155035154476817
+    }
+   ],
+   "lead": 0.18155035154476817
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": null,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.14402642716436487
+    }
+   ],
+   "lead": 0.14402642716436487
+  },
+  {
+   "still": true,
+   "same": false,
+   "wheeled": null,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.2286888297294081
+    }
+   ],
+   "lead": 0.2286888297294081
+  },
+  {
+   "still": false,
+   "same": true,
+   "wheeled": 99.9,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.1508137389056033
+    }
+   ],
+   "lead": 0.1508137389056033
+  },
+  {
+   "still": false,
+   "same": true,
+   "wheeled": 99.9,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.1442083720401688
+    }
+   ],
+   "lead": 0.1442083720401688
+  },
+  {
+   "still": false,
+   "same": true,
+   "wheeled": 99.9,
+   "now": 100.0,
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.12,
+     "high": 0.25,
+     "value": 0.14090869254548724
+    }
+   ],
+   "lead": 0.14090869254548724
+  }
+ ],
+ "aims": [
+  {
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.8813002996597964
+    },
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.5284907163780951
+    },
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.04323657365639799
+    }
+   ],
+   "aim": [
+    0.8813002996597964,
+    0.5284907163780951,
+    0.04323657365639799
+   ]
+  },
+  {
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.962551676668989
+    },
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.3551691082662015
+    },
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.17556874389115995
+    }
+   ],
+   "aim": [
+    0.962551676668989,
+    0.3551691082662015,
+    0.17556874389115995
+   ]
+  },
+  {
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.4247182831881129
+    },
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.5667706319913415
+    },
+    {
+     "kind": "uniform",
+     "low": 0.0,
+     "high": 1.0,
+     "value": 0.5797799947100093
+    }
+   ],
+   "aim": [
+    0.4247182831881129,
+    0.5667706319913415,
+    0.5797799947100093
+   ]
+  }
+ ]
+}

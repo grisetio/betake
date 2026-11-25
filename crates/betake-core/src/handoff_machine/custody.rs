@@ -269,9 +269,13 @@ impl Handoff {
         }
     }
 
-    pub fn viewer_left(&mut self, viewer: ViewerId) -> Farewell {
-        let farewell = self.viewers.left(viewer);
-        self.ending().map_or(farewell, Farewell::Ended)
+    pub fn farewell(&self, viewer: ViewerId) -> Farewell {
+        self.ending()
+            .map_or_else(|| self.viewers.farewell(viewer), Farewell::Ended)
+    }
+
+    pub fn viewer_closed(&mut self, viewer: ViewerId) {
+        self.viewers.closed(viewer);
     }
 
     pub fn greeting(&self) -> Object {

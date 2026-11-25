@@ -5694,6 +5694,325 @@
     ]
   },
   {
+    "name": "viewing_until_the_farewell_is_sent",
+    "steps": [
+      {
+        "do": "hand_over",
+        "tab": "tab-1",
+        "current": true,
+        "reason": "Sign in with your password",
+        "timeout_us": 1000000,
+        "site": "example.com",
+        "mono_us": 0,
+        "wall_us": 1794657600000000,
+        "view_refusal": null,
+        "pointer_held": false,
+        "view_opens": true,
+        "entry": {
+          "link": "<link>",
+          "unavailable": null,
+          "warning": null
+        },
+        "result": {
+          "tab_id": "tab-1",
+          "ends_at": "2026-11-14T12:00:01Z",
+          "ends": "at 2026-11-14T12:00:01Z, in 1 minute",
+          "viewing": false,
+          "link": "<link>",
+          "next": "put the link in your reply with what the person must do there, then end your turn and wait for their reply in chat; take the tab back only after they reply",
+          "take_back": "betake takeback"
+        },
+        "warnings": [],
+        "effects": [
+          "journal:started",
+          "arm_timer:1000000",
+          "open_view"
+        ],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": null,
+            "viewing": false,
+            "armed": true
+          }
+        }
+      },
+      {
+        "do": "viewer_connects",
+        "viewer": "first",
+        "tab": "tab-1",
+        "identity": null,
+        "arrival": "admitted",
+        "greeting": {
+          "type": "handoff",
+          "site": "example.com",
+          "reason": "Sign in with your password",
+          "named_keys": [
+            "Alt",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "ArrowUp",
+            "Backspace",
+            "CapsLock",
+            "Control",
+            "Delete",
+            "End",
+            "Enter",
+            "Escape",
+            "F1",
+            "F10",
+            "F11",
+            "F12",
+            "F2",
+            "F3",
+            "F4",
+            "F5",
+            "F6",
+            "F7",
+            "F8",
+            "F9",
+            "Home",
+            "Insert",
+            "Meta",
+            "PageDown",
+            "PageUp",
+            "Shift",
+            "Tab"
+          ],
+          "path_points": 128
+        },
+        "farewells": {},
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": null,
+            "viewing": true,
+            "armed": true
+          }
+        }
+      },
+      {
+        "do": "hold_return",
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": null,
+            "viewing": true,
+            "armed": true
+          }
+        }
+      },
+      {
+        "do": "hold_farewells",
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": null,
+            "viewing": true,
+            "armed": true
+          }
+        }
+      },
+      {
+        "do": "advance",
+        "us": 1000000,
+        "mono_us": 1000000,
+        "wall_us": 1794657601000000,
+        "farewells": {},
+        "effects": [
+          "revoke_view"
+        ],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": "timed_out",
+            "viewing": true,
+            "armed": false
+          }
+        }
+      },
+      {
+        "do": "hand_over",
+        "tab": "tab-1",
+        "current": true,
+        "reason": "Sign in with your password",
+        "timeout_us": 3600000000,
+        "site": "example.com",
+        "mono_us": 1000000,
+        "wall_us": 1794657601000000,
+        "view_refusal": null,
+        "pointer_held": false,
+        "view_opens": true,
+        "entry": {
+          "link": "<link>",
+          "unavailable": null,
+          "warning": null
+        },
+        "result": {
+          "tab_id": "tab-1",
+          "ends_at": "2026-11-14T12:00:01Z",
+          "ends": "at 2026-11-14T12:00:01Z, in 0 minutes",
+          "viewing": true,
+          "already_handed_over": true,
+          "link": "<link>",
+          "next": "put the link in your reply with what the person must do there, then end your turn and wait for their reply in chat; take the tab back only after they reply",
+          "take_back": "betake takeback"
+        },
+        "warnings": [],
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": "timed_out",
+            "viewing": true,
+            "armed": false
+          }
+        }
+      },
+      {
+        "do": "viewer_connects",
+        "viewer": "late",
+        "tab": "tab-1",
+        "identity": null,
+        "arrival": "ending",
+        "farewells": {},
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": "timed_out",
+            "viewing": true,
+            "armed": false
+          }
+        }
+      },
+      {
+        "do": "farewells_sent",
+        "farewells": {
+          "first": {
+            "messages": [
+              {
+                "type": "ended",
+                "outcome": "timed_out"
+              }
+            ],
+            "close": 1000
+          }
+        },
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": "timed_out",
+            "viewing": false,
+            "armed": false
+          }
+        }
+      },
+      {
+        "do": "hand_over",
+        "tab": "tab-1",
+        "current": true,
+        "reason": "Sign in with your password",
+        "timeout_us": 3600000000,
+        "site": "example.com",
+        "mono_us": 1000000,
+        "wall_us": 1794657601000000,
+        "view_refusal": null,
+        "pointer_held": false,
+        "view_opens": true,
+        "entry": {
+          "link": "<link>",
+          "unavailable": null,
+          "warning": null
+        },
+        "result": {
+          "tab_id": "tab-1",
+          "ends_at": "2026-11-14T12:00:01Z",
+          "ends": "at 2026-11-14T12:00:01Z, in 0 minutes",
+          "viewing": false,
+          "already_handed_over": true,
+          "link": "<link>",
+          "next": "put the link in your reply with what the person must do there, then end your turn and wait for their reply in chat; take the tab back only after they reply",
+          "take_back": "betake takeback"
+        },
+        "warnings": [],
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": "timed_out",
+            "viewing": false,
+            "armed": false
+          }
+        }
+      },
+      {
+        "do": "return_completes",
+        "tabs_returned": [
+          "tab-1"
+        ],
+        "mono_us": 1000000,
+        "farewells": {},
+        "effects": [
+          "session_active",
+          "forget_observations",
+          "journal:timed_out"
+        ],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": "timed_out",
+            "with": "agent",
+            "seen": false
+          }
+        }
+      },
+      {
+        "do": "take_back",
+        "session": "agent",
+        "requested": null,
+        "current_tab": "tab-1",
+        "target": "tab-1",
+        "current": true,
+        "waits": false,
+        "mono_us": 1000000,
+        "wall_us": 1794657601000000,
+        "farewells": {},
+        "result": {
+          "tab_id": "tab-1",
+          "outcome": "timed_out",
+          "url": "https://accounts.example.com/login",
+          "title": "Sign in",
+          "recovery": [
+            "betake read"
+          ]
+        },
+        "warnings": [],
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "agent",
+            "seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
     "name": "take_back_waits_for_a_closing_tab",
     "steps": [
       {

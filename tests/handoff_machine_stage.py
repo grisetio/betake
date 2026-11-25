@@ -12,7 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import CoroutineType
 from typing import cast
+from unittest.mock import patch
 
+from betake import handoff as handoff_module
 from betake.broker import Broker, _handoff_site
 from betake.controllable_clock import ControllableClock
 from betake.driver import PAGE_ORIGIN, ForwardedInput
@@ -124,6 +126,7 @@ class Stage:
         self.target: str | None = None
         self.returning = False
         self.return_gate: asyncio.Event | None = None
+        self.farewell_gate: asyncio.Event | None = None
         self.sessions = {AGENT: session_identity(AGENT).workspace_id}
         self.tabs: dict[str, list[str]] = {
             AGENT: [open_initial_tab(self.broker.socket_path, session=AGENT)]
@@ -133,8 +136,9 @@ class Stage:
     def close(self) -> None:
         for watched in self.viewers.values():
             watched.viewer.close()
-        if (gate := self.return_gate) is not None:
-            self.call_on_loop(gate.set)
+        for gate in (self.return_gate, self.farewell_gate):
+            if gate is not None:
+                self.call_on_loop(gate.set)
         self._stack.close()
 
     def _watch(self) -> None:
@@ -144,6 +148,8 @@ class Stage:
         forget, entry = broker._return_handed_over_tab, server.entry
         timer, activity = broker._return_after_handoff, broker._note_session_activity
         target = broker._handoff_target
+        socket = handoff_module._ViewerSocket
+        send = socket.send_text
 
         def recorded(phase: HandoffPhase, base: object, workspace_id: str) -> None:
             self.effects.append(f"journal:{phase.value}")
@@ -189,6 +195,14 @@ class Stage:
             self.target = key.tab_id
             return key
 
+        async def sent(
+            viewer: handoff_module._ViewerSocket, message: dict[str, object]
+        ) -> None:
+            if message["type"] == "ended" and (gate := self.farewell_gate) is not None:
+                await gate.wait()
+            await send(viewer, message)
+
+        self._stack.enter_context(patch.object(socket, "send_text", sent))
         broker._record_handoff = recorded  # type: ignore[method-assign]
         server.admit = admitted  # type: ignore[method-assign]
         server.revoke = revoked  # type: ignore[method-assign]
@@ -664,6 +678,28 @@ class Stage:
 
         self.call_on_loop(held)
         self.record({"do": "hold_return"})
+
+    def hold_farewells(self) -> None:
+        def held() -> None:
+            self.farewell_gate = asyncio.Event()
+
+        self.call_on_loop(held)
+        self.record({"do": "hold_farewells"})
+
+    def send_farewells(self) -> dict[str, object]:
+        gate = self.farewell_gate
+        assert gate is not None
+        server = self.broker._handoff_server
+        ending = [
+            handed_over.handoff
+            for handed_over in self.broker._handoffs.values()
+            if handed_over.handoff.ending.done()
+        ]
+        self.call_on_loop(gate.set)
+        self.farewell_gate = None
+        wait_until(lambda: not any(server.viewing(handoff) for handoff in ending))
+        self.settle()
+        return self.record({"do": "farewells_sent", "farewells": self.farewells()})
 
     def release_return(self) -> dict[str, object]:
         gate = self.return_gate

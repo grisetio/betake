@@ -151,6 +151,20 @@ def take_back_races_the_timeout(stage: Stage) -> None:
     stage.take_back()
 
 
+def viewing_until_the_farewell_is_sent(stage: Stage) -> None:
+    stage.hand_over(timeout_ms=1_000)
+    stage.viewer_connects("first")
+    stage.hold_return()
+    stage.hold_farewells()
+    stage.advance(SECOND)
+    stage.hand_over()
+    stage.viewer_connects("late")
+    stage.send_farewells()
+    stage.hand_over()
+    stage.release_return()
+    stage.take_back()
+
+
 def take_back_waits_for_a_closing_tab(stage: Stage) -> None:
     stage.hand_over()
     stage.hold_return()
@@ -373,6 +387,7 @@ SCENARIOS: tuple[Callable[[Stage], None], ...] = (
     superseded_viewers_are_forgotten_past_the_limit,
     nothing_the_viewer_does_ends_a_handoff,
     take_back_races_the_timeout,
+    viewing_until_the_farewell_is_sent,
     take_back_waits_for_a_closing_tab,
     closed_tab,
     closed_after_the_timeout,

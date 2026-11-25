@@ -168,6 +168,8 @@ mod custody {
         names: HashMap<ViewerId, String>,
         connections: u64,
         return_held: bool,
+        farewells_held: bool,
+        unsent: Vec<(usize, ViewerId, Farewell)>,
         effects: Vec<String>,
         farewells: Object,
     }
@@ -229,8 +231,24 @@ mod custody {
             if handoff.ending().is_none() {
                 return;
             }
-            if let Some(viewer) = handoff.viewer() {
-                let farewell = handoff.viewer_left(viewer);
+            let Some(viewer) = handoff.viewer() else {
+                return;
+            };
+            let farewell = handoff.farewell(viewer);
+            if !self.farewells_held {
+                handoff.viewer_closed(viewer);
+                self.farewell(viewer, farewell);
+            } else if !self.unsent.iter().any(|(_, unsent, _)| *unsent == viewer) {
+                self.unsent.push((index, viewer, farewell));
+            }
+        }
+
+        fn send_farewells(&mut self) {
+            self.farewells_held = false;
+            for (index, viewer, farewell) in std::mem::take(&mut self.unsent) {
+                if let Some(handoff) = self.tabs[index].1.handed_over_mut() {
+                    handoff.viewer_closed(viewer);
+                }
                 self.farewell(viewer, farewell);
             }
         }
@@ -473,7 +491,8 @@ mod custody {
                 Arrival::Admitted { replaces } => {
                     let greeting = handoff.greeting();
                     if let Some(replaced) = replaces {
-                        let farewell = handoff.viewer_left(replaced.viewer);
+                        let farewell = handoff.farewell(replaced.viewer);
+                        handoff.viewer_closed(replaced.viewer);
                         self.farewell(replaced.viewer, farewell);
                     }
                     assert_same(
@@ -548,7 +567,7 @@ mod custody {
                 }
                 "viewer_leaves" => {
                     let viewer = self.viewers.remove(&text(field(step, "viewer"))).unwrap();
-                    self.handoff_on(step).viewer_left(viewer);
+                    self.handoff_on(step).viewer_closed(viewer);
                     None
                 }
                 "person_types" => {
@@ -581,6 +600,14 @@ mod custody {
                 }
                 "hold_return" => {
                     self.return_held = true;
+                    None
+                }
+                "hold_farewells" => {
+                    self.farewells_held = true;
+                    None
+                }
+                "farewells_sent" => {
+                    self.send_farewells();
                     None
                 }
                 "return_completes" => {

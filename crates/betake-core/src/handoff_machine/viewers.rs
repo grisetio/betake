@@ -125,19 +125,18 @@ impl Viewers {
         Arrival::Admitted { replaces }
     }
 
-    pub(super) fn left(&mut self, id: ViewerId) -> Farewell {
-        if self.current() == Some(id) {
-            self.current = None;
-        }
-        let replaced = self
-            .replaced
-            .iter()
-            .position(|replaced| replaced.viewer == id)
-            .map(|index| self.replaced.swap_remove(index));
-        match replaced {
+    pub(super) fn farewell(&self, id: ViewerId) -> Farewell {
+        match self.replaced.iter().find(|replaced| replaced.viewer == id) {
             Some(Replaced { resumed: false, .. }) => Farewell::Replaced,
             Some(Replaced { resumed: true, .. }) | None => Farewell::Quiet,
         }
+    }
+
+    pub(super) fn closed(&mut self, id: ViewerId) {
+        if self.current() == Some(id) {
+            self.current = None;
+        }
+        self.replaced.retain(|replaced| replaced.viewer != id);
     }
 }
 

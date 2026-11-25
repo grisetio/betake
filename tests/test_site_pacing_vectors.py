@@ -525,6 +525,47 @@ SCRIPTS: Final[tuple[Script, ...]] = (
         ),
     ),
     Script(
+        "boundary: a handed gap wait whose own deadline fires as a breaker stops "
+        "it reports after only the second handoff's deadline",
+        (),
+        (
+            *burst("example.com", 2),
+            navigate("holder", hold=True),
+            navigate("spacing", timeout_ms=2_001),
+            advance(125_000),
+            navigate("first", timeout_ms=1_876),
+            advance(250_000),
+            navigate("second", timeout_ms=1_751),
+            advance(500_000),
+            release("holder"),
+            advance(625_000),
+            navigate("third", timeout_ms=1_376),
+            advance(750_000),
+            navigate("fourth", timeout_ms=1_251),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: a gap wait begun on arrival whose own deadline fires as a "
+        "breaker stops it reports after the gap handoff's deadline",
+        (),
+        (
+            *burst("example.com", 3),
+            navigate("spacing", timeout_ms=2_001),
+            advance(125_000),
+            navigate("first"),
+            advance(250_000),
+            navigate("second"),
+            advance(375_000),
+            navigate("third", timeout_ms=1_626),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
         "boundary: a monotonic clock past exact float microseconds wakes "
         "at Python's microsecond",
         (),

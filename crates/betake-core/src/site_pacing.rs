@@ -142,6 +142,7 @@ enum Holder {
         start: Due,
         remaining: f64,
         queued_before: Option<Ticket>,
+        handed: bool,
     },
     Navigating(Ticket),
 }
@@ -158,6 +159,7 @@ impl Holder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Report {
     DeadlineOnHandedTurn,
+    GapDeadline,
     DeadlineQueuedBeforeGap,
     DeadlineOnGapHandoff,
     Gap,
@@ -282,6 +284,7 @@ impl Lane {
             return Err(gate.timeout(arrival));
         }
         if start_at > now {
+            let handed = arrival.held;
             let arrival = Arrival {
                 held: true,
                 ..arrival
@@ -293,6 +296,7 @@ impl Lane {
                     start,
                     remaining,
                     queued_before,
+                    handed,
                 },
                 Holder::waiting_until(arrival, start),
             ));
@@ -349,14 +353,15 @@ impl Lane {
                     start,
                     remaining,
                     queued_before,
+                    handed,
                 },
             queue,
         } = &mut self.turn
         else {
             return Vec::new();
         };
-        let (arrival, start, remaining, queued_before) =
-            (*arrival, *start, *remaining, *queued_before);
+        let (arrival, start, remaining, queued_before, handed) =
+            (*arrival, *start, *remaining, *queued_before, *handed);
         if arrival.ticket != ticket {
             return Vec::new();
         }
@@ -369,8 +374,13 @@ impl Lane {
         if let Some(breaker) = gate.cooling {
             let queue = std::mem::take(queue);
             self.turn = Turn::Free;
+            let gap = if handed && gate.now >= arrival.give_up.tick {
+                Report::GapDeadline
+            } else {
+                Report::Gap
+            };
             let mut reports: Vec<(Report, Decision)> = std::iter::once((
-                Report::Gap,
+                gap,
                 Decision {
                     ticket,
                     step: gate.cooling_down(breaker, arrival),

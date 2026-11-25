@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use betake_core::{AdmissionError, Command, Deadline, NotBuilt, OutcomeError, SessionId, Wall};
 use betake_journal::{SiteBreaker, Uuid};
@@ -7,7 +8,7 @@ use betake_protocol::{
     EncodeError, Object, OperationError, Outcome, RequestId, TerminalResult, Value, encode_frame,
 };
 use betake_registry::Operation;
-use tokio::sync::watch;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
 
 use crate::clock::Clock;
 use crate::failure::RequestFailure;
@@ -22,6 +23,9 @@ use crate::trace::{Queued, Running, Trace};
 use crate::turns::SessionTurns;
 use crate::usage::{ClientUsage, UsageTracker};
 use crate::{logs, reports};
+
+pub const MAX_CONNECTIONS: usize = 64;
+pub const MAX_REQUESTS_IN_FLIGHT: usize = 256;
 
 const NODE_NOT_SET_UP: &str = "the live view opens only on betake's tailnet node, which is not \
     set up; the person must run betake setup once at a terminal to put the live view on their \
@@ -55,11 +59,29 @@ pub struct Broker {
     pub closing: watch::Sender<bool>,
     pub connections: Tasks,
     requests_running: Tasks,
+    housekeeping: Tasks,
+    connection_slots: Arc<Semaphore>,
+    request_slots: Arc<Semaphore>,
+    session_wake: Notify,
     recorder: RefCell<Recorder>,
     usage: RefCell<UsageTracker>,
     pub requests: RefCell<RequestRegistry>,
     turns: RefCell<SessionTurns>,
     breakers: Vec<SiteBreaker>,
+}
+
+pub struct Presence<'broker> {
+    broker: &'broker Broker,
+    session: SessionId,
+}
+
+impl Drop for Presence<'_> {
+    fn drop(&mut self) {
+        self.broker
+            .requests
+            .borrow_mut()
+            .leave(self.session, self.broker.clock.monotonic());
+    }
 }
 
 struct Sealed {
@@ -116,11 +138,71 @@ impl Broker {
             closing: watch::Sender::new(false),
             connections: Tasks::default(),
             requests_running: Tasks::default(),
+            housekeeping: Tasks::default(),
+            connection_slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            request_slots: Arc::new(Semaphore::new(MAX_REQUESTS_IN_FLIGHT)),
+            session_wake: Notify::new(),
             recorder: RefCell::new(recorder),
             usage: RefCell::new(UsageTracker::new(env!("CARGO_PKG_VERSION"))),
             requests: RefCell::new(RequestRegistry::default()),
             turns: RefCell::new(SessionTurns::default()),
             breakers,
+        }
+    }
+
+    pub async fn connection_slot(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.connection_slots)
+            .acquire_owned()
+            .await
+            .ok()
+    }
+
+    pub async fn request_slot(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.request_slots).acquire_owned().await.ok()
+    }
+
+    pub fn enter(&self, session: SessionId) -> Presence<'_> {
+        let new = self
+            .requests
+            .borrow_mut()
+            .enter(session, self.clock.monotonic());
+        if new {
+            self.session_wake.notify_one();
+        }
+        Presence {
+            broker: self,
+            session,
+        }
+    }
+
+    pub fn start_housekeeping(self: &Rc<Self>) {
+        let broker = Rc::clone(self);
+        self.housekeeping
+            .spawn(async move { broker.forget_idle_sessions().await });
+    }
+
+    async fn forget_idle_sessions(&self) {
+        let mut closing = self.closing.subscribe();
+        loop {
+            let (forgotten, next) = self
+                .requests
+                .borrow_mut()
+                .forget_idle(self.clock.monotonic());
+            for session in forgotten {
+                self.turns.borrow_mut().forget(session);
+                self.usage.borrow_mut().forget(session);
+            }
+            let woken = async {
+                match next {
+                    Some(at) => {
+                        first(self.clock.sleep_until(at), self.session_wake.notified()).await;
+                    }
+                    None => self.session_wake.notified().await,
+                }
+            };
+            if let First::Right(_) = first(woken, closing.wait_for(|closing| *closing)).await {
+                return;
+            }
         }
     }
 
@@ -130,6 +212,7 @@ impl Broker {
         request_id: &RequestId,
         admitted: Admitted,
         client: ClientUsage,
+        slot: OwnedSemaphorePermit,
     ) -> Result<watch::Receiver<Progress>, AdmissionError> {
         let key = (session, request_id.clone());
         if let Some(progress) = self.requests.borrow().attach(&key) {
@@ -143,13 +226,18 @@ impl Broker {
             random_uuid().map_err(|_| AdmissionError::JournalFailed)?,
             self.clock.read(),
         )?;
-        let (sender, receiver) = self.requests.borrow_mut().open(key);
+        let (sender, receiver) = self.requests.borrow_mut().open(key, self.clock.monotonic());
         let broker = Rc::clone(self);
         let request_id = request_id.clone();
         self.requests_running.spawn(async move {
             broker
                 .complete(session, &request_id, admitted, trace, &sender)
                 .await;
+            broker
+                .requests
+                .borrow_mut()
+                .touch(session, broker.clock.monotonic());
+            drop(slot);
         });
         Ok(receiver)
     }
@@ -158,6 +246,7 @@ impl Broker {
         let _ = self.closing.send(true);
         self.connections.drain().await;
         self.requests_running.drain().await;
+        self.housekeeping.drain().await;
         self.recorder.borrow_mut().stop(self.clock.wall());
     }
 
@@ -348,10 +437,13 @@ pub mod tests {
     use tokio::runtime::Builder;
     use tokio::task::LocalSet;
 
-    use super::{Admitted, Broker};
+    use betake_core::Span;
+
+    use super::{Admitted, Broker, MAX_REQUESTS_IN_FLIGHT};
     use crate::clock::Clock;
     use crate::failure::wire_code;
     use crate::identity::random_uuid;
+    use crate::race::{First, first};
     use crate::recorder::Recorder;
     use crate::requests::Recorded;
     use crate::usage::ClientUsage;
@@ -377,7 +469,10 @@ pub mod tests {
             .enable_time()
             .build()
             .expect("runtime");
-        LocalSet::new().block_on(&runtime, test(Rc::clone(&broker), directory.clone()));
+        LocalSet::new().block_on(&runtime, async {
+            broker.start_housekeeping();
+            test(Rc::clone(&broker), directory.clone()).await;
+        });
         drop(broker);
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }
@@ -387,8 +482,15 @@ pub mod tests {
     }
 
     pub async fn terminal(broker: &Rc<Broker>, id: &RequestId, admitted: Admitted) -> Rc<Recorded> {
+        let slot = broker.request_slot().await.expect("slot");
         let mut progress = broker
-            .submit(SessionId::DEFAULT, id, admitted, ClientUsage::default())
+            .submit(
+                SessionId::DEFAULT,
+                id,
+                admitted,
+                ClientUsage::default(),
+                slot,
+            )
             .expect("submitted");
         let progress = progress
             .wait_for(|progress| progress.terminal().is_some())
@@ -397,20 +499,60 @@ pub mod tests {
         progress.terminal().cloned().expect("terminal")
     }
 
+    fn view_status(broker: &Broker) -> Admitted {
+        Admitted::Ready {
+            operation: Operation::ViewStatus,
+            command: Command::ViewStatus,
+            queue_deadline: Deadline::new(broker.clock.monotonic(), 60_000),
+        }
+    }
+
+    #[test]
+    fn a_request_past_the_in_flight_limit_waits_for_a_slot() {
+        on_broker("request-limit", |broker, _| async move {
+            let turns = broker.turns.borrow_mut().of(SessionId::DEFAULT);
+            let turn = turns.acquire_owned().await.expect("turn");
+            let mut queued = Vec::new();
+            for index in 0..MAX_REQUESTS_IN_FLIGHT {
+                let slot = broker.request_slot().await.expect("slot");
+                let id = request_id(&format!("queued-{index}"));
+                queued.push(
+                    broker
+                        .submit(
+                            SessionId::DEFAULT,
+                            &id,
+                            view_status(&broker),
+                            ClientUsage::default(),
+                            slot,
+                        )
+                        .expect("submitted"),
+                );
+            }
+            let soon = broker
+                .clock
+                .monotonic()
+                .saturating_add(Span::from_millis(200));
+            let early = first(broker.request_slot(), broker.clock.sleep_until(soon)).await;
+            assert!(matches!(early, First::Right(())));
+            drop(turn);
+            let patience = broker.clock.monotonic().saturating_add(Span::from_secs(10));
+            let late = first(broker.request_slot(), broker.clock.sleep_until(patience)).await;
+            assert!(matches!(late, First::Left(Some(_))));
+        });
+    }
+
     #[test]
     fn a_waiting_connection_sees_the_request_running_before_it_executes() {
         on_broker("accepted-first", |broker, _| async move {
-            let admitted = Admitted::Ready {
-                operation: Operation::ViewStatus,
-                command: Command::ViewStatus,
-                queue_deadline: Deadline::new(broker.clock.monotonic(), 1_000),
-            };
+            let admitted = view_status(&broker);
+            let slot = broker.request_slot().await.expect("slot");
             let mut progress = broker
                 .submit(
                     SessionId::DEFAULT,
                     &request_id("accepted-first"),
                     admitted,
                     ClientUsage::default(),
+                    slot,
                 )
                 .expect("submitted");
             let started = progress

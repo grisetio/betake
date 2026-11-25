@@ -69,6 +69,10 @@ impl UsageTracker {
         }
     }
 
+    pub fn forget(&mut self, session: SessionId) {
+        self.sessions.remove(&session);
+    }
+
     pub fn finish(
         &mut self,
         step: CommandStep<'_>,

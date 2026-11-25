@@ -17,4 +17,8 @@ impl SessionTurns {
                 .or_insert_with(|| Arc::new(Semaphore::new(1))),
         )
     }
+
+    pub fn forget(&mut self, session: SessionId) {
+        self.sessions.remove(&session);
+    }
 }

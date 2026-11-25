@@ -20,7 +20,6 @@ use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::pin::pin;
 use std::rc::Rc;
 
 use betake_artifacts::{ArtifactStore, Captures, Downloads, Looks, Wall as StoreWall};
@@ -32,7 +31,7 @@ use tokio::task::LocalSet;
 
 use crate::broker::Broker;
 use crate::clock::Clock;
-use crate::race::{First, first};
+use crate::race::first;
 use crate::recorder::Recorder;
 pub use crate::settings::{Settings, SettingsError};
 use crate::socket::{Listening, SocketError};
@@ -108,18 +107,13 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
         }
     };
     let broker = Rc::new(Broker::new(clock, recorder, breakers));
-    let mut stopped = pin!(first(interrupted.recv(), terminated.recv()));
-    loop {
-        match first(listener.accept(), stopped.as_mut()).await {
-            First::Left(Ok((stream, _))) => {
-                broker
-                    .connections
-                    .spawn(connection::serve(Rc::clone(&broker), stream));
-            }
-            First::Left(Err(_)) => {}
-            First::Right(_) => break,
-        }
-    }
+    broker.start_housekeeping();
+    connection::accept(
+        &broker,
+        &listener,
+        first(interrupted.recv(), terminated.recv()),
+    )
+    .await;
     drop(listener);
     broker.stop().await;
     drop(socket_file);

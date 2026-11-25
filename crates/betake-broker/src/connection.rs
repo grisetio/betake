@@ -1,4 +1,6 @@
 use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::pin;
 use std::rc::Rc;
 
 use betake_core::{
@@ -12,7 +14,7 @@ use betake_protocol::{
 };
 use betake_registry::{ArgumentName, CommonOption, Operation};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
+use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 
 use crate::broker::{Admitted, Broker};
@@ -148,6 +150,7 @@ async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
     let hello = Hello::parse(&peer.receive().await?)?;
     admit(hello.role, false)?;
     let session = session_of(&hello)?;
+    let _presence = broker.enter(session);
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
     let minor = version.minor.clone();
     let name = |words: String| NonEmptyText::new(words).ok_or(Stop::PeerGone);
@@ -168,9 +171,21 @@ async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
             .and_then(|hash| SkillHash::new(hash.as_str()).ok()),
         stderr_discarded: hello.stderr_discarded,
     };
-    let mut progress = broker
-        .submit(session, &request.request_id, admitted, client)
-        .map_err(Stop::Failed)?;
+    let key = (session, request.request_id.clone());
+    let attached = broker.requests.borrow().attach(&key);
+    let mut progress = match attached {
+        Some(progress) => progress,
+        None => {
+            let closing = peer.closing.wait_for(|closing| *closing);
+            let slot = match first(broker.request_slot(), closing).await {
+                First::Left(Some(slot)) => slot,
+                First::Left(None) | First::Right(_) => return Err(Stop::PeerGone),
+            };
+            broker
+                .submit(session, &request.request_id, admitted, client, slot)
+                .map_err(Stop::Failed)?
+        }
+    };
     progress
         .wait_for(|progress| !progress.is_queued())
         .await
@@ -211,6 +226,27 @@ pub async fn serve(broker: Rc<Broker>, stream: UnixStream) {
     let _ = peer.stream.shutdown().await;
 }
 
+pub async fn accept(broker: &Rc<Broker>, listener: &UnixListener, stopped: impl Future) {
+    let mut stopped = pin!(stopped);
+    loop {
+        let slot = match first(broker.connection_slot(), stopped.as_mut()).await {
+            First::Left(Some(slot)) => slot,
+            First::Left(None) | First::Right(_) => return,
+        };
+        match first(listener.accept(), stopped.as_mut()).await {
+            First::Left(Ok((stream, _))) => {
+                let served = serve(Rc::clone(broker), stream);
+                broker.connections.spawn(async move {
+                    served.await;
+                    drop(slot);
+                });
+            }
+            First::Left(Err(_)) => {}
+            First::Right(_) => return,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
@@ -218,9 +254,10 @@ mod tests {
     use betake_core::{SessionId, Span};
     use betake_protocol::{Object, Outcome, TerminalResult};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::UnixStream;
+    use tokio::net::{UnixListener, UnixStream};
 
-    use super::serve;
+    use super::{accept, serve};
+    use crate::broker::MAX_CONNECTIONS;
     use crate::broker::tests::{on_broker, request_id};
     use crate::race::{First, first};
     use crate::requests::{Progress, Recorded};
@@ -234,14 +271,63 @@ mod tests {
         frame
     }
 
+    const HELLO: &str = r#"{"type":"hello","protocol":{"major":1,"minors":[0]},"role":"command"}"#;
+
+    async fn greeted(path: &std::path::Path) -> UnixStream {
+        let mut client = UnixStream::connect(path).await.expect("connected");
+        client.write_all(&frame(HELLO)).await.expect("hello");
+        client
+    }
+
+    async fn read_frame(client: &mut UnixStream) -> Vec<u8> {
+        let mut prefix = [0; 4];
+        client.read_exact(&mut prefix).await.expect("prefix");
+        let mut payload = vec![0; usize::try_from(u32::from_be_bytes(prefix)).expect("length")];
+        client.read_exact(&mut payload).await.expect("payload");
+        payload
+    }
+
+    #[test]
+    fn a_connection_past_the_limit_waits_until_another_ends() {
+        on_broker("connection-limit", |broker, directory| async move {
+            let path = directory.join("broker.sock");
+            let listener = UnixListener::bind(&path).expect("listener");
+            let clients = async {
+                let mut served = Vec::new();
+                for _ in 0..MAX_CONNECTIONS {
+                    let mut client = greeted(&path).await;
+                    read_frame(&mut client).await;
+                    served.push(client);
+                }
+                let mut extra = greeted(&path).await;
+                let soon = broker
+                    .clock
+                    .monotonic()
+                    .saturating_add(Span::from_millis(300));
+                let early = first(read_frame(&mut extra), broker.clock.sleep_until(soon)).await;
+                assert!(matches!(early, First::Right(())));
+                drop(served.pop());
+                let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
+                let late = first(read_frame(&mut extra), broker.clock.sleep_until(patience)).await;
+                assert!(matches!(late, First::Left(_)));
+            };
+            let served = first(
+                accept(&broker, &listener, std::future::pending::<()>()),
+                clients,
+            )
+            .await;
+            assert!(matches!(served, First::Right(())));
+        });
+    }
+
     #[test]
     fn a_stop_does_not_wait_for_a_peer_that_never_reads_its_reply() {
         on_broker("unread-reply", |broker, _| async move {
             let id = request_id("unread");
-            let (progress, _attached) = broker
-                .requests
-                .borrow_mut()
-                .open((SessionId::for_session(None), id.clone()));
+            let (progress, _attached) = broker.requests.borrow_mut().open(
+                (SessionId::for_session(None), id.clone()),
+                broker.clock.monotonic(),
+            );
             progress.send_replace(Progress::Terminal(Rc::new(Recorded {
                 terminal: TerminalResult::new(id, Outcome::Succeeded(Object::new())),
                 frame: vec![0; 16 * 1024 * 1024],
@@ -249,12 +335,7 @@ mod tests {
             })));
             let (mut client, server) = UnixStream::pair().expect("pair");
             broker.connections.spawn(serve(Rc::clone(&broker), server));
-            client
-                .write_all(&frame(
-                    r#"{"type":"hello","protocol":{"major":1,"minors":[0]},"role":"command"}"#,
-                ))
-                .await
-                .expect("hello");
+            client.write_all(&frame(HELLO)).await.expect("hello");
             client
                 .write_all(&frame(
                     r#"{"type":"request","request_id":"unread","operation":"view.status","arguments":{}}"#,

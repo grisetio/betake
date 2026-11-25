@@ -9,7 +9,7 @@ from benchmark.broker_main import committed_loads, watch_loads
 from betake.page_classifier import LOOPBACK_SITE
 from betake.protocol.errors import SITE_BLOCKED
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import LiveHarness, snapshot_ref
 
 POLL_SECONDS: Final = 0.05
@@ -34,6 +34,7 @@ PAGES: Final = {
 }
 
 
+@serial_live(reason="opens a windowed pop-up under a 10 s load timeout")
 @engine_neutral
 class PopUpSiteLockTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:

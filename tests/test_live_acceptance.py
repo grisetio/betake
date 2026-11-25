@@ -11,13 +11,14 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveAcceptanceTests(LiveHarness, unittest.TestCase):
     def wait_for_popup(self, session: str) -> dict[str, object]:
@@ -328,6 +329,7 @@ class LiveAcceptanceTests(LiveHarness, unittest.TestCase):
             self.stop_browser()
 
 
+@parallel_live
 @engine_neutral
 class LiveDisabledAddonsTests(LiveHarness, unittest.TestCase):
     disable_addons = True

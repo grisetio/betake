@@ -7,9 +7,11 @@ tests.firefox_embedded	firefox-adapter	dropped	open	writes fixtures/firefox/scri
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
 tests.firefox_lines	stays-python	stays	open	serves the release line comparison; needs the patch gates from the Firefox adapter; loses betake.browser_processes, betake.firefox_driver
 tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cases; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.launch_failures
+tests.firefox_wire_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/wire from the Python channel and stream checks; the checked-in vectors stay as the contract of the Rust wire and the generator goes with betake.firefox_channel
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
+tests.journal_scripts	journal	dropped	open	runs the journal scripts through the Python journal for fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.live_engines	stays-python	stays	open	declares the live engines; needs the app layout, release and private browsing from the Firefox adapter; loses betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
 tests.live_support	stays-python	stays	open	serves the live suite; needs BETAKE_BIN and BETAKE_BROKER_BIN (#614) and the journal as its SQLite file; loses betake.broker, betake.journal, betake.registry, betake.security_hold
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence
@@ -37,6 +39,7 @@ tests.test_benchmark_person	benchmarks	stays	open	moves to the boundary with #62
 tests.test_benchmark_report	benchmarks	stays	open	moves to the boundary with #621; needs the generated skill text from BETAKE_BIN; loses betake.skill
 tests.test_benchmark_runner	benchmarks	stays	open	moves to the boundary with #621; needs the environment variables BETAKE_BROKER_BIN reads; loses betake.installation
 tests.test_boundary_expectations	cli	dropped	open	keeps the help cases and skill under boundary/cli/ equal to what the Python registry generates; goes with the Python registry, after which those files are the source
+tests.test_broker_boundary_expectations	broker-core	dropped	open	keeps the launch environment, stub browser, journal queries and browser-free operations under boundary/broker/ in step with the Python broker; goes with the Python broker, after which the cases are the source
 tests.test_broker_journal	journal	broker-boundary	open	
 tests.test_broker_shutdown.BrokerCloseTests	broker-core	broker-boundary	open	
 tests.test_broker_shutdown.ServeShutdownTests	install-supervision	broker-boundary	open	
@@ -51,7 +54,7 @@ tests.test_browser_supervision.FailFastTests	install-supervision	broker-boundary
 tests.test_browser_supervision.HealthGatedRecoveryTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.JournalAccuracyTests	journal	broker-boundary	open	
 tests.test_browser_supervision.StoppedBrowserTests	install-supervision	broker-boundary	open	
-tests.test_browser_supervision.SupervisionPolicyTests	install-supervision	rust-unit	open	
+tests.test_browser_supervision.SupervisionPolicyTests	install-supervision	rust-unit	open	covered by crates/betake-core/tests/supervision_vectors.rs on fixtures/core/supervision.json
 tests.test_capture_broker	broker-core	broker-boundary	open	
 tests.test_capture_store	broker-core	rust-unit	open	
 tests.test_challenge_input	firefox-adapter	rust-unit	open	
@@ -68,11 +71,16 @@ tests.test_cli.FormerNameTests	cli	dropped	open	the former name live-web stops w
 tests.test_cli.ParserContractTests	cli	cli-boundary	open	
 tests.test_client	cli	dropped	open	the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
 tests.test_coordination	broker-core	broker-boundary	open	
+tests.test_core_date_key_vectors	broker-core	dropped	open	records the date and time fields Python lays out and the keys it types in fixtures/core/date-keys.json, which crates/betake-core replays; goes with betake.date_keys, and the file stays as the record
+tests.test_core_deadline_vectors	broker-core	dropped	open	records how Python's Deadline expires, pauses and wakes in fixtures/core/deadlines.json, which crates/betake-core replays; goes with betake.deadlines, and the file stays as the record
+tests.test_core_error_vectors	broker-core	dropped	open	records the code and detail text of each error Python raises in fixtures/core/errors.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
+tests.test_core_session_vectors	broker-core	dropped	open	records Python's session ids and text rules in fixtures/core/, which crates/betake-core replays; goes with betake.session, and the files stay as the record
+tests.test_core_supervision_vectors	broker-core	dropped	open	records the restart delays, retry hints and failure streaks Python decides in fixtures/core/supervision.json, which crates/betake-core replays; goes with betake.supervision, and the file stays as the record
 tests.test_data_broker	broker-core	broker-boundary	open	
-tests.test_date_keys	broker-core	rust-unit	open	
+tests.test_date_keys	broker-core	rust-unit	open	covered by crates/betake-core/tests/date_key_vectors.rs on fixtures/core/date-keys.json
 tests.test_deadlines.ControllableClockTests	broker-core	rust-unit	open	
 tests.test_deadlines.DeadlineContractTests	broker-core	broker-boundary	open	
-tests.test_deadlines.PausableDeadlineTests	broker-core	rust-unit	open	
+tests.test_deadlines.PausableDeadlineTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/deadline_vectors.rs on fixtures/core/deadlines.json
 tests.test_deadlines.RunWithinTests	broker-core	rust-unit	open	
 tests.test_detection_journal	journal	rust-unit	open	
 tests.test_download_broker	broker-core	broker-boundary	open	
@@ -83,10 +91,26 @@ tests.test_driver_exit_confirmation.ExitConfirmationTests	firefox-adapter	rust-u
 tests.test_driver_exit_confirmation.LeftoverBrowserStartTests	firefox-adapter	rust-unit	open	
 tests.test_driver_exit_confirmation.SupervisedRecoveryTests	install-supervision	broker-boundary	open	
 tests.test_element_actions	broker-core	broker-boundary	open	
-tests.test_encoded_stream	firefox-adapter	rust-unit	open	
+tests.test_encoded_stream.EncodedStreamTests	firefox-adapter	rust-unit	open	the stream bookkeeping of the handoff, which waits for the streams slice of #619; its stream_start and stream_control requests are in fixtures/firefox/wire/requests.json
+tests.test_encoded_stream.WireFormatTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/stream-headers.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v1
 tests.test_firefox_addons	firefox-adapter	rust-unit	open	
-tests.test_firefox_channel	firefox-adapter	rust-unit	open	
+tests.test_firefox_channel.ChannelListenerTests	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619
+tests.test_firefox_channel.DriverErrorMappingTests.test_a_page_closed_to_content_scripts_is_a_browser_page	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_focus_that_moved_off_the_field_before_the_keys_is_an_invalid_target	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_keys_stopped_by_a_new_page_or_focus_keep_stable_codes	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_launch_check_errors_classify_by_their_cause	firefox-adapter	rust-unit	open	classifies launch failures, so it goes with the launch plan of #619
+tests.test_firefox_channel.DriverErrorMappingTests.test_navigation_statuses_map_to_navigation_failures	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_request_errors_keep_their_own_classes	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.DriverErrorMappingTests.test_unknown_errors_are_page_failures	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_a_closed_channel_fails_pending_and_later_requests	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619; the failure it raises is channel_lost in fixtures/firefox/wire/errors.json
+tests.test_firefox_channel.FirefoxChannelTests.test_a_hello_in_a_binary_frame_is_refused	firefox-adapter	rust-unit	open	fixtures/firefox/wire/handshake.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_an_error_response_raises_its_mapped_class	firefox-adapter	rust-unit	open	fixtures/firefox/wire/incoming.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_an_incompatible_hello_is_answered_with_a_refusal	firefox-adapter	rust-unit	open	fixtures/firefox/wire/handshake.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FirefoxChannelTests.test_an_unanswered_request_expires	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619
+tests.test_firefox_channel.FirefoxChannelTests.test_requests_resolve_by_id_and_events_reach_the_handler	firefox-adapter	rust-unit	open	fixtures/firefox/wire/requests.json and incoming.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.FramingTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/frames.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
+tests.test_firefox_channel.VersionNegotiationTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/handshake.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_firefox_data	firefox-adapter	rust-unit	open	
 tests.test_firefox_downloads	firefox-adapter	rust-unit	open	
 tests.test_firefox_embedded	firefox-adapter	dropped	open	keeps fixtures/firefox/scripts and fixtures/firefox/extension equal to the Python adapter's constants while both adapters exist; goes with the Python adapter
@@ -94,6 +118,7 @@ tests.test_firefox_eme	stays-python	stays	open	tests the EME comparison in tests
 tests.test_firefox_handoff	firefox-adapter	rust-unit	open	
 tests.test_firefox_input	firefox-adapter	rust-unit	open	
 tests.test_firefox_install	firefox-adapter	rust-unit	open	
+tests.test_firefox_key_vectors	firefox-adapter	dropped	open	records what the Python key functions do in fixtures/firefox/input/keys, which the Rust key planning in crates/betake-firefox replays; goes with betake.firefox_input, betake.firefox_handoff and betake.date_keys, and the files stay as the record
 tests.test_firefox_launch	firefox-adapter	rust-unit	open	
 tests.test_firefox_lines	stays-python	stays	open	tests the release line comparison in tests.firefox_lines; needs nothing from the binaries; loses betake.browser_processes
 tests.test_firefox_machine	firefox-adapter	rust-unit	open	
@@ -105,6 +130,7 @@ tests.test_firefox_release_lines	stays-python	stays	done	tests engine/firefox/re
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals	firefox-adapter	rust-unit	open	
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	
+tests.test_firefox_wire_vectors	firefox-adapter	dropped	open	checks that fixtures/firefox/wire is what Python does and pins the Python behaviour the Rust wire does not copy; goes with betake.firefox_channel, and the files stay as the record
 tests.test_frame_codec_vectors	cli	dropped	open	records what the Python codec does in fixtures/protocol/frame-codec.json, which the Rust frame codec replays; goes with betake.protocol, and the file stays as the record
 tests.test_get_url_contract	broker-core	broker-boundary	open	
 tests.test_handoff.ClosedWithoutReplyTests	stays-python	dropped	open	pins how the scripted viewer in tests.handoff_viewer_support meets a server that closes unanswered, not a betake behaviour
@@ -144,6 +170,7 @@ tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_co
 tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	
 tests.test_installation_vectors	install-supervision	dropped	open	records what the Python installation reads from its environment in fixtures/installation, which crates/betake-installation replays; goes with betake.installation, and the files stay as the record
 tests.test_journal	journal	rust-unit	open	
+tests.test_journal_scripts	journal	dropped	open	records what the Python journal does in fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.test_launch_failure_reporting	install-supervision	broker-boundary	open	
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_cyclic_chain_terminates	firefox-adapter	dropped	open	guards against cycles in Python exception chains; a Rust error source chain cannot form one
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_specific_cause_deeper_in_the_chain_wins_over_a_generic_one	firefox-adapter	rust-unit	open	
@@ -200,7 +227,7 @@ tests.test_live_read_refs	stays-python	stays	open	runs through BETAKE_BIN and BE
 tests.test_live_recovery	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.browser_processes
 tests.test_live_scroll	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver
 tests.test_live_search_fetch	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.registry
-tests.test_live_security_pause	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.firefox_releases, betake.security_hold
+tests.test_live_security_warning	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.firefox_releases, betake.security_hold
 tests.test_live_site_lock_popups	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.page_classifier, betake.protocol.errors
 tests.test_live_unready_targets	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver, betake.registry
 tests.test_look.LookContractTests	broker-core	broker-boundary	open	
@@ -331,11 +358,11 @@ tests.test_save_broker	broker-core	broker-boundary	open
 tests.test_search_results	broker-core	rust-unit	open	covered by fixtures/core/wording/search-results.json, which betake-core replays
 tests.test_security_advisories	security-watch	rust-unit	open	
 tests.test_security_hold	security-watch	rust-unit	open	
-tests.test_security_pause_broker.OnlyThePromotedBuildLaunchesTests	security-watch	rust-unit	open	
-tests.test_security_pause_broker.OtherBuildTests	security-watch	rust-unit	open	
-tests.test_security_pause_broker.PausedBrowsingTests	security-watch	broker-boundary	open	
-tests.test_security_pause_broker.PromotionTests	security-watch	broker-boundary	open	
-tests.test_security_pause_broker.SecurityStatusTests	security-watch	broker-boundary	open	
+tests.test_security_warning_broker.OnlyThePromotedBuildLaunchesTests	security-watch	rust-unit	open	
+tests.test_security_warning_broker.OtherBuildTests	security-watch	rust-unit	open	
+tests.test_security_warning_broker.PromotionTests	security-watch	broker-boundary	open	
+tests.test_security_warning_broker.SecurityStatusTests	security-watch	broker-boundary	open	
+tests.test_security_warning_broker.WarningBrowsingTests	security-watch	broker-boundary	open	
 tests.test_security_watch	security-watch	rust-unit	open	
 tests.test_semantic_find	broker-core	broker-boundary	open	
 tests.test_session_reclaim	broker-core	broker-boundary	open	
@@ -379,6 +406,7 @@ tests.test_uploads.ReadUploadTests	cli	cli-boundary	open
 tests.test_usage_journal	journal	rust-unit	open	
 tests.test_usage_tracker	journal	rust-unit	open	
 tests.test_usage_uniqueness	journal	rust-unit	open	
+tests.test_values_vectors	cli	dropped	open	records what the Python URL, data path and upload checks do in fixtures/values/, which the Rust values crate replays; goes with betake.web_addresses, betake.data_paths and betake.uploads, and the files stay as the record
 tests.test_view_setup.SetupTests.test_setup_refuses_inside_a_harness_session	cli	cli-boundary	open	
 tests.test_view_setup.SetupTests.test_setup_refuses_without_terminals	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal
 tests.test_view_setup.SetupTests.test_setup_without_a_helper_says_how_to_configure_one	cli	driven	open	on each binary, with BETAKE_SOCKET_PATH naming a scratch broker, run betake view setup from a terminal with stdin or stdout redirected, from a terminal without BETAKE_TAILNET_HELPER, and from a terminal with BETAKE_TAILNET_HELPER naming a stub script; compare exit codes, stderr, and that the stub ran on the terminal

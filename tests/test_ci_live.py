@@ -17,7 +17,13 @@ from tests.live_engines import (
     LIVE_SUITE_ENV,
     Engine,
 )
-from tests.live_gate import EngineResult, GateOutcome, QuarantineCheck, verdict
+from tests.live_gate import (
+    LIVE_WORKERS_ENV,
+    EngineResult,
+    GateOutcome,
+    QuarantineCheck,
+    verdict,
+)
 
 BROKER_VARIABLES = {
     "BETAKE_DATA_DIR": "/home/user/.local/share/betake",
@@ -51,6 +57,7 @@ class GateEnvironmentTests(unittest.TestCase):
                 CONSENT_O_MATIC_PATH_ENV,
                 MOZILLA_APP_ENV,
                 BROWSER_OUTPUT_ENV,
+                LIVE_WORKERS_ENV,
             },
             CALLER_VARIABLES,
         )

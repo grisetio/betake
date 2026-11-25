@@ -1,0 +1,172 @@
+{
+  "steps": [
+    {
+      "send": "unknown",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "unknown",
+      "frame": {
+        "type": "request",
+        "request_id": "r-unknown",
+        "operation": "page.teleport",
+        "arguments": {}
+      }
+    },
+    {
+      "receive": "unknown",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "unknown",
+      "frame": {
+        "type": "accepted",
+        "request_id": "r-unknown"
+      }
+    },
+    {
+      "receive": "unknown",
+      "frame": {
+        "type": "result",
+        "request_id": "r-unknown",
+        "status": "failed",
+        "error": {
+          "code": "unsupported_operation",
+          "detail": "operation 'page.teleport' does not exist in protocol 1.0"
+        }
+      }
+    },
+    {
+      "closed": "unknown"
+    },
+    {
+      "send": "invalid",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "send": "invalid",
+      "frame": {
+        "type": "request",
+        "request_id": "r-invalid",
+        "operation": "logs.list",
+        "arguments": {
+          "before_sequence": 0
+        }
+      }
+    },
+    {
+      "receive": "invalid",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "receive": "invalid",
+      "frame": {
+        "type": "error",
+        "error": {
+          "code": "protocol_violation",
+          "detail": "invalid_request: before_sequence has an invalid positive_integer value"
+        }
+      }
+    },
+    {
+      "closed": "invalid"
+    },
+    {
+      "journal": "events",
+      "rows": [
+        {
+          "sequence": 1,
+          "timestamp_us": "<int:timestamp_us>",
+          "event_type": "broker.started",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "scope_kind": "system",
+          "state_domain": "broker",
+          "state_from": "starting",
+          "state_to": "running",
+          "record_bytes": "<int:record_bytes>"
+        },
+        {
+          "sequence": 2,
+          "timestamp_us": "<int:timestamp_us-2>",
+          "event_type": "request.accepted",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "<unrecognized>",
+          "browser_generation": 0,
+          "record_bytes": "<int:record_bytes-2>"
+        },
+        {
+          "sequence": 3,
+          "timestamp_us": "<int:timestamp_us-3>",
+          "event_type": "request.queued",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "<unrecognized>",
+          "browser_generation": 0,
+          "record_bytes": "<int:record_bytes-3>"
+        },
+        {
+          "sequence": 4,
+          "timestamp_us": "<int:timestamp_us-4>",
+          "event_type": "request.terminal",
+          "broker_instance_id": "<uuid:broker_instance_id>",
+          "trace_id": "<uuid:trace_id>",
+          "scope_kind": "workspace",
+          "workspace_id": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+          "operation": "<unrecognized>",
+          "browser_generation": 0,
+          "outcome": "rejected",
+          "error_code": "unsupported_operation",
+          "queue_duration_us": "<int:queue_duration_us>",
+          "record_bytes": "<int:record_bytes-4>"
+        }
+      ]
+    }
+  ]
+}

@@ -102,6 +102,7 @@ class Schema:
     major: int
     minors: tuple[int, ...]
     max_frame_bytes: int
+    max_message_bytes: int
     capabilities: tuple[str, ...]
     types: Mapping[str, TypeDef]
     requests: Mapping[str, RequestDef]
@@ -335,6 +336,7 @@ def parse_schema(text: str) -> Schema:
         major=major,
         minors=cast("tuple[int, ...]", minors),
         max_frame_bytes=cast("int", frame.get("max_frame_bytes")),
+        max_message_bytes=cast("int", frame.get("max_message_bytes")),
         capabilities=capabilities,
         types=MappingProxyType(types),
         requests=MappingProxyType(requests),

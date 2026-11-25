@@ -1,0 +1,122 @@
+{
+  "default": "session-default",
+  "derived": [
+    {
+      "value": "a",
+      "utf8_bytes": 1,
+      "session_id": "session-ca978112ca1bbdcafac231b39a23dc4d"
+    },
+    {
+      "value": "\u00e9",
+      "utf8_bytes": 2,
+      "session_id": "session-4a99557e4033c3539de2eb65472017ca"
+    },
+    {
+      "value": "\ud83d\ude00",
+      "utf8_bytes": 4,
+      "session_id": "session-f0443a342c5ef54783a111b51ba56c93"
+    },
+    {
+      "value": "work",
+      "utf8_bytes": 4,
+      "session_id": "session-00e13ed7af55b27622f1d6eab5bec014"
+    },
+    {
+      "value": "a b",
+      "utf8_bytes": 3,
+      "session_id": "session-c8687a08aa5d6ed2044328fa6a697ab8"
+    },
+    {
+      "value": "agent-7/task 3",
+      "utf8_bytes": 14,
+      "session_id": "session-93357962dd244074eeeb956c2a5249ef"
+    },
+    {
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "utf8_bytes": 256,
+      "session_id": "session-85e62acd750c4eb56b7b6a1d66dca5bf"
+    },
+    {
+      "value": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+      "utf8_bytes": 256,
+      "session_id": "session-e42dd264fd5cf1bc947505b995dceb9a"
+    },
+    {
+      "value": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+      "utf8_bytes": 256,
+      "session_id": "session-ddcaf348bb60ef25aa1e14c087a16388"
+    }
+  ],
+  "refused": [
+    {
+      "value": "",
+      "code": "invalid_session",
+      "detail": "session must not be empty"
+    },
+    {
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "code": "invalid_session",
+      "detail": "session exceeds 256 UTF-8 bytes"
+    },
+    {
+      "value": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9a",
+      "code": "invalid_session",
+      "detail": "session exceeds 256 UTF-8 bytes"
+    },
+    {
+      "value": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+      "code": "invalid_session",
+      "detail": "session exceeds 256 UTF-8 bytes"
+    },
+    {
+      "value": "\t",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "a\nb",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\u007f",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\u00a0",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\u00ad",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\u200b",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\u2028",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\ue000",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\udb40\udc01",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    },
+    {
+      "value": "\udbff\udfff",
+      "code": "invalid_session",
+      "detail": "session must contain only printable characters"
+    }
+  ]
+}

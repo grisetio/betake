@@ -15,7 +15,7 @@ from betake.driver import (
     TextEntry,
 )
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, engine_specific, serial_live
 
 FIXTURE_HOST: Final = "127.0.0.1"
 TOP_HOST: Final = "www.site.localhost"
@@ -296,11 +296,14 @@ REFUSED: Final = (
 )
 
 
+@serial_live(reason="asserts login fill completes within 500 ms")
 @engine_specific(
     Engine.FIREFOX_PATCHED,
     covered_by="tests.test_live_input_units.LiveForwardedTextTests",
 )
 class FirefoxLoginFillTests(FirefoxCase):
+    shared_driver = True
+
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(
             FixtureServer(pages={"/login": PAGE, "/frame": FRAME, "/outer": OUTER})

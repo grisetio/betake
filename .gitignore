@@ -25,6 +25,7 @@ __pycache__/
 *-wal
 *-shm
 *-journal
+!/crates/betake-journal/
 
 # Forensic capture runtime data
 capture/

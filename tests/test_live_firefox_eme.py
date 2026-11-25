@@ -52,6 +52,7 @@ from tests.live_engines import (
     engine_specific,
     platform_specific,
     quarantined,
+    serial_live,
 )
 from tests.outside_requests import OutsideRequestRecorder
 
@@ -95,6 +96,7 @@ def openh264_files(profile: Path) -> list[str]:
     )
 
 
+@serial_live("checks display state and runs long EME/Mozilla parity probes")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
 @needs_mozilla_build
 class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
@@ -132,6 +134,7 @@ class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
         self.assertEqual(eme_outcome(mozilla), eme_outcome(patched))
 
 
+@serial_live("checks display state and runs long EME/Mozilla parity probes")
 @engine_neutral
 @platform_specific(Platform.DARWIN, needs=IOREG)
 class EmeOffTests(FirefoxCase):
@@ -204,6 +207,7 @@ class EmeOffTests(FirefoxCase):
                 )
 
 
+@serial_live("checks display state and runs long EME/Mozilla parity probes")
 @engine_neutral
 @platform_specific(Platform.DARWIN, needs=IOREG)
 class PrivateOpenH264Tests(FirefoxCase):

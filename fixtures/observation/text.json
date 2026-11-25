@@ -1,0 +1,757 @@
+{
+  "context_chars": 40,
+  "rendered": [
+    {
+      "name": "marker-follows-text-and-stands-alone-at-a-line-start",
+      "document": {"parts":[{"kind":"text","text":"Go to next"},{"kind":"control","target":"first","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":" page.\n"},{"kind":"control","target":"second","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"\nEmail "},{"kind":"control","target":"third","value":null,"placeholder":null,"shown_text":null}]},
+      "markers": {"first":"[@e1]","second":"[@e2]"},
+      "rendered": "Go to next [@e1] page.\n[@e2]\nEmail ",
+      "contexts": [["first","Go to next"," page.\n"],["second"," page.\n","\nEmail "],["third","\nEmail ",""]],
+      "normalized": "Go to next [@e1] page.\n[@e2]\nEmail ",
+      "controls": ["first","second","third"]
+    },
+    {
+      "name": "words-after-a-marker-are-separated-from-it",
+      "document": {"parts":[{"kind":"text","text":"One"},{"kind":"control","target":"a","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"Two"},{"kind":"control","target":"b","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"Close"},{"kind":"control","target":"c","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"."}]},
+      "markers": {"a":"[@e1]","b":"[@e2]","c":"[@e3]"},
+      "rendered": "One [@e1] Two [@e2] Close [@e3].",
+      "contexts": [["a","One","Two"],["b"," Two","Close"],["c"," Close","."]],
+      "normalized": "One [@e1] Two [@e2] Close [@e3].",
+      "controls": ["a","b","c"]
+    },
+    {
+      "name": "each-marker-sees-the-text-around-it-up-to-other-markers",
+      "document": {"parts":[{"kind":"text","text":"Intro\nOne"},{"kind":"control","target":"first","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":" two"},{"kind":"text","text":"\nThree"},{"kind":"control","target":"second","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":" end"}]},
+      "markers": {"first":"[@e1]","second":"[@e2]"},
+      "rendered": "Intro\nOne [@e1] two\nThree [@e2] end",
+      "contexts": [["first","Intro\nOne"," two\nThree"],["second"," two\nThree"," end"]],
+      "normalized": "Intro\nOne [@e1] two\nThree [@e2] end",
+      "controls": ["first","second"]
+    },
+    {
+      "name": "marks-are-ignored-without-a-marker-source",
+      "document": {"parts":[{"kind":"text","text":"Save"},{"kind":"control","target":"save","value":null,"placeholder":null,"shown_text":null}]},
+      "markers": null,
+      "rendered": "Save",
+      "contexts": [],
+      "normalized": "Save",
+      "controls": ["save"]
+    },
+    {
+      "name": "marks-inside-child-frames-use-the-same-marker-source",
+      "document": {"parts":[{"kind":"frame","document":{"parts":[{"kind":"text","text":"Child"},{"kind":"control","target":"inner","value":null,"placeholder":null,"shown_text":null}]}}]},
+      "markers": {"inner":"[@e9]"},
+      "rendered": "[frame 1]\nChild [@e9]\n[/frame 1]\n",
+      "contexts": [["inner","Child",""]],
+      "normalized": "[frame 1]\nChild [@e9]\n[/frame 1]\n",
+      "controls": ["inner"]
+    },
+    {
+      "name": "frames-are-numbered-in-order-and-unavailable-ones-say-so",
+      "document": {"parts":[{"kind":"text","text":"Top"},{"kind":"frame","document":null},{"kind":"frame","document":{"parts":[{"kind":"frame","document":{"parts":[{"kind":"text","text":"Deep\r\nline\r"},{"kind":"control","target":"deep","value":null,"placeholder":null,"shown_text":null}]}},{"kind":"text","text":"after"}]}},{"kind":"text","text":"tail\n"},{"kind":"frame","document":{"parts":[]}},{"kind":"control","target":"last","value":null,"placeholder":null,"shown_text":null}]},
+      "markers": {"deep":"[@e1]","last":"[@e2]"},
+      "rendered": "Top\n[frame 1 unavailable]\n[frame 2]\n[frame 3]\nDeep\r\nline\r[@e1]\n[/frame 3]\nafter\n[/frame 2]\ntail\n[frame 4]\n[/frame 4]\n[@e2]",
+      "contexts": [["deep","Deep\r\nline\r",""],["last","",""]],
+      "normalized": "Top\n[frame 1 unavailable]\n[frame 2]\n[frame 3]\nDeep\nline\n[@e1]\n[/frame 3]\nafter\n[/frame 2]\ntail\n[frame 4]\n[/frame 4]\n[@e2]",
+      "controls": ["deep","last"]
+    },
+    {
+      "name": "alphanumeric-starts-after-a-marker-follow-python",
+      "document": {"parts":[{"kind":"control","target":"a","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"é"},{"kind":"control","target":"b","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"٣"},{"kind":"control","target":"c","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"́x"},{"kind":"control","target":"d","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"Ⓐ"},{"kind":"control","target":"e","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"_x"},{"kind":"control","target":"f","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":""},{"kind":"control","target":"g","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"\u001cz"},{"kind":"control","target":"h","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"²"},{"kind":"control","target":"i","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"Ⅰ"}]},
+      "markers": {"a":"[a]","b":"[b]","c":"[c]","d":"[d]","e":"[e]","f":"[f]","g":"[g]","h":"[h]","i":"[i]"},
+      "rendered": "[a] é [b] ٣ [c]́x [d]Ⓐ [e]_x [f] [g]\u001cz [h] ² [i] Ⅰ",
+      "contexts": [["a","","é"],["b"," é","٣"],["c"," ٣","́x"],["d","́x","Ⓐ"],["e","Ⓐ","_x"],["f","_x",""],["g","","\u001cz"],["h","\u001cz","²"],["i"," ²","Ⅰ"]],
+      "normalized": "[a] é [b] ٣ [c]́x [d]Ⓐ [e]_x [f] [g]\u001cz [h] ² [i] Ⅰ",
+      "controls": ["a","b","c","d","e","f","g","h","i"]
+    },
+    {
+      "name": "space-before-a-marker-follows-python-whitespace",
+      "document": {"parts":[{"kind":"text","text":"a\u001c"},{"kind":"control","target":"a","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"b "},{"kind":"control","target":"b","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"c​"},{"kind":"control","target":"c","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"d"},{"kind":"control","target":"d","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"e\u0000"},{"kind":"control","target":"e","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"\r"},{"kind":"control","target":"f","value":null,"placeholder":null,"shown_text":null}]},
+      "markers": {"a":"[a]","b":"[b]","c":"[c]","d":"[d]","e":"[e]","f":"[f]"},
+      "rendered": "a\u001c[a] b [b] c​ [c] d[d] e\u0000 [e]\r[f]",
+      "contexts": [["a","a\u001c","b "],["b"," b ","c​"],["c"," c​","d"],["d"," d","e\u0000"],["e"," e\u0000","\r"],["f","\r",""]],
+      "normalized": "a\u001c[a] b [b] c​ [c] d[d] e [e]\n[f]",
+      "controls": ["a","b","c","d","e","f"]
+    },
+    {
+      "name": "an-unmarked-control-keeps-the-text-around-it",
+      "document": {"parts":[{"kind":"text","text":"One"},{"kind":"control","target":"none","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"Two"},{"kind":"control","target":"a","value":null,"placeholder":null,"shown_text":null},{"kind":"text","text":"Three"}]},
+      "markers": {"a":"[@e1]"},
+      "rendered": "OneTwo [@e1] Three",
+      "contexts": [["none","One","Two"],["a","OneTwo","Three"]],
+      "normalized": "OneTwo [@e1] Three",
+      "controls": ["none","a"]
+    }
+  ],
+  "bound_text": [
+    {
+      "text": "",
+      "limit": 1,
+      "complete_lines": false,
+      "content": "",
+      "returned_bytes": 0,
+      "total_bytes": 0,
+      "truncated": false
+    },
+    {
+      "text": "abc",
+      "limit": 3,
+      "complete_lines": false,
+      "content": "abc",
+      "returned_bytes": 3,
+      "total_bytes": 3,
+      "truncated": false
+    },
+    {
+      "text": "abcd",
+      "limit": 3,
+      "complete_lines": false,
+      "content": "abc",
+      "returned_bytes": 3,
+      "total_bytes": 4,
+      "truncated": true
+    },
+    {
+      "text": "abcd",
+      "limit": 3,
+      "complete_lines": true,
+      "content": "",
+      "returned_bytes": 0,
+      "total_bytes": 4,
+      "truncated": true
+    },
+    {
+      "text": "ab\ncd",
+      "limit": 4,
+      "complete_lines": false,
+      "content": "ab\n",
+      "returned_bytes": 3,
+      "total_bytes": 5,
+      "truncated": true
+    },
+    {
+      "text": "ab\ncd",
+      "limit": 4,
+      "complete_lines": true,
+      "content": "ab\n",
+      "returned_bytes": 3,
+      "total_bytes": 5,
+      "truncated": true
+    },
+    {
+      "text": "ab\ncd",
+      "limit": 3,
+      "complete_lines": true,
+      "content": "ab\n",
+      "returned_bytes": 3,
+      "total_bytes": 5,
+      "truncated": true
+    },
+    {
+      "text": "éé",
+      "limit": 3,
+      "complete_lines": false,
+      "content": "é",
+      "returned_bytes": 2,
+      "total_bytes": 4,
+      "truncated": true
+    },
+    {
+      "text": "aé",
+      "limit": 2,
+      "complete_lines": false,
+      "content": "a",
+      "returned_bytes": 1,
+      "total_bytes": 3,
+      "truncated": true
+    },
+    {
+      "text": "😀x",
+      "limit": 3,
+      "complete_lines": false,
+      "content": "",
+      "returned_bytes": 0,
+      "total_bytes": 5,
+      "truncated": true
+    },
+    {
+      "text": "😀x",
+      "limit": 4,
+      "complete_lines": false,
+      "content": "😀",
+      "returned_bytes": 4,
+      "total_bytes": 5,
+      "truncated": true
+    },
+    {
+      "text": "one\ntwo\nthree",
+      "limit": 13,
+      "complete_lines": true,
+      "content": "one\ntwo\nthree",
+      "returned_bytes": 13,
+      "total_bytes": 13,
+      "truncated": false
+    },
+    {
+      "text": "one\ntwo\nthree",
+      "limit": 8,
+      "complete_lines": false,
+      "content": "one\ntwo\n",
+      "returned_bytes": 8,
+      "total_bytes": 13,
+      "truncated": true
+    },
+    {
+      "text": "\n\n",
+      "limit": 1,
+      "complete_lines": true,
+      "content": "\n",
+      "returned_bytes": 1,
+      "total_bytes": 2,
+      "truncated": true
+    },
+    {
+      "text": {"runs":[["x",20000]]},
+      "limit": 16384,
+      "complete_lines": false,
+      "content": {"runs":[["x",16384]]},
+      "returned_bytes": 16384,
+      "total_bytes": 20000,
+      "truncated": true
+    },
+    {
+      "text": {"runs":[["é",10000]]},
+      "limit": 16384,
+      "complete_lines": false,
+      "content": {"runs":[["é",8192]]},
+      "returned_bytes": 16384,
+      "total_bytes": 20000,
+      "truncated": true
+    }
+  ],
+  "bound_items": [
+    {
+      "items": [],
+      "limit": 0,
+      "returned_items": 0,
+      "returned_bytes": 2,
+      "total_bytes": 2,
+      "total_items": 0,
+      "truncated": false
+    },
+    {
+      "items": [],
+      "limit": 5,
+      "returned_items": 0,
+      "returned_bytes": 2,
+      "total_bytes": 2,
+      "total_items": 0,
+      "truncated": false
+    },
+    {
+      "items": [1,2,3],
+      "limit": 0,
+      "returned_items": 0,
+      "returned_bytes": 2,
+      "total_bytes": 7,
+      "total_items": 3,
+      "truncated": true
+    },
+    {
+      "items": [1,2,3],
+      "limit": 2,
+      "returned_items": 2,
+      "returned_bytes": 5,
+      "total_bytes": 7,
+      "total_items": 3,
+      "truncated": true
+    },
+    {
+      "items": [{"ref":"@e1","role":"button","name":"é😀"},null,true],
+      "limit": 2,
+      "returned_items": 2,
+      "returned_bytes": 64,
+      "total_bytes": 69,
+      "total_items": 3,
+      "truncated": true
+    },
+    {
+      "items": [{"b":[1.5,1e+16,-0.0,1e-05]}," ",{"z":{},"a":[]}],
+      "limit": 3,
+      "returned_items": 3,
+      "returned_bytes": 61,
+      "total_bytes": 61,
+      "total_items": 3,
+      "truncated": false
+    },
+    {
+      "items": [{"name":{"runs":[["x",300]]}},{"name":{"runs":[["x",300]]}},{"name":{"runs":[["x",300]]}},{"name":{"runs":[["x",300]]}}],
+      "limit": 100,
+      "returned_items": 4,
+      "returned_bytes": 1249,
+      "total_bytes": 1249,
+      "total_items": 4,
+      "truncated": false
+    }
+  ],
+  "excerpts": [
+    {
+      "text": "Price 9",
+      "query": "Price",
+      "excerpt": "Price 9"
+    },
+    {
+      "text": {"runs":[["lead0 lead1 lead2 lead3 lead4 lead5 lead6 lead7 lead8 lead9 lead10 lead11 lead12 lead13 lead14 lead15 lead16 lead17 lead18 lead19 lead20 lead21 lead22 lead23 lead24 lead25 lead26 lead27 lead28 lead29\n  Price: 12 EUR  tail0 tail1 tail2 tail3 tail4 tail5 tail6 tail7 tail8 tail9 tail10 tail11 tail12 tail13 tail14 tail15 tail16 tail17 tail18 tail19 tail20 tail21 tail22 tail23 tail24 tail25 tail26 tail27 tail28 tail29",1]]},
+      "query": "Price",
+      "excerpt": "…lead25 lead26 lead27 lead28 lead29 Price: 12 EUR tail0 tail1 tail2 tail3 tail4…"
+    },
+    {
+      "text": "Buy at this price",
+      "query": "Price",
+      "excerpt": "Buy at this price"
+    },
+    {
+      "text": "no match here at all, no match here at all, no match here at all, no match here at all, no match here at all, no match here at all, ",
+      "query": "absent",
+      "excerpt": "no match here at all, no match here at…"
+    },
+    {
+      "text": "",
+      "query": "anything",
+      "excerpt": ""
+    },
+    {
+      "text": "short",
+      "query": "",
+      "excerpt": "short"
+    },
+    {
+      "text": "a\u001cb\u001dc　de​f",
+      "query": "c d",
+      "excerpt": "a b c d e​f"
+    },
+    {
+      "text": "Straße kaufen xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "query": "STRASSE",
+      "excerpt": "Straße kaufen…"
+    },
+    {
+      "text": "Kelvin K and long s ſ and dotless ı Kelvin K and long s ſ and dotless ı Kelvin K and long s ſ and dotless ı ",
+      "query": "k AND LONG S",
+      "excerpt": "Kelvin K and long s ſ and dotless ı Kelvin K and long s ſ…"
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx İstanbul yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "query": "istanbul",
+      "excerpt": "…İstanbul…"
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ıSTANBUL yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "query": "Istanbul",
+      "excerpt": "…ıSTANBUL…"
+    },
+    {
+      "text": "µ and μ, ϐ and β, ς σ Σ",
+      "query": "Μ AND Μ, Β AND Β, Σ Σ Σ",
+      "excerpt": "µ and μ, ϐ and β, ς σ Σ"
+    },
+    {
+      "text": "Words w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w target v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v",
+      "query": "target",
+      "excerpt": "…w w w w w w w w w w w w w w w w w w w target v v v v v v v v v v v v v v v v v v v…"
+    },
+    {
+      "text": {"runs":[["nospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatalltargetnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatallnospacesatall",1]]},
+      "query": "target",
+      "excerpt": "…lnospacesatallnospacesatallnospacesatalltargetnospacesatallnospacesatallnospacesatalln…"
+    },
+    {
+      "text": "a.b*c(d)e[f]",
+      "query": ".B*C(D)E[",
+      "excerpt": "a.b*c(d)e[f]"
+    },
+    {
+      "text": "ﬁne ﬀ",
+      "query": "FINE",
+      "excerpt": "ﬁne ﬀ"
+    }
+  ],
+  "near_names": [
+    {
+      "wanted": "theme",
+      "names": ["Save","Thyme","Custom  THEME","Theme Custom","Theme Custom","Theme 1","Theme 22","Theme 333","Theme 4444"],
+      "near": ["Theme 1","Theme 22","Theme 333","Theme 4444","Custom  THEME"]
+    },
+    {
+      "wanted": "theme",
+      "names": ["Save","Thyme"],
+      "near": ["Thyme"]
+    },
+    {
+      "wanted": "theme",
+      "names": ["Theme Custom","Theme Custom"],
+      "near": ["Theme Custom"]
+    },
+    {
+      "wanted": "Theme Custom",
+      "names": ["Theme","Them"],
+      "near": ["Theme"]
+    },
+    {
+      "wanted": "  ",
+      "names": ["Theme"],
+      "near": []
+    },
+    {
+      "wanted": "Theme",
+      "names": ["","  ","　Theme　"],
+      "near": ["　Theme　"]
+    },
+    {
+      "wanted": "STRASSE",
+      "names": ["Straße","strasse","Strasse "],
+      "near": ["Straße","strasse","Strasse "]
+    },
+    {
+      "wanted": "ﬁle",
+      "names": ["FILE","fil","fi"],
+      "near": ["FILE","fil","fi"]
+    },
+    {
+      "wanted": "Σίσυφος",
+      "names": ["ΣΊΣΥΦΟΣ","σίσυφοσ"],
+      "near": ["ΣΊΣΥΦΟΣ","σίσυφοσ"]
+    },
+    {
+      "wanted": "abcdefgh",
+      "names": ["abcdefxy","abcdexyz","abcxyzuv","hgfedcba"],
+      "near": ["abcdefxy","abcdexyz"]
+    },
+    {
+      "wanted": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+      "names": ["abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababc","babababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababa","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabc"],
+      "near": ["abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababc"]
+    },
+    {
+      "wanted": {"runs":[["aaa",1],["b",300]]},
+      "names": [{"runs":[["b",300],["aaa",1]]},{"runs":[["a",303]]}],
+      "near": []
+    }
+  ],
+  "ratios": [
+    {
+      "a": "",
+      "b": "a",
+      "ratio": 0.0
+    },
+    {
+      "a": "abc",
+      "b": "abc",
+      "ratio": 1.0
+    },
+    {
+      "a": "abcd",
+      "b": "bcde",
+      "ratio": 0.75
+    },
+    {
+      "a": "theme",
+      "b": "thyme",
+      "ratio": 0.8
+    },
+    {
+      "a": "private",
+      "b": "pirate",
+      "ratio": 0.7692307692307693
+    },
+    {
+      "a": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+      "b": "babababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababa",
+      "ratio": 0.0
+    },
+    {
+      "a": {"runs":[["aaa",1],["b",300]]},
+      "b": {"runs":[["b",300],["aaa",1]]},
+      "ratio": 0.009900990099009901
+    },
+    {
+      "a": {"runs":[["xabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",1]]},
+      "b": {"runs":[["ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababx",1]]},
+      "ratio": 0.0033222591362126247
+    },
+    {
+      "a": {"runs":[["abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabc",1]]},
+      "b": {"runs":[["cbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacbacba",1]]},
+      "ratio": 0.0
+    }
+  ],
+  "collected": [
+    {
+      "matches": [{"role":"button","name":"Observed only","target":null,"text":null,"name_mismatch":false},{"role":"button","name":"First","target":"first","text":null,"name_mismatch":false},{"role":"button","name":"Second","target":"second","text":null,"name_mismatch":false}],
+      "limit": 2,
+      "collected": [{"role":"button","name":"Observed only","target":null,"text":null,"name_mismatch":false},{"role":"button","name":"First","target":"first","text":null,"name_mismatch":false},{"role":"button","name":"Second","target":"second","text":null,"name_mismatch":false}]
+    },
+    {
+      "matches": [{"role":"button","name":"Observed only","target":null,"text":null,"name_mismatch":false},{"role":"button","name":"First","target":"first","text":null,"name_mismatch":false},{"role":"button","name":"Second","target":"second","text":null,"name_mismatch":false},{"role":"button","name":"After","target":null,"text":null,"name_mismatch":false}],
+      "limit": 1,
+      "collected": [{"role":"button","name":"Observed only","target":null,"text":null,"name_mismatch":false},{"role":"button","name":"First","target":"first","text":null,"name_mismatch":false}]
+    },
+    {
+      "matches": [{"role":"button","name":"A","target":"a","text":null,"name_mismatch":false},{"role":"button","name":"B","target":null,"text":null,"name_mismatch":false}],
+      "limit": null,
+      "collected": [{"role":"button","name":"A","target":"a","text":null,"name_mismatch":false},{"role":"button","name":"B","target":null,"text":null,"name_mismatch":false}]
+    },
+    {
+      "matches": [{"role":"button","name":"A","target":"a","text":null,"name_mismatch":false},{"role":"button","name":"B","target":null,"text":null,"name_mismatch":false}],
+      "limit": 5,
+      "collected": [{"role":"button","name":"A","target":"a","text":null,"name_mismatch":false},{"role":"button","name":"B","target":null,"text":null,"name_mismatch":false}]
+    }
+  ],
+  "whitespace": [
+    9,
+    10,
+    11,
+    12,
+    13,
+    28,
+    29,
+    30,
+    31,
+    32,
+    133,
+    160,
+    5760,
+    8192,
+    8193,
+    8194,
+    8195,
+    8196,
+    8197,
+    8198,
+    8199,
+    8200,
+    8201,
+    8202,
+    8232,
+    8233,
+    8239,
+    8287,
+    12288
+  ],
+  "split": [
+    {
+      "text": "",
+      "joined": ""
+    },
+    {
+      "text": "  ",
+      "joined": ""
+    },
+    {
+      "text": " a  b ",
+      "joined": "a b"
+    },
+    {
+      "text": "a\u001cb\u001dc\u001ed\u001ff",
+      "joined": "a b c d f"
+    },
+    {
+      "text": "a b c d e　f",
+      "joined": "a b c d e f"
+    },
+    {
+      "text": "a​b﻿c᠎d",
+      "joined": "a​b﻿c᠎d"
+    },
+    {
+      "text": "\t\n\u000b\f\r  ",
+      "joined": ""
+    }
+  ],
+  "casefold": [
+    {
+      "text": "Straße",
+      "folded": "strasse"
+    },
+    {
+      "text": "ﬁﬂﬀﬃ",
+      "folded": "fiflffffi"
+    },
+    {
+      "text": "ΣΊΣΥΦΟΣ",
+      "folded": "σίσυφοσ"
+    },
+    {
+      "text": "İstanbul",
+      "folded": "i̇stanbul"
+    },
+    {
+      "text": "ǅ",
+      "folded": "ǆ"
+    },
+    {
+      "text": "ᾈ",
+      "folded": "ἀι"
+    },
+    {
+      "text": "Kſİı",
+      "folded": "ksi̇ı"
+    },
+    {
+      "text": "Ꭰᏸ",
+      "folded": "ᎠᏰ"
+    },
+    {
+      "text": "𐐀",
+      "folded": "𐐨"
+    }
+  ],
+  "roles": {
+    "aria": [
+      "alert",
+      "alertdialog",
+      "application",
+      "article",
+      "banner",
+      "blockquote",
+      "button",
+      "caption",
+      "cell",
+      "checkbox",
+      "code",
+      "columnheader",
+      "combobox",
+      "complementary",
+      "contentinfo",
+      "definition",
+      "deletion",
+      "dialog",
+      "directory",
+      "document",
+      "emphasis",
+      "feed",
+      "figure",
+      "form",
+      "generic",
+      "grid",
+      "gridcell",
+      "group",
+      "heading",
+      "img",
+      "insertion",
+      "link",
+      "list",
+      "listbox",
+      "listitem",
+      "log",
+      "main",
+      "mark",
+      "marquee",
+      "math",
+      "menu",
+      "menubar",
+      "menuitem",
+      "menuitemcheckbox",
+      "menuitemradio",
+      "meter",
+      "navigation",
+      "none",
+      "note",
+      "option",
+      "paragraph",
+      "presentation",
+      "progressbar",
+      "radio",
+      "radiogroup",
+      "region",
+      "row",
+      "rowgroup",
+      "rowheader",
+      "scrollbar",
+      "search",
+      "searchbox",
+      "separator",
+      "slider",
+      "spinbutton",
+      "status",
+      "strong",
+      "subscript",
+      "superscript",
+      "switch",
+      "tab",
+      "table",
+      "tablist",
+      "tabpanel",
+      "term",
+      "textbox",
+      "time",
+      "timer",
+      "toolbar",
+      "tooltip",
+      "tree",
+      "treegrid",
+      "treeitem"
+    ],
+    "interactive": [
+      "button",
+      "checkbox",
+      "combobox",
+      "link",
+      "listbox",
+      "menuitem",
+      "menuitemcheckbox",
+      "menuitemradio",
+      "option",
+      "radio",
+      "scrollbar",
+      "searchbox",
+      "slider",
+      "spinbutton",
+      "switch",
+      "tab",
+      "textbox",
+      "treeitem"
+    ],
+    "named_ref": [
+      "article",
+      "cell",
+      "figure",
+      "heading",
+      "img",
+      "listitem",
+      "navigation",
+      "region"
+    ],
+    "dialog": [
+      "alertdialog",
+      "dialog"
+    ],
+    "media": [
+      "figure",
+      "img"
+    ],
+    "label_control": [
+      "button",
+      "checkbox",
+      "combobox",
+      "listbox",
+      "meter",
+      "progressbar",
+      "radio",
+      "searchbox",
+      "slider",
+      "spinbutton",
+      "status",
+      "switch",
+      "textbox"
+    ],
+    "value_carrying": [
+      "combobox",
+      "listbox",
+      "searchbox",
+      "slider",
+      "spinbutton",
+      "textbox"
+    ]
+  }
+}

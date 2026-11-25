@@ -1734,12 +1734,14 @@ fn edge_profile(
     lively: &[bool],
     edge: usize,
     toward: f64,
-) -> Vec<[f64; 3]> {
-    let side: Vec<usize> = lively
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, &flag)| flag.then_some(idx))
-        .collect();
+) -> Result<Vec<[f64; 3]>, ImageError> {
+    let mut side = reserved(lively.len())?;
+    side.extend(
+        lively
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &flag)| flag.then_some(idx)),
+    );
     let (nearest, further) = if toward > 0.0 {
         (side[side.len() - 1], side[side.len().saturating_sub(5)])
     } else {
@@ -1749,7 +1751,7 @@ fn edge_profile(
     let falloff = ROUND_BAND_FALLOFF * last_radius;
     let edge_radius = radii[edge];
 
-    let mut weights = vec![0.0_f64; radii.len()];
+    let mut weights = filled(radii.len(), 0.0_f64)?;
     let mut weight_sum = 0.0;
     for (ri, (&radius, &flag)) in radii.iter().zip(lively).enumerate() {
         if flag {
@@ -1762,7 +1764,7 @@ fn edge_profile(
     let r_delta = radii[nearest] - radii[further];
     let slope_denom = if r_delta == 0.0 { 1.0 } else { r_delta };
 
-    let mut out = vec![[0.0_f64; 3]; steps];
+    let mut out = filled(steps, [0.0_f64; 3])?;
     for ai in 0..steps {
         let mut band = [0.0_f64; 3];
         for (ri, &w) in weights.iter().enumerate() {
@@ -1780,7 +1782,7 @@ fn edge_profile(
             out[ai][ch] = band[ch] / denom + ROUND_EXTRAPOLATION * toward * slope;
         }
     }
-    out
+    Ok(out)
 }
 
 struct RingAngles<'a> {
@@ -1856,9 +1858,9 @@ fn grain_continuing(
             }
         }
         if !min_dist.is_finite() {
-            return Ok(vec![Complex::new(0.0, 0.0); steps]);
+            return filled(steps, Complex::new(0.0, 0.0));
         }
-        let mut weights = vec![0.0_f64; radii.len()];
+        let mut weights = filled(radii.len(), 0.0_f64)?;
         let mut wsum = 0.0;
         for (ri, (&r, &flag)) in radii.iter().zip(side).enumerate() {
             if flag {
@@ -1868,7 +1870,7 @@ fn grain_continuing(
                 wsum += w;
             }
         }
-        let mut grain = vec![Complex::new(0.0, 0.0); steps];
+        let mut grain = filled(steps, Complex::new(0.0, 0.0))?;
         let mut mean = Complex::new(0.0, 0.0);
         for ai in 0..steps {
             let mut acc = Complex::new(0.0, 0.0);
@@ -1892,16 +1894,20 @@ fn grain_continuing(
         Ok(spec)
     };
 
-    let inner_mask: Vec<bool> = lively
-        .iter()
-        .zip(radii)
-        .map(|(&flag, &r)| flag && r < radius)
-        .collect();
-    let outer_mask: Vec<bool> = lively
-        .iter()
-        .zip(radii)
-        .map(|(&flag, &r)| flag && r > radius)
-        .collect();
+    let inner_mask = collected(
+        lively.len(),
+        lively
+            .iter()
+            .zip(radii)
+            .map(|(&flag, &r)| flag && r < radius),
+    )?;
+    let outer_mask = collected(
+        lively.len(),
+        lively
+            .iter()
+            .zip(radii)
+            .map(|(&flag, &r)| flag && r > radius),
+    )?;
 
     let inside = band(fft, &inner_mask)?;
     let outside = band(fft, &outer_mask)?;
@@ -1953,7 +1959,7 @@ fn turns_continuing_with(
     let sin_a: Vec<f64> = angles.iter().map(|&a| a.sin()).collect();
 
     let mut ring_vals = ring_samples(channels, x, y, &radii, &cos_a, &sin_a)?;
-    let mut spread = Vec::with_capacity(radii.len());
+    let mut spread = reserved(radii.len())?;
     for ri in 0..radii.len() {
         let slice = &mut ring_vals[ri * steps..(ri + 1) * steps];
         let mut mean = [0.0_f64; 3];
@@ -1976,9 +1982,9 @@ fn turns_continuing_with(
     }
 
     let quiet_limit = ROUND_QUIET_SHARE * median_slice(&spread)?;
-    let quiet: Vec<bool> = spread.iter().map(|&s| s <= quiet_limit).collect();
-    let mut near_quiet = quiet.clone();
     let nr = radii.len();
+    let quiet = collected(nr, spread.iter().map(|&s| s <= quiet_limit))?;
+    let mut near_quiet = copied(&quiet)?;
     for step in 1..=ROUND_QUIET_MARGIN {
         for i in step..nr {
             if quiet[i - step] {
@@ -1992,21 +1998,27 @@ fn turns_continuing_with(
         }
     }
 
-    let lively: Vec<bool> = near_quiet
-        .iter()
-        .zip(&radii)
-        .map(|(&nq, &r)| !nq && (r - radius).abs() >= ROUND_BOUNDARY_GAP)
-        .collect();
-    let inner: Vec<bool> = lively
-        .iter()
-        .zip(&radii)
-        .map(|(&flag, &r)| flag && r < radius)
-        .collect();
-    let outer: Vec<bool> = lively
-        .iter()
-        .zip(&radii)
-        .map(|(&flag, &r)| flag && r > radius)
-        .collect();
+    let lively = collected(
+        nr,
+        near_quiet
+            .iter()
+            .zip(&radii)
+            .map(|(&nq, &r)| !nq && (r - radius).abs() >= ROUND_BOUNDARY_GAP),
+    )?;
+    let inner = collected(
+        nr,
+        lively
+            .iter()
+            .zip(&radii)
+            .map(|(&flag, &r)| flag && r < radius),
+    )?;
+    let outer = collected(
+        nr,
+        lively
+            .iter()
+            .zip(&radii)
+            .map(|(&flag, &r)| flag && r > radius),
+    )?;
 
     let Some(inner_edge) = inner.iter().rposition(|&flag| flag) else {
         return Ok(None);
@@ -2023,7 +2035,7 @@ fn turns_continuing_with(
         &inner,
         inner_edge,
         middle - radii[inner_edge],
-    );
+    )?;
     let outside_raw = edge_profile(
         &ring_vals,
         steps,
@@ -2031,7 +2043,7 @@ fn turns_continuing_with(
         &outer,
         outer_edge,
         middle - radii[outer_edge],
-    );
+    )?;
 
     let sigma_rad = ROUND_SMOOTHING_DEGREES.to_radians();
     let smoothing: Vec<f64> = rfftfreq(steps)?

@@ -7,6 +7,9 @@ tests.firefox_embedded	firefox-adapter	dropped	open	writes fixtures/firefox/scri
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
 tests.firefox_lines	stays-python	stays	open	serves the release line comparison; needs the patch gates from the Firefox adapter; loses betake.browser_processes, betake.firefox_driver
 tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cases; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.launch_failures
+tests.firefox_page_record	firefox-adapter	dropped	open	records the extension replies in fixtures/firefox/page/recorded from the patched Firefox; the recorded files stay as the contract of the Rust page values and the recorder goes with betake.firefox_page
+tests.firefox_page_replay	firefox-adapter	dropped	open	replays recorded extension replies through the Python page reads for the page vectors; goes with betake.firefox_page
+tests.firefox_page_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/page from the Python page reads; the checked-in vectors stay as the contract of the Rust page values and the generator goes with betake.firefox_page, betake.firefox_signals and betake.firefox_viewer
 tests.firefox_wire_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/wire from the Python channel and stream checks; the checked-in vectors stay as the contract of the Rust wire and the generator goes with betake.firefox_channel
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence

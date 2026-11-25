@@ -5,11 +5,14 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
+
+from boundary import adapter_client
 
 BOUNDARY: Final = Path(__file__).resolve().parent
 CLIENT: Final = BOUNDARY / "adapter_client.py"
@@ -43,10 +46,10 @@ def write(text):
 def hear():
     size = sys.stdin.buffer.read(4)
     return json.loads(sys.stdin.buffer.read(struct.unpack(">I", size)[0]))
-def welcome(minor=0):
+def welcome(minor=0, capabilities=("core",)):
     say({"type": "welcome", "protocol": {"name": "betake-adapter", "major": 1,
         "minor": minor}, "engine": {"name": "fake", "version": "0"},
-        "capabilities": ["core"]})
+        "capabilities": list(capabilities)})
 """
 STUCK_ON_HELLO: Final = (
     "steps.jsonl: the adapter wrote no more messages before an answer to hello\n"
@@ -588,7 +591,6 @@ class RunTests(Scratch):
     def test_an_attachment_over_the_frame_limit_is_refused_before_it_starts(
         self,
     ) -> None:
-        limit = 64 * 1024 * 1024
         upload = {
             "request": "upload",
             "arguments": {
@@ -596,19 +598,97 @@ class RunTests(Scratch):
                 "file": {"name": "big", "content": 0},
                 "target": "e1",
             },
-            "attachments_hex": ["00" * (limit + 1)],
+            "attachments_hex": ["00" * 5],
         }
-        self.write("steps.jsonl", json.dumps(upload) + "\n")
+        steps = self.directory / "steps.jsonl"
+        steps.write_text(json.dumps(upload) + "\n", encoding="utf-8")
 
-        finished = client(self.directory, "run", "steps.jsonl", "--", "/nonexistent")
+        with self.assertRaises(adapter_client.ScriptError) as refused:
+            adapter_client.load_steps(steps, frame_limit=4)
+
+        self.assertEqual(
+            str(refused.exception),
+            f"{steps}:1: attachment of 5 bytes exceeds the 4-byte limit; a send "
+            "step writes it anyway",
+        )
+
+    def test_a_violation_while_arguments_resolve_stops_the_request(self) -> None:
+        result = '{"type":"result","request_id":1,"status":"succeeded","result":null}'
+        violation = '{"type":"violation","reason":"invalid_message","detail":"no"}'
+        script = {
+            "request": "run_page_script",
+            "arguments": {
+                "tab_id": "t",
+                "script": "s",
+                "argument": [{"$result": 1}, [0] * 200000],
+            },
+        }
+
+        finished = self.scripted(
+            "hear(); welcome(capabilities=['core', 'page_script']); hear()\n"
+            "time.sleep(0.2)\n"
+            "sys.stdout.buffer.write(b''.join(struct.pack('>I', len(data)) + data "
+            f"for data in [{result!r}.encode(), {violation!r}.encode()]))\n"
+            "sys.stdout.buffer.flush()\n"
+            "open('rest', 'wb').write(sys.stdin.buffer.read())",
+            [{"request": "start", "wait": False}, script],
+        )
 
         self.assert_outcome(
             finished,
-            "",
-            f"steps.jsonl:1: attachment of {limit + 1} bytes exceeds the "
-            f"{limit}-byte limit; a send step writes it anyway\n",
-            2,
+            WELCOME.replace('["core"]', '["core","page_script"]')
+            + STARTED
+            + violation
+            + "\n"
+            + EXITED,
+            "steps.jsonl:2: the adapter sent a violation, which ends the session\n",
+            1,
         )
+        self.assertEqual((self.directory / "rest").read_bytes(), b"")
+
+    def test_a_message_too_deep_to_decode_is_malformed(self) -> None:
+        deep = (
+            '{"type":"result","request_id":1,"status":"succeeded","result":'
+            + "[" * 100000
+            + "]" * 100000
+            + "}"
+        )
+
+        finished = self.scripted(
+            f"hear(); welcome(); hear(); write({deep!r}); sys.stdin.read()",
+            [{"request": "start", "wait": False}],
+        )
+
+        self.assert_outcome(
+            finished,
+            WELCOME
+            + '{"type":"malformed","detail":"a message nests too deeply to decode"}\n'
+            + EXITED,
+            NOT_MESSAGES,
+            1,
+        )
+
+    def test_a_timeout_that_is_no_usable_wait_is_refused(self) -> None:
+        self.write("steps.jsonl", "")
+        for given in ("0", "-1", "nan", "inf", "1e300", "soon"):
+            with self.subTest(given=given):
+                finished = client(
+                    self.directory,
+                    "run",
+                    "--timeout",
+                    given,
+                    "steps.jsonl",
+                    "--",
+                    "/nonexistent",
+                )
+                self.assertEqual((finished.stdout, finished.returncode), ("", 2))
+                self.assertTrue(
+                    finished.stderr.endswith(
+                        f"argument --timeout: {given} is not a number of seconds "
+                        f"above 0 and at most {threading.TIMEOUT_MAX:g}\n"
+                    ),
+                    finished.stderr,
+                )
 
     def test_a_send_whose_operation_is_no_name_reaches_the_adapter(self) -> None:
         violation = '{"type":"violation","reason":"invalid_message","detail":"no"}'
@@ -702,6 +782,45 @@ class DiffTests(Scratch):
                 self.assert_outcome(
                     client(self.directory, "diff", *arguments), stdout, "", code
                 )
+
+    def test_attachments_out_of_schema_order_differ(self) -> None:
+        downloads = (
+            '{"type":"result","request_id":1,"operation":"take_downloads",'
+            '"status":"succeeded","result":['
+            '{"name":"a","mime_type":"t","content":0,"failure":null},'
+            '{"name":"b","mime_type":"t","content":1,"failure":null}],'
+            '"attachments":[{"bytes":1,"sha256":"a"},{"bytes":2,"sha256":"b"}]}\n'
+        )
+        self.write("left.jsonl", downloads)
+        self.write(
+            "right.jsonl",
+            downloads.replace('"content":0', '"content":2')
+            .replace('"content":1', '"content":0')
+            .replace('"content":2', '"content":1')
+            .replace(
+                '[{"bytes":1,"sha256":"a"},{"bytes":2,"sha256":"b"}]',
+                '[{"bytes":2,"sha256":"b"},{"bytes":1,"sha256":"a"}]',
+            ),
+        )
+
+        self.assert_outcome(
+            client(self.directory, "diff", "left.jsonl", "right.jsonl"),
+            "left.jsonl:1 and right.jsonl:1 differ at result[0].content\n- 0\n+ 1\n",
+            "",
+            1,
+        )
+
+    def test_a_line_separator_inside_a_string_stays_in_its_line(self) -> None:
+        line = '{"type":"event","event":"x","data":{"text":"a\u2028b"}}\n'
+        self.write("left.jsonl", line)
+        self.write("right.jsonl", line)
+
+        self.assert_outcome(
+            client(self.directory, "diff", "left.jsonl", "right.jsonl"),
+            "no difference in 1 lines\n",
+            "",
+            0,
+        )
 
     def test_floats_compare_by_value_only_where_the_schema_types_them(self) -> None:
         captured = (TOUR / "expected.jsonl").read_text(encoding="utf-8").splitlines()[4]

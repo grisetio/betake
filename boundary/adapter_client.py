@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from betake.adapter import (
+    MAX_FRAME_BYTES,
     AdapterCodec,
     AdapterFrameDecoder,
     AdapterMessage,
@@ -134,7 +135,14 @@ def frame(payload: bytes) -> bytes:
     return LENGTH.pack(len(payload)) + payload
 
 
-def encode_request(message: Mapping[str, Any], blobs: list[bytes]) -> bytes:
+def encode_request(
+    message: Mapping[str, Any], blobs: list[bytes], frame_limit: int = MAX_FRAME_BYTES
+) -> bytes:
+    for blob in blobs:
+        if len(blob) > frame_limit:
+            raise Unsendable(
+                f"attachment of {len(blob)} bytes exceeds the {frame_limit}-byte limit"
+            )
     try:
         CODEC.decode(RawMessage(message, tuple(blobs)))
         return encode_message(message, blobs)
@@ -201,7 +209,9 @@ def _check_references(value: object, requests: int, place: str) -> None:
             _check_references(item, requests, place)
 
 
-def _check_step(step: Step, requests: int, first: bool, closed: bool) -> None:
+def _check_step(
+    step: Step, requests: int, first: bool, closed: bool, frame_limit: int
+) -> None:
     place, value, options = step.place, step.value, step.options
     _need(not closed or step.verb == "await", place, "only awaits follow a close")
     if step.verb == "hello":
@@ -268,6 +278,7 @@ def _check_step(step: Step, requests: int, first: bool, closed: bool) -> None:
                     "arguments": options.get("arguments", {}),
                 },
                 [bytes.fromhex(blob) for blob in options.get("attachments_hex", [])],
+                frame_limit,
             )
         except Unsendable as problem:
             raise ScriptError(
@@ -277,14 +288,14 @@ def _check_step(step: Step, requests: int, first: bool, closed: bool) -> None:
 
 def read_text_lines(path: Path) -> list[str]:
     try:
-        return path.read_text(encoding="utf-8").splitlines()
+        return path.read_bytes().decode("utf-8").split("\n")
     except OSError as error:
         raise ScriptError(f"{path}: {error.strerror}") from None
     except ValueError:
         raise ScriptError(f"{path}: not UTF-8 text") from None
 
 
-def load_steps(path: Path) -> list[Step]:
+def load_steps(path: Path, frame_limit: int = MAX_FRAME_BYTES) -> list[Step]:
     lines = read_text_lines(path)
     steps: list[Step] = []
     requests = 0
@@ -311,7 +322,7 @@ def load_steps(path: Path) -> list[Step]:
         step = Step(
             place, verb, body[verb], {key: body[key] for key in body if key != verb}
         )
-        _check_step(step, requests, not steps, closed)
+        _check_step(step, requests, not steps, closed, frame_limit)
         if verb == "request":
             requests += 1
         closed = closed or verb == "close"
@@ -366,9 +377,14 @@ class Session:
                         self.arrive(raw)
             if unfed or not decoder.idle:
                 raise Malformed("the output ended inside a message")
-        except (Malformed, ProtocolViolation) as problem:
+        except (Malformed, ProtocolViolation, RecursionError) as problem:
             self.malformed = True
-            self.show({"type": "malformed", "detail": str(problem)})
+            detail = (
+                "a message nests too deeply to decode"
+                if isinstance(problem, RecursionError)
+                else str(problem)
+            )
+            self.show({"type": "malformed", "detail": detail})
             self.end()
             while output.read(1 << 16):
                 pass
@@ -487,10 +503,13 @@ class Session:
                         f"{place}: the adapter read no input for {self.timeout:g} s, "
                         "so it was killed; --timeout sets the wait"
                     )
-                try:
-                    unsent = unsent[os.write(descriptor, unsent) :]
-                except BlockingIOError:
-                    pass
+                with self.arrived:
+                    if isinstance(self.final, Violation):
+                        raise Stuck(ended_by_violation(place))
+                    try:
+                        unsent = unsent[os.write(descriptor, unsent) :]
+                    except BlockingIOError:
+                        pass
         except (OSError, ValueError):
             raise Stuck(f"{place}: the adapter no longer reads its input") from None
 
@@ -757,12 +776,9 @@ def canonical(line: Any) -> Any:
         body, out = PLAIN_CODEC.message(decoded)
     except (ProtocolViolation, EncodeError):
         return line
-    return {
-        key: [shown_attachments[int(blob)] for blob in out]
-        if key == "attachments"
-        else body.get(key, value)
-        for key, value in line.items()
-    }
+    if out != list(placeholders):
+        return line
+    return {key: body.get(key, value) for key, value in line.items()}
 
 
 def without(value: Any, names: frozenset[str]) -> Any:
@@ -859,6 +875,19 @@ def compare(options: argparse.Namespace) -> int:
     return 0
 
 
+def seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and 0 < value <= threading.TIMEOUT_MAX):
+        raise argparse.ArgumentTypeError(
+            f"{text} is not a number of seconds above 0 and at most "
+            f"{threading.TIMEOUT_MAX:g}"
+        )
+    return value
+
+
 def positive(text: str) -> int:
     value = int(text)
     if value < 1:
@@ -890,7 +919,7 @@ def parser() -> argparse.ArgumentParser:
     runs.add_argument("steps", type=Path)
     runs.add_argument(
         "--timeout",
-        type=float,
+        type=seconds,
         default=30.0,
         metavar="SECONDS",
         help="how long one wait may take (default 30)",

@@ -1,8 +1,9 @@
-use std::fs;
+use std::fs::{self, DirBuilder};
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use betake_artifacts::{ArtifactId, ArtifactStore, Captures, Downloads, Layout, Looks, Wall};
@@ -13,6 +14,7 @@ type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const NOW: i64 = 1_790_251_200_000_000;
 const HOUR: i64 = 60 * 60 * 1_000_000;
 const DAY: i64 = 24 * HOUR;
+static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 
 fn at(micros: i64) -> Wall {
     Wall::from_micros(micros)
@@ -22,13 +24,30 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(test: &str) -> io::Result<Self> {
-        let path = std::env::temp_dir().join(format!(
-            "betake-artifacts-languages-{}-{test}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path)?;
-        Ok(Self(path))
+        let base = std::env::temp_dir();
+        let base = if base.is_absolute() {
+            base
+        } else {
+            std::env::current_dir()?.join(base)
+        };
+        let mut builder = DirBuilder::new();
+        builder.mode(0o700);
+        for _ in 0..1024 {
+            let seq = NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed);
+            let path = base.join(format!(
+                "betake-artifacts-languages-{}-{seq}-{test}",
+                std::process::id()
+            ));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "could not create a unique scratch directory",
+        ))
     }
 
     fn join(&self, name: &str) -> PathBuf {

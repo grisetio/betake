@@ -785,6 +785,12 @@ class LiveHarnessLaunchTests(unittest.TestCase):
     def test_the_harness_names_the_brokers_isolated_test_root(self) -> None:
         self.assertEqual(ISOLATED_TEST_ROOT_ENV, live_support.ISOLATED_TEST_ROOT_ENV)
 
+    def test_the_harness_names_the_brokers_harness_operations(self) -> None:
+        self.assertEqual(
+            (HarnessOperation.END_SESSION, HarnessOperation.CHECK_BROWSER),
+            (live_support.END_SESSION_OPERATION, live_support.CHECK_BROWSER_OPERATION),
+        )
+
     def test_the_harness_leaves_a_build_sandbox_home_for_the_system_tmp(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             sandbox = Path(directory).resolve()

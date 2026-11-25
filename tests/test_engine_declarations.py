@@ -1404,6 +1404,7 @@ class LaneDeclarationTests(unittest.TestCase):
                         self.journal_path.parent
                     ),
                     serve_view_on_loopback=True,
+                    harness_control=True,
                 )
                 self.serving = RunningBroker(
                     self.broker, start_browser=self.start_browser
@@ -1555,7 +1556,7 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertEqual(2, len(launches))
         self.assertIsNot(launches[0], launches[1])
 
-    def test_shared_live_harness_closes_a_finished_sessions_tabs_to_one_blank_tab(
+    def test_shared_live_harness_ends_sessions_without_leaking_blank_tabs(
         self,
     ) -> None:
         from tests import live_support
@@ -1591,10 +1592,39 @@ class LaneDeclarationTests(unittest.TestCase):
         result = self.run_live_case(RealBrokerSharedCase, serving)
 
         self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
-        self.assertEqual(
-            [["about:blank"], ["about:blank", "about:blank"]], urls_after_tests
-        )
+        self.assertEqual([[], []], urls_after_tests)
         self.assertEqual(1, len(processes))
+
+    def test_shared_live_harness_discards_broker_whose_browser_fails_its_probe(
+        self,
+    ) -> None:
+        from tests import live_support
+        from tests.broker_test_support import FakeDriver
+
+        fake_driver = FakeDriver()
+        serving, processes = self.serving_brokers(fake_driver)
+
+        class WedgedSharedCase(live_support.LiveHarness, unittest.TestCase):
+            shared_broker = True
+
+            def launch_environment(self) -> dict[str, str]:
+                return {}
+
+            def test_1_wedges_the_browser_without_a_session(self) -> None:
+                with self.broker():
+                    fake_driver.crash()
+
+            def test_2_runs_on_a_fresh_broker(self) -> None:
+                fake_driver.healthy = True
+                with self.broker():
+                    self.assertEqual(2, len(processes))
+                    session = self.session_name()
+                    self.session_result(session, "tab", "new", self.pages.index_url)
+
+        result = self.run_live_case(WedgedSharedCase, serving)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual([1, 1], [process.stops for process in processes])
 
     def test_shared_live_harness_discards_broker_on_open_cooldown(self) -> None:
         import asyncio

@@ -30,6 +30,7 @@ from betake.protected_fs import ensure_private_directory, replace_private_file
 from betake.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
 from tests.broker_client import (
     project_cli,
+    tell_harness,
 )
 from tests.live_engines import (
     BROKER_BIN_ENV,
@@ -52,6 +53,8 @@ START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
 BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
 ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
+END_SESSION_OPERATION = "harness.end_session"
+CHECK_BROWSER_OPERATION = "harness.check_browser"
 SYSTEM_TEMPORARY_DIR = Path("/tmp")
 BROKER_READY_SECONDS = 30.0
 BROKER_STOP_SECONDS = 60.0
@@ -1447,16 +1450,16 @@ class LiveHarness(LiveEngineCase):
         process = type(self).__dict__.get("_shared_process")
         if process is None:
             return True
-        if not process.alive or self.browser_state() != "running":
+        if not process.alive:
             return False
         for session in dict.fromkeys(self._created_sessions):
-            tabs = self.session_result(session, "tab", "list")["tabs"]
-            for tab in cast("list[dict[str, object]]", tabs):
-                self.session_result(session, "tab", "close", str(tab["tab_id"]))
+            tell_harness(self.socket_path, END_SESSION_OPERATION, session=session)
         report = self.cli(None, "detection", "report", "--json")
         if report.returncode != 0 or json.loads(report.stdout)["result"]["cooldowns"]:
             return False
-        return self.browser_state() == "running"
+        return tell_harness(self.socket_path, CHECK_BROWSER_OPERATION) == {
+            "healthy": True
+        }
 
     def tearDown(self) -> None:
         cls = type(self)

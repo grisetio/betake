@@ -280,8 +280,9 @@ with its license, source repository, pinned version, and local changes.
   `Lib/urllib/parse.py`, and the IPv4 and IPv6 address checks from
   `Lib/ipaddress.py`.
 - Adapted into `crates/betake-core/src/python/base64.rs`: `b64decode` and
-  `urlsafe_b64decode` from `Lib/base64.py`, decoding as the non-strict
-  `binascii.a2b_base64` in `Modules/binascii.c` does.
+  `urlsafe_b64decode` from `Lib/base64.py`, decoding as
+  `binascii.a2b_base64` in `Modules/binascii.c` does, without and with its
+  `strict_mode`.
 - Adapted into `crates/betake-core/src/python/mimetypes.rs`:
   `MimeTypes.guess_type` and `guess_extension` from `Lib/mimetypes.py`, and
   `_splitext` from `Lib/genericpath.py`.
@@ -301,8 +302,9 @@ with its license, source repository, pinned version, and local changes.
     cache; `parse_qs` drops blank values and has no other options.
   - `_checknetloc` looks for delimiters in the NFKD ASCII fold of the netloc
     instead of its NFKC form; both contain the same ASCII delimiters.
-  - `b64decode` takes `str` only, has no `validate` mode, and its errors drop
-    the character count and offending value.
+  - `b64decode` takes `str` only, and its errors drop the character count
+    and offending value. `b64decode_strict` stands for `validate=True` and
+    only says whether the text decodes.
   - `guess_type` takes a file name, not a URL, and the tables are fixed when
     generated rather than read at run time.
 

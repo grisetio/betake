@@ -11,8 +11,18 @@ use super::{DOWNLOAD_MAX_BYTES, Host, MEDIA_WAIT_MS, Page};
 use crate::wire::command::Command;
 use crate::wire::json::{Json, Object};
 
+const MOST_PADDING: usize = 2;
+
+fn could_fit(encoded: &str, limit: usize) -> bool {
+    encoded.len() / 4 * 3 <= limit.saturating_add(MOST_PADDING)
+}
+
 pub(crate) fn decoded_body(value: &Json, limit: usize) -> Option<Vec<u8>> {
-    b64decode_strict(text(value)?, Alphabet::UrlSafe).filter(|content| content.len() <= limit)
+    let encoded = text(value)?;
+    if !could_fit(encoded, limit) {
+        return None;
+    }
+    b64decode_strict(encoded, Alphabet::UrlSafe).filter(|content| content.len() <= limit)
 }
 
 pub(crate) fn media_reply_body(reply: &Json) -> Option<MediaBody> {
@@ -115,5 +125,41 @@ impl<H: Host> Page<'_, H> {
             .await
             .map_err(Fault::into_error)?;
         Ok(media_reply_body(&reply))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DOWNLOAD_MAX_BYTES, could_fit, decoded_body};
+    use crate::wire::json::Json;
+
+    fn encoded(bytes: usize) -> String {
+        let quads = bytes.div_ceil(3);
+        let pads = quads * 3 - bytes;
+        format!("{}{}", "QUFB".repeat(quads - 1), ["QUFB", "QUE=", "QQ=="][pads])
+    }
+
+    #[test]
+    fn a_body_of_exactly_the_limit_decodes() {
+        for limit in [3, 4, 5] {
+            let body = decoded_body(&Json::from(encoded(limit)), limit);
+            assert_eq!(Some(vec![b'A'; limit]), body, "{limit}");
+        }
+    }
+
+    #[test]
+    fn a_body_one_byte_over_the_limit_is_refused() {
+        for limit in [3, 4, 5] {
+            assert_eq!(None, decoded_body(&Json::from(encoded(limit + 1)), limit));
+        }
+    }
+
+    #[test]
+    fn an_encoding_too_long_for_the_limit_is_refused_before_decoding() {
+        assert!(could_fit(&encoded(DOWNLOAD_MAX_BYTES), DOWNLOAD_MAX_BYTES));
+        assert!(!could_fit(&encoded(DOWNLOAD_MAX_BYTES + 3), DOWNLOAD_MAX_BYTES));
+        let oversized = "A".repeat(DOWNLOAD_MAX_BYTES * 2);
+        assert!(!could_fit(&oversized, DOWNLOAD_MAX_BYTES));
+        assert_eq!(None, decoded_body(&Json::from(oversized), DOWNLOAD_MAX_BYTES));
     }
 }

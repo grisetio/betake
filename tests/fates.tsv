@@ -2,6 +2,7 @@ target	component	fate	state	note
 tests.adapter_vectors	broker-core	dropped	open	writes fixtures/adapter/v1 from the Python codec; the checked-in vectors stay as the Rust codec's contract and the generator goes with the Python codec
 tests.broker_test_support	broker-core	dropped	open	its fake driver gives way to the scripted fake adapter (#612) and its socket helpers to the frame codec the boundary runner carries (#608); goes with its last user
 tests.browser_process_fakes	firefox-adapter	dropped	open	fakes the process table for the tests ported to Rust units; goes with its last user
+tests.firefox_adapter_shell_steps	firefox-adapter	dropped	open	runs betake.firefox_driver.plan_launch and an asyncio client against the built adapter for crates/betake-firefox-adapter/tests/python_shell.rs; goes with betake.firefox_driver once the Rust plan is the only one
 tests.firefox_build_support	stays-python	stays	open	serves the engine/ and live tests; needs the driver prefs and frame gates from the Firefox adapter; loses betake.firefox_driver, betake.firefox_identity
 tests.firefox_embedded	firefox-adapter	dropped	open	writes fixtures/firefox/scripts and fixtures/firefox/extension from the Python adapter and compares the Rust adapter's extension archive with Python's; the files stay as what the Rust adapter embeds and the generator goes with the Python adapter
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
@@ -94,7 +95,6 @@ tests.test_element_actions	broker-core	broker-boundary	open
 tests.test_encoded_stream.EncodedStreamTests	firefox-adapter	rust-unit	open	the stream bookkeeping of the handoff, which waits for the streams slice of #619; its stream_start and stream_control requests are in fixtures/firefox/wire/requests.json
 tests.test_encoded_stream.WireFormatTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/stream-headers.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v1
-tests.test_firefox_adapter_shell	firefox-adapter	dropped	open	compares the Rust adapter's plan output with betake.firefox_driver.plan_launch and drives the built adapter from asyncio; goes with betake.firefox_driver once the Rust plan is the only one
 tests.test_firefox_addons	firefox-adapter	rust-unit	open	
 tests.test_firefox_channel.ChannelListenerTests	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619
 tests.test_firefox_channel.DriverErrorMappingTests.test_a_page_closed_to_content_scripts_is_a_browser_page	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs

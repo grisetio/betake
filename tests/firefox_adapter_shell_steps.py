@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-import functools
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from collections.abc import Mapping
@@ -17,8 +17,6 @@ from betake.firefox_install import MACOS
 from betake.installation import InstallationPaths, firefox_driver_config
 from betake.protocol import MAX_FRAME_BYTES
 
-ROOT: Final = Path(__file__).resolve().parents[1]
-CRATE: Final = "betake-firefox-adapter"
 ADAPTER: Final = "betake-firefox-adapter"
 FAKE_BROWSER: Final = "betake-fake-browser"
 ACCEPTED_DATE: Final = "termsofuse.acceptedDate"
@@ -26,32 +24,7 @@ UBLOCK_ID: Final = "uBlock0@raymondhill.net"
 DEADLINE_MS: Final = 60_000
 READ_BYTES: Final = 1 << 20
 COMPACT: Final = (",", ":")
-
-
-@functools.cache
-def executables() -> Mapping[str, Path]:
-    built = subprocess.run(
-        (
-            "cargo",
-            "build",
-            "--locked",
-            "--quiet",
-            "--package",
-            CRATE,
-            "--bins",
-            "--message-format=json",
-        ),
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    found: dict[str, Path] = {}
-    for line in built.stdout.splitlines():
-        message = json.loads(line)
-        if message.get("reason") == "compiler-artifact" and message.get("executable"):
-            found[message["target"]["name"]] = Path(message["executable"])
-    return found
+EXECUTABLES: Final[dict[str, Path]] = {}
 
 
 def make_app(browser_dir: Path, patch_gates: tuple[str, ...] = ()) -> None:
@@ -116,7 +89,7 @@ class LaunchPlanParityTests(unittest.TestCase):
     def assert_plans_agree(self, addon_paths: tuple[Path, ...] = ()) -> dict[str, Any]:
         printed = subprocess.run(
             (
-                str(executables()[ADAPTER]),
+                str(EXECUTABLES[ADAPTER]),
                 "plan",
                 "--config",
                 str(adapter_config(self.root, addon_paths)),
@@ -222,13 +195,12 @@ class AsyncioFrameTests(unittest.IsolatedAsyncioTestCase):
                     }
                 )
             )
-            binaries = executables()
             process = await asyncio.create_subprocess_exec(
-                binaries[ADAPTER],
+                EXECUTABLES[ADAPTER],
                 "--config",
                 adapter_config(root),
                 "--scripted-browser",
-                binaries[FAKE_BROWSER],
+                EXECUTABLES[FAKE_BROWSER],
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 env={**os.environ, "BETAKE_FAKE_BROWSER_SCRIPT": str(script)},
@@ -288,4 +260,6 @@ class AsyncioFrameTests(unittest.IsolatedAsyncioTestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _, adapter, fake_browser, *tests = sys.argv
+    EXECUTABLES.update({ADAPTER: Path(adapter), FAKE_BROWSER: Path(fake_browser)})
+    unittest.main(argv=[sys.argv[0], *tests])

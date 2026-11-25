@@ -3,8 +3,9 @@ use std::io;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use betake_firefox::preparation::{Scratch, carry_media_plugins};
+use betake_firefox::preparation::{PrivateFiles, Scratch, carry_media_plugins};
 
+use super::support::{OwnerOnlyFiles, Refusal};
 use super::{OWNER_ONLY_DIRECTORY, mode, scratch};
 
 const OPENH264: &str = "gmp-gmpopenh264";
@@ -49,8 +50,13 @@ impl Profiles {
         })
     }
 
-    fn carry(&self) -> Vec<&'static str> {
-        carry_media_plugins(&self.main, &self.private)
+    fn carry(&self) -> Result<Vec<&'static str>, Refusal> {
+        self.carry_from(&self.main)
+    }
+
+    fn carry_from(&self, main: &Path) -> Result<Vec<&'static str>, Refusal> {
+        let private = OwnerOnlyFiles.ensure_directory(&self.private)?;
+        Ok(carry_media_plugins(&OwnerOnlyFiles, main, &private))
     }
 
     fn private_files(&self) -> io::Result<Vec<String>> {
@@ -112,7 +118,7 @@ fn only_openh264s_files_and_install_prefs_are_carried() {
     let profiles = Profiles::new().unwrap();
     install_openh264(&profiles.main, OPENH264_VERSION_LINE).unwrap();
 
-    assert_eq!(vec![OPENH264], profiles.carry());
+    assert_eq!(vec![OPENH264], profiles.carry().unwrap());
 
     let mut expected = vec!["prefs.js".to_owned()];
     expected.extend(OPENH264_FILES.map(|name| format!("{OPENH264_DIR}/{name}")));
@@ -150,7 +156,7 @@ fn the_carried_profile_is_owner_only() {
     let profiles = Profiles::new().unwrap();
     install_openh264(&profiles.main, OPENH264_VERSION_LINE).unwrap();
 
-    profiles.carry();
+    profiles.carry().unwrap();
 
     let mut found = Vec::new();
     files_below(&profiles.private, &profiles.private, &mut found).unwrap();
@@ -171,7 +177,7 @@ fn nothing_is_carried_without_a_recorded_version() {
     let profiles = Profiles::new().unwrap();
     install_openh264(&profiles.main, "").unwrap();
 
-    assert!(profiles.carry().is_empty());
+    assert!(profiles.carry().unwrap().is_empty());
     assert!(profiles.private_files().unwrap().is_empty());
     profiles.scratch.remove();
 }
@@ -185,7 +191,7 @@ fn a_recorded_version_without_its_directory_is_not_carried() {
     )
     .unwrap();
 
-    assert!(profiles.carry().is_empty());
+    assert!(profiles.carry().unwrap().is_empty());
     assert!(profiles.private_files().unwrap().is_empty());
     profiles.scratch.remove();
 }
@@ -196,7 +202,7 @@ fn a_missing_plugin_file_leaves_no_partial_copy() {
     install_openh264(&profiles.main, OPENH264_VERSION_LINE).unwrap();
     fs::remove_file(profiles.main.join(OPENH264_DIR).join("gmpopenh264.info")).unwrap();
 
-    assert!(profiles.carry().is_empty());
+    assert!(profiles.carry().unwrap().is_empty());
     assert_eq!(0, profiles.private_entries().unwrap());
     profiles.scratch.remove();
 }
@@ -212,7 +218,7 @@ fn a_linked_plugin_file_is_not_followed() {
     fs::remove_file(&library).unwrap();
     symlink(profiles.main.join("prefs.js"), &library).unwrap();
 
-    assert!(profiles.carry().is_empty());
+    assert!(profiles.carry().unwrap().is_empty());
     assert_eq!(0, profiles.private_entries().unwrap());
     profiles.scratch.remove();
 }
@@ -229,10 +235,7 @@ fn a_version_that_leaves_the_plugin_directory_is_refused() {
         )
         .unwrap();
 
-        assert!(
-            carry_media_plugins(&main, &profiles.private).is_empty(),
-            "{version}"
-        );
+        assert!(profiles.carry_from(&main).unwrap().is_empty(), "{version}");
     }
     assert_eq!(0, profiles.private_entries().unwrap());
     profiles.scratch.remove();
@@ -242,6 +245,34 @@ fn a_version_that_leaves_the_plugin_directory_is_refused() {
 fn a_missing_main_profile_carries_nothing() {
     let profiles = Profiles::new().unwrap();
 
-    assert!(carry_media_plugins(&profiles.main.join("absent"), &profiles.private).is_empty());
+    assert!(
+        profiles
+            .carry_from(&profiles.main.join("absent"))
+            .unwrap()
+            .is_empty()
+    );
+    profiles.scratch.remove();
+}
+
+#[test]
+fn a_linked_prefs_file_in_the_private_profile_is_replaced_not_followed() {
+    let profiles = Profiles::new().unwrap();
+    install_openh264(&profiles.main, OPENH264_VERSION_LINE).unwrap();
+    let outside = profiles.scratch.path().join("outside");
+    fs::write(&outside, "kept").unwrap();
+    symlink(&outside, profiles.private.join("prefs.js")).unwrap();
+    symlink(&outside, profiles.private.join(".prefs.js.staged")).unwrap();
+
+    assert_eq!(vec![OPENH264], profiles.carry().unwrap());
+
+    assert_eq!("kept", fs::read_to_string(&outside).unwrap());
+    let prefs = profiles.private.join("prefs.js");
+    assert!(!prefs.is_symlink());
+    assert!(
+        fs::read_to_string(&prefs)
+            .unwrap()
+            .contains(OPENH264_VERSION_LINE)
+    );
+    assert_eq!(OWNER_ONLY_FILE, mode(&prefs).unwrap() & 0o777);
     profiles.scratch.remove();
 }

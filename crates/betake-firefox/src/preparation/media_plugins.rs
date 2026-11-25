@@ -1,10 +1,15 @@
-use std::fs::{self, DirBuilder, File, Permissions};
+use std::ffi::OsStr;
+use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
+use rustix::fs::Mode;
+
 use super::addons::remove_what_it_can;
+use super::directory::{PrivateDirectory, read_without_following};
+use super::error::{At, PrepareError, create_directory_in};
 use super::install::is_file_itself;
+use super::private_files::PrivateFiles;
 use super::python_json::{Json, loads};
 use super::python_text::{read_text, split_lines, strip};
 
@@ -22,8 +27,7 @@ const PLUGIN_PREF_SUFFIXES: [&str; 6] = [
     "lastInstallStart",
 ];
 const MANAGER_PREFS: [&str; 2] = ["media.gmp-manager.lastCheck", "media.gmp-manager.buildID"];
-const DIRECTORY_MODE: u32 = 0o700;
-const FILE_MODE: u32 = 0o600;
+const OWNER_ONLY_FILE: Mode = Mode::RUSR.union(Mode::WUSR);
 
 struct MediaPlugin {
     plugin_id: &'static str,
@@ -95,7 +99,13 @@ fn recorded_version(plugin: &MediaPlugin, lines: &[(String, String)]) -> Option<
     named.then_some(version)
 }
 
-fn copy_plugin(plugin: &MediaPlugin, version: &str, source: &Path, target: &Path) -> bool {
+fn copy_plugin<F: PrivateFiles>(
+    files: &F,
+    plugin: &MediaPlugin,
+    version: &str,
+    source: &Path,
+    target: &PrivateDirectory,
+) -> bool {
     let installed = source.join(plugin.plugin_id).join(version);
     if !plugin
         .files
@@ -104,29 +114,36 @@ fn copy_plugin(plugin: &MediaPlugin, version: &str, source: &Path, target: &Path
     {
         return false;
     }
-    let plugin_dir = target.join(plugin.plugin_id);
-    let copied = plugin_dir.join(version);
-    let copy = || -> io::Result<()> {
-        DirBuilder::new().mode(DIRECTORY_MODE).create(&plugin_dir)?;
-        DirBuilder::new().mode(DIRECTORY_MODE).create(&copied)?;
+    let plugin_name = OsStr::new(plugin.plugin_id);
+    let copy = || -> Result<(), PrepareError> {
+        let taken = || io::Error::from(io::ErrorKind::AlreadyExists);
+        let plugin_dir = create_directory_in(files, target, plugin_name)?
+            .ok_or_else(taken)
+            .at(&target.join(plugin_name))?;
+        let copied = create_directory_in(files, &plugin_dir, OsStr::new(version))?
+            .ok_or_else(taken)
+            .at(&plugin_dir.join(version))?;
         for name in plugin.files {
-            let to = copied.join(name);
-            io::copy(
-                &mut File::open(installed.join(name))?,
-                &mut File::create(&to)?,
-            )?;
-            fs::set_permissions(&to, Permissions::from_mode(FILE_MODE))?;
+            let from = installed.join(name);
+            let payload = read_without_following(&from).at(&from)?;
+            copied
+                .write_new(OsStr::new(name), &payload, OWNER_ONLY_FILE)
+                .at(&copied.join(name))?;
         }
         Ok(())
     };
     let carried = copy().is_ok();
     if !carried {
-        remove_what_it_can(&plugin_dir);
+        remove_what_it_can(&target.join(plugin_name));
     }
     carried
 }
 
-pub fn carry_media_plugins(source: &Path, target: &Path) -> Vec<&'static str> {
+pub fn carry_media_plugins<F: PrivateFiles>(
+    files: &F,
+    source: &Path,
+    target: &PrivateDirectory,
+) -> Vec<&'static str> {
     let lines = read_pref_lines(source);
     let mut carried = Vec::new();
     let mut prefs = String::new();
@@ -138,7 +155,7 @@ pub fn carry_media_plugins(source: &Path, target: &Path) -> Vec<&'static str> {
     };
     for plugin in &MEDIA_PLUGINS {
         let copied = recorded_version(plugin, &lines)
-            .is_some_and(|version| copy_plugin(plugin, &version, source, target));
+            .is_some_and(|version| copy_plugin(files, plugin, &version, source, target));
         if !copied {
             continue;
         }
@@ -153,11 +170,12 @@ pub fn carry_media_plugins(source: &Path, target: &Path) -> Vec<&'static str> {
     for name in MANAGER_PREFS {
         keep(name);
     }
-    let prefs_file = target.join(PREFS_FILE);
-    let written = fs::write(&prefs_file, prefs)
-        .and_then(|()| fs::set_permissions(&prefs_file, Permissions::from_mode(FILE_MODE)));
-    if written.is_err() {
-        let _ = fs::remove_file(&prefs_file);
+    let prefs_file = OsStr::new(PREFS_FILE);
+    if target
+        .replace(prefs_file, prefs.as_bytes(), OWNER_ONLY_FILE)
+        .is_err()
+    {
+        let _ = target.remove_file(prefs_file);
         for plugin_id in &carried {
             remove_what_it_can(&target.join(plugin_id));
         }

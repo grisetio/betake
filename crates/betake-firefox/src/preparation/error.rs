@@ -1,7 +1,9 @@
 use std::error::Error;
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::directory::{Directory, PrivateDirectory};
 use super::private_files::PrivateFiles;
 use super::python_text::repr;
 
@@ -74,21 +76,40 @@ impl<T> At<T> for io::Result<T> {
     }
 }
 
+fn refused<E: Error + Send + Sync + 'static>(error: E) -> PrepareError {
+    PrepareError::PrivateFiles(Box::new(error))
+}
+
 pub(crate) fn ensure_directory<F: PrivateFiles>(
     files: &F,
     path: &Path,
-) -> Result<(), PrepareError> {
-    files
-        .ensure_directory(path)
-        .map_err(|error| PrepareError::PrivateFiles(Box::new(error)))
+) -> Result<PrivateDirectory, PrepareError> {
+    files.ensure_directory(path).map_err(refused)
+}
+
+pub(crate) fn ensure_directory_in<F: PrivateFiles>(
+    files: &F,
+    parent: &Directory,
+    name: &OsStr,
+) -> Result<PrivateDirectory, PrepareError> {
+    files.ensure_directory_in(parent, name).map_err(refused)
+}
+
+pub(crate) fn create_directory_in<F: PrivateFiles>(
+    files: &F,
+    parent: &Directory,
+    name: &OsStr,
+) -> Result<Option<PrivateDirectory>, PrepareError> {
+    files.create_directory_in(parent, name).map_err(refused)
 }
 
 pub(crate) fn replace_file<F: PrivateFiles>(
     files: &F,
-    path: &Path,
+    directory: &PrivateDirectory,
+    name: &OsStr,
     payload: &[u8],
 ) -> Result<(), PrepareError> {
     files
-        .replace_file(path, payload)
-        .map_err(|error| PrepareError::PrivateFiles(Box::new(error)))
+        .replace_file(directory, name, payload)
+        .map_err(refused)
 }

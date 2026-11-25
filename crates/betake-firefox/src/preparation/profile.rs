@@ -1,14 +1,13 @@
-use std::fs;
-use std::io;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+
+use rustix::fs::Mode;
 
 use crate::extension;
 
 use super::addons::{Addon, install_addons, installed_addons};
-use super::error::{At, PrepareError, ensure_directory};
-use super::install::{
-    app_copy, launch_install, prepare_launch_install, remove_file_if_present, replace_with_staged,
-};
+use super::error::{At, PrepareError, ensure_directory, ensure_directory_in};
+use super::install::{app_copy, launch_install, prepare_launch_install, write_if_changed};
 use super::platform::Platform;
 use super::policies::Policies;
 use super::private_files::PrivateFiles;
@@ -19,9 +18,8 @@ const FORMER_EXTENSION_IDS: [&str; 1] = ["driver@live-web.invalid"];
 const EXTENSIONS_DIRECTORY: &str = "extensions";
 const ARCHIVE_SUFFIX: &str = ".xpi";
 const HOME_DIRECTORIES: [&str; 3] = ["tmp", "Documents", "Downloads"];
-const ADDONS_IN_HOME: &str = "addons";
 const USER_PREFS_FILE: &str = "user.js";
-const OWNER_ONLY_FILE: u32 = 0o600;
+const OWNER_ONLY_FILE: Mode = Mode::RUSR.union(Mode::WUSR);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pref {
@@ -50,7 +48,7 @@ pub struct LaunchFiles<'a> {
 pub fn experiment_path(profile: &Path) -> PathBuf {
     profile
         .join(EXTENSIONS_DIRECTORY)
-        .join(format!("{EXTENSION_ID}{ARCHIVE_SUFFIX}"))
+        .join(archive_name(EXTENSION_ID))
 }
 
 pub fn user_js(prefs: &[(String, Pref)]) -> String {
@@ -76,28 +74,29 @@ pub fn prepare_profile<F: PrivateFiles>(
     layout: &ProfileLayout<'_>,
     launch: &LaunchFiles<'_>,
 ) -> Result<PathBuf, PrepareError> {
-    ensure_directory(files, layout.profile)?;
-    ensure_directory(files, layout.browser_home)?;
+    let profile = ensure_directory(files, layout.profile)?;
+    let home = ensure_directory(files, layout.browser_home)?;
     for name in HOME_DIRECTORIES {
-        ensure_directory(files, &layout.browser_home.join(name))?;
+        ensure_directory_in(files, &home, OsStr::new(name))?;
     }
-    let experiment = experiment_path(layout.profile);
-    let extensions = layout.profile.join(EXTENSIONS_DIRECTORY);
-    ensure_directory(files, &extensions)?;
+    let extensions = ensure_directory_in(files, &profile, OsStr::new(EXTENSIONS_DIRECTORY))?;
     for former in FORMER_EXTENSION_IDS {
-        remove_file_if_present(&extensions.join(format!("{former}{ARCHIVE_SUFFIX}")))?;
+        let name = archive_name(former);
+        extensions.remove_file(&name).at(&extensions.join(&name))?;
     }
-    write_if_changed(&experiment, &extension::archive())?;
-    let installed = installed_addons(
-        files,
-        layout.addons,
-        layout.phishing_list,
-        &layout.browser_home.join(ADDONS_IN_HOME),
-    )?;
-    install_addons(files, layout.profile, &installed)?;
     write_if_changed(
-        &layout.profile.join(USER_PREFS_FILE),
+        &extensions,
+        &archive_name(EXTENSION_ID),
+        &extension::archive(),
+        OWNER_ONLY_FILE,
+    )?;
+    let installed = installed_addons(files, layout.addons, layout.phishing_list, &home)?;
+    install_addons(files, &profile, &installed)?;
+    write_if_changed(
+        &profile,
+        OsStr::new(USER_PREFS_FILE),
         user_js(launch.prefs).as_bytes(),
+        OWNER_ONLY_FILE,
     )?;
     prepare_launch_install(
         files,
@@ -111,14 +110,8 @@ pub fn prepare_profile<F: PrivateFiles>(
     )
 }
 
-fn write_if_changed(path: &Path, payload: &[u8]) -> Result<(), PrepareError> {
-    match fs::read(path) {
-        Ok(found) if found == payload => return Ok(()),
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error).at(path),
-    }
-    replace_with_staged(path, payload, OWNER_ONLY_FILE)
+fn archive_name(id: &str) -> OsString {
+    OsString::from(format!("{id}{ARCHIVE_SUFFIX}"))
 }
 
 #[cfg(test)]

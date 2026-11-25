@@ -1,12 +1,12 @@
-use std::ffi::OsString;
-use std::fs::{self, DirBuilder};
+use std::ffi::{OsStr, OsString};
+use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use super::addons::remove_what_it_can;
-use super::error::{At, PrepareError, ensure_directory};
+use super::directory::Directory;
+use super::error::{At, PrepareError, create_directory_in, ensure_directory};
 use super::media_plugins::carry_media_plugins;
 use super::paths::{absolute, resolved, sibling};
 use super::platform::Platform;
@@ -20,7 +20,6 @@ const NAME_PREFIX: &str = "tmp";
 const NAME_ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
 const NAME_CHARACTERS: usize = 8;
 const NAME_ATTEMPTS: u64 = 10_000;
-const OWNER_ONLY_DIRECTORY: u32 = 0o700;
 const ACCESS_LIST_RESET: [&str; 2] = ["/bin/chmod", "-RN"];
 
 #[derive(Debug)]
@@ -29,19 +28,19 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    pub fn create(parent: &Path) -> Result<Self, PrepareError> {
+    pub fn create<F: PrivateFiles>(files: &F, parent: &Path) -> Result<Self, PrepareError> {
         let parent = absolute(parent).at(parent)?;
+        let opened = Directory::open(&parent).at(&parent)?;
         let draws = RandomState::new();
-        let mut refused = io::Error::from(io::ErrorKind::AlreadyExists);
         for attempt in 0..NAME_ATTEMPTS {
-            let path = parent.join(drawn_name(draws.hash_one(attempt)));
-            match DirBuilder::new().mode(OWNER_ONLY_DIRECTORY).create(&path) {
-                Ok(()) => return Ok(Self { path }),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => refused = error,
-                Err(error) => return Err(error).at(&path),
+            let name = drawn_name(draws.hash_one(attempt));
+            if let Some(made) = create_directory_in(files, &opened, OsStr::new(&name))? {
+                return Ok(Self {
+                    path: made.path().to_path_buf(),
+                });
             }
         }
-        Err(refused).at(&parent)
+        Err(io::Error::from(io::ErrorKind::AlreadyExists)).at(&parent)
     }
 
     pub fn at(path: impl Into<PathBuf>) -> Self {
@@ -74,8 +73,8 @@ impl Scratch {
         if resolved(&profile).at(&profile)?.starts_with(&persistent) {
             return Err(PrepareError::PrivateProfileInsidePersistent);
         }
-        ensure_directory(files, &profile)?;
-        Ok(carry_media_plugins(&persistent, &profile))
+        let claimed = ensure_directory(files, &profile)?;
+        Ok(carry_media_plugins(files, &persistent, &claimed))
     }
 
     pub fn retire(&mut self) {

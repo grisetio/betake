@@ -399,3 +399,51 @@ fn arguments_that_are_not_policies_are_refused() {
     assert!(matches!(unnamed, PolicyError::NotAPolicy(_)));
     assert!(unnamed.to_string().contains("not a policy"));
 }
+
+#[test]
+fn a_linked_contents_or_resources_directory_cannot_redirect_the_policies() {
+    for linked in ["Contents", "Contents/Resources"] {
+        let copied = CopiedInstall::new().unwrap();
+        copied
+            .prepare(&policies_document(&NO_POLICIES).unwrap())
+            .unwrap();
+        let outside = copied.scratch.path().join("outside");
+        fs::create_dir_all(outside.join("Resources/distribution")).unwrap();
+        let planted = copied.install.join(linked);
+        fs::remove_dir_all(&planted).unwrap();
+        std::os::unix::fs::symlink(&outside, &planted).unwrap();
+
+        let refused = copied.prepare(&policies_document(&["-DisableAppUpdate", "true"]).unwrap());
+
+        assert!(
+            matches!(&refused, Err(PrepareError::Io { path, .. }) if *path == planted),
+            "{linked}: {refused:?}"
+        );
+        for redirected in [
+            outside.join("distribution").join(POLICIES),
+            outside.join("Resources/distribution").join(POLICIES),
+        ] {
+            assert!(!redirected.exists(), "{linked}: {}", redirected.display());
+        }
+        copied.remove().unwrap();
+    }
+}
+
+#[test]
+fn a_link_planted_at_the_staged_copy_is_not_followed() {
+    let copied = CopiedInstall::new().unwrap();
+    let outside = copied.scratch.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let home = copied.install.parent().unwrap().to_path_buf();
+    fs::create_dir_all(&home).unwrap();
+    std::os::unix::fs::symlink(&outside, home.join(".app.staged")).unwrap();
+    std::os::unix::fs::symlink(&outside, home.join(".install.staged")).unwrap();
+
+    copied
+        .prepare(&policies_document(&NO_POLICIES).unwrap())
+        .unwrap();
+
+    assert_eq!(0, fs::read_dir(&outside).unwrap().count());
+    assert_eq!(b"xul".as_slice(), fs::read(xul(&copied.install)).unwrap());
+    copied.remove().unwrap();
+}

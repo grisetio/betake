@@ -26,6 +26,7 @@ name = "betake-firefox"
 version = "0.1.0"
 dependencies = [
  "betake-protocol",
+ "rustix",
  "serde_json",
  "sha2",
  "thiserror",

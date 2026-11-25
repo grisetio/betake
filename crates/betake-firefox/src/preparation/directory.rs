@@ -1,0 +1,406 @@
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File};
+use std::io::{self, Read as _, Write as _};
+use std::ops::Deref;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
+use rustix::io::Errno;
+
+const STAGED_SUFFIX: &str = ".staged";
+const MADE_DIRECTORY_MODE: Mode = Mode::RWXU.union(Mode::RWXG).union(Mode::RWXO);
+const MADE_FILE_MODE: Mode = Mode::RUSR
+    .union(Mode::WUSR)
+    .union(Mode::RGRP)
+    .union(Mode::WGRP)
+    .union(Mode::ROTH)
+    .union(Mode::WOTH);
+
+#[derive(Debug)]
+pub struct Directory {
+    path: PathBuf,
+    handle: OwnedFd,
+}
+
+impl Directory {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let handle = rustix::fs::open(
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            handle,
+        })
+    }
+
+    pub fn open_in(&self, name: &OsStr) -> io::Result<Self> {
+        let handle = rustix::fs::openat(
+            &self.handle,
+            name,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        Ok(Self {
+            path: self.join(name),
+            handle,
+        })
+    }
+
+    pub fn try_clone(&self) -> io::Result<Self> {
+        Ok(Self {
+            path: self.path.clone(),
+            handle: self.handle.try_clone()?,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn join(&self, name: impl AsRef<OsStr>) -> PathBuf {
+        self.path.join(name.as_ref())
+    }
+
+    pub(crate) fn open_or_make_in(&self, name: &OsStr) -> io::Result<Self> {
+        match rustix::fs::mkdirat(&self.handle, name, MADE_DIRECTORY_MODE) {
+            Ok(()) | Err(Errno::EXIST) => self.open_in(name),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn kind_of(&self, name: &OsStr) -> io::Result<Option<FileType>> {
+        match rustix::fs::statat(&self.handle, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(found) => Ok(Some(FileType::from_raw_mode(found.st_mode))),
+            Err(Errno::NOENT) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn read_file(&self, name: &OsStr) -> io::Result<Option<Vec<u8>>> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let handle = match rustix::fs::openat(&self.handle, name, flags, Mode::empty()) {
+            Ok(handle) => handle,
+            Err(Errno::NOENT | Errno::LOOP) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if FileType::from_raw_mode(rustix::fs::fstat(&handle)?.st_mode) != FileType::RegularFile {
+            return Ok(None);
+        }
+        let mut content = Vec::new();
+        File::from(handle).read_to_end(&mut content)?;
+        Ok(Some(content))
+    }
+
+    pub(crate) fn write_new(&self, name: &OsStr, payload: &[u8], mode: Mode) -> io::Result<()> {
+        let file = self.create_file(name, mode)?;
+        let mut file = File::from(file);
+        file.write_all(payload)?;
+        rustix::fs::fchmod(&file, mode)?;
+        Ok(())
+    }
+
+    pub(crate) fn write_under_umask(&self, name: &OsStr, payload: &[u8]) -> io::Result<()> {
+        let file = rustix::fs::openat(
+            &self.handle,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            MADE_FILE_MODE,
+        )?;
+        File::from(file).write_all(payload)
+    }
+
+    pub(crate) fn replace(&self, name: &OsStr, payload: &[u8], mode: Mode) -> io::Result<()> {
+        let staged = staged_name(name);
+        self.remove_file(&staged)?;
+        let replaced = self
+            .write_new(&staged, payload, mode)
+            .and_then(|()| self.rename(&staged, name));
+        if replaced.is_err() {
+            let _ = self.remove_file(&staged);
+        }
+        replaced
+    }
+
+    pub(crate) fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        Ok(rustix::fs::renameat(&self.handle, from, &self.handle, to)?)
+    }
+
+    pub(crate) fn remove_file(&self, name: &OsStr) -> io::Result<()> {
+        match rustix::fs::unlinkat(&self.handle, name, AtFlags::empty()) {
+            Ok(()) | Err(Errno::NOENT) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn remove(&self, name: &OsStr) -> io::Result<()> {
+        if self.kind_of(name)? == Some(FileType::Directory) {
+            fs::remove_dir_all(self.join(name))
+        } else {
+            self.remove_file(name)
+        }
+    }
+
+    pub(crate) fn link(&self, target: &Path, name: &OsStr) -> io::Result<()> {
+        Ok(rustix::fs::symlinkat(target, &self.handle, name)?)
+    }
+
+    pub(crate) fn read_link(&self, name: &OsStr) -> io::Result<PathBuf> {
+        let target = rustix::fs::readlinkat(&self.handle, name, Vec::new())?;
+        Ok(PathBuf::from(OsString::from_vec(target.into_bytes())))
+    }
+
+    pub(crate) fn names(&self) -> io::Result<Vec<OsString>> {
+        let mut names = Vec::new();
+        for entry in Dir::read_from(&self.handle)? {
+            let name = entry?.file_name().to_bytes().to_vec();
+            if name != b"." && name != b".." {
+                names.push(OsString::from_vec(name));
+            }
+        }
+        Ok(names)
+    }
+
+    pub(crate) fn lock(&self, name: &OsStr, mode: Mode) -> io::Result<File> {
+        let held = rustix::fs::openat(
+            &self.handle,
+            name,
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            mode,
+        )?;
+        let held = File::from(held);
+        held.lock()?;
+        Ok(held)
+    }
+
+    pub(crate) fn copy_file(&self, source: &Path, name: &OsStr) -> io::Result<()> {
+        let from = open_source(source)?;
+        if !clone_file(&from, self, name)? {
+            write_copy(from, self, name)?;
+        }
+        Ok(())
+    }
+
+    fn create_file(&self, name: &OsStr, mode: Mode) -> io::Result<OwnedFd> {
+        Ok(rustix::fs::openat(
+            &self.handle,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            mode,
+        )?)
+    }
+}
+
+impl AsFd for Directory {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.handle.as_fd()
+    }
+}
+
+#[derive(Debug)]
+pub struct PrivateDirectory(Directory);
+
+impl PrivateDirectory {
+    pub fn checked(directory: Directory) -> io::Result<Self> {
+        let found = rustix::fs::fstat(&directory)?;
+        let owner_only = FileType::from_raw_mode(found.st_mode) == FileType::Directory
+            && Mode::from_raw_mode(found.st_mode) == Mode::RWXU;
+        if owner_only {
+            Ok(Self(directory))
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "protected directory must have mode 0700: {}",
+                    directory.path().display()
+                ),
+            ))
+        }
+    }
+}
+
+impl Deref for PrivateDirectory {
+    type Target = Directory;
+
+    fn deref(&self) -> &Directory {
+        &self.0
+    }
+}
+
+pub(crate) fn staged_name(name: &OsStr) -> OsString {
+    let mut staged = OsString::from(".");
+    staged.push(name);
+    staged.push(STAGED_SUFFIX);
+    staged
+}
+
+pub(crate) fn read_without_following(source: &Path) -> io::Result<Vec<u8>> {
+    let mut content = Vec::new();
+    File::from(open_source(source)?).read_to_end(&mut content)?;
+    Ok(content)
+}
+
+fn open_source(source: &Path) -> io::Result<OwnedFd> {
+    Ok(rustix::fs::open(
+        source,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?)
+}
+
+#[cfg(target_vendor = "apple")]
+fn clone_file(from: &OwnedFd, parent: &Directory, name: &OsStr) -> io::Result<bool> {
+    match rustix::fs::fclonefileat(from, parent, name, rustix::fs::CloneFlags::NOFOLLOW) {
+        Ok(()) => Ok(true),
+        Err(Errno::XDEV | Errno::NOTSUP) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn clone_file(_from: &OwnedFd, _parent: &Directory, _name: &OsStr) -> io::Result<bool> {
+    Ok(false)
+}
+
+fn write_copy(from: OwnedFd, parent: &Directory, name: &OsStr) -> io::Result<()> {
+    let mode = Mode::from_raw_mode(rustix::fs::fstat(&from)?.st_mode);
+    let to = parent.create_file(name, mode)?;
+    let mut to = File::from(to);
+    io::copy(&mut File::from(from), &mut to)?;
+    rustix::fs::fchmod(&to, mode)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::io;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    use rustix::fs::Mode;
+
+    use super::{Directory, clone_file, open_source, write_copy};
+
+    struct Temporary(PathBuf);
+
+    impl Temporary {
+        fn new(name: &str) -> io::Result<Self> {
+            let path = fs::canonicalize(std::env::temp_dir())?
+                .join(format!("betake-directory-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir(&path)?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for Temporary {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn signed_executable(directory: &Path) -> io::Result<PathBuf> {
+        let executable = directory.join("signed");
+        fs::copy("/usr/bin/true", &executable)?;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755))?;
+        if cfg!(target_os = "macos") {
+            let signed = Command::new("codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&executable)
+                .status()?;
+            assert!(signed.success());
+        }
+        Ok(executable)
+    }
+
+    fn verified(executable: &Path) -> bool {
+        !cfg!(target_os = "macos")
+            || Command::new("codesign")
+                .args(["--verify", "--strict"])
+                .arg(executable)
+                .status()
+                .is_ok_and(|status| status.success())
+    }
+
+    #[test]
+    fn a_written_copy_keeps_the_bytes_the_mode_and_the_signature() {
+        let temporary = Temporary::new("written").unwrap();
+        let source = signed_executable(&temporary.0).unwrap();
+        let target = Directory::open(&temporary.0).unwrap();
+
+        write_copy(open_source(&source).unwrap(), &target, OsStr::new("copy")).unwrap();
+
+        let copy = temporary.0.join("copy");
+        assert_eq!(fs::read(&source).unwrap(), fs::read(&copy).unwrap());
+        assert_eq!(
+            fs::metadata(&source).unwrap().permissions().mode(),
+            fs::metadata(&copy).unwrap().permissions().mode()
+        );
+        assert!(verified(&source));
+        assert!(verified(&copy));
+    }
+
+    #[test]
+    fn a_clone_is_made_where_the_volume_takes_one() {
+        let temporary = Temporary::new("cloned").unwrap();
+        let source = signed_executable(&temporary.0).unwrap();
+        let target = Directory::open(&temporary.0).unwrap();
+
+        let cloned =
+            clone_file(&open_source(&source).unwrap(), &target, OsStr::new("clone")).unwrap();
+
+        assert_eq!(cfg!(target_vendor = "apple"), cloned);
+        if cloned {
+            let clone = temporary.0.join("clone");
+            assert_eq!(fs::read(&source).unwrap(), fs::read(&clone).unwrap());
+            assert_eq!(
+                fs::metadata(&source).unwrap().permissions().mode(),
+                fs::metadata(&clone).unwrap().permissions().mode()
+            );
+            assert!(verified(&clone));
+        }
+    }
+
+    #[test]
+    fn a_link_in_place_of_a_staged_or_replaced_file_is_not_followed() {
+        let temporary = Temporary::new("staged").unwrap();
+        let outside = temporary.0.join("outside");
+        fs::write(&outside, "kept").unwrap();
+        symlink(&outside, temporary.0.join(".prefs.js.staged")).unwrap();
+        symlink(&outside, temporary.0.join("prefs.js")).unwrap();
+        let directory = Directory::open(&temporary.0).unwrap();
+
+        assert_eq!(None, directory.read_file(OsStr::new("prefs.js")).unwrap());
+        directory
+            .replace(OsStr::new("prefs.js"), b"written", Mode::RUSR | Mode::WUSR)
+            .unwrap();
+
+        assert_eq!("kept", fs::read_to_string(&outside).unwrap());
+        let replaced = temporary.0.join("prefs.js");
+        assert!(!replaced.is_symlink());
+        assert_eq!("written", fs::read_to_string(&replaced).unwrap());
+        assert_eq!(
+            0o600,
+            fs::metadata(&replaced).unwrap().permissions().mode() & 0o7777
+        );
+        assert!(!temporary.0.join(".prefs.js.staged").exists());
+    }
+
+    #[test]
+    fn a_linked_directory_is_not_opened() {
+        let temporary = Temporary::new("linked").unwrap();
+        fs::create_dir(temporary.0.join("real")).unwrap();
+        symlink(temporary.0.join("real"), temporary.0.join("linked")).unwrap();
+        let directory = Directory::open(&temporary.0).unwrap();
+
+        assert!(directory.open_in(OsStr::new("real")).is_ok());
+        assert!(directory.open_in(OsStr::new("linked")).is_err());
+        assert!(directory.open_or_make_in(OsStr::new("linked")).is_err());
+    }
+}

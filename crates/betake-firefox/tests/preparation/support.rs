@@ -1,18 +1,20 @@
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, DirBuilder, File};
 use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use betake_firefox::preparation::{
-    Addon, AddonId, LaunchFiles, Platform, Pref, PrepareError, PrivateFiles, ProfileLayout, Scratch,
-    carry_media_plugins, policies_document, prepare_profile,
+    Addon, AddonId, Directory, LaunchFiles, Platform, Pref, PrepareError, PrivateDirectory,
+    PrivateFiles, ProfileLayout, Scratch, carry_media_plugins, policies_document, prepare_profile,
 };
+use rustix::fs::{AtFlags, FileType, Mode, OFlags};
+use rustix::io::Errno;
 use serde_json::{Value, json};
 
 pub const ROOT: &str = "{root}";
 const OWNER_ONLY_DIRECTORY: u32 = 0o700;
-const OWNER_ONLY_FILE: u32 = 0o600;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Refusal {
@@ -22,6 +24,12 @@ pub enum Refusal {
     NotOwnerOnly(PathBuf),
     #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+impl From<Errno> for Refusal {
+    fn from(error: Errno) -> Self {
+        Self::Io(error.into())
+    }
 }
 
 pub struct OwnerOnlyFiles;
@@ -43,41 +51,85 @@ fn make_directory(path: &Path) -> io::Result<()> {
     }
 }
 
+fn made(made: rustix::io::Result<()>) -> io::Result<bool> {
+    match made {
+        Ok(()) => Ok(true),
+        Err(Errno::EXIST) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn owner_only(parent: &Directory, name: &OsStr) -> Result<PrivateDirectory, Refusal> {
+    let path = parent.join(name);
+    let found = rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    if FileType::from_raw_mode(found.st_mode) != FileType::Directory {
+        return Err(Refusal::NotADirectory(path));
+    }
+    let opened = parent.open_in(name)?;
+    rustix::fs::fchmod(&opened, Mode::RWXU)?;
+    PrivateDirectory::checked(opened).map_err(|_| Refusal::NotOwnerOnly(path))
+}
+
 impl PrivateFiles for OwnerOnlyFiles {
     type Error = Refusal;
 
-    fn ensure_directory(&self, path: &Path) -> Result<(), Refusal> {
+    fn ensure_directory(&self, path: &Path) -> Result<PrivateDirectory, Refusal> {
         make_directory(path)?;
-        if !fs::symlink_metadata(path)?.is_dir() {
-            return Err(Refusal::NotADirectory(path.to_path_buf()));
-        }
-        fs::set_permissions(path, Permissions::from_mode(OWNER_ONLY_DIRECTORY))?;
-        let found = fs::symlink_metadata(path)?;
-        if !found.is_dir() || found.permissions().mode() & 0o7777 != OWNER_ONLY_DIRECTORY {
-            return Err(Refusal::NotOwnerOnly(path.to_path_buf()));
-        }
-        Ok(())
+        let name = path.file_name().unwrap_or_default();
+        let parent = Directory::open(path.parent().unwrap_or(Path::new("/")))?;
+        owner_only(&parent, name)
     }
 
-    fn replace_file(&self, path: &Path, payload: &[u8]) -> Result<(), Refusal> {
-        let parent = path.parent().unwrap_or(Path::new("."));
-        self.ensure_directory(parent)?;
-        let mut name = std::ffi::OsString::from(".");
-        name.push(path.file_name().unwrap_or_default());
-        name.push(".rust.tmp");
-        let staged = parent.join(name);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(OWNER_ONLY_FILE)
-            .open(&staged)?;
-        let written = file
-            .set_permissions(Permissions::from_mode(OWNER_ONLY_FILE))
+    fn ensure_directory_in(
+        &self,
+        parent: &Directory,
+        name: &OsStr,
+    ) -> Result<PrivateDirectory, Refusal> {
+        made(rustix::fs::mkdirat(parent, name, Mode::RWXU))?;
+        owner_only(parent, name)
+    }
+
+    fn create_directory_in(
+        &self,
+        parent: &Directory,
+        name: &OsStr,
+    ) -> Result<Option<PrivateDirectory>, Refusal> {
+        if !made(rustix::fs::mkdirat(parent, name, Mode::RWXU))? {
+            return Ok(None);
+        }
+        owner_only(parent, name).map(Some)
+    }
+
+    fn replace_file(
+        &self,
+        directory: &PrivateDirectory,
+        name: &OsStr,
+        payload: &[u8],
+    ) -> Result<(), Refusal> {
+        let mut staged = OsString::from(".");
+        staged.push(name);
+        staged.push(".rust.tmp");
+        let file = rustix::fs::openat(
+            &**directory,
+            &staged,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )?;
+        let mut file = File::from(file);
+        let written = rustix::fs::fchmod(&file, Mode::RUSR | Mode::WUSR)
+            .map_err(io::Error::from)
             .and_then(|()| file.write_all(payload))
             .and_then(|()| file.sync_all())
-            .and_then(|()| fs::rename(&staged, path));
+            .and_then(|()| {
+                Ok(rustix::fs::renameat(
+                    &**directory,
+                    &staged,
+                    &**directory,
+                    name,
+                )?)
+            });
         if written.is_err() {
-            let _ = fs::remove_file(&staged);
+            let _ = rustix::fs::unlinkat(&**directory, &staged, AtFlags::empty());
         }
         Ok(written?)
     }
@@ -230,10 +282,11 @@ pub fn run_step(root: &Path, step: &Value) -> Result<Value, String> {
     if let Some(asked) = step.get("prepare") {
         prepare(root, asked)
     } else if let Some(asked) = step.get("carry") {
-        let carried = carry_media_plugins(
-            &root.join(text(asked, "source")?),
-            &root.join(text(asked, "target")?),
-        );
+        let target = OwnerOnlyFiles
+            .ensure_directory(&root.join(text(asked, "target")?))
+            .map_err(|error| error.to_string())?;
+        let carried =
+            carry_media_plugins(&OwnerOnlyFiles, &root.join(text(asked, "source")?), &target);
         Ok(json!({"carried": carried}))
     } else if let Some(name) = step.get("remove_scratch").and_then(Value::as_str) {
         remove_scratch(root.join(name));

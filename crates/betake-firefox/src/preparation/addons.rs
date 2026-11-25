@@ -1,13 +1,15 @@
-use std::fs::{self, Permissions};
-use std::io::{self, Write as _};
-use std::os::unix::fs::PermissionsExt;
+use std::ffi::OsStr;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{FileType, Mode};
 use sha2::{Digest, Sha256};
 
-use super::error::{At, PrepareError, ensure_directory};
-use super::install::{is_file_itself, replace_with_staged};
-use super::paths::{absolute, parent, resolved, sibling, text_units};
+use super::directory::{Directory, PrivateDirectory, staged_name};
+use super::error::{At, PrepareError, create_directory_in, ensure_directory_in};
+use super::install::file_name;
+use super::paths::{absolute, parent, resolved, text_units};
 use super::private_files::PrivateFiles;
 use super::python_json::{Json, dumps, loads, set, units};
 use super::python_text::{read_text, strip_bytes};
@@ -20,8 +22,8 @@ const CONTENT_URL: &str = "contentURL";
 const ASSETS_IN_ADDON: &str = "assets/assets.json";
 const SHIPPED_PHISHING_LIST: &str = "assets/thirdparties/phishing-filter/phishing-filter.txt";
 const SHIPPED_STAMP: &str = "betake-shipped.json";
-const OWNER_ONLY_DIRECTORY: u32 = 0o700;
-const OWNER_ONLY_FILE: u32 = 0o600;
+const ADDONS_IN_HOME: &str = "addons";
+const OWNER_ONLY_FILE: Mode = Mode::RUSR.union(Mode::WUSR);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddonId(String);
@@ -50,31 +52,31 @@ pub struct Addon {
 
 pub fn install_addons<F: PrivateFiles>(
     files: &F,
-    profile: &Path,
+    profile: &PrivateDirectory,
     addons: &[Addon],
 ) -> Result<(), PrepareError> {
-    let directory = profile.join(EXTENSIONS_DIRECTORY);
-    ensure_directory(files, &directory)?;
-    for entry in fs::read_dir(&directory).at(&directory)? {
-        let name = entry.at(&directory)?.file_name();
+    let directory = ensure_directory_in(files, profile, OsStr::new(EXTENSIONS_DIRECTORY))?;
+    for name in directory.names().at(directory.path())? {
         let path = directory.join(&name);
         let named = |addon: &Addon| addon.id.as_str() == name;
         if suffix(name.as_encoded_bytes()) != ARCHIVE_SUFFIX.as_bytes()
-            && is_file_itself(&path)
+            && directory.kind_of(&name).at(&path)? == Some(FileType::RegularFile)
             && !addons.iter().any(named)
         {
-            fs::remove_file(&path).at(&path)?;
+            directory.remove_file(&name).at(&path)?;
         }
     }
     for addon in addons {
-        let pointer = directory.join(addon.id.as_str());
+        let name = OsStr::new(addon.id.as_str());
         let target = absolute(&addon.directory).at(&addon.directory)?;
         let target = target
             .to_str()
             .ok_or_else(|| PrepareError::PathNotUnicode(target.clone()))?;
-        let found = fs::read(&pointer).ok().and_then(read_text);
+        let found = directory.read_file(name).ok().flatten().and_then(read_text);
         if found.as_deref() != Some(target) {
-            replace_with_staged(&pointer, target.as_bytes(), OWNER_ONLY_FILE)?;
+            directory
+                .replace(name, target.as_bytes(), OWNER_ONLY_FILE)
+                .at(&directory.join(name))?;
         }
     }
     Ok(())
@@ -91,17 +93,15 @@ pub fn installed_addons<F: PrivateFiles>(
     files: &F,
     addons: &[Addon],
     phishing_list: Option<&Path>,
-    directory: &Path,
+    browser_home: &PrivateDirectory,
 ) -> Result<Vec<Addon>, PrepareError> {
     let mut installed = addons.to_vec();
-    let ublock = installed.iter_mut().find(|addon| addon.id.as_str() == UBLOCK_ID);
+    let ublock = installed
+        .iter_mut()
+        .find(|addon| addon.id.as_str() == UBLOCK_ID);
     if let (Some(ublock), Some(phishing_list)) = (ublock, phishing_list) {
-        ublock.directory = ublock_shipping_phishing_list(
-            files,
-            &ublock.directory,
-            phishing_list,
-            &directory.join(UBLOCK_ID),
-        )?;
+        ublock.directory =
+            ublock_shipping_phishing_list(files, &ublock.directory, phishing_list, browser_home)?;
     }
     Ok(installed)
 }
@@ -110,7 +110,7 @@ fn ublock_shipping_phishing_list<F: PrivateFiles>(
     files: &F,
     ublock: &Path,
     phishing_list: &Path,
-    destination: &Path,
+    browser_home: &PrivateDirectory,
 ) -> Result<PathBuf, PrepareError> {
     let content =
         fs::read(phishing_list).map_err(|source| PrepareError::PhishingListUnreadable {
@@ -131,17 +131,18 @@ fn ublock_shipping_phishing_list<F: PrivateFiles>(
         ),
         (units("phishing_list"), Json::text(&digest)),
     ]));
+    let destination = browser_home.join(ADDONS_IN_HOME).join(UBLOCK_ID);
     let shipped = fs::read(destination.join(SHIPPED_STAMP))
         .ok()
         .and_then(read_text);
     if shipped.as_deref() == Some(stamp.as_str()) {
-        return Ok(destination.to_path_buf());
+        return Ok(destination);
     }
-    ensure_directory(files, parent(destination))?;
-    let staged = sibling(destination, ".", ".staged");
-    remove_what_it_can(&staged);
-    if let Err(error) = ship(ublock, &content, &stamp, &staged) {
-        remove_what_it_can(&staged);
+    let directory = ensure_directory_in(files, browser_home, OsStr::new(ADDONS_IN_HOME))?;
+    let staged = staged_name(OsStr::new(UBLOCK_ID));
+    remove_what_it_can(&directory.join(&staged));
+    if let Err(error) = ship(files, ublock, &content, &stamp, &directory, &staged) {
+        remove_what_it_can(&directory.join(&staged));
         return Err(match error {
             PrepareError::Io { .. }
             | PrepareError::NotJson(_)
@@ -159,16 +160,31 @@ fn ublock_shipping_phishing_list<F: PrivateFiles>(
             | PrepareError::PrivateFiles(_) => error,
         });
     }
-    remove_what_it_can(destination);
-    fs::rename(&staged, destination).at(&staged)?;
-    Ok(destination.to_path_buf())
+    remove_what_it_can(&destination);
+    directory
+        .rename(&staged, OsStr::new(UBLOCK_ID))
+        .at(&directory.join(&staged))?;
+    Ok(destination)
 }
 
-fn ship(ublock: &Path, content: &[u8], stamp: &str, staged: &Path) -> Result<(), PrepareError> {
-    copy_contents(ublock, staged)?;
-    let assets_path = staged.join(ASSETS_IN_ADDON);
+fn ship<F: PrivateFiles>(
+    files: &F,
+    ublock: &Path,
+    content: &[u8],
+    stamp: &str,
+    parent: &PrivateDirectory,
+    staged: &OsStr,
+) -> Result<(), PrepareError> {
+    let root = copy_contents(files, ublock, parent, staged)?;
+    let assets_path = root.join(ASSETS_IN_ADDON);
     let not_json = || PrepareError::NotJson(assets_path.clone());
-    let text = read_text(fs::read(&assets_path).at(&assets_path)?).ok_or_else(not_json)?;
+    let (assets_directory, assets_name) = open_parent(&root, ASSETS_IN_ADDON, false)?;
+    let found = assets_directory
+        .read_file(assets_name)
+        .at(&assets_path)?
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        .at(&assets_path)?;
+    let text = read_text(found).ok_or_else(not_json)?;
     let mut assets = loads(&text).map_err(|_| not_json())?;
     let unlisted = || PrepareError::PhishingListUnlisted(ublock.to_path_buf());
     let Json::Dict(listed) = &mut assets else {
@@ -184,12 +200,35 @@ fn ship(ublock: &Path, content: &[u8], stamp: &str, staged: &Path) -> Result<(),
     let mut urls = content_urls(asset)?;
     urls.push(Json::text(SHIPPED_PHISHING_LIST));
     set(asset, units(CONTENT_URL), Json::List(urls));
-    fs::write(&assets_path, dumps(&assets)).at(&assets_path)?;
-    let shipped = staged.join(SHIPPED_PHISHING_LIST);
-    fs::create_dir_all(parent(&shipped)).at(&shipped)?;
-    fs::write(&shipped, content).at(&shipped)?;
-    let stamp_path = staged.join(SHIPPED_STAMP);
-    fs::write(&stamp_path, stamp).at(&stamp_path)
+    assets_directory
+        .write_under_umask(assets_name, dumps(&assets).as_bytes())
+        .at(&assets_path)?;
+    let (list_directory, list_name) = open_parent(&root, SHIPPED_PHISHING_LIST, true)?;
+    list_directory
+        .write_under_umask(list_name, content)
+        .at(&root.join(SHIPPED_PHISHING_LIST))?;
+    root.write_under_umask(OsStr::new(SHIPPED_STAMP), stamp.as_bytes())
+        .at(&root.join(SHIPPED_STAMP))
+}
+
+fn open_parent<'a>(
+    root: &Directory,
+    relative: &'a str,
+    make: bool,
+) -> Result<(Directory, &'a OsStr), PrepareError> {
+    let relative = Path::new(relative);
+    let name = file_name(relative)?;
+    let mut opened = root.try_clone().at(root.path())?;
+    for component in parent(relative) {
+        let path = opened.join(component);
+        opened = if make {
+            opened.open_or_make_in(component)
+        } else {
+            opened.open_in(component)
+        }
+        .at(&path)?;
+    }
+    Ok((opened, name))
 }
 
 fn content_urls(asset: &[(Vec<u16>, Json)]) -> Result<Vec<Json>, PrepareError> {
@@ -212,21 +251,28 @@ fn content_urls(asset: &[(Vec<u16>, Json)]) -> Result<Vec<Json>, PrepareError> {
     Ok(listed.into_iter().filter(|url| *url != shipped).collect())
 }
 
-fn copy_contents(source: &Path, target: &Path) -> Result<(), PrepareError> {
-    fs::create_dir(target).at(target)?;
+fn copy_contents<F: PrivateFiles>(
+    files: &F,
+    source: &Path,
+    parent: &Directory,
+    name: &OsStr,
+) -> Result<PrivateDirectory, PrepareError> {
+    let target = parent.join(name);
+    let made = create_directory_in(files, parent, name)?
+        .ok_or_else(|| io::Error::from(io::ErrorKind::AlreadyExists))
+        .at(&target)?;
     for entry in fs::read_dir(source).at(source)? {
-        let name = entry.at(source)?.file_name();
-        let (from, to) = (source.join(&name), target.join(&name));
+        let entry_name = entry.at(source)?.file_name();
+        let from = source.join(&entry_name);
         if from.is_dir() {
-            copy_contents(&from, &to)?;
+            copy_contents(files, &from, &made, &entry_name)?;
         } else {
-            let mut reader = fs::File::open(&from).at(&from)?;
-            let mut writer = fs::File::create(&to).at(&to)?;
-            io::copy(&mut reader, &mut writer).at(&from)?;
-            writer.flush().at(&to)?;
+            let payload = fs::read(&from).at(&from)?;
+            made.write_under_umask(&entry_name, &payload)
+                .at(&made.join(&entry_name))?;
         }
     }
-    fs::set_permissions(target, Permissions::from_mode(OWNER_ONLY_DIRECTORY)).at(target)
+    Ok(made)
 }
 
 pub(crate) fn remove_what_it_can(path: &Path) {

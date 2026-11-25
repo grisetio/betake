@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use betake_firefox::extension;
 use betake_firefox::preparation::{
-    AddonId, EXTENSION_ID, UBLOCK_ID, LaunchFiles, Platform, Policies, Pref, PrepareError, ProfileLayout, Scratch,
-    experiment_path, policies_document, prepare_profile, user_js,
+    AddonId, EXTENSION_ID, LaunchFiles, Platform, Policies, Pref, PrepareError, ProfileLayout,
+    Scratch, UBLOCK_ID, experiment_path, policies_document, prepare_profile, user_js,
 };
 
 use super::support::OwnerOnlyFiles;
@@ -237,4 +237,51 @@ fn an_addon_id_that_is_not_one_file_name_is_refused() {
     }
     assert_eq!(UBLOCK_ID, AddonId::new(UBLOCK_ID).unwrap().as_str());
     assert_eq!("..x", AddonId::new("..x").unwrap().as_str());
+}
+
+#[test]
+fn links_planted_at_the_staged_and_written_names_are_not_followed() {
+    let mut launch = Launch::linux().unwrap();
+    launch.prepare().unwrap();
+    let outside = launch.scratch.path().join("outside");
+    fs::write(&outside, "kept").unwrap();
+    let extensions = launch.profile().join("extensions");
+    for planted in [
+        launch.profile().join(".user.js.staged"),
+        launch.profile().join("user.js"),
+        extensions.join(format!(".{EXTENSION_ID}.xpi.staged")),
+        experiment_path(&launch.profile()),
+        launch.install().join(".firefox.staged"),
+        launch.install().join("firefox"),
+    ] {
+        fs::remove_file(&planted).ok();
+        std::os::unix::fs::symlink(&outside, &planted).unwrap();
+    }
+    launch
+        .prefs
+        .push(("browser.startup.page".to_owned(), Pref::Integer(1)));
+
+    launch.prepare().unwrap();
+
+    assert_eq!("kept", fs::read_to_string(&outside).unwrap());
+    for written in [
+        launch.profile().join("user.js"),
+        experiment_path(&launch.profile()),
+        launch.install().join("firefox"),
+    ] {
+        assert!(!written.is_symlink(), "{}", written.display());
+    }
+    assert_eq!(
+        user_js(&launch.prefs),
+        fs::read_to_string(launch.profile().join("user.js")).unwrap()
+    );
+    assert_eq!(
+        extension::archive(),
+        fs::read(experiment_path(&launch.profile())).unwrap()
+    );
+    assert_eq!(
+        b"launcher".as_slice(),
+        fs::read(launch.install().join("firefox")).unwrap()
+    );
+    launch.remove().unwrap();
 }

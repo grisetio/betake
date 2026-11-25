@@ -36,7 +36,7 @@ fn listed<'a>(value: &'a Value, key: &str) -> &'a [Value] {
 
 fn scratch() -> io::Result<Scratch> {
     let parent = fs::canonicalize(std::env::temp_dir())?;
-    Scratch::create(&parent).map_err(io::Error::other)
+    Scratch::create(&OwnerOnlyFiles, &parent).map_err(io::Error::other)
 }
 
 fn mode(path: &Path) -> io::Result<u32> {
@@ -330,8 +330,8 @@ fn prepared_trees_agree_with_python() {
 #[test]
 fn a_scratch_is_a_fresh_owner_only_directory() {
     let parent = scratch().unwrap();
-    let first = Scratch::create(parent.path()).unwrap();
-    let second = Scratch::create(parent.path()).unwrap();
+    let first = Scratch::create(&OwnerOnlyFiles, parent.path()).unwrap();
+    let second = Scratch::create(&OwnerOnlyFiles, parent.path()).unwrap();
 
     assert_ne!(first.path(), second.path());
     assert_eq!(Some(parent.path()), first.path().parent());
@@ -366,7 +366,7 @@ fn a_private_profile_inside_the_persistent_one_is_refused() {
 #[test]
 fn a_retired_scratch_keeps_its_files_under_a_stopped_name() {
     let parent = scratch().unwrap();
-    let mut scratch = Scratch::create(parent.path()).unwrap();
+    let mut scratch = Scratch::create(&OwnerOnlyFiles, parent.path()).unwrap();
     let started = scratch.path().to_path_buf();
     fs::write(started.join("kept"), "kept").unwrap();
 

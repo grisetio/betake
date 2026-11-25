@@ -15,7 +15,7 @@ use betake_observation::{
     RefNumbers, RefTable, Scope, SnapshotDocument, SnapshotEntry, SnapshotNode, SnapshotRequest,
     prepare_snapshot, survey,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 fn fixtures_dir() -> PathBuf {
@@ -189,6 +189,82 @@ fn rgb_sha256_hex(png: &[u8]) -> Result<String, String> {
     Ok(sha256_hex(&rgb.data))
 }
 
+fn python_round(value: f64, digits: usize) -> Result<f64, String> {
+    format!("{value:.digits$}")
+        .parse()
+        .map_err(|e| format!("round {value}: {e}"))
+}
+
+fn python_round_int(value: f64) -> i64 {
+    value.round_ties_even() as i64
+}
+
+fn assert_shown(actual: &Value, expected: &Value, label: &str) -> Result<(), String> {
+    let shown = field(expected, "shown")?;
+    if actual != shown {
+        return Err(format!("{label}.shown: actual={actual} expected={shown}"));
+    }
+    Ok(())
+}
+
+fn box_shown(bounds: PixelBox) -> Value {
+    json!([bounds.x, bounds.y, bounds.width, bounds.height])
+}
+
+fn match_shown(found: &Match) -> Result<Value, String> {
+    Ok(json!({
+        "box": box_shown(found.bounds),
+        "score": python_round(found.score, 2)?,
+    }))
+}
+
+fn loose_match_shown(found: &LooseMatch) -> Result<Value, String> {
+    Ok(json!({
+        "box": box_shown(found.bounds),
+        "score": python_round(found.score, 2)?,
+        "standout": python_round(found.standout, 1)?,
+        "turned": python_round_int(found.degrees),
+        "scale": python_round(found.scale, 2)?,
+    }))
+}
+
+fn change_shown(found: Change) -> Result<Value, String> {
+    Ok(json!({
+        "moved": [python_round(found.dx / 1.0, 1)?, python_round(found.dy / 1.0, 1)?],
+        "move_score": python_round(found.shift_score, 2)?,
+        "turned": python_round(found.degrees, 1)?,
+        "turn_score": python_round(found.turn_score, 2)?,
+    }))
+}
+
+fn round_part_shown(part: &betake_image::RoundPart) -> Result<Value, String> {
+    let turns = part
+        .turns
+        .iter()
+        .map(|turn| {
+            Ok(json!({
+                "turned": python_round_int(turn.degrees),
+                "score": python_round(turn.score, 2)?,
+            }))
+        })
+        .collect::<Result<Vec<Value>, String>>()?;
+    let mut shown = json!({
+        "centre": [python_round_int(part.x), python_round_int(part.y)],
+        "radius": python_round_int(part.radius),
+        "turns": turns,
+    });
+    if !part.turns.is_empty()
+        && let Some(object) = shown.as_object_mut()
+    {
+        object.insert("lead".to_owned(), json!(python_round(part.lead, 2)?));
+        object.insert(
+            "stands_out".to_owned(),
+            json!(part.lead >= ROUND_CLEAR_LEAD),
+        );
+    }
+    Ok(shown)
+}
+
 fn pillow_error(error: &ImageError) -> Option<&'static str> {
     match error {
         ImageError::Unidentified => Some("UnidentifiedImageError"),
@@ -242,7 +318,7 @@ fn assert_change(actual: Change, expected: &Value, tol: &Value, name: &str) -> R
         as_f64(field(tol, "turn_score")?, "tol.turn_score")?,
         &format!("{name}.turn_score"),
     )?;
-    Ok(())
+    assert_shown(&change_shown(actual)?, expected, name)
 }
 
 fn assert_loose_groups(
@@ -306,6 +382,7 @@ fn assert_loose_groups(
                 scale_tol,
                 &format!("{ctx}.scale"),
             )?;
+            assert_shown(&loose_match_shown(act)?, exp, &ctx)?;
         }
     }
     Ok(())
@@ -468,7 +545,7 @@ fn assert_round_part(
             &format!("{name}.turns[{i}].score"),
         )?;
     }
-    Ok(())
+    assert_shown(&round_part_shown(actual)?, expected, name)
 }
 
 fn round_miss(found: f64, wanted: f64) -> f64 {
@@ -996,6 +1073,7 @@ fn match_vectors() -> Result<(), String> {
                 score_tol,
                 &format!("{ctx}.score"),
             )?;
+            assert_shown(&match_shown(act_m)?, exp_m, &ctx)?;
         }
     }
 

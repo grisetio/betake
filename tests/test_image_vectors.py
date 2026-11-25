@@ -19,6 +19,7 @@ from typing import Final, cast
 import numpy as np
 from PIL import Image, ImageDraw
 
+from betake.broker import _change_fields, _match_fields
 from betake.driver import (
     PAGE_ORIGIN,
     DriverBox,
@@ -139,6 +140,7 @@ def match_json(found: Match) -> Entry:
     return {
         "box": box_json(found.box),
         "score": found.score,
+        "shown": _match_fields(found),
     }
 
 
@@ -149,6 +151,7 @@ def loose_match_json(found: LooseMatch) -> Entry:
         "standout": found.standout,
         "degrees": found.degrees,
         "scale": found.scale,
+        "shown": _match_fields(found),
     }
 
 
@@ -159,6 +162,7 @@ def change_json(found: Change) -> Entry:
         "shift_score": found.shift_score,
         "degrees": found.degrees,
         "turn_score": found.turn_score,
+        "shown": _change_fields(found, 1.0),
     }
 
 
@@ -171,6 +175,22 @@ def round_part_json(found: RoundPart) -> Entry:
             {"degrees": turn.degrees, "score": turn.score} for turn in found.turns
         ],
         "lead": found.lead,
+        "shown": {
+            "centre": [round(found.x), round(found.y)],
+            "radius": round(found.radius),
+            "turns": [
+                {"turned": round(turn.degrees), "score": round(turn.score, 2)}
+                for turn in found.turns
+            ],
+            **(
+                {}
+                if not found.turns
+                else {
+                    "lead": round(found.lead, 2),
+                    "stands_out": found.lead >= ROUND_CLEAR_LEAD,
+                }
+            ),
+        },
     }
 
 

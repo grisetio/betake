@@ -46,7 +46,30 @@
         "score": 0.05906415334717155
        }
       ],
-      "lead": 0.6183057692265889
+      "lead": 0.6183057692265889,
+      "shown": {
+       "centre": [
+        149,
+        149
+       ],
+       "radius": 81,
+       "turns": [
+        {
+         "turned": 59,
+         "score": 0.16
+        },
+        {
+         "turned": 138,
+         "score": 0.06
+        },
+        {
+         "turned": 72,
+         "score": 0.06
+        }
+       ],
+       "lead": 0.62,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -81,7 +104,30 @@
         "score": 0.09773664078185926
        }
       ],
-      "lead": 0.3159521407440422
+      "lead": 0.3159521407440422,
+      "shown": {
+       "centre": [
+        149,
+        150
+       ],
+       "radius": 81,
+       "turns": [
+        {
+         "turned": -56,
+         "score": 0.17
+        },
+        {
+         "turned": -69,
+         "score": 0.12
+        },
+        {
+         "turned": -43,
+         "score": 0.1
+        }
+       ],
+       "lead": 0.32,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -116,7 +162,30 @@
         "score": 0.13588140670794005
        }
       ],
-      "lead": 0.13309579790425163
+      "lead": 0.13309579790425163,
+      "shown": {
+       "centre": [
+        149,
+        149
+       ],
+       "radius": 83,
+       "turns": [
+        {
+         "turned": 44,
+         "score": 0.17
+        },
+        {
+         "turned": 32,
+         "score": 0.14
+        },
+        {
+         "turned": 56,
+         "score": 0.14
+        }
+       ],
+       "lead": 0.13,
+       "stands_out": false
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -151,7 +220,30 @@
         "score": 0.10975403015057794
        }
       ],
-      "lead": 0.32305044000367267
+      "lead": 0.32305044000367267,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 69,
+       "turns": [
+        {
+         "turned": 18,
+         "score": 0.18
+        },
+        {
+         "turned": 31,
+         "score": 0.12
+        },
+        {
+         "turned": 5,
+         "score": 0.11
+        }
+       ],
+       "lead": 0.32,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -186,7 +278,30 @@
         "score": 0.08116325468957249
        }
       ],
-      "lead": 0.3488503266391385
+      "lead": 0.3488503266391385,
+      "shown": {
+       "centre": [
+        150,
+        149
+       ],
+       "radius": 62,
+       "turns": [
+        {
+         "turned": 43,
+         "score": 0.14
+        },
+        {
+         "turned": 30,
+         "score": 0.09
+        },
+        {
+         "turned": 56,
+         "score": 0.08
+        }
+       ],
+       "lead": 0.35,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -221,7 +336,30 @@
         "score": 0.1547636567433555
        }
       ],
-      "lead": 0.1841142577745459
+      "lead": 0.1841142577745459,
+      "shown": {
+       "centre": [
+        150,
+        149
+       ],
+       "radius": 53,
+       "turns": [
+        {
+         "turned": -164,
+         "score": 0.21
+        },
+        {
+         "turned": -152,
+         "score": 0.16
+        },
+        {
+         "turned": -176,
+         "score": 0.15
+        }
+       ],
+       "lead": 0.18,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -256,7 +394,30 @@
         "score": 0.10800096467395538
        }
       ],
-      "lead": 0.27215735664700264
+      "lead": 0.27215735664700264,
+      "shown": {
+       "centre": [
+        150,
+        149
+       ],
+       "radius": 56,
+       "turns": [
+        {
+         "turned": 142,
+         "score": 0.15
+        },
+        {
+         "turned": 130,
+         "score": 0.11
+        },
+        {
+         "turned": 154,
+         "score": 0.11
+        }
+       ],
+       "lead": 0.27,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -291,7 +452,30 @@
         "score": 0.16588686499928687
        }
       ],
-      "lead": 0.08548467768844623
+      "lead": 0.08548467768844623,
+      "shown": {
+       "centre": [
+        149,
+        149
+       ],
+       "radius": 69,
+       "turns": [
+        {
+         "turned": -98,
+         "score": 0.21
+        },
+        {
+         "turned": -85,
+         "score": 0.19
+        },
+        {
+         "turned": -72,
+         "score": 0.17
+        }
+       ],
+       "lead": 0.09,
+       "stands_out": false
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -336,7 +520,30 @@
         "score": 0.04370592430610948
        }
       ],
-      "lead": 0.5775808170496582
+      "lead": 0.5775808170496582,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 79,
+       "turns": [
+        {
+         "turned": 62,
+         "score": 0.1
+        },
+        {
+         "turned": -152,
+         "score": 0.05
+        },
+        {
+         "turned": 141,
+         "score": 0.04
+        }
+       ],
+       "lead": 0.58,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -371,7 +578,30 @@
         "score": 0.06609221231718822
        }
       ],
-      "lead": 0.3053489197513185
+      "lead": 0.3053489197513185,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 79,
+       "turns": [
+        {
+         "turned": -58,
+         "score": 0.12
+        },
+        {
+         "turned": -45,
+         "score": 0.08
+        },
+        {
+         "turned": -70,
+         "score": 0.07
+        }
+       ],
+       "lead": 0.31,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -406,7 +636,30 @@
         "score": 0.14212999251575653
        }
       ],
-      "lead": 0.1375389876597251
+      "lead": 0.1375389876597251,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 81,
+       "turns": [
+        {
+         "turned": 40,
+         "score": 0.18
+        },
+        {
+         "turned": 52,
+         "score": 0.15
+        },
+        {
+         "turned": 28,
+         "score": 0.14
+        }
+       ],
+       "lead": 0.14,
+       "stands_out": false
+      }
      },
      "first_hit": false,
      "listed_hit": false,
@@ -441,7 +694,30 @@
         "score": 0.09532800216567759
        }
       ],
-      "lead": 0.2212665147151466
+      "lead": 0.2212665147151466,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 67,
+       "turns": [
+        {
+         "turned": 20,
+         "score": 0.15
+        },
+        {
+         "turned": 33,
+         "score": 0.12
+        },
+        {
+         "turned": 7,
+         "score": 0.1
+        }
+       ],
+       "lead": 0.22,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -476,7 +752,30 @@
         "score": 0.07902268861256923
        }
       ],
-      "lead": 0.35591860351945226
+      "lead": 0.35591860351945226,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 60,
+       "turns": [
+        {
+         "turned": 44,
+         "score": 0.13
+        },
+        {
+         "turned": 31,
+         "score": 0.08
+        },
+        {
+         "turned": 57,
+         "score": 0.08
+        }
+       ],
+       "lead": 0.36,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -511,7 +810,30 @@
         "score": 0.1401136648390545
        }
       ],
-      "lead": 0.13311686271352718
+      "lead": 0.13311686271352718,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 51,
+       "turns": [
+        {
+         "turned": -165,
+         "score": 0.19
+        },
+        {
+         "turned": -152,
+         "score": 0.16
+        },
+        {
+         "turned": -178,
+         "score": 0.14
+        }
+       ],
+       "lead": 0.13,
+       "stands_out": false
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -546,7 +868,30 @@
         "score": 0.08780392385357451
        }
       ],
-      "lead": 0.15464800711940932
+      "lead": 0.15464800711940932,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 54,
+       "turns": [
+        {
+         "turned": 147,
+         "score": 0.14
+        },
+        {
+         "turned": 134,
+         "score": 0.12
+        },
+        {
+         "turned": 160,
+         "score": 0.09
+        }
+       ],
+       "lead": 0.15,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -581,7 +926,30 @@
         "score": 0.1753815480160713
        }
       ],
-      "lead": 0.03610912048935833
+      "lead": 0.03610912048935833,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 67,
+       "turns": [
+        {
+         "turned": -88,
+         "score": 0.19
+        },
+        {
+         "turned": -100,
+         "score": 0.19
+        },
+        {
+         "turned": -76,
+         "score": 0.18
+        }
+       ],
+       "lead": 0.04,
+       "stands_out": false
+      }
      },
      "first_hit": false,
      "listed_hit": true,
@@ -626,7 +994,30 @@
         "score": 0.16201590070312819
        }
       ],
-      "lead": 0.20124915027138013
+      "lead": 0.20124915027138013,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 58,
+       "turns": [
+        {
+         "turned": -29,
+         "score": 0.21
+        },
+        {
+         "turned": -16,
+         "score": 0.17
+        },
+        {
+         "turned": -42,
+         "score": 0.16
+        }
+       ],
+       "lead": 0.2,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -661,7 +1052,30 @@
         "score": 0.1376739478556059
        }
       ],
-      "lead": 0.1800672145670786
+      "lead": 0.1800672145670786,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 58,
+       "turns": [
+        {
+         "turned": 102,
+         "score": 0.17
+        },
+        {
+         "turned": 115,
+         "score": 0.14
+        },
+        {
+         "turned": 90,
+         "score": 0.14
+        }
+       ],
+       "lead": 0.18,
+       "stands_out": true
+      }
      },
      "first_hit": false,
      "listed_hit": false,
@@ -696,7 +1110,30 @@
         "score": 0.14581144445820235
        }
       ],
-      "lead": 0.08806066490864266
+      "lead": 0.08806066490864266,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 54,
+       "turns": [
+        {
+         "turned": -148,
+         "score": 0.19
+        },
+        {
+         "turned": -136,
+         "score": 0.17
+        },
+        {
+         "turned": -160,
+         "score": 0.15
+        }
+       ],
+       "lead": 0.09,
+       "stands_out": false
+      }
      },
      "first_hit": false,
      "listed_hit": true,
@@ -731,7 +1168,30 @@
         "score": 0.13053428186213945
        }
       ],
-      "lead": 0.22451574232719196
+      "lead": 0.22451574232719196,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 48,
+       "turns": [
+        {
+         "turned": 70,
+         "score": 0.19
+        },
+        {
+         "turned": 83,
+         "score": 0.14
+        },
+        {
+         "turned": 102,
+         "score": 0.13
+        }
+       ],
+       "lead": 0.22,
+       "stands_out": true
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -766,7 +1226,30 @@
         "score": 0.19273245386639534
        }
       ],
-      "lead": 0.13033899501261226
+      "lead": 0.13033899501261226,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 74,
+       "turns": [
+        {
+         "turned": 52,
+         "score": 0.23
+        },
+        {
+         "turned": 40,
+         "score": 0.2
+        },
+        {
+         "turned": 64,
+         "score": 0.19
+        }
+       ],
+       "lead": 0.13,
+       "stands_out": false
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -801,7 +1284,30 @@
         "score": 0.1575639704142597
        }
       ],
-      "lead": 0.12958319611582084
+      "lead": 0.12958319611582084,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 62,
+       "turns": [
+        {
+         "turned": -115,
+         "score": 0.21
+        },
+        {
+         "turned": -102,
+         "score": 0.17
+        },
+        {
+         "turned": -128,
+         "score": 0.16
+        }
+       ],
+       "lead": 0.13,
+       "stands_out": false
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -836,7 +1342,30 @@
         "score": 0.2014349723609417
        }
       ],
-      "lead": 0.11026921398268774
+      "lead": 0.11026921398268774,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 85,
+       "turns": [
+        {
+         "turned": 155,
+         "score": 0.23
+        },
+        {
+         "turned": 168,
+         "score": 0.21
+        },
+        {
+         "turned": 142,
+         "score": 0.2
+        }
+       ],
+       "lead": 0.11,
+       "stands_out": false
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -871,7 +1400,30 @@
         "score": 0.10796403494759482
        }
       ],
-      "lead": 0.056244215899197834
+      "lead": 0.056244215899197834,
+      "shown": {
+       "centre": [
+        150,
+        150
+       ],
+       "radius": 54,
+       "turns": [
+        {
+         "turned": 42,
+         "score": 0.12
+        },
+        {
+         "turned": 30,
+         "score": 0.12
+        },
+        {
+         "turned": 54,
+         "score": 0.11
+        }
+       ],
+       "lead": 0.06,
+       "stands_out": false
+      }
      },
      "first_hit": true,
      "listed_hit": true,
@@ -909,7 +1461,30 @@
       "score": 0.09498220540817608
      }
     ],
-    "lead": 0.21771091627196962
+    "lead": 0.21771091627196962,
+    "shown": {
+     "centre": [
+      150,
+      150
+     ],
+     "radius": 67,
+     "turns": [
+      {
+       "turned": 20,
+       "score": 0.15
+      },
+      {
+       "turned": 33,
+       "score": 0.12
+      },
+      {
+       "turned": 7,
+       "score": 0.09
+      }
+     ],
+     "lead": 0.22,
+     "stands_out": true
+    }
    }
   },
   {
@@ -927,7 +1502,15 @@
     "y": 149.4808499119399,
     "radius": 79.9495578576737,
     "turns": [],
-    "lead": 0.0
+    "lead": 0.0,
+    "shown": {
+     "centre": [
+      150,
+      149
+     ],
+     "radius": 80,
+     "turns": []
+    }
    }
   },
   {
@@ -958,7 +1541,30 @@
       "score": 0.047651179832699765
      }
     ],
-    "lead": 0.19760385606015485
+    "lead": 0.19760385606015485,
+    "shown": {
+     "centre": [
+      160,
+      99
+     ],
+     "radius": 50,
+     "turns": [
+      {
+       "turned": -37,
+       "score": 0.06
+      },
+      {
+       "turned": -147,
+       "score": 0.05
+      },
+      {
+       "turned": 177,
+       "score": 0.05
+      }
+     ],
+     "lead": 0.2,
+     "stands_out": true
+    }
    }
   }
  ]

@@ -7,7 +7,7 @@ import functools
 import json
 import sys
 import traceback
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from contextlib import (
     AbstractAsyncContextManager,
     AbstractContextManager,
@@ -208,6 +208,7 @@ class AdapterServer:
         self._tabs: dict[str, _TabState] = {}
         self._configuration: LaunchConfiguration | None = None
         self._started = False
+        self._stopped = False
         self._members = {
             cast("str", spec.spec[key]): (name, key)
             for name, spec in self._schema.seam.items()
@@ -239,7 +240,8 @@ class AdapterServer:
         streams = tuple(self._streams.values())
         self._streams.clear()
         await self._close_streams(streams)
-        await asyncio.gather(*self._ending, return_exceptions=True)
+        while self._ending:
+            await asyncio.gather(*self._ending, return_exceptions=True)
         for hold in tuple(self._holds.values()):
             with contextlib.suppress(Exception):
                 hold.__exit__(None, None, None)
@@ -471,6 +473,7 @@ class AdapterServer:
         if operation in ("start", "recover"):
             return await self._launch_engine(operation)
         if operation == "stop":
+            self._stopped = True
             self._tabs.clear()
             await self._close_streams(self._end_streams("engine_stopped"))
             await self._driver.stop()
@@ -482,7 +485,7 @@ class AdapterServer:
         if key == "close":
             stream = self._streams.pop(cast("int", arguments["stream"]), None)
             if stream is not None:
-                await stream.stack.aclose()
+                await asyncio.shield(self._track(stream.stack.aclose()))
             return None
         if operation == "close_tab":
             await self._close_streams(
@@ -523,6 +526,7 @@ class AdapterServer:
                 raise
             raise failure from error
         self._started = True
+        self._stopped = False
         if self._launch is not None:
             for report in self._launch.take_reports():
                 self._event("machine_report", report=machine_report_fields(report))
@@ -531,6 +535,8 @@ class AdapterServer:
         self, request: Request, member: str, arguments: dict[str, object]
     ) -> None:
         stream = request.request_id
+        if self._stopped:
+            raise ProtocolError(*STREAM_ENDED_ERRORS["engine_stopped"])
 
         def deliver(name: str, field: str, value: object) -> None:
             event = Event(name, {"stream": stream, field: value})
@@ -564,10 +570,11 @@ class AdapterServer:
         except BaseException:
             del self._starting[stream]
             raise
-        if opening.ended is not None:
+        ended = opening.ended or ("engine_stopped" if self._stopped else None)
+        if ended is not None:
             del self._starting[stream]
             await self._close_streams((_Stream(tab_id, stack),))
-            raise ProtocolError(*STREAM_ENDED_ERRORS[opening.ended])
+            raise ProtocolError(*STREAM_ENDED_ERRORS[ended])
         self._streams[stream] = _Stream(tab_id, stack)
 
     def _end_streams(
@@ -594,7 +601,10 @@ class AdapterServer:
     def _close_later(self, streams: tuple[_Stream, ...]) -> asyncio.Task[None] | None:
         if not streams:
             return None
-        task = asyncio.get_running_loop().create_task(self._close_now(streams))
+        return self._track(self._close_now(streams))
+
+    def _track(self, closing: Coroutine[object, object, None]) -> asyncio.Task[None]:
+        task = asyncio.get_running_loop().create_task(closing)
         self._ending.add(task)
         task.add_done_callback(self._ending.discard)
         return task

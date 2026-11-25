@@ -624,6 +624,65 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(driver.stop_calls, [None])
         self.assertEqual(driver.stream_events, [("start", "tab-1"), ("stop", "tab-1")])
 
+    async def test_a_link_lost_while_a_stream_closes_waits_for_its_cleanup(
+        self,
+    ) -> None:
+        driver = _GatedStream("https://example.test/")
+        wire = self.wire(driver)
+        wire.server.feed(wire.request(1, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+        driver.cleaned.clear()
+
+        wire.server.feed(wire.request(2, "stream_close", {"stream": 1}))
+        await _ticks()
+        ending = asyncio.create_task(wire.server.ended())
+        await _ticks()
+        ended_early = ending.done()
+        driver.cleaned.set()
+        await ending
+
+        self.assertFalse(ended_early)
+        self.assertEqual(driver.stream_events, [("start", "tab-1"), ("stop", "tab-1")])
+
+    async def test_no_stream_opens_while_stop_runs_or_after_it_until_a_start(
+        self,
+    ) -> None:
+        driver = _GatedStream("https://example.test/")
+        wire = self.wire(driver)
+        wire.server.feed(wire.request(1, "start", {}))
+        wire.server.feed(wire.request(2, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+        driver.cleaned.clear()
+
+        wire.server.feed(wire.request(3, "stop", {}))
+        await _ticks()
+        wire.server.feed(wire.request(4, "stream_frames_open", {"tab_id": "tab-2"}))
+        await _ticks()
+        driver.cleaned.set()
+        await _ticks()
+        wire.server.feed(wire.request(5, "stream_frames_open", {"tab_id": "tab-2"}))
+        await _ticks()
+
+        for request_id in (4, 5):
+            error = wire.results()[request_id].error
+            self.assertIsInstance(error, ProtocolError)
+            self.assertEqual(cast("ProtocolError", error).code, BROWSER_CRASHED)
+        self.assertIsNone(wire.results()[3].error)
+        self.assertEqual(driver.stream_events, [("start", "tab-1"), ("stop", "tab-1")])
+        self.assertNotIn(
+            4,
+            [
+                message.data["stream"]
+                for message in wire.received
+                if isinstance(message, Event) and message.name == "stream_frame"
+            ],
+        )
+
+        wire.server.feed(wire.request(6, "start", {}))
+        wire.server.feed(wire.request(7, "stream_frames_open", {"tab_id": "tab-2"}))
+        await _ticks()
+        self.assertIsNone(wire.results()[7].error)
+
     async def test_a_stream_still_opening_when_its_tab_or_engine_goes_fails_unopened(
         self,
     ) -> None:

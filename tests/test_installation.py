@@ -31,6 +31,7 @@ from betake.installation import (
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
     DISABLE_ADDONS_ENV,
+    FIREFOX_APP_COPY_DIR_ENV,
     FIREFOX_PROFILE_NAME,
     ISOLATED_TEST_ROOT_ENV,
     LEFTOVER_CREDENTIAL_FILES,
@@ -181,6 +182,24 @@ class InstallationTests(unittest.TestCase):
                 repository=root / "repository",
             ),
         )
+
+    def test_the_firefox_app_copy_dir_places_the_app_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = {
+                **self.environment(root),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+            }
+            unset = firefox_driver_config(
+                InstallationPaths.from_environment(environment)
+            )
+            environment[FIREFOX_APP_COPY_DIR_ENV] = str(root / "copies" / "firefox")
+            shared = firefox_driver_config(
+                InstallationPaths.from_environment(environment)
+            )
+
+        self.assertIsNone(unset.app_copy_home)
+        self.assertEqual(root / "copies" / "firefox", shared.app_copy_home)
 
     def test_from_environment_parses_addon_disable_setting(self) -> None:
         for value, expected in ((None, False), ("0", False), ("1", True)):

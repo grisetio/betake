@@ -222,6 +222,7 @@ tests.test_installation.InstallationTests.test_from_environment_rejects_invalid_
 tests.test_installation.InstallationTests.test_from_environment_serves_the_view_on_loopback_only_when_set	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
 tests.test_installation.InstallationTests.test_production_broker_paces_configured_account_sites_strictly	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_production_broker_refuses_uploads_under_its_own_state	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_the_firefox_app_copy_dir_places_the_app_copy	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_production_broker_serves_the_view_on_the_tailnet_after_setup	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_configure_nothing	install-supervision	dropped	open	pins that variables of the retired Camoufox engine are ignored; the Rust broker never read them
 tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	

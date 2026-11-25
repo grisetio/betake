@@ -99,6 +99,7 @@ BROWSER_OUTPUT_ENV: Final = "BETAKE_BROWSER_OUTPUT"
 PRIVATE_IDLE_STOP_ENV: Final = "BETAKE_PRIVATE_IDLE_STOP_SECONDS"
 START_BROWSER_ENV: Final = "BETAKE_START_BROWSER"
 SEARCH_ENGINES_ENV: Final = "BETAKE_SEARCH_ENGINES"
+FIREFOX_APP_COPY_DIR_ENV: Final = "BETAKE_FIREFOX_APP_COPY_DIR"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 TAILNET_CAPS: Final = BitrateCaps(150_000, 2_500_000, 8_000_000)
 
@@ -327,6 +328,7 @@ class InstallationPaths:
     private_idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     start_browser: bool = False
     search_engines: tuple[SearchEngine, ...] = SEARCH_ENGINES
+    firefox_app_copy_dir: Path | None = None
     isolated: bool = False
 
     @classmethod
@@ -394,6 +396,7 @@ class InstallationPaths:
             search_engines=_parse_search_engines(
                 SEARCH_ENGINES_ENV, environ.get(SEARCH_ENGINES_ENV)
             ),
+            firefox_app_copy_dir=_optional_path(environ, FIREFOX_APP_COPY_DIR_ENV),
             isolated=isolated,
         )
 
@@ -467,6 +470,7 @@ def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
         extra_prefs=paths.firefox_prefs,
         refuse_nonlocal_connections=paths.refuse_nonlocal_connections,
         browser_output=paths.browser_output,
+        app_copy_home=paths.firefox_app_copy_dir,
         machine_identity=paths.machine_identity,
     )
 

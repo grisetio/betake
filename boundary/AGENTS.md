@@ -1,10 +1,11 @@
 # boundary
 
-- Cases here judge any betake binary from outside, so no module here imports `betake`; `boundary/test_isolation.py` fails if one does.
+- Cases here judge any betake binary from outside, so no module here imports `betake`, except that `boundary/adapter_client.py` checks messages with the adapter codec, `betake.adapter`; `boundary/test_isolation.py` fails if another import appears.
 - `boundary/cli/` holds the CLI cases. The runner starts the binary `BETAKE_BIN` names, or the project's Python `betake` when it is unset, with `BETAKE_SOCKET_PATH` at a scripted fake broker, and compares stdout, stderr, the exit code and every message the binary sent.
 - `devenv shell -- ci/tier1 boundary` runs every case on the Python `betake`, then on the Rust `betake` it builds from `crates/betake-cli/`. `BETAKE_BIN=<binary> devenv shell -- ci/tier1 boundary` runs them on another binary only. A failure names the case and shows how the output differs.
 - Each help topic is a case, and the binary's hello must carry the hash of `boundary/cli/skill.md`. `tests/test_boundary_expectations.py` fails when a help case or that skill differs from what the Python registry generates, and names the command that rewrites it.
 - `boundary/fake_adapter.py` stands in for an engine's adapter process: it answers requests and sends events as a JSON script says and records every message it received; `tests/test_fake_adapter.py` shows a script.
+- `boundary/adapter_client.py` drives any adapter command from a file of steps and prints each message the adapter wrote as a JSON line, in arrival order; its second mode prints the first difference between two such outputs. Its help lists the steps, and `boundary/adapter_sessions/tour/` holds a session against the fake adapter, which `boundary/test_adapter_client.py` pins. Two adapters are compared by this output, so nothing in it may change from run to run unless a flag asks for it.
 - `boundary/broker/` holds the broker cases. The runner starts the broker that `BETAKE_BROKER_BIN` names, as the live suite does, or the project's `betake-broker` when it is unset, in a temporary root with an environment built only from the case, and compares the frames it sends back, its journal and the files it leaves. `devenv shell -- ci/tier1 broker-boundary` runs them, and `boundary/broker/skill.md` is the page for adding one. `tests/test_broker_boundary_expectations.py` fails when the Python broker's launch environment, journal columns or browser gates move away from what the runner assumes.
 
 ## Add a CLI case

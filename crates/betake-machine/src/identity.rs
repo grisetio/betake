@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
 
 use betake_private_fs::PrivateDir;
 use jiff::tz::TimeZone;
@@ -26,6 +27,7 @@ const FONT_NAME_CHARACTERS: RangeInclusive<usize> = 1..=64;
 const GRAPHICS_TEXT_CHARACTERS: RangeInclusive<usize> = 1..=256;
 const PYTHON_TZPATH: &str =
     "/usr/share/zoneinfo:/usr/lib/zoneinfo:/usr/share/lib/zoneinfo:/etc/zoneinfo";
+static TIME_ZONE_PATH: RwLock<Option<Vec<PathBuf>>> = RwLock::new(None);
 const STORED_FIELDS: [&str; 11] = [
     "screen",
     "available",
@@ -307,13 +309,33 @@ fn presented<T: Presented>(value: &Value) -> Result<Spelled<T>, MachineIdentityE
         .ok_or(T::REFUSAL)
 }
 
+pub fn reset_time_zone_path(to: Option<Vec<PathBuf>>) {
+    *TIME_ZONE_PATH
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = to;
+}
+
 pub fn known_time_zone(name: &str) -> bool {
+    match &*TIME_ZONE_PATH
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+    {
+        Some(directories) => known_time_zone_in(name, directories.iter().map(PathBuf::as_path)),
+        None => known_time_zone_in(
+            name,
+            option_env!("BETAKE_TZPATH")
+                .unwrap_or(PYTHON_TZPATH)
+                .split(':')
+                .map(Path::new),
+        ),
+    }
+}
+
+pub fn known_time_zone_in<'a>(name: &str, directories: impl IntoIterator<Item = &'a Path>) -> bool {
     name.split('/')
         .all(|component| !["", ".", ".."].contains(&component))
-        && option_env!("BETAKE_TZPATH")
-            .unwrap_or(PYTHON_TZPATH)
-            .split(':')
-            .map(Path::new)
+        && directories
+            .into_iter()
             .filter(|directory| directory.is_absolute())
             .map(|directory| directory.join(name))
             .find(|path| path.is_file())
@@ -572,16 +594,24 @@ pub fn load_machine_identity(path: &Path) -> Result<MachineIdentity, MachineIden
 }
 
 #[cfg(test)]
+pub(crate) fn fixture_zones() {
+    reset_time_zone_path(Some(vec![
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine/zoneinfo"),
+    ]));
+}
+
+#[cfg(test)]
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    use super::{MACHINE_IDENTITY_FILE, load_machine_identity};
+    use super::{MACHINE_IDENTITY_FILE, fixture_zones, load_machine_identity};
     use crate::measured::MeasuredMachine;
 
     #[test]
     fn an_identity_in_the_working_directory_loads_by_its_bare_name() {
+        fixture_zones();
         let identity = MeasuredMachine {
             display: None,
             fonts: vec![String::from("Arial")],

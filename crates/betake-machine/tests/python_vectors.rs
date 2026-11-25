@@ -7,17 +7,18 @@ use std::sync::{Arc, Mutex};
 use betake_machine::{
     Area, ColourDepth, Graphics, MachineIdentity, MachineSetup, MachineSetupError, MeasuredDisplay,
     MeasuredMachine, PixelRatio, SetupReport, Size, identity_path, known_time_zone,
-    load_machine_identity, source_repository,
+    load_machine_identity, reset_time_zone_path, source_repository,
 };
 use serde_json::{Value, json};
 
 type Checked<T> = Result<T, Box<dyn Error>>;
 
 fn vectors(name: &str) -> Checked<Value> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/machine")
-        .join(name);
-    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/machine");
+    reset_time_zone_path(Some(vec![fixtures.join("zoneinfo")]));
+    Ok(serde_json::from_str(&fs::read_to_string(
+        fixtures.join(name),
+    )?)?)
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Checked<&'a str> {

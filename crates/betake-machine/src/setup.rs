@@ -431,11 +431,12 @@ mod tests {
 
     use super::MachineSetup;
     use crate::error::MachineSetupError;
-    use crate::identity::Graphics;
+    use crate::identity::{Graphics, fixture_zones};
     use crate::measured::MeasuredMachine;
     use crate::text::Text;
 
     fn machine() -> MeasuredMachine {
+        fixture_zones();
         MeasuredMachine {
             display: None,
             fonts: vec![String::from("Arial")],

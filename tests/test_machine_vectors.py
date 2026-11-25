@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+import zoneinfo
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, synthetic_captur
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "machine"
 IDENTITY_PATH = FIXTURES / "identity.json"
 SETUP_PATH = FIXTURES / "setup.json"
+ZONE_DIRECTORY = FIXTURES / "zoneinfo"
 WRITE_VARIABLE = "BETAKE_WRITE_MACHINE_VECTORS"
 ROOT = "{root}"
 NOWHERE = "/nowhere"
@@ -689,7 +691,16 @@ def errors(value: object) -> Iterator[str]:
             yield from errors(item)
 
 
+def use_zones(tzpath: list[str] | None) -> None:
+    zoneinfo.reset_tzpath(tzpath)
+    zoneinfo.ZoneInfo.clear_cache()
+
+
 class MachineVectorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        use_zones([str(ZONE_DIRECTORY)])
+        self.addCleanup(use_zones, None)
+
     def test_the_recorded_vectors_are_what_the_python_modules_do(self) -> None:
         for path, vectors in (
             (IDENTITY_PATH, identity_vectors()),

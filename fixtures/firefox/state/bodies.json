@@ -1,0 +1,243 @@
+{
+ "decoded_bound": 4,
+ "decoded": [
+  {
+   "encoded": "",
+   "hex": ""
+  },
+  {
+   "encoded": "WzFd",
+   "hex": "5b315d"
+  },
+  {
+   "encoded": "WzFdCg==",
+   "hex": "5b315d0a"
+  },
+  {
+   "encoded": "WzFdCg",
+   "hex": null
+  },
+  {
+   "encoded": "WzFdCg=",
+   "hex": null
+  },
+  {
+   "encoded": "WzFdCg===",
+   "hex": null
+  },
+  {
+   "encoded": "WzFdCgo=",
+   "hex": null
+  },
+  {
+   "encoded": "WzFdCgo",
+   "hex": null
+  },
+  {
+   "encoded": "A===",
+   "hex": null
+  },
+  {
+   "encoded": "AAA=",
+   "hex": "0000"
+  },
+  {
+   "encoded": "AAAA",
+   "hex": "000000"
+  },
+  {
+   "encoded": "AA=A",
+   "hex": null
+  },
+  {
+   "encoded": "A=AA",
+   "hex": null
+  },
+  {
+   "encoded": "WzFd==",
+   "hex": null
+  },
+  {
+   "encoded": "WzE=",
+   "hex": "5b31"
+  },
+  {
+   "encoded": "WzE",
+   "hex": null
+  },
+  {
+   "encoded": "Ww==",
+   "hex": "5b"
+  },
+  {
+   "encoded": "Ww",
+   "hex": null
+  },
+  {
+   "encoded": "W",
+   "hex": null
+  },
+  {
+   "encoded": "Wx==",
+   "hex": "5b"
+  },
+  {
+   "encoded": "WzF=",
+   "hex": "5b31"
+  },
+  {
+   "encoded": "=",
+   "hex": null
+  },
+  {
+   "encoded": "==",
+   "hex": null
+  },
+  {
+   "encoded": "====",
+   "hex": null
+  },
+  {
+   "encoded": "=WzFd",
+   "hex": null
+  },
+  {
+   "encoded": "Wz=Fd",
+   "hex": null
+  },
+  {
+   "encoded": "WzFd=",
+   "hex": null
+  },
+  {
+   "encoded": "WzFd====",
+   "hex": null
+  },
+  {
+   "encoded": "Ww==WzFd",
+   "hex": null
+  },
+  {
+   "encoded": "-_-_",
+   "hex": "fbffbf"
+  },
+  {
+   "encoded": "+/+/",
+   "hex": "fbffbf"
+  },
+  {
+   "encoded": "-/+_",
+   "hex": "fbffbf"
+  },
+  {
+   "encoded": " WzFd",
+   "hex": null
+  },
+  {
+   "encoded": "WzFd\n",
+   "hex": null
+  },
+  {
+   "encoded": "Wz Fd",
+   "hex": null
+  },
+  {
+   "encoded": "WzFdé",
+   "hex": null
+  },
+  {
+   "encoded": "%%%",
+   "hex": null
+  },
+  {
+   "encoded": "not base64!",
+   "hex": null
+  },
+  {
+   "encoded": null,
+   "hex": null
+  },
+  {
+   "encoded": 7,
+   "hex": null
+  }
+ ],
+ "json_types": [
+  {
+   "declared": "application/json",
+   "json": true
+  },
+  {
+   "declared": "text/json",
+   "json": true
+  },
+  {
+   "declared": "application/x-json",
+   "json": true
+  },
+  {
+   "declared": "Application/JSON",
+   "json": true
+  },
+  {
+   "declared": " application/json ; charset=utf-8",
+   "json": true
+  },
+  {
+   "declared": "\u001fapplication/json\u001c",
+   "json": true
+  },
+  {
+   "declared": " application/json　",
+   "json": true
+  },
+  {
+   "declared": "application/problem+json; charset=utf-8",
+   "json": true
+  },
+  {
+   "declared": "application/+json",
+   "json": true
+  },
+  {
+   "declared": "application/vnd.api+JSON",
+   "json": true
+  },
+  {
+   "declared": "application/json+xml",
+   "json": false
+  },
+  {
+   "declared": "application/jsonp",
+   "json": false
+  },
+  {
+   "declared": "text/problem+json",
+   "json": false
+  },
+  {
+   "declared": "text/html",
+   "json": false
+  },
+  {
+   "declared": "json",
+   "json": false
+  },
+  {
+   "declared": "",
+   "json": false
+  },
+  {
+   "declared": ";application/json",
+   "json": false
+  },
+  {
+   "declared": null,
+   "json": false
+  },
+  {
+   "declared": 7,
+   "json": false
+  }
+ ]
+}

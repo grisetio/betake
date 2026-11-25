@@ -1,0 +1,1770 @@
+{
+ "reading": "Each step is one extension event or one call, with what the Python adapter did: events are the adapter events the broker must receive to keep what the driver would have answered, commands are the requests sent to the extension, read is the body handed to redaction with what redaction returned, and tabs holds each tab's state where it is not empty. A download that was taken carries the path the adapter went on to read, or the failure it reported without reading. Absent keys mean none.",
+ "sequences": [
+  {
+   "name": "a dialog is held only while its tab is holding",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": false
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h2",
+      "dialog": "d2",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-2",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": false
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d2",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d3",
+      "kind": "confirm",
+      "message": "Delete everything?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Delete everything?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Delete everything?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d4",
+      "kind": "confirm",
+      "message": "Again?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Again?",
+         "default_value": ""
+        },
+        "held": false
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d4",
+         "accept": false
+        }
+       ]
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Delete everything?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Delete everything?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "an alert is dismissed even while held",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "alert",
+      "message": "Saved",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "alert",
+         "message": "Saved",
+         "default_value": ""
+        },
+        "held": false
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a dismissed prompt is reported without its default",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "prompt",
+      "message": "Name",
+      "default": "Untitled"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": ""
+        },
+        "held": false
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a held dialog is answered once",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "prompt",
+      "message": "Name",
+      "default": "Untitled"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": true,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": true,
+         "text": "Untitled"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d2",
+      "kind": "prompt",
+      "message": "Name",
+      "default": "Untitled"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": true,
+     "text": "Atlas",
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d2",
+         "accept": true,
+         "text": "Atlas"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d3",
+      "kind": "prompt",
+      "message": "Name",
+      "default": "Untitled"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": false,
+     "text": "Atlas",
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d3",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d4",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": true,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d4",
+         "accept": true
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d5",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": false,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d5",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": false,
+     "expect": {
+      "result": {
+       "refused": "no dialog is open"
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_closed",
+      "tab": "h1",
+      "dialog": "d5"
+     },
+     "expect": {}
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "text is refused for a dialog that is not a prompt",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": true,
+     "text": "yes",
+     "expect": {
+      "result": {
+       "refused": "only a prompt dialog takes text"
+      },
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": false,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": false,
+     "expect": {
+      "result": {
+       "refused": "no dialog is open"
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a dialog the browser closed is released only by its own handle",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "2",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_closed",
+      "tab": "h1",
+      "dialog": "1"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_closed",
+      "tab": "h2",
+      "dialog": "2"
+     },
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_closed",
+      "tab": "h1",
+      "dialog": "2"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_closed",
+      "tab": "h1",
+      "dialog": "2"
+     },
+     "expect": {}
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "closing the tab or stopping the browser forgets the held dialog",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 2,
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h2",
+      "dialog": "d2",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-2",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       },
+       "tab-2": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "tab_closed",
+      "tab": "h1"
+     },
+     "expect": {
+      "tabs": {
+       "tab-2": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "reset",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d3",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "release",
+     "hold": 2,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "holds nest",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 2,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": true,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": true
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "release",
+     "hold": 2,
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d2",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": false
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d2",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a settle returns when a held dialog opens",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "open",
+     "handle": "h2",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "settle",
+     "id": "unheld",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "pending"
+     }
+    },
+    {
+     "op": "settle",
+     "id": "quiet",
+     "tab": "tab-1",
+     "work": "returns",
+     "expect": {
+      "result": "returned"
+     }
+    },
+    {
+     "op": "settle",
+     "id": "failed",
+     "tab": "tab-1",
+     "work": "raises",
+     "expect": {
+      "result": "raised"
+     }
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "settle",
+     "id": "held",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "pending"
+     }
+    },
+    {
+     "op": "settle",
+     "id": "other",
+     "tab": "tab-2",
+     "work": "blocked",
+     "expect": {
+      "result": "pending"
+     }
+    },
+    {
+     "op": "settle",
+     "id": "done",
+     "tab": "tab-1",
+     "work": "returns",
+     "expect": {
+      "result": "returned"
+     }
+    },
+    {
+     "op": "settle",
+     "id": "broken",
+     "tab": "tab-1",
+     "work": "raises",
+     "expect": {
+      "result": "raised"
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "alert",
+      "message": "Saved",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "alert",
+         "message": "Saved",
+         "default_value": ""
+        },
+        "held": false
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d2",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "interrupted": [
+       "held"
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "settle",
+     "id": "late",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "interrupted",
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "settle",
+     "id": "late-done",
+     "tab": "tab-1",
+     "work": "returns",
+     "expect": {
+      "result": "interrupted",
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": true,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d2",
+         "accept": true
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "settle",
+     "id": "again",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "pending"
+     }
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 2,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d3",
+      "kind": "prompt",
+      "message": "Name",
+      "default": "Untitled"
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        },
+        "held": true
+       }
+      ],
+      "interrupted": [
+       "again"
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "release",
+     "hold": 2,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "prompt",
+         "message": "Name",
+         "default_value": "Untitled"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a dialog left open after its hold ends stops a settle at once",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "settle",
+     "id": "blocked",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "interrupted",
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "settle",
+     "id": "done",
+     "tab": "tab-1",
+     "work": "returns",
+     "expect": {
+      "result": "interrupted",
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": false,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "settle",
+     "id": "after",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "pending"
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
+   "name": "a malformed dialog is ignored",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "beforeunload",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": 7,
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d3",
+      "kind": "confirm",
+      "message": null,
+      "default": ""
+     },
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d4",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": null
+     },
+     "expect": {}
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {}
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  }
+ ]
+}

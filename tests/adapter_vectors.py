@@ -40,7 +40,9 @@ REGENERATE: Final = "devenv shell -- uv run python -m tests.adapter_vectors"
 MAX_DEPTH: Final = 3
 ENCODING: Final = (
     "bytes_hex is the encoding the Python codec writes. Another codec must decode it "
-    "to the value it describes, and its own encoding must decode to the same value."
+    "to the value it describes, and its own encoding must decode to the same value. "
+    "received_hex is a frame a peer may send in another form; a codec must decode it "
+    "and encode it as bytes_hex."
 )
 
 
@@ -222,6 +224,17 @@ def _codec_vector(
     }
 
 
+def _received_vector(
+    codec: AdapterCodec, name: str, message: Welcome
+) -> dict[str, object]:
+    vector = _codec_vector(codec, name, message)
+    received = {
+        **cast("dict[str, object]", vector["message"]),
+        "capabilities": list(message.capabilities),
+    }
+    return {**vector, "received_hex": encode_message(received, []).hex()}
+
+
 def _invalid(
     name: str, frames: bytes, reason: str, operations: Mapping[int, str] | None = None
 ) -> dict[str, object]:
@@ -262,6 +275,17 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
                     "firefox-patched",
                     "150.0.1-20261101",
                     schema.capabilities,
+                    schema.major,
+                ),
+            ),
+            _received_vector(
+                codec,
+                "welcome_with_capabilities_out_of_order",
+                Welcome(
+                    max(schema.minors),
+                    "firefox-patched",
+                    "150.0.1-20261101",
+                    ("serial_input", "core", "observe", "core"),
                     schema.major,
                 ),
             ),

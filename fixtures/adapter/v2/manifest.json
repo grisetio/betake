@@ -5,7 +5,7 @@
     0
   ],
   "frame_limit_bytes": 67108864,
-  "encoding": "bytes_hex is the encoding the Python codec writes. Another codec must decode it to the value it describes, and its own encoding must decode to the same value.",
+  "encoding": "bytes_hex is the encoding the Python codec writes. Another codec must decode it to the value it describes, and its own encoding must decode to the same value. received_hex is a frame a peer may send in another form; a codec must decode it and encode it as bytes_hex.",
   "files": [
     "invalid.json",
     "messages/control.json",

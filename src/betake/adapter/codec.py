@@ -456,7 +456,9 @@ class AdapterCodec:
                             "name": message.engine_name,
                             "version": message.engine_version,
                         },
-                        "capabilities": list(message.capabilities),
+                        "capabilities": list(
+                            self._in_schema_order(message.capabilities)
+                        ),
                     },
                     out,
                     "welcome",
@@ -656,8 +658,19 @@ class AdapterCodec:
             cast("int", protocol["minor"]),
             engine["name"],
             engine["version"],
-            capabilities,
+            self._in_schema_order(capabilities),
             cast("int", protocol["major"]),
+        )
+
+    def _in_schema_order(self, capabilities: Sequence[str]) -> tuple[str, ...]:
+        known = self.schema.capabilities
+        return (
+            *(capability for capability in known if capability in capabilities),
+            *(
+                capability
+                for capability in dict.fromkeys(capabilities)
+                if capability not in known
+            ),
         )
 
 

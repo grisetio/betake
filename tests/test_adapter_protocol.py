@@ -126,8 +126,14 @@ class AdapterProtocolTests(unittest.TestCase):
             with self.subTest(vector=name):
                 data = bytes.fromhex(vector["bytes_hex"])
                 message = decode_one(data, operations(vector))
+                received = decode_one(
+                    bytes.fromhex(vector.get("received_hex", vector["bytes_hex"])),
+                    operations(vector),
+                )
 
                 self.assertEqual(CODEC.encode(cast("Any", message)), data)
+                self.assertEqual(received, message)
+                self.assertEqual(CODEC.encode(cast("Any", received)), data)
 
     def test_every_machine_report_vector_carries_identities_the_broker_reads(
         self,

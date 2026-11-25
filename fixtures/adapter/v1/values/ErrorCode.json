@@ -1,0 +1,61 @@
+{
+  "type": "ErrorCode",
+  "cases": [
+    {
+      "value": "browser_crashed",
+      "attachments_hex": []
+    },
+    {
+      "value": "browser_page",
+      "attachments_hex": []
+    },
+    {
+      "value": "browser_state_changed",
+      "attachments_hex": []
+    },
+    {
+      "value": "identity_incompatible",
+      "attachments_hex": []
+    },
+    {
+      "value": "invalid_target",
+      "attachments_hex": []
+    },
+    {
+      "value": "navigation_failed",
+      "attachments_hex": []
+    },
+    {
+      "value": "not_found",
+      "attachments_hex": []
+    },
+    {
+      "value": "observation_failed",
+      "attachments_hex": []
+    },
+    {
+      "value": "output_too_large",
+      "attachments_hex": []
+    },
+    {
+      "value": "profile_in_use",
+      "attachments_hex": []
+    },
+    {
+      "value": "security_update_pending",
+      "attachments_hex": []
+    },
+    {
+      "value": "stale_ref",
+      "attachments_hex": []
+    },
+    {
+      "value": "unsupported_operation",
+      "attachments_hex": []
+    },
+    {
+      "value": "wait_timeout",
+      "attachments_hex": []
+    }
+  ]
+}

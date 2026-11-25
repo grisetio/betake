@@ -1,0 +1,48 @@
+{
+  "type": "TextInspection",
+  "cases": [
+    {
+      "value": {
+        "input_type": null,
+        "rendered_text": {
+          "parts": []
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "input_type": "text",
+        "rendered_text": {
+          "parts": [
+            {
+              "kind": "text",
+              "text": "text"
+            },
+            {
+              "kind": "control",
+              "target": "e1",
+              "value": null,
+              "placeholder": null,
+              "shown_text": null
+            },
+            {
+              "kind": "frame",
+              "document": null
+            }
+          ]
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "input_type": "é ✓",
+        "rendered_text": {
+          "parts": []
+        }
+      },
+      "attachments_hex": []
+    }
+  ]
+}

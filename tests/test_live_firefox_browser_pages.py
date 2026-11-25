@@ -4,7 +4,7 @@ import unittest
 from typing import Final
 
 from betake.protocol.errors import BROWSER_PAGE
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 NEW_TAB_PAGE: Final = "about:newtab"
@@ -15,6 +15,7 @@ PAGE_COMMANDS: Final = (
 )
 
 
+@parallel_live
 @engine_neutral
 class FirefoxBrowserPageTests(LiveHarness, unittest.TestCase):
     def test_page_commands_on_the_new_tab_page_say_it_is_a_browser_page(

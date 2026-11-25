@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import functools
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -9,6 +8,7 @@ from typing import Final
 from urllib.parse import urldefrag
 
 from .challenges import ChallengeResolution
+from .deadlines import DeadlineClock, EventLoopClock, run_within
 from .driver import DriverPageLoad, SemanticDriver
 from .journal import (
     UNKNOWN_LAUNCH_CONFIG,
@@ -61,10 +61,13 @@ class PageLoadRecorder:
         driver: SemanticDriver,
         owner_of: Callable[[str], Awaitable[str | None]],
         record: Callable[[JournalEvent], None],
+        *,
+        clock: DeadlineClock | None = None,
     ) -> None:
         self._driver = driver
         self._owner_of = owner_of
         self._record = record
+        self._clock = EventLoopClock() if clock is None else clock
         self.launch_config = UNKNOWN_LAUNCH_CONFIG
         self._resolutions: dict[str, deque[ChallengeResolution]] = {}
         self._held: dict[str, deque[_HeldLoad]] = {}
@@ -126,7 +129,8 @@ class PageLoadRecorder:
         self, context: EventContext, workspace_id: str | None
     ) -> None:
         try:
-            await asyncio.wait_for(
+            await run_within(
+                self._clock,
                 self._record_pending(context, workspace_id),
                 CLASSIFICATION_BUDGET_SECONDS * 2,
             )
@@ -136,8 +140,7 @@ class PageLoadRecorder:
     async def _record_pending(
         self, context: EventContext, workspace_id: str | None
     ) -> None:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + CLASSIFICATION_BUDGET_SECONDS
+        deadline = self._clock.time() + CLASSIFICATION_BUDGET_SECONDS
         pending: list[tuple[str, _HeldLoad, bool]] = []
         tab_ids = dict.fromkeys((*self._held, *self._driver.page_load_tab_ids()))
         for tab_id in tab_ids:
@@ -163,7 +166,8 @@ class PageLoadRecorder:
             elif current:
                 classification = await classify_within_budget(
                     functools.partial(self._driver.read_page_signals, tab_id, load),
-                    max(0.0, deadline - loop.time()),
+                    max(0.0, deadline - self._clock.time()),
+                    self._clock,
                 )
             else:
                 classification = classify(status_only_signals(load))

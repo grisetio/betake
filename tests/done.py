@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import shlex
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -57,7 +60,9 @@ def rerun(command: Sequence[str]) -> str:
 
 def failing_modules(output: str) -> list[str]:
     modules = (
-        test if where.startswith(FAILED_IMPORT) else where.split(".", 1)[0]
+        test
+        if where.startswith(FAILED_IMPORT)
+        else where.removeprefix("tests.").split(".", 1)[0]
         for test, where in UNITTEST_FAILURE.findall(output)
     )
     return list(dict.fromkeys(f"tests.{module}" for module in modules))
@@ -87,7 +92,7 @@ STEPS = (
     Step(
         "lint",
         ("ci/tier1", "lint"),
-        "devenv shell -- ruff format src tests engine fixes the format lines; fix the rest",
+        "devenv shell -- ruff format src tests engine boundary fixes the format lines; fix the rest",
     ),
     Step("lock", ("uv", "lock", "--check"), "run devenv shell -- uv lock"),
     Step("typecheck", ("typecheck",)),
@@ -99,6 +104,8 @@ STEPS = (
     ),
     Step("rust-test", ("ci/tier1", "rust-test")),
     Step("unit", UNIT_COMMAND),
+    Step("boundary", ("ci/tier1", "boundary")),
+    Step("broker-boundary", ("ci/tier1", "broker-boundary")),
 )
 
 
@@ -343,10 +350,48 @@ def live_gate_lines(changed: frozenset[str] | None) -> list[str]:
     ]
 
 
+STEP_LANES: tuple[tuple[str, ...], ...] = (
+    ("lint",),
+    ("lock",),
+    ("typecheck",),
+    ("go",),
+    ("rust-lint", "rust-test"),
+    ("unit",),
+    ("boundary",),
+    ("broker-boundary",),
+)
+
+
+def _lane_workers(cpus: int | None = None) -> int:
+    budget = max(1, (os.cpu_count() or 4) if cpus is None else cpus)
+    return min(len(STEP_LANES), min(4, max(1, budget // 2)))
+
+
+def step_environment(
+    command: Sequence[str], environ: Mapping[str, str] = os.environ
+) -> dict[str, str]:
+    env = dict(environ)
+    budget = max(1, os.cpu_count() or 4)
+    lanes = _lane_workers(budget)
+    per_step = str(max(1, budget // lanes))
+    cmd = tuple(command)
+    if cmd == UNIT_COMMAND and "BETAKE_UNIT_WORKERS" not in env:
+        env["BETAKE_UNIT_WORKERS"] = per_step
+    if cmd == ("ci/tier1", "rust-test") and "NEXTEST_TEST_THREADS" not in env:
+        env["NEXTEST_TEST_THREADS"] = per_step
+    if (
+        cmd in {("ci/tier1", "boundary"), ("ci/tier1", "broker-boundary")}
+        and "BETAKE_BOUNDARY_WORKERS" not in env
+    ):
+        env["BETAKE_BOUNDARY_WORKERS"] = per_step
+    return env
+
+
 def run_quietly(command: Sequence[str]) -> tuple[int, str]:
     completed = subprocess.run(
         command,
         cwd=REPOSITORY_ROOT,
+        env=step_environment(command),
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -355,15 +400,49 @@ def run_quietly(command: Sequence[str]) -> tuple[int, str]:
     return completed.returncode, completed.stdout
 
 
-def check(read: Callable[[], Worktree], runner: Runner) -> tuple[int, list[str]]:
+def check(
+    read: Callable[[], Worktree],
+    runner: Runner,
+    *,
+    max_workers: int | None = None,
+) -> tuple[int, list[str]]:
     worktree = read()
     for problems in (runtime_problems(worktree), scratch_problems(worktree)):
         if problems:
             return 1, problems
+    steps_by_name = {step.name: step for step in STEPS}
+    outcomes: dict[str, tuple[int, str]] = {}
+    failed = threading.Event()
+    lock = threading.Lock()
+
+    def run_lane(names: tuple[str, ...]) -> None:
+        for name in names:
+            if failed.is_set():
+                return
+            step = steps_by_name[name]
+            status, output = runner(step.command)
+            with lock:
+                outcomes[name] = (status, output)
+            if status != 0:
+                failed.set()
+                return
+
+    workers = _lane_workers() if max_workers is None else max(1, max_workers)
+    if workers == 1:
+        for lane in STEP_LANES:
+            run_lane(lane)
+            if failed.is_set():
+                break
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(run_lane, lane) for lane in STEP_LANES]
+            for future in futures:
+                future.result()
+
     for step in STEPS:
-        status, output = runner(step.command)
-        if status != 0:
-            return 1, [*output.rstrip().splitlines(), step.failure(output)]
+        recorded = outcomes.get(step.name)
+        if recorded is not None and recorded[0] != 0:
+            return 1, [*recorded[1].rstrip().splitlines(), step.failure(recorded[1])]
     names = ", ".join(step.name for step in STEPS)
     return 0, [
         f"done locally: runtime data, scratch, {names} pass.",

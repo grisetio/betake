@@ -20,6 +20,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -34,6 +35,7 @@ from urllib.parse import urlsplit
 from .action_changes import ActionBaseline, ActionChangeReporter, clip_text
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
+from .controllable_clock import ControllableClock
 from .date_keys import VALUE_REPORTED_TYPES
 from .deadlines import (
     Deadline,
@@ -42,6 +44,7 @@ from .deadlines import (
     EventLoopClock,
     engine_deadline,
     engine_timeout_ms,
+    run_within,
 )
 from .diagnostics import (
     MAX_DEBUG_EVENTS,
@@ -185,6 +188,7 @@ from .protocol import (
     FrameDecoder,
     Handshake,
     ProtocolError,
+    ProtocolVersion,
     ProtocolViolation,
     Request,
     TerminalResult,
@@ -192,6 +196,7 @@ from .protocol import (
     ensure_operation_available,
     negotiate_handshake,
 )
+from .protocol.clock import CLOCK_ROLE_REFUSED_DETAIL, parse_clock_request
 from .protocol.errors import (
     AUTHENTICATION_FAILED,
     BROWSER_CANNOT_START,
@@ -224,6 +229,7 @@ from .protocol.warning_codes import (
     MACHINE_IDENTITY_CHANGED,
     MACHINE_IDENTITY_SET_UP,
     POPUP_CLOSED_TAB_LIMIT,
+    SECURITY_UPDATE_PENDING,
     TABS_RECLAIMED,
 )
 from .read_refs import main_text_arrived, read_text, shown_page_text
@@ -263,7 +269,7 @@ from .registry import (
     SearchEngine,
     command_for_operation,
 )
-from .security_hold import SecurityHold
+from .security_hold import SecurityHold, SecurityStanding
 from .session import SessionIdentity, session_identity
 from .session_activity import SessionActivity
 from .shown_documents import (
@@ -675,11 +681,16 @@ class _TerminalRequest:
 _RequestStart = _RequestExecution | _TerminalRequest
 
 
+_SecurityWarningKey = tuple[str | None, str, frozenset[str]]
+_SecurityWarningToken = tuple[int, _SecurityWarningKey]
+
+
 @dataclass(frozen=True)
 class _EncodedTerminal:
     terminal: TerminalResult
     frame: bytes
     debug: DebugTrace | None = None
+    eligible_for_security_warning: bool = False
 
 
 @dataclass(frozen=True)
@@ -740,13 +751,23 @@ class Broker:
         protected_paths: Iterable[Path] = (),
         security_hold: SecurityHold | None = None,
         machine_setup: MachineSetup | None = None,
+        clock_control: ControllableClock | None = None,
     ) -> None:
+        if clock_control is not None and (clock is not None or wall_clock is not None):
+            raise ValueError("a controlled broker reads only its controllable clock")
         self.socket_path = Path(socket_path)
+        self.socket_failure: OSError | None = None
+        self._clock_control = clock_control
+        if clock_control is not None:
+            clock, wall_clock = clock_control, clock_control.now
         self._security_hold = security_hold
         self._machine_setup = machine_setup
         self._machine_notices: list[dict[str, object]] = []
         self._machine_failure: ProtocolError | None = None
-        self._security_stop: asyncio.Task[None] | None = None
+        self._security_warned: dict[str, set[_SecurityWarningKey]] = {}
+        self._security_in_flight: dict[str, set[_SecurityWarningToken]] = {}
+        self._security_warning_epoch = 0
+        self._security_standing_active = False
         self._sessions: dict[str, SessionIdentity] = {}
         self._prepare_launch = prepare_launch
         self._driver = driver
@@ -814,7 +835,11 @@ class Broker:
         )
         self._modals = ModalGuard(driver, self._observations, self._clock)
         self._action_changes = ActionChangeReporter(
-            driver, self._observations, self._tabs, modals=self._modals
+            driver,
+            self._observations,
+            self._tabs,
+            modals=self._modals,
+            clock=self._clock,
         )
         self._dialog_baselines: dict[tuple[str, str], ActionBaseline] = {}
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
@@ -858,7 +883,7 @@ class Broker:
             else TailnetNotSetUp()
         )
         self._page_loads = PageLoadRecorder(
-            driver, self._tabs.owner, self._record_page_load
+            driver, self._tabs.owner, self._record_page_load, clock=self._clock
         )
         self._pacing = SitePacer(
             self._clock,
@@ -1134,6 +1159,70 @@ class Broker:
         )
         self._machine_notices.clear()
 
+    @staticmethod
+    def _security_warning_key(standing: SecurityStanding) -> _SecurityWarningKey | None:
+        if standing.warning_reason is None:
+            return None
+        return (
+            None if standing.newest is None else str(standing.newest),
+            standing.warning_reason.value,
+            frozenset(standing.exploited),
+        )
+
+    def _observe_security_standing(self) -> SecurityStanding | None:
+        if self._security_hold is None:
+            return None
+        standing = self._security_hold.standing(self._wall_clock())
+        if standing.warning_reason is None:
+            if (
+                self._security_standing_active
+                or self._security_warned
+                or self._security_in_flight
+            ):
+                self._security_standing_active = False
+                self._security_warned.clear()
+                self._security_in_flight.clear()
+                self._security_warning_epoch += 1
+        else:
+            self._security_standing_active = True
+        return standing
+
+    def _claim_security_warning(
+        self, workspace_id: str
+    ) -> tuple[_SecurityWarningToken, dict[str, object]] | None:
+        standing = self._observe_security_standing()
+        if standing is None:
+            return None
+        key = self._security_warning_key(standing)
+        if key is None or key in self._security_warned.get(workspace_id, ()):
+            return None
+        token = (self._security_warning_epoch, key)
+        in_flight = self._security_in_flight.setdefault(workspace_id, set())
+        if token in in_flight:
+            return None
+        in_flight.add(token)
+        return token, standing.warning()
+
+    def _release_security_warning(
+        self, workspace_id: str, token: _SecurityWarningToken
+    ) -> None:
+        in_flight = self._security_in_flight.get(workspace_id)
+        if in_flight is None:
+            return
+        in_flight.discard(token)
+        if not in_flight:
+            del self._security_in_flight[workspace_id]
+
+    def _note_security_warning_delivered(
+        self, workspace_id: str, token: _SecurityWarningToken
+    ) -> None:
+        self._release_security_warning(workspace_id, token)
+        epoch, key = token
+        standing = self._observe_security_standing()
+        if standing is None or epoch != self._security_warning_epoch:
+            return
+        self._security_warned.setdefault(workspace_id, set()).add(key)
+
     def _forget_dialog_baselines(
         self, matches: Callable[[tuple[str, str]], bool]
     ) -> None:
@@ -1205,10 +1294,6 @@ class Broker:
             self._driver_possibly_open = False
 
     async def _start_browser(self, event_context: EventContext | None) -> None:
-        paused = self._security_pause()
-        if paused is not None:
-            await self._stop_for_security_update()
-            raise paused
         attempted = False
 
         async def start() -> None:
@@ -1252,53 +1337,8 @@ class Broker:
             raise
 
     async def _prepare_browser_launch(self) -> None:
-        paused = self._security_pause()
-        if paused is not None:
-            raise paused
         if self._prepare_launch is not None:
             await asyncio.to_thread(self._prepare_launch)
-
-    def _security_pause(self) -> ProtocolError | None:
-        if self._security_hold is None:
-            return None
-        standing = self._security_hold.standing(self._wall_clock())
-        return standing.error() if standing.paused else None
-
-    def _begin_security_stop(self) -> asyncio.Task[None] | None:
-        task = self._security_stop
-        if task is not None and not task.done():
-            return task
-        if self._closing or self._browser_state not in {
-            BrowserState.RUNNING,
-            BrowserState.FAILED,
-        }:
-            self._desired_running = False
-            return None
-        task = asyncio.create_task(
-            self._run_security_stop(), name="browser-security-stop"
-        )
-        task.add_done_callback(self._on_demand_start_done)
-        self._security_stop = task
-        return task
-
-    async def _run_security_stop(self) -> None:
-        async with self._browser_lifecycle_lock:
-            pass
-        if self._closing or self._browser_state not in {
-            BrowserState.RUNNING,
-            BrowserState.FAILED,
-        }:
-            return
-        await self._stop_browser(None)
-
-    async def _stop_for_security_update(self) -> None:
-        task = self._begin_security_stop()
-        if task is None:
-            return
-        try:
-            await asyncio.shield(task)
-        except Exception:  # noqa: BLE001
-            return
 
     async def _release_unhealthy_driver(self) -> None:
         try:
@@ -1636,9 +1676,7 @@ class Broker:
                     wake_at = idle_at
                 timed_out = await self._sleep_or_wake(wake_at)
                 if timed_out and not self._closing:
-                    if self._security_pause() is not None:
-                        await self._stop_for_security_update()
-                    elif self._browser_is_idle():
+                    if self._browser_is_idle():
                         await self._stop_idle_browser()
                     else:
                         await self._probe_running_browser()
@@ -1792,6 +1830,8 @@ class Broker:
         self._claims.forget_workspace(session_id)
         if self._session_activity.busy(session_id):
             return
+        self._security_warned.pop(session_id, None)
+        self._security_in_flight.pop(session_id, None)
         scope = f"session:{session_id}"
         for key in [key for key in self._requests if key[0] == scope]:
             del self._requests[key]
@@ -1838,9 +1878,6 @@ class Broker:
         self, event_context: EventContext | None = None, operation: str | None = None
     ) -> None:
         if self._browser_state is not BrowserState.FAILED:
-            return
-        if self._security_pause() is not None:
-            await self._stop_for_security_update()
             return
         try:
             await self._recover_browser(event_context, propagate_page_close_error=False)
@@ -1895,14 +1932,25 @@ class Broker:
             cancelled = cancelled or was_cancelled
         return cancelled
 
+    @contextlib.contextmanager
+    def _socket_setup(self) -> Iterator[None]:
+        try:
+            yield
+        except OSError as error:
+            self.socket_failure = error
+            raise
+
     async def start(self) -> None:
         if self._server is not None:
             raise RuntimeError("broker is already started")
+        if self._clock_control is not None:
+            self._clock_control.attach()
         self._closing = False
-        self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _remove_dead_socket(self.socket_path)
-        if self.socket_path.exists():
-            raise FileExistsError(self.socket_path)
+        with self._socket_setup():
+            self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _remove_dead_socket(self.socket_path)
+            if self.socket_path.exists():
+                raise FileExistsError(self.socket_path)
         journal = self._journal_factory() if self._journal_factory is not None else None
         if journal is not None:
             try:
@@ -1936,9 +1984,10 @@ class Broker:
                 )
             except CaptureStoreError:
                 self._download_store = None
-            self._server = await asyncio.start_unix_server(
-                self._handle_connection, path=self.socket_path
-            )
+            with self._socket_setup():
+                self._server = await asyncio.start_unix_server(
+                    self._handle_connection, path=self.socket_path
+                )
             self.socket_path.chmod(0o600)
             metadata = self.socket_path.stat()
             self._socket_identity = (metadata.st_dev, metadata.st_ino)
@@ -1983,12 +2032,6 @@ class Broker:
             starting.cancel()
             _, was_cancelled = await self._await_cleanup(
                 asyncio.gather(starting, return_exceptions=True)
-            )
-            cancelled = cancelled or was_cancelled
-        security_stop, self._security_stop = self._security_stop, None
-        if security_stop is not None and not security_stop.done():
-            _, was_cancelled = await self._await_cleanup(
-                asyncio.gather(security_stop, return_exceptions=True)
             )
             cancelled = cancelled or was_cancelled
         self._stop_capture(CapturePhase.STOPPED)
@@ -2203,14 +2246,14 @@ class Broker:
     async def _pixels_changed(
         self, tab_id: str, box: DriverBox, before: bytes, *, settle: float
     ) -> bool | None:
-        deadline = asyncio.get_running_loop().time() + settle
+        deadline = self._clock.time() + settle
         while True:
             after = await self._driver.capture_pixels(tab_id, box)
             if after is None or after != before:
                 return None if after is None else True
-            if asyncio.get_running_loop().time() >= deadline:
+            if self._clock.time() >= deadline:
                 return False
-            await asyncio.sleep(_SETTLE_POLL_SECONDS)
+            await self._clock.sleep_until(self._clock.time() + _SETTLE_POLL_SECONDS)
 
     @staticmethod
     def _image_point(frame: _LookFrame, value: object) -> DriverPoint:
@@ -3045,6 +3088,49 @@ class Broker:
         error = ProtocolError(AUTHENTICATION_FAILED, "peer was not accepted")
         await _send_message(writer, error.to_message())
 
+    def _welcome(
+        self, version: ProtocolVersion, caller: SessionIdentity
+    ) -> dict[str, object]:
+        return {
+            "type": "welcome",
+            "protocol": {"major": version.major, "minor": version.minor},
+            "broker_instance_id": self._instance_id,
+            "principal": caller.principal,
+            "session": {"id": caller.workspace_id},
+        }
+
+    async def _serve_clock(
+        self,
+        handshake: Handshake,
+        messages: _AsyncMessageReader,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        if self._clock_control is None:
+            raise ProtocolViolation(INVALID_HANDSHAKE, CLOCK_ROLE_REFUSED_DETAIL)
+        version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
+        await _send_message(
+            writer, self._welcome(version, session_identity(handshake.session))
+        )
+        request = Request.parse(await messages.receive())
+        answer = asyncio.ensure_future(
+            self._clock_control.answer(parse_clock_request(request))
+        )
+        peer_gone = asyncio.ensure_future(reader.read(1))
+        try:
+            await asyncio.wait((answer, peer_gone), return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (answer, peer_gone):
+                task.cancel()
+            await asyncio.gather(answer, peer_gone, return_exceptions=True)
+        if not answer.cancelled():
+            await _send_message(
+                writer,
+                TerminalResult(
+                    request.request_id, result=answer.result().to_result()
+                ).to_message(),
+            )
+
     async def _handle_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -3062,6 +3148,9 @@ class Broker:
 
             messages = _AsyncMessageReader(reader)
             handshake = Handshake.parse(await messages.receive())
+            if handshake.role is ConnectionRole.CLOCK:
+                await self._serve_clock(handshake, messages, reader, writer)
+                return
             caller = self._session_for(handshake)
             if self._session_activity.touch(caller.workspace_id):
                 self._session_wake.set()
@@ -3072,16 +3161,7 @@ class Broker:
                 )
             version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
             workspace_id = caller.workspace_id
-            await _send_message(
-                writer,
-                {
-                    "type": "welcome",
-                    "protocol": {"major": version.major, "minor": version.minor},
-                    "broker_instance_id": self._instance_id,
-                    "principal": caller.principal,
-                    "session": {"id": workspace_id},
-                },
-            )
+            await _send_message(writer, self._welcome(version, caller))
 
             request = Request.parse(await messages.receive())
             counted_session = caller.workspace_id
@@ -3201,10 +3281,6 @@ class Broker:
         if Gate.BROWSER_RUNNING not in command.gates:
             yield
             return
-        paused = self._security_pause()
-        if paused is not None:
-            self._begin_security_stop()
-            raise paused
         if self._browser_state is not BrowserState.RUNNING:
             await self._start_browser_on_demand()
         if self._browser_state is not BrowserState.RUNNING:
@@ -3317,6 +3393,7 @@ class Broker:
         terminal: TerminalResult,
         *,
         journal_request: _JournalRequest | None = None,
+        eligible_for_security_warning: bool = False,
     ) -> _EncodedTerminal:
         try:
             frame = encode_frame(terminal.to_message())
@@ -3339,7 +3416,12 @@ class Broker:
                 debug=terminal.debug,
             )
             frame = encode_frame(terminal.to_message())
-        return _EncodedTerminal(terminal, frame)
+            eligible_for_security_warning = False
+        return _EncodedTerminal(
+            terminal,
+            frame,
+            eligible_for_security_warning=eligible_for_security_warning,
+        )
 
     def _terminal_debug_event(self, terminal: TerminalResult) -> DebugEvent:
         error_code = None if terminal.error is None else terminal.error.code
@@ -3444,7 +3526,12 @@ class Broker:
             if prepared.debug is not None
             else self._debug_trace_for_terminal(collector.trace(), prepared.terminal)
         )
-        return _EncodedTerminal(prepared.terminal, prepared.frame, debug)
+        return _EncodedTerminal(
+            prepared.terminal,
+            prepared.frame,
+            debug,
+            eligible_for_security_warning=prepared.eligible_for_security_warning,
+        )
 
     def _record_terminal(
         self,
@@ -3493,6 +3580,8 @@ class Broker:
         include_debug: bool,
         workspace_id: str | None,
     ) -> None:
+        delivered_terminal = recorded.terminal
+        delivered_debug: DebugTrace | None = None
         frame = recorded.frame
         if include_debug and recorded.debug is not None:
             debug_trace = self._debug_trace_for_terminal(
@@ -3503,10 +3592,37 @@ class Broker:
                 debug_trace,
                 workspace_id=workspace_id,
             )
-            frame = self._encode_debug_terminal(encoded.terminal, encoded.debug)
+            delivered_terminal = encoded.terminal
+            delivered_debug = encoded.debug
+            frame = self._encode_debug_terminal(delivered_terminal, delivered_debug)
             assert frame is not None
-        writer.write(frame)
-        await writer.drain()
+        claimed: _SecurityWarningToken | None = None
+        if workspace_id is not None and recorded.eligible_for_security_warning:
+            pending = self._claim_security_warning(workspace_id)
+            if pending is not None:
+                token, warning_entry = pending
+                augmented = TerminalResult(
+                    delivered_terminal.request_id,
+                    result=delivered_terminal.result,
+                    error=delivered_terminal.error,
+                    warnings=(*delivered_terminal.warnings, warning_entry),
+                    debug=delivered_debug,
+                )
+                try:
+                    frame = encode_frame(augmented.to_message())
+                except FrameTooLargeError:
+                    self._release_security_warning(workspace_id, token)
+                else:
+                    claimed = token
+        try:
+            writer.write(frame)
+            await writer.drain()
+        except BaseException:
+            if workspace_id is not None and claimed is not None:
+                self._release_security_warning(workspace_id, claimed)
+            raise
+        if workspace_id is not None and claimed is not None:
+            self._note_security_warning_delivered(workspace_id, claimed)
 
     @asynccontextmanager
     async def _lock_before_deadline(
@@ -3730,6 +3846,11 @@ class Broker:
                 execution_deadline,
             )
         warnings = self._drain_warnings(caller.workspace_id)
+        eligible_for_security_warning = (
+            command is not None
+            and Gate.BROWSER_RUNNING in command.gates
+            and progress.browser_generation is not None
+        )
         late_downloads = (
             self._claims.deliver(caller.workspace_id)
             if result is not None and operation_error is None
@@ -3746,6 +3867,7 @@ class Broker:
                 warnings=warnings,
             ),
             journal_request=journal_request,
+            eligible_for_security_warning=eligible_for_security_warning,
         )
         journal_finished = False
         debug_frame_ready = False
@@ -3788,6 +3910,7 @@ class Broker:
                                 encoded.terminal,
                                 no_debug_frame,
                                 encoded.debug,
+                                eligible_for_security_warning=False,
                             )
                             await self._capture_failure(
                                 caller,
@@ -3802,6 +3925,7 @@ class Broker:
                                 terminal.terminal,
                                 terminal.frame,
                                 encoded.debug,
+                                eligible_for_security_warning=terminal.eligible_for_security_warning,
                             )
                             debug_frame_ready = True
                 if operation_error is None:
@@ -3836,6 +3960,7 @@ class Broker:
                                 warnings=terminal.terminal.warnings,
                             ),
                             journal_request=journal_request,
+                            eligible_for_security_warning=terminal.eligible_for_security_warning,
                         )
                     else:
                         if debug_frame_ready:
@@ -3915,8 +4040,15 @@ class Broker:
     def _requeue_warnings(
         self, workspace_id: str, warnings: tuple[Mapping[str, object], ...]
     ) -> None:
+        kept = [
+            dict(warning)
+            for warning in reversed(warnings)
+            if warning.get("code") != SECURITY_UPDATE_PENDING
+        ]
+        if not kept:
+            return
         queue = self._workspace_warnings.setdefault(workspace_id, deque())
-        queue.extendleft(dict(warning) for warning in reversed(warnings))
+        queue.extendleft(kept)
 
     async def _page_opened(self, event: DriverPageOpened) -> None:
         overflow = await self._tabs.page_opened(event)
@@ -4073,7 +4205,7 @@ class Broker:
     ) -> None:
         try:
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(handoff.ending), seconds)
+                await run_within(self._clock, asyncio.shield(handoff.ending), seconds)
             handoff.finish(HandoffOutcome.TIMED_OUT)
         finally:
             handoff.finish(HandoffOutcome.CLOSED)
@@ -4858,12 +4990,14 @@ class Broker:
         close_ref: str | None = None
         try:
             with engine_deadline(Deadline(self._clock, _MODAL_EXPLANATION_MS)):
-                modal = await asyncio.wait_for(
+                modal = await run_within(
+                    self._clock,
                     self._modals.inspect(workspace_id, tab_id),
                     _MODAL_EXPLANATION_MS / 1000,
                 )
                 if modal is not None:
-                    close_ref = await asyncio.wait_for(
+                    close_ref = await run_within(
+                        self._clock,
                         self._modals.close_ref(workspace_id, tab_id, modal),
                         _MODAL_EXPLANATION_MS / 1000,
                     )
@@ -5643,9 +5777,10 @@ class Broker:
         if operation == "view.status":
             return self._view_status()
         if operation == "security.status":
-            if self._security_hold is None:
+            standing = self._observe_security_standing()
+            if standing is None:
                 return {"applies": False}
-            return self._security_hold.standing(self._wall_clock()).status()
+            return standing.status()
         if operation == "diagnostics.capture.stop":
             self._stop_capture(CapturePhase.STOPPED)
             return {"active": False}

@@ -84,6 +84,7 @@ from betake.input_pace import SHIFTED_CHARACTER_SECONDS
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, STALE_REF
 from betake.registry import TARGET_READY_GRACE_MS
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
@@ -641,12 +642,12 @@ class SendTests(unittest.IsolatedAsyncioTestCase):
         plan.wait(1)
         plan.key("keydown", NAMED_KEYS["Enter"])
         with (
-            engine_deadline(Deadline(EventLoopClock(), 1300)),
+            engine_deadline(Deadline(SteppingClock(), 1300)),
             self.assertRaises(DeadlineExpired),
         ):
             await sender._send("tab", plan)
         self.assertEqual([], sender.calls)
-        with engine_deadline(Deadline(EventLoopClock(), 1400)):
+        with engine_deadline(Deadline(SteppingClock(), 1400)):
             await sender._send("tab", plan)
         self.assertEqual(1, len(sender.sent()))
 
@@ -658,12 +659,12 @@ class SendTests(unittest.IsolatedAsyncioTestCase):
         plan.paste(0)
         needed = plan.elapsed_ms * 1.1 + 250 + 2000
         with (
-            engine_deadline(Deadline(EventLoopClock(), round(needed - 50))),
+            engine_deadline(Deadline(SteppingClock(), round(needed - 50))),
             self.assertRaises(DeadlineExpired),
         ):
             await sender._send("tab", plan)
         self.assertEqual([], sender.calls)
-        with engine_deadline(Deadline(EventLoopClock(), round(needed + 100))):
+        with engine_deadline(Deadline(SteppingClock(), round(needed + 100))):
             await sender._send("tab", plan)
         self.assertEqual(1, len(sender.sent()))
 
@@ -727,15 +728,17 @@ class SendTests(unittest.IsolatedAsyncioTestCase):
         plan = Plan(random.Random(1))
         plan.key("keydown", NAMED_KEYS["Enter"])
         holding = asyncio.Event()
+        clock = SteppingClock()
 
         async def other_session() -> None:
             async with sender._exclusive():
                 holding.set()
-                await asyncio.sleep(0.6)
+                await asyncio.sleep(0)
+                clock.now += 0.6
 
         async def this_session() -> None:
             await holding.wait()
-            with engine_deadline(Deadline(EventLoopClock(), 400)):
+            with engine_deadline(Deadline(clock, 400)):
                 await sender._send("tab", plan)
 
         await asyncio.gather(other_session(), this_session())
@@ -1497,7 +1500,9 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
         sender = GuardedSender()
         target = FirefoxTarget(frame=7, document="d1", handle="h1")
 
-        await asyncio.wait_for(sender._press_target("tab", target, unmarked), 1)
+        await asyncio.wait_for(
+            sender._press_target("tab", target, unmarked), HANG_GUARD_SECONDS
+        )
 
         self.assertEqual([0, 7], sorted(cast("list[int]", sender.allowed)))
         self.assertEqual(1, len(sender.sent()))
@@ -1506,7 +1511,9 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
         sender = GuardedSender(ProtocolError(STALE_REF, "element is detached"))
         target = FirefoxTarget(frame=0, document="d1", handle="h1")
 
-        await asyncio.wait_for(sender._press_target("tab", target, unmarked), 1)
+        await asyncio.wait_for(
+            sender._press_target("tab", target, unmarked), HANG_GUARD_SECONDS
+        )
 
         self.assertEqual(1, len(sender.sent()))
 
@@ -1562,6 +1569,20 @@ class BringForwardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             ["input_activate", "input_read"], [method for method, _ in sender.calls]
         )
+
+    async def test_a_concurrent_tab_activation_waits_for_an_exclusive_turn(
+        self,
+    ) -> None:
+        sender = Sender(1)
+
+        async with sender._exclusive():
+            activating = asyncio.create_task(sender._bring_forward("other"))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual([], sender.calls)
+
+        await activating
+        self.assertEqual(["input_activate"], [method for method, _ in sender.calls])
 
 
 class ReadinessSender(GuardedSender):

@@ -1,0 +1,21 @@
+Usage:
+  betake wait COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake wait @REF [--state visible|hidden] [--tab TAB_ID]
+      Wait until a ref is visible or hidden.
+  betake wait --url GLOB [--tab TAB_ID]
+      Wait until the URL matches a glob.
+  betake wait --text TEXT [--tab TAB_ID]
+      Wait until literal text appears.
+  betake wait --download
+      Wait for a download an earlier action started and print where it was saved.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

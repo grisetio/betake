@@ -70,7 +70,7 @@ in
   env.UV_PYTHON_DOWNLOADS = "never";
 
   scripts.lint.exec = ''
-    ruff check src tests engine "$@"
+    ruff check src tests engine boundary "$@"
   '';
 
   scripts.typecheck.exec = ''
@@ -88,6 +88,8 @@ in
     ci/tier1 lint
     typecheck
     ci/tier1 unit
+    ci/tier1 boundary
+    ci/tier1 broker-boundary
     ci/tier1 go
     ci/tier1 rust-lint
     ci/tier1 rust-test

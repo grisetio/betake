@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import hashlib
 import importlib
 import itertools
 import os
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping
@@ -15,7 +17,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path, PurePath
 from types import ModuleType
-from typing import TYPE_CHECKING, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from betake.firefox_driver import (
@@ -39,6 +41,7 @@ LIVE_PATTERN = "test_live_*.py"
 LIVE_SUITE_ENV = "BETAKE_LIVE_SUITE"
 ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
+APP_COPY_HOME_ENV = "BETAKE_TEST_APP_COPY_HOME"
 BROKER_BIN_ENV = "BETAKE_BROKER_BIN"
 
 
@@ -130,11 +133,12 @@ def launch_prefs(settings: BrowsingSettings) -> dict[str, object]:
 def firefox_config(
     build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
 ) -> FirefoxDriverConfig:
+    app = find_app(browser_dir)
     return FirefoxDriverConfig(
         profile_dir=settings.profile_dir,
         browser_dir=browser_dir,
         build=build,
-        release=read_release(find_app(browser_dir)),
+        release=read_release(app),
         profile_authority_path=settings.profile_authority_path,
         extra_prefs=launch_prefs(settings),
         refuse_nonlocal_connections=not settings.outside_network,
@@ -142,6 +146,7 @@ def firefox_config(
         disable_addons=settings.disable_addons,
         phishing_list=settings.phishing_list,
         browser_output=settings.browser_output,
+        app_copy_home=app_copy_home_for(app),
         machine_identity=(
             SYNTHETIC_IDENTITY if build is FirefoxBuild.PATCHED else None
         ),
@@ -210,6 +215,31 @@ def browser_output_dir(environ: Mapping[str, str] = os.environ) -> Path | None:
     return directory
 
 
+def app_copy_home_dir(environ: Mapping[str, str] = os.environ) -> Path | None:
+    value = environ.get(APP_COPY_HOME_ENV)
+    if not value:
+        return None
+    directory = Path(value)
+    if not directory.is_dir():
+        raise LiveEngineSetupError(f"{APP_COPY_HOME_ENV}={value} is not a directory")
+    return directory
+
+
+def app_copy_home_for(
+    app: Path,
+    base: Path | None = None,
+    environ: Mapping[str, str] = os.environ,
+) -> Path | None:
+    root = app_copy_home_dir(environ) if base is None else base
+    if root is None:
+        return None
+    digest = hashlib.sha256(str(app.resolve()).encode("utf-8")).hexdigest()[:12]
+    directory = root / digest
+    directory.mkdir(parents=True, exist_ok=True)
+    directory.chmod(0o700)
+    return directory
+
+
 def live_engine(
     environ: Mapping[str, str] = os.environ,
     drivers: Mapping[Engine, EngineDriver] = ENGINE_DRIVERS,
@@ -250,8 +280,20 @@ class PublicTarget:
     opt_in_env: str
 
 
+@dataclass(frozen=True)
+class ParallelLane:
+    pass
+
+
+@dataclass(frozen=True)
+class SerialLane:
+    reason: str
+
+
 LiveDeclaration = EngineNeutral | EngineSpecific | PublicTarget
+ExecutionLane = ParallelLane | SerialLane
 LIVE_DECLARATIONS: dict[type, LiveDeclaration] = {}
+LIVE_LANES: dict[type, ExecutionLane] = {}
 
 
 class CaseDecorator(Protocol):
@@ -350,6 +392,27 @@ def engine_specific(*engines: Engine, covered_by: str) -> CaseDecorator:
 
 def public_target(opt_in_env: str) -> CaseDecorator:
     return _declared(PublicTarget(opt_in_env))
+
+
+def parallel_live[Case: type](case: Case) -> Case:
+    LIVE_LANES[case] = ParallelLane()
+    return case
+
+
+def serial_live(reason: str) -> CaseDecorator:
+    def declare[Case: type](case: Case) -> Case:
+        LIVE_LANES[case] = SerialLane(reason)
+        return case
+
+    return declare
+
+
+def lane_of(case: type) -> ExecutionLane | None:
+    for ancestor in case.__mro__:
+        lane = LIVE_LANES.get(ancestor)
+        if lane is not None:
+            return lane
+    return None
 
 
 class Platform(StrEnum):
@@ -466,6 +529,41 @@ def assert_no_outside_requests(case: type) -> None:
 
 class LiveEngineCase(_CaseBase):
     engine: ClassVar[LiveEngine]
+    _gate_setup_seconds: float = 0.0
+    _gate_teardown_seconds: float = 0.0
+
+    def _callSetUp(self) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callSetUp()
+        finally:
+            self._gate_setup_seconds = (
+                getattr(self, "_gate_setup_seconds", 0.0) + time.monotonic() - started
+            )
+
+    def _callTearDown(self) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callTearDown()
+        finally:
+            self._gate_teardown_seconds = (
+                getattr(self, "_gate_teardown_seconds", 0.0)
+                + time.monotonic()
+                - started
+            )
+
+    def _callCleanup(
+        self, function: Callable[..., Any], /, *args: Any, **kwargs: Any
+    ) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callCleanup(function, *args, **kwargs)
+        finally:
+            self._gate_teardown_seconds = (
+                getattr(self, "_gate_teardown_seconds", 0.0)
+                + time.monotonic()
+                - started
+            )
 
     def assert_no_browser_left(self, root: Path) -> None:
         left = [record.command for record in kill_browsers_launched_under(root)]

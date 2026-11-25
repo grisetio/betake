@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import cast
 
 from betake.protocol import decode_payload, encode_frame
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 _LENGTH_PREFIX = struct.Struct(">I")
 
@@ -40,7 +41,7 @@ def connect_command(
     socket_path: Path,
     *,
     session: str | None = None,
-    timeout: float = 2,
+    timeout: float = HANG_GUARD_SECONDS,
 ) -> socket.socket:
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -89,7 +90,7 @@ def open_command_request(
     request_id: str,
     operation: str,
     arguments: Mapping[str, object],
-    timeout: float = 2,
+    timeout: float = HANG_GUARD_SECONDS,
     debug: bool = False,
 ) -> socket.socket:
     connection = connect_command(socket_path, session=session, timeout=timeout)
@@ -113,7 +114,7 @@ def run_cli(
     *,
     session: str | None = None,
     start_new_session: bool = False,
-    timeout: float = 10,
+    timeout: float = HANG_GUARD_SECONDS,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     environment["BETAKE_SOCKET_PATH"] = str(root / "broker.sock")

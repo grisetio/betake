@@ -8,13 +8,8 @@ from pathlib import Path
 from typing import cast
 
 from betake.driver import NavigationFailureReason, navigation_failure
-from tests.broker_client import (
-    result_of,
-)
-from tests.broker_test_support import (
-    FIRST_RESTART_ONLY,
-    RunningBroker,
-)
+from tests.broker_test_support import FIRST_RESTART_ONLY, RunningBroker, result_of
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_browser_supervision import (
     FIRST_SESSION,
     SECOND_SESSION,
@@ -55,7 +50,9 @@ class TabRestoreTests(_SupervisionTestCase):
         async def emit() -> None:
             driver.emit_navigation(tab_id, url)
 
-        asyncio.run_coroutine_threadsafe(emit(), running.loop).result(2)
+        asyncio.run_coroutine_threadsafe(emit(), running.loop).result(
+            HANG_GUARD_SECONDS
+        )
 
     def test_using_a_tab_after_a_restart_reopens_it_at_its_last_url_with_its_id(
         self,
@@ -252,7 +249,7 @@ class TabRestoreTests(_SupervisionTestCase):
                 driver.crash()
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 self.wait_until(
                     lambda: (
                         running.broker._browser_generation > generation

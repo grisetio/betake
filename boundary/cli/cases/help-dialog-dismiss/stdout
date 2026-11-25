@@ -1,0 +1,15 @@
+Usage:
+  betake dialog dismiss COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake dialog dismiss [--tab TAB_ID]
+      Dismiss the dialog an action left open.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

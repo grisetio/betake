@@ -1,0 +1,7 @@
+Usage:
+  betake view status COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake view status [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Show whether the live view can open: the mode, the tailnet node's state and key expiry, and why the view is unavailable.

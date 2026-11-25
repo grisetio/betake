@@ -1,0 +1,4 @@
+retry loops
+  click commands failed stale_ref 3+ times in a row: 2
+time since the previous command
+  under 10 s, stderr kept: 5

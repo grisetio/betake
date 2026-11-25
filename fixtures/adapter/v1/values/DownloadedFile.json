@@ -1,0 +1,60 @@
+{
+  "type": "DownloadedFile",
+  "cases": [
+    {
+      "value": {
+        "name": "text",
+        "mime_type": "text",
+        "content": 0,
+        "failure": null
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "name": "é ✓",
+        "mime_type": "é ✓",
+        "content": 0,
+        "failure": "too_large"
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    },
+    {
+      "value": {
+        "name": "text",
+        "mime_type": "text",
+        "content": 0,
+        "failure": "failed"
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "name": "é ✓",
+        "mime_type": "é ✓",
+        "content": 0,
+        "failure": "unfinished"
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    },
+    {
+      "value": {
+        "name": "text",
+        "mime_type": "text",
+        "content": 0,
+        "failure": "unstored"
+      },
+      "attachments_hex": [
+        ""
+      ]
+    }
+  ]
+}

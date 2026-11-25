@@ -1,0 +1,12 @@
+Usage:
+  betake logs export COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]
+      Export sanitized operational records as JSON Lines.
+
+Options:
+  --queue-timeout DURATION  Limit how long the command waits to start.
+
+Durations use ms, s, m, or h units.

@@ -9,7 +9,7 @@ from betake.page_classifier import LOOPBACK_SITE
 from betake.protocol.errors import SITE_BLOCKED
 from tests.broker_test_support import RunningBroker
 from tests.in_process_broker import InProcessLiveHarness
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     snapshot_ref,
 )
@@ -37,6 +37,7 @@ PAGES: Final = {
 }
 
 
+@serial_live(reason="opens a windowed pop-up under a 10 s load timeout")
 @engine_neutral
 class PopUpSiteLockTests(InProcessLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:

@@ -1,0 +1,9 @@
+{
+  "args": [
+    "help",
+    "diagnostics",
+    "capture",
+    "start"
+  ],
+  "exit": 0
+}

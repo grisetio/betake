@@ -3,13 +3,13 @@ set -euo pipefail
 
 export PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}"
 
-step=${1:?usage: ci/tier1 lint|typecheck|unit|go|rust-lint|rust-test|advisories [arguments]}
+step=${1:?usage: ci/tier1 lint|typecheck|unit|boundary|broker-boundary|go|rust-lint|rust-test|advisories [arguments]}
 shift
 case "$step" in
 lint)
   status=0
-  ruff format --check --output-format concise src tests engine || status=$?
-  ruff check --output-format concise src tests engine || status=$?
+  ruff format --check --output-format concise src tests engine boundary || status=$?
+  ruff check --output-format concise src tests engine boundary || status=$?
   exit "$status"
   ;;
 typecheck)
@@ -17,7 +17,13 @@ typecheck)
   ;;
 unit)
   python -c "import betake"
-  python -m unittest discover -s tests -q -b "$@"
+  python -m tests.unit_runner "$@"
+  ;;
+boundary)
+  python -m unittest -q -b boundary.test_isolation boundary.cli.test_cases "$@"
+  ;;
+broker-boundary)
+  python -m unittest discover -s boundary/broker -t . -q -b "$@"
   ;;
 go)
   unformatted=$(gofmt -l tailnet)

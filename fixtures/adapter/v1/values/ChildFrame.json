@@ -1,0 +1,43 @@
+{
+  "type": "ChildFrame",
+  "cases": [
+    {
+      "value": {
+        "document": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "document": {
+          "parts": []
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "document": {
+          "parts": [
+            {
+              "kind": "text",
+              "text": "text"
+            },
+            {
+              "kind": "control",
+              "target": "e1",
+              "value": null,
+              "placeholder": null,
+              "shown_text": null
+            },
+            {
+              "kind": "frame",
+              "document": null
+            }
+          ]
+        }
+      },
+      "attachments_hex": []
+    }
+  ]
+}

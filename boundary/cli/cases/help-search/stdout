@@ -1,0 +1,15 @@
+Usage:
+  betake search COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake search QUERY [--limit N] [--private]
+      Search the web; lists title, URL, and snippet per result. --private searches in a private tab.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

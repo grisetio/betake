@@ -20,14 +20,12 @@ from betake.driver import (
 )
 from betake.observation import ObservationEngine
 from betake.protocol.errors import STABLE_ERROR_CODES
-from tests.broker_client import (
-    open_command_request,
-    receive_message,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    open_command_request,
+    receive_message,
+    run_cli,
 )
 
 

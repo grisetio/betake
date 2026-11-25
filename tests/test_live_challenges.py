@@ -8,11 +8,12 @@ from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.in_process_broker import InProcessLiveHarness
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 REOPENS = "2026-03-01T12:10:00Z"
 
 
+@parallel_live
 class ChallengeHarness(InProcessLiveHarness):
     journaled = True
 
@@ -45,6 +46,7 @@ class ChallengeHarness(InProcessLiveHarness):
         ]
 
 
+@parallel_live
 @engine_neutral
 class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
     challenge_wait_seconds = 3.0
@@ -226,6 +228,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
 
+@parallel_live
 @engine_neutral
 class LiveTurnstileTests(ChallengeHarness, unittest.TestCase):
     challenge_wait_seconds = 8.0

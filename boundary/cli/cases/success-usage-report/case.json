@@ -1,0 +1,87 @@
+{
+  "args": [
+    "report",
+    "usage"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "usage.report",
+          "arguments": {
+            "since_ms": 604800000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "days": 7,
+              "sections": [
+                {
+                  "name": "loops",
+                  "rows": [
+                    {
+                      "kind": "click",
+                      "error_code": "stale_ref",
+                      "count": 2
+                    }
+                  ]
+                },
+                {
+                  "name": "gaps",
+                  "rows": [
+                    {
+                      "gap": "under 10 s",
+                      "stderr_discarded": "no",
+                      "count": 5
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

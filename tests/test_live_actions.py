@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -20,6 +20,7 @@ PAGE_SCROLLS = {
 TWO_TYPED_SPANS_SECONDS = 150
 
 
+@parallel_live
 @engine_neutral
 class LiveActionTests(LiveHarness, unittest.TestCase):
     @quarantined(573, Platform.LINUX)

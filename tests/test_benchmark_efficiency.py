@@ -48,6 +48,7 @@ from tests.fake_binaries import (
     span_ms,
     write_fake_binaries,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 BROWSER_DIR = Path("/opt/browsers/firefox")
 HARNESS_PID = 100
@@ -158,7 +159,9 @@ class PageSetTests(unittest.TestCase):
     def test_the_site_serves_on_loopback_only(self) -> None:
         with LoopbackSite() as site:
             self.assertTrue(site.base_url.startswith(f"http://{LOOPBACK_HOST}:"))
-            with urllib.request.urlopen(site.tab_url(1), timeout=5) as response:
+            with urllib.request.urlopen(
+                site.tab_url(1), timeout=HANG_GUARD_SECONDS
+            ) as response:
                 body = response.read()
 
         self.assertEqual(build_site()["/catalog.html"].body, body)

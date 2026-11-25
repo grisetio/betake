@@ -1,0 +1,25 @@
+{
+  "type": "PathPoint",
+  "cases": [
+    {
+      "value": {
+        "point": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "at_ms": 0.5
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "point": {
+          "x": -12.25,
+          "y": -12.25
+        },
+        "at_ms": -12.25
+      },
+      "attachments_hex": []
+    }
+  ]
+}

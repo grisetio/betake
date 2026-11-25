@@ -17,17 +17,16 @@ from betake.driver import (
 from betake.journal import OperationalJournal, SQLiteJournal
 from betake.protocol import encode_frame
 from betake.session import DEFAULT_SESSION_ID, SESSION_ENVIRONMENT_VARIABLE
-from tests.broker_client import (
-    receive_message,
-    run_cli,
-)
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
     open_initial_tab,
+    receive_message,
+    run_cli,
     workspace_id_for,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 FIRST = "first"
 SECOND = "second"
@@ -35,7 +34,7 @@ SECOND = "second"
 
 def first_reply(socket_path: Path, **fields: object) -> dict[str, object]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(2)
+        connection.settimeout(HANG_GUARD_SECONDS)
         connection.connect(str(socket_path))
         connection.sendall(
             encode_frame(

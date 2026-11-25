@@ -13,7 +13,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.protocol import ProtocolError
 from tests import test_live_popup_windows as popup_windows
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import LiveHarness
 from tests.macos_windows import on_screen_windows
 
@@ -111,6 +111,7 @@ def browser_tree(root: int) -> frozenset[int]:
     return frozenset(tree)
 
 
+@serial_live("inspects host on-screen windows")
 @engine_neutral
 class FirefoxPopUpDriverTests(FirefoxCase):
     async def asyncSetUp(self) -> None:
@@ -285,6 +286,7 @@ class FirefoxPopUpDriverTests(FirefoxCase):
         )
 
 
+@serial_live("inspects host on-screen windows")
 @engine_neutral
 class FirefoxPopUpSessionTests(LiveHarness, unittest.TestCase):
     firefox_prefs = POP_UPS_ALLOWED
@@ -348,6 +350,7 @@ class FirefoxPopUpSessionTests(LiveHarness, unittest.TestCase):
             self.stop_broker()
 
 
+@serial_live("inspects host on-screen windows")
 @engine_neutral
 class FirefoxSizedPopUpTests(
     popup_windows.SizedPopUpWorkflow, LiveHarness, unittest.TestCase

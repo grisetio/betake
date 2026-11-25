@@ -4,15 +4,19 @@ import asyncio
 import functools
 import json
 import os
+import pwd
 import re
 import signal
-from collections.abc import Mapping
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
 from .broker import Broker
+from .controllable_clock import ControllableClock
 from .firefox_addons import enabled_addons
 from .firefox_driver import (
     PATCH_MANIFEST_FORMAT,
@@ -40,8 +44,13 @@ from .machine_measure import measure_machine
 from .machine_setup import MachineSetup, MachineSetupError
 from .page_classifier import registrable_site
 from .private_browsing import firefox_browsing
-from .protected_fs import ProtectedPathError, ensure_private_directory
+from .protected_fs import (
+    ProtectedPathError,
+    ensure_private_directory,
+    verify_private_directory,
+)
 from .protocol import ProtocolError
+from .protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 from .registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS, SEARCH_ENGINES, SearchEngine
 from .security_hold import patched_build_hold
@@ -51,17 +60,29 @@ from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
 
 class BrokerEngine(StrEnum):
     FIREFOX_PATCHED = "firefox-patched"
+    FIREFOX_SIGNED = "firefox-signed"
 
 
+BROKER_PROGRAM: Final = "betake-broker"
 BROKER_ENGINE_ENV: Final = "BETAKE_BROKER_ENGINE"
 DEFAULT_BROKER_ENGINE: Final = BrokerEngine.FIREFOX_PATCHED
+PRODUCTION_ENGINES: Final = (BrokerEngine.FIREFOX_PATCHED,)
+ISOLATED_TEST_ROOT_ENV: Final = "BETAKE_ISOLATED_TEST_ROOT"
+SYSTEM_TEMPORARY_DIR: Final = "/tmp"
+SOCKET_PATH_ENV: Final = "BETAKE_SOCKET_PATH"
 BROWSER_DIR_ENVS: Final[Mapping[BrokerEngine, str]] = {
     BrokerEngine.FIREFOX_PATCHED: "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+    BrokerEngine.FIREFOX_SIGNED: "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
+}
+FIREFOX_BUILDS: Final[Mapping[BrokerEngine, FirefoxBuild]] = {
+    BrokerEngine.FIREFOX_PATCHED: FirefoxBuild.PATCHED,
+    BrokerEngine.FIREFOX_SIGNED: FirefoxBuild.SIGNED,
 }
 _REQUIRED_ENVIRONMENT = (
     "BETAKE_DATA_DIR",
     "BETAKE_RUNTIME_DIR",
 )
+_ISOLATED_PATHS = (*_REQUIRED_ENVIRONMENT, SOCKET_PATH_ENV)
 FIREFOX_PROFILE_NAME: Final = "firefox-profile"
 FIREFOX_PROFILE_AUTHORITY_NAME: Final = "firefox-profile-authority.json"
 RELEASE_TAG: Final = re.compile(
@@ -180,16 +201,89 @@ def _parse_seconds(name: str, value: str | None, default: float) -> float:
     return seconds
 
 
-def _parse_engine(value: str | None) -> BrokerEngine:
+def _parse_engine(value: str | None, *, isolated: bool) -> BrokerEngine:
     if not value:
         return DEFAULT_BROKER_ENGINE
+    allowed = tuple(BrokerEngine) if isolated else PRODUCTION_ENGINES
+    if value not in allowed:
+        choices = ", ".join(f"'{engine.value}'" for engine in allowed)
+        raise RuntimeError(f"{BROKER_ENGINE_ENV} must be unset or one of {choices}")
+    return BrokerEngine(value)
+
+
+def _account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
+    homes = [environ.get("HOME") or ""]
     try:
-        return BrokerEngine(value)
-    except ValueError:
-        choices = ", ".join(f"'{engine.value}'" for engine in BrokerEngine)
+        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        pass
+    return tuple(
+        form
+        for home in homes
+        if home
+        for form in (Path(home).absolute(), Path(home).resolve())
+    )
+
+
+def _held_inside(root: Path, resolved_root: Path, value: str) -> Path | None:
+    path = Path(value)
+    if (
+        not path.is_absolute()
+        or ".." in path.parts
+        or path == root
+        or not path.is_relative_to(root)
+    ):
+        return None
+    below = path.parts[len(root.parts) :]
+    if any(
+        root.joinpath(*below[:depth]).is_symlink() for depth in range(1, len(below) + 1)
+    ):
+        return None
+    return resolved_root.joinpath(*below)
+
+
+def _check_isolated_test_root(environ: Mapping[str, str]) -> dict[str, Path]:
+    root = Path(environ[ISOLATED_TEST_ROOT_ENV])
+    temporaries = tuple(
+        dict.fromkeys(
+            Path(parent).resolve()
+            for parent in (environ.get("TMPDIR"), SYSTEM_TEMPORARY_DIR)
+            if parent
+        )
+    )
+    try:
+        verify_private_directory(root)
+    except (OSError, ProtectedPathError):
+        private = False
+    else:
+        private = root.is_absolute() and ".." not in root.parts
+    resolved = root.resolve()
+    held = {
+        name: _held_inside(root, resolved, environ[name])
+        for name in _ISOLATED_PATHS
+        if environ.get(name)
+    }
+    if not (
+        private
+        and any(
+            resolved != temporary and resolved.is_relative_to(temporary)
+            for temporary in temporaries
+        )
+        and not any(
+            form.is_relative_to(home) or home.is_relative_to(form)
+            for home in _account_homes(environ)
+            for form in (root, resolved)
+        )
+        and all(path is not None for path in held.values())
+    ):
         raise RuntimeError(
-            f"{BROKER_ENGINE_ENV} must be unset or one of {choices}"
-        ) from None
+            f"{ISOLATED_TEST_ROOT_ENV} must name an owner-only directory inside "
+            + " or ".join(str(temporary) for temporary in temporaries)
+            + ", apart from HOME, that holds "
+            + ", ".join(_ISOLATED_PATHS[:-1])
+            + f" and {_ISOLATED_PATHS[-1]} without .. or links"
+        )
+    return {name: path for name, path in held.items() if path is not None}
 
 
 def _parse_release_line(environ: Mapping[str, str]) -> ReleaseLine:
@@ -217,6 +311,7 @@ class InstallationPaths:
     data_dir: Path
     runtime_dir: Path
     browser_dir: Path
+    socket_path: Path | None = None
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
     phishing_list: Path | None = None
@@ -237,7 +332,8 @@ class InstallationPaths:
     def from_environment(
         cls, environ: Mapping[str, str] = os.environ
     ) -> InstallationPaths:
-        engine = _parse_engine(environ.get(BROKER_ENGINE_ENV))
+        isolated = bool(environ.get(ISOLATED_TEST_ROOT_ENV))
+        engine = _parse_engine(environ.get(BROKER_ENGINE_ENV), isolated=isolated)
         browser_dir_env = BROWSER_DIR_ENVS[engine]
         missing = [
             name
@@ -248,10 +344,24 @@ class InstallationPaths:
             raise RuntimeError(
                 "installation paths are not configured: " + ", ".join(missing)
             )
+        held = _check_isolated_test_root(environ) if isolated else {}
+        if (
+            environ.get(MACHINE_IDENTITY_ENV)
+            and FIREFOX_BUILDS[engine] is not FirefoxBuild.PATCHED
+        ):
+            raise RuntimeError(
+                f"{MACHINE_IDENTITY_ENV} applies only to "
+                f"{BrokerEngine.FIREFOX_PATCHED}, not {engine}"
+            )
         return cls(
-            data_dir=Path(environ["BETAKE_DATA_DIR"]),
-            runtime_dir=Path(environ["BETAKE_RUNTIME_DIR"]),
+            data_dir=held.get("BETAKE_DATA_DIR", Path(environ["BETAKE_DATA_DIR"])),
+            runtime_dir=held.get(
+                "BETAKE_RUNTIME_DIR", Path(environ["BETAKE_RUNTIME_DIR"])
+            ),
             browser_dir=Path(environ[browser_dir_env]),
+            socket_path=held.get(
+                SOCKET_PATH_ENV, _optional_path(environ, SOCKET_PATH_ENV)
+            ),
             engine=engine,
             release_line=_parse_release_line(environ),
             addon_paths=_parse_addon_paths(
@@ -346,7 +456,7 @@ def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
     return FirefoxDriverConfig(
         profile_dir=paths.firefox_profile_dir,
         browser_dir=paths.browser_dir,
-        build=FirefoxBuild.PATCHED,
+        build=FIREFOX_BUILDS[paths.engine],
         release=read_release(find_app(paths.browser_dir)),
         profile_authority_path=paths.firefox_profile_authority_path,
         addon_paths=paths.addon_paths,
@@ -406,7 +516,8 @@ def setup_firefox_installation(
     _ensure_private_directories(
         paths.data_dir, paths.runtime_dir, paths.firefox_profile_dir
     )
-    check_patched_build(config, paths.release_line)
+    if config.build is FirefoxBuild.PATCHED:
+        check_patched_build(config, paths.release_line)
     if machine is None:
         return
     try:
@@ -420,12 +531,14 @@ def remove_leftover_credentials(data_dir: Path) -> None:
         (data_dir / name).unlink(missing_ok=True)
 
 
-def _open_journal(paths: InstallationPaths) -> SQLiteJournal:
+def _open_journal(
+    paths: InstallationPaths, clock: Callable[[], datetime] | None = None
+) -> SQLiteJournal:
     try:
         ensure_private_directory(paths.data_dir)
     except (OSError, ProtectedPathError) as error:
         raise JournalError("data directory could not be created safely") from error
-    return SQLiteJournal.open(paths.journal_dir)
+    return SQLiteJournal.open(paths.journal_dir, clock=clock)
 
 
 async def _serve_broker(
@@ -448,23 +561,84 @@ async def _serve_broker(
     try:
         await stop_event.wait()
     finally:
+        await broker.close()
         if starting is not None:
             await asyncio.gather(starting, return_exceptions=True)
-        await broker.close()
     return 0
 
 
-def serve_installation_from_environment() -> int:
-    socket_value = os.environ.get("BETAKE_SOCKET_PATH")
-    if not socket_value:
-        raise RuntimeError("BETAKE_SOCKET_PATH is not configured")
-    paths = InstallationPaths.from_environment()
-    remove_leftover_credentials(paths.data_dir)
-    broker = create_production_broker(Path(socket_value), paths)
+@dataclass(frozen=True)
+class BrokerLaunch:
+    socket_path: Path
+    paths: InstallationPaths
+    driver_config: FirefoxDriverConfig
+    controllable_clock: bool
+
+    @classmethod
+    def from_arguments_and_environment(
+        cls, arguments: Sequence[str], environ: Mapping[str, str]
+    ) -> BrokerLaunch:
+        if any(argument != CONTROLLABLE_CLOCK_FLAG for argument in arguments):
+            raise RuntimeError(
+                f"the only argument is {CONTROLLABLE_CLOCK_FLAG}; "
+                "every setting is read from the environment"
+            )
+        socket_value = environ.get(SOCKET_PATH_ENV)
+        if not socket_value:
+            raise RuntimeError(f"{SOCKET_PATH_ENV} is not configured")
+        paths = InstallationPaths.from_environment(environ)
+        try:
+            driver_config = firefox_driver_config(paths)
+        except ProtocolError as error:
+            raise RuntimeError(
+                f"{BROWSER_DIR_ENVS[paths.engine]} must hold a patched Firefox build: "
+                f"{error.detail}"
+            ) from None
+        return cls(
+            socket_path=paths.socket_path or Path(socket_value),
+            paths=paths,
+            driver_config=driver_config,
+            controllable_clock=CONTROLLABLE_CLOCK_FLAG in arguments,
+        )
+
+
+def _refuse_launch(reason: str) -> int:
+    sys.stderr.write(f"{BROKER_PROGRAM}: {reason}\n")
+    return 1
+
+
+def serve_installation_from_environment(argv: Sequence[str] | None = None) -> int:
+    try:
+        launch = BrokerLaunch.from_arguments_and_environment(
+            sys.argv[1:] if argv is None else argv, os.environ
+        )
+    except RuntimeError as refusal:
+        return _refuse_launch(str(refusal))
+    paths = launch.paths
+    try:
+        remove_leftover_credentials(paths.data_dir)
+    except OSError:
+        return _refuse_launch(
+            f"BETAKE_DATA_DIR must hold a directory the broker can write: "
+            f"{paths.data_dir}"
+        )
+    broker = create_production_broker(
+        launch.socket_path,
+        paths,
+        driver_config=launch.driver_config,
+        clock_control=ControllableClock() if launch.controllable_clock else None,
+    )
     try:
         return asyncio.run(_serve_broker(broker, start_browser=paths.start_browser))
     except KeyboardInterrupt:
         return 0
+    except OSError as error:
+        if error is not broker.socket_failure:
+            raise
+        return _refuse_launch(
+            "BETAKE_SOCKET_PATH must hold a path where the broker can create "
+            f"its socket: {launch.socket_path}"
+        )
 
 
 def create_production_broker(
@@ -472,21 +646,36 @@ def create_production_broker(
     paths: InstallationPaths,
     *,
     machine_setup: MachineSetup | None = None,
+    driver_config: FirefoxDriverConfig | None = None,
+    clock_control: ControllableClock | None = None,
 ) -> Broker:
     machine = (
         None
         if paths.machine_identity is not None
+        or FIREFOX_BUILDS[paths.engine] is not FirefoxBuild.PATCHED
         else MachineSetup(paths.data_dir, measure=measure_machine)
         if machine_setup is None
         else machine_setup
     )
-    config = firefox_driver_config(paths)
+    config = firefox_driver_config(paths) if driver_config is None else driver_config
     driver = firefox_browsing(
-        config, machine=machine, idle_stop_seconds=paths.private_idle_stop_seconds
+        config,
+        machine=machine,
+        clock=clock_control,
+        idle_stop_seconds=paths.private_idle_stop_seconds,
     )
     tailnet = paths.tailnet
     tailnet_view = (
-        TailnetView(driver, tailnet_spawner(tailnet), TAILNET_CAPS)
+        TailnetView(
+            driver,
+            tailnet_spawner(tailnet),
+            TAILNET_CAPS,
+            clock=(
+                (lambda: datetime.now(UTC))
+                if clock_control is None
+                else clock_control.now
+            ),
+        )
         if tailnet is not None and tailnet.configured
         else None
     )
@@ -496,7 +685,9 @@ def create_production_broker(
         prepare_launch=functools.partial(
             setup_firefox_installation, paths, config, machine
         ),
-        journal_factory=lambda: _open_journal(paths),
+        journal_factory=lambda: _open_journal(
+            paths, None if clock_control is None else clock_control.now
+        ),
         capture_dir=paths.capture_dir,
         look_dir=paths.look_dir,
         download_dir=paths.download_dir,
@@ -506,5 +697,6 @@ def create_production_broker(
         machine_setup=machine,
         handoff_view=tailnet_view,
         serve_view_on_loopback=paths.serve_view_on_loopback,
+        clock_control=clock_control,
         search_engines=paths.search_engines,
     )

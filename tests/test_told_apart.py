@@ -16,12 +16,10 @@ from betake.driver import (
     DriverPoint,
 )
 from betake.told_apart import clip_words, page_look_scale, tell_apart
-from tests.broker_client import (
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    run_cli,
 )
 
 

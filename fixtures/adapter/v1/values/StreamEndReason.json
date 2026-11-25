@@ -1,0 +1,17 @@
+{
+  "type": "StreamEndReason",
+  "cases": [
+    {
+      "value": "tab_closed",
+      "attachments_hex": []
+    },
+    {
+      "value": "engine_stopped",
+      "attachments_hex": []
+    },
+    {
+      "value": "failed",
+      "attachments_hex": []
+    }
+  ]
+}

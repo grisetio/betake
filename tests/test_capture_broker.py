@@ -21,16 +21,15 @@ from betake.journal import (
     SQLiteJournal,
     _decode,
 )
-from tests.broker_client import (
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
     error_of,
     open_command_request,
     receive_message,
     result_of,
 )
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
-)
+from tests.hang_guard import HANG_GUARD_SECONDS, wait_until
 
 
 def stored_events(journal_directory: Path) -> list[JournalEvent]:
@@ -127,12 +126,7 @@ class CaptureBrokerTests(unittest.TestCase):
             return receive_message(connection)
 
     def assert_artifact_removed(self, artifact):
-        wait = threading.Event()
-        for _attempt in range(100):
-            if not artifact.exists():
-                break
-            wait.wait(0.01)
-        self.assertFalse(artifact.exists())
+        wait_until(lambda: not artifact.exists())
 
     def broker(self, root, driver, wall_clock, *, clock=None):
         return Broker(
@@ -286,11 +280,11 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual(
                         "accepted", receive_message(failed_request)["type"]
                     )
-                    self.assertTrue(capture_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(HANG_GUARD_SECONDS))
                     asyncio.run_coroutine_threadsafe(
                         clock.advance_to(1), running.loop
-                    ).result(2)
-                    failed_request.settimeout(0.5)
+                    ).result(HANG_GUARD_SECONDS)
+                    failed_request.settimeout(HANG_GUARD_SECONDS)
                     try:
                         terminal = receive_message(failed_request)
                     except TimeoutError:
@@ -342,12 +336,12 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual(
                         "accepted", receive_message(failed_request)["type"]
                     )
-                    self.assertTrue(driver.title_entered.wait(2))
+                    self.assertTrue(driver.title_entered.wait(HANG_GUARD_SECONDS))
                     asyncio.run_coroutine_threadsafe(
                         clock.advance_to(1), running.loop
-                    ).result(2)
-                    self.assertTrue(capture_gate.entered.wait(2))
-                    failed_request.settimeout(1)
+                    ).result(HANG_GUARD_SECONDS)
+                    self.assertTrue(capture_gate.entered.wait(HANG_GUARD_SECONDS))
+                    failed_request.settimeout(HANG_GUARD_SECONDS)
                     try:
                         terminal = receive_message(failed_request)
                     except TimeoutError:
@@ -394,20 +388,18 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual(
                         "accepted", receive_message(failed_request)["type"]
                     )
-                    self.assertTrue(capture_gate.entered.wait(2))
-                    stopping = threading.Thread(target=running.stop_browser, args=(5,))
+                    self.assertTrue(capture_gate.entered.wait(HANG_GUARD_SECONDS))
+                    stopping = threading.Thread(
+                        target=running.stop_browser, args=(HANG_GUARD_SECONDS,)
+                    )
                     stopping.start()
-                    for _attempt in range(100):
-                        if running.broker._browser_state.value == "stopped":
-                            break
-                        threading.Event().wait(0.01)
-                    self.assertEqual("stopped", running.broker._browser_state.value)
+                    wait_until(lambda: running.broker._browser_state.value == "stopped")
                     stop_calls_during_snapshot = tuple(driver.stop_calls)
                     capture_gate.release()
                     self.assertEqual(
                         "failed", receive_message(failed_request)["status"]
                     )
-                    stopping.join(5)
+                    stopping.join(HANG_GUARD_SECONDS)
                     self.assertFalse(stopping.is_alive())
                     self.assertEqual((), stop_calls_during_snapshot)
 
@@ -489,7 +481,7 @@ class CaptureBrokerTests(unittest.TestCase):
             ) as running:
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(5), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 wall_now[0] += timedelta(seconds=5)
                 created_at = wall_now[0]
                 socket_path = root / "broker.sock"
@@ -516,13 +508,13 @@ class CaptureBrokerTests(unittest.TestCase):
                 wall_now[0] = created_at + timedelta(hours=24) - timedelta(seconds=1)
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(24 * 60 * 60 + 4), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 self.assertTrue(artifact.exists())
 
                 wall_now[0] = created_at + timedelta(hours=24)
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(24 * 60 * 60 + 5), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 self.assert_artifact_removed(artifact)
 
     def test_forward_wall_clock_jump_expires_idle_artifact_at_next_check(self):
@@ -539,12 +531,12 @@ class CaptureBrokerTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, FakeDriver(), lambda: wall_now[0], clock=elapsed)
             ) as running:
-                self.assertTrue(next_check.wait(2))
+                self.assertTrue(next_check.wait(HANG_GUARD_SECONDS))
                 artifact = capture_path / artifact_id
                 wall_now[0] = created_at + timedelta(days=1)
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(60), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 self.assert_artifact_removed(artifact)
 
     def test_startup_schedules_existing_artifact_expiry(self):
@@ -568,17 +560,17 @@ class CaptureBrokerTests(unittest.TestCase):
             ) as running:
                 artifact = capture_path / artifact_id
                 self.assertTrue(artifact.exists())
-                self.assertTrue(expiry_wait.wait(2))
+                self.assertTrue(expiry_wait.wait(HANG_GUARD_SECONDS))
                 wall_now[0] = created_at + timedelta(hours=24) - timedelta(seconds=1)
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(60 * 60 - 1), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 self.assertTrue(artifact.exists())
 
                 wall_now[0] = created_at + timedelta(hours=24)
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(60 * 60), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 self.assert_artifact_removed(artifact)
 
     def test_retention_shutdown_cancels_clock_wait(self):
@@ -599,7 +591,7 @@ class CaptureBrokerTests(unittest.TestCase):
             )
 
             with RunningBroker(broker):
-                self.assertTrue(expiry_wait.wait(2))
+                self.assertTrue(expiry_wait.wait(HANG_GUARD_SECONDS))
 
             self.assertFalse((root / "broker.sock").exists())
 
@@ -668,7 +660,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 wall_now[0] += timedelta(hours=24)
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(24 * 60 * 60), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
 
                 self.assertEqual(
                     "succeeded", self.request(socket_path, "logs.list")["status"]
@@ -702,7 +694,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 wall_now[0] -= timedelta(days=1)
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(3_600), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 status = self.request(socket, "diagnostics.capture.status")
                 self.assertFalse(result_of(status)["active"])
 
@@ -730,7 +722,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(2), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 driver.fail = True
                 self.assertEqual(
                     "failed",

@@ -1,0 +1,23 @@
+{
+  "type": "UploadFile",
+  "cases": [
+    {
+      "value": {
+        "name": "text",
+        "content": 0
+      },
+      "attachments_hex": [
+        ""
+      ]
+    },
+    {
+      "value": {
+        "name": "é ✓",
+        "content": 0
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ]
+    }
+  ]
+}

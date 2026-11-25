@@ -1,0 +1,26 @@
+{
+  "type": "LaunchConfiguration",
+  "cases": [
+    {
+      "value": {
+        "browser_mode": "headed",
+        "browser_build": "text",
+        "addons": [],
+        "identity_digest": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "browser_mode": "headless",
+        "browser_build": "é ✓",
+        "addons": [
+          "text",
+          "é ✓"
+        ],
+        "identity_digest": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

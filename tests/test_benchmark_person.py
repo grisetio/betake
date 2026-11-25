@@ -20,19 +20,16 @@ from benchmark.person import Attendance, Attendant, MailboxPerson
 from betake.broker import Broker
 from betake.driver import DriverPoint, KeyPress, PointerButton, PointerPress
 from betake.journal import SQLiteJournal
-from tests.broker_client import (
-    error_of,
-    open_command_request,
-    receive_message,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    error_of,
+    open_command_request,
     open_initial_tab,
+    receive_message,
 )
 from tests.handoff_viewer_support import wait_until
-
-HANDOFF_SECONDS = 30
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 def outcome(terminal: dict[str, object]) -> object:
@@ -74,7 +71,7 @@ class SignInPage:
 
     def __exit__(self, *args: object) -> None:
         self.stopping.set()
-        self.thread.join(5)
+        self.thread.join(HANG_GUARD_SECONDS)
 
 
 class AttendantTests(unittest.TestCase):
@@ -107,7 +104,7 @@ class AttendantTests(unittest.TestCase):
             request_id=operation,
             operation=operation,
             arguments=arguments,
-            timeout=HANDOFF_SECONDS,
+            timeout=HANG_GUARD_SECONDS,
         ) as connection:
             receive_message(connection)
             return receive_message(connection)
@@ -118,7 +115,7 @@ class AttendantTests(unittest.TestCase):
             self.assertEqual("succeeded", started["status"])
             attendant.notice(json.dumps(started))
             attendant.notice(json.dumps(started))
-            wait_until(lambda: bool(attendant.attended), HANDOFF_SECONDS)
+            wait_until(lambda: bool(attendant.attended), HANG_GUARD_SECONDS)
             self.assertEqual(
                 "tab_handed_over",
                 error_of(self.command("page.get_url", {}))["code"],

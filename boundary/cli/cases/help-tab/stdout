@@ -1,0 +1,21 @@
+Usage:
+  betake tab COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake tab list [--full]
+      List your tabs and mark the current and private ones.
+  betake tab new [URL] [--private]
+      Open a new current tab; you can hold eight. --private opens a private tab, which stays private until closed.
+  betake tab select TAB_ID
+      Make a tab current.
+  betake tab close TAB_ID
+      Close a tab; closing the last leaves a blank one.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

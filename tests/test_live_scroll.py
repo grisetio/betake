@@ -10,7 +10,13 @@ from http.server import ThreadingHTTPServer
 from typing import cast
 
 from betake.driver import FIXED_OUT_OF_VIEW_DETAIL
-from tests.live_engines import BrowsingSettings, Platform, engine_neutral, quarantined
+from tests.live_engines import (
+    BrowsingSettings,
+    Platform,
+    engine_neutral,
+    parallel_live,
+    quarantined,
+)
 from tests.live_support import (
     LiveHarness,
     QuietHandler,
@@ -172,6 +178,7 @@ class Turned:
         return {wheel["ratio"] for wheel in self.wheels}
 
 
+@parallel_live
 class RecordedWheels(LiveHarness):
     page = WHEELED
 
@@ -197,6 +204,7 @@ class RecordedWheels(LiveHarness):
         )
 
 
+@parallel_live
 @engine_neutral
 class LiveWheelDistanceTests(RecordedWheels, unittest.TestCase):
     @quarantined(572, Platform.LINUX)
@@ -229,6 +237,7 @@ class LiveWheelDistanceTests(RecordedWheels, unittest.TestCase):
                 self.assertEqual(asked, turned.wheeled)
 
 
+@parallel_live
 @engine_neutral
 class LiveCutOffScrollerTests(RecordedWheels, unittest.TestCase):
     page = CUT_OFF
@@ -286,8 +295,11 @@ class LiveCutOffScrollerTests(RecordedWheels, unittest.TestCase):
         self.assertEqual([], after_refusal)
 
 
+@parallel_live
 @engine_neutral
 class LiveScrollTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def opened(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name

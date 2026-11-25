@@ -1,0 +1,32 @@
+{
+  "type": "SnapshotFrame",
+  "cases": [
+    {
+      "value": {
+        "depth": 0,
+        "loaded": true,
+        "target": null,
+        "url": null
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "depth": 7,
+        "loaded": false,
+        "target": "e1",
+        "url": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "depth": 0,
+        "loaded": true,
+        "target": "e2",
+        "url": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

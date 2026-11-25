@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import threading
 from collections import Counter
 from collections.abc import (
@@ -12,7 +13,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import ClassVar, Self, cast
@@ -80,15 +81,25 @@ from betake.observation import ObservationAdapterError, ObservationAdapterFailur
 from betake.output_bounds import normalize_rendered_text, render_page_text
 from betake.page_classifier import PageSignals
 from betake.page_scripts import MAIN_TEXT_SCRIPT
-from betake.protocol import ProtocolError
+from betake.protocol import ProtocolError, encode_frame
+from betake.protocol.clock import ClockCommand, ClockReading, clock_request
 from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
 from betake.session import session_identity
 from betake.supervision import SupervisionPolicy
 from betake.uploads import UploadFile
-from tests.broker_client import open_command_request, receive_message, run_cli
+from tests.broker_client import (  # noqa: F401
+    connect_command,
+    error_of,
+    open_command_request,
+    project_cli,
+    receive_message,
+    result_of,
+    run_cli,
+    send_command_request,
+)
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
-_BROKER_CLOSE_MARGIN_SECONDS = 5.0
 
 
 def _broker_close_timeout(policy: ShutdownPolicy) -> float:
@@ -96,7 +107,7 @@ def _broker_close_timeout(policy: ShutdownPolicy) -> float:
         policy.graceful_timeout
         + 3 * policy.terminate_timeout
         + policy.kill_timeout
-        + _BROKER_CLOSE_MARGIN_SECONDS
+        + HANG_GUARD_SECONDS
     )
 
 
@@ -1111,32 +1122,113 @@ class RunningBroker:
         asyncio.set_event_loop(self.loop)
         self.loop.run_forever()
 
+    def _shutdown_loop(self, timeout: float = HANG_GUARD_SECONDS) -> None:
+        async def _cancel_remaining() -> None:
+            current = asyncio.current_task()
+            pending = [
+                task
+                for task in asyncio.all_tasks()
+                if task is not current and not task.done()
+            ]
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.wait(pending, timeout=min(timeout, 1.0))
+
+        with suppress(Exception):
+            asyncio.run_coroutine_threadsafe(_cancel_remaining(), self.loop).result(
+                min(timeout, 2.0)
+            )
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(timeout)
+        if not self.thread.is_alive():
+            self.loop.close()
+
     def __enter__(self) -> Self:
         self.thread.start()
-        asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
-        RunningBroker._entered[id(self.broker)] = self
-        if self.start_browser:
-            self.launch_browser()
+        start_future = asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop)
+        try:
+            start_future.result(HANG_GUARD_SECONDS)
+            RunningBroker._entered[id(self.broker)] = self
+            if self.start_browser:
+                self.launch_browser()
+        except BaseException:
+            start_future.cancel()
+            RunningBroker._entered.pop(id(self.broker), None)
+            with suppress(Exception):
+                asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
+                    _broker_close_timeout(ShutdownPolicy())
+                )
+            self._shutdown_loop()
+            raise
         return self
 
-    def launch_browser(self, timeout: float = 5) -> None:
+    def launch_browser(self, timeout: float = HANG_GUARD_SECONDS) -> None:
         asyncio.run_coroutine_threadsafe(
             self.broker._start_browser(None), self.loop
         ).result(timeout)
 
-    def stop_browser(self, timeout: float = 5) -> None:
+    def stop_browser(self, timeout: float = HANG_GUARD_SECONDS) -> None:
         asyncio.run_coroutine_threadsafe(
             self.broker._stop_browser(None), self.loop
         ).result(timeout)
 
+    def forget_session(self, workspace_id: str, timeout: float = 10.0) -> None:
+        async def _forget() -> None:
+            async with self.broker._tab_reclamation_turn(workspace_id):
+                await self.broker._tabs.forget(workspace_id)
+                self.broker._reader.forget(workspace_id)
+                self.broker._drop_session_state(workspace_id)
+
+        asyncio.run_coroutine_threadsafe(_forget(), self.loop).result(timeout)
+
+    def check_health(self, timeout: float = 10.0) -> None:
+        asyncio.run_coroutine_threadsafe(
+            self.broker._driver.check_health(), self.loop
+        ).result(timeout)
+
+    def has_open_cooldowns(self, timeout: float = 10.0) -> bool:
+        async def _check() -> bool:
+            return bool(self.broker._pacing.open_cooldowns())
+
+        return asyncio.run_coroutine_threadsafe(_check(), self.loop).result(timeout)
+
     def __exit__(self, *args: object) -> None:
         RunningBroker._entered.pop(id(self.broker), None)
-        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
-            _broker_close_timeout(ShutdownPolicy())
+        try:
+            asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
+                _broker_close_timeout(ShutdownPolicy())
+            )
+        finally:
+            self._shutdown_loop()
+
+
+class ClockRefused(RuntimeError):
+    def __init__(self, message: Mapping[str, object]) -> None:
+        super().__init__(f"broker refused the clock role: {message!r}")
+        self.message = message
+
+
+def tell_clock(
+    socket_path: Path, command: ClockCommand, *, timeout: float = HANG_GUARD_SECONDS
+) -> ClockReading:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(timeout)
+        connection.connect(str(socket_path))
+        connection.sendall(
+            encode_frame(
+                {
+                    "type": "hello",
+                    "protocol": {"major": 1, "minors": [0]},
+                    "role": "clock",
+                }
+            )
         )
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(5)
-        self.loop.close()
+        welcome = receive_message(connection)
+        if welcome.get("type") != "welcome":
+            raise ClockRefused(welcome)
+        connection.sendall(encode_frame(clock_request("clock", command).to_message()))
+        return ClockReading.parse(result_of(receive_message(connection)))
 
 
 def bytes_under(root: Path, *, excluding: Iterable[Path] = ()) -> bytes:

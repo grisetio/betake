@@ -1,0 +1,6 @@
+stale_ref: @e1 is not on the current page
+Try:
+  betake read
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

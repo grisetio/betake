@@ -5,7 +5,7 @@ import time
 import unittest
 from typing import Final, cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -35,6 +35,9 @@ PAGES: Final = {
 }
 
 
+@serial_live(
+    reason="asserts page-load classification completes within the 250 ms budget"
+)
 @engine_neutral
 class PopUpPageLoadTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:

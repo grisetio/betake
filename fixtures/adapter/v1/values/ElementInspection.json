@@ -1,0 +1,38 @@
+{
+  "type": "ElementInspection",
+  "cases": [
+    {
+      "value": {
+        "kind": "text",
+        "input_type": null,
+        "rendered_text": {
+          "parts": []
+        }
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "value",
+        "input_type": null,
+        "value": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "attribute",
+        "input_type": null,
+        "value": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "kind": "attribute_missing",
+        "input_type": null
+      },
+      "attachments_hex": []
+    }
+  ]
+}

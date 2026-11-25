@@ -1,0 +1,7 @@
+Usage:
+  betake machine identity COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake machine identity [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Show the machine identity the browser presents, measured from this machine, and apply a change while the browser is stopped.

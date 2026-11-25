@@ -5,13 +5,14 @@ import re
 import unittest
 from typing import cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveObservationEdgeCaseTests(LiveHarness, unittest.TestCase):
     def test_observation_edge_cases_on_the_live_browser(self) -> None:

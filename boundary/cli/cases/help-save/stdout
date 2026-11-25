@@ -1,0 +1,16 @@
+Usage:
+  betake save COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake save [@REF] [--tab TAB_ID]
+      Save the media a ref shows, or with no ref the file the tab shows, such as a PDF, in its original form; print its path, type, and size.
+      It saves an image at its largest source, an SVG, a CSS background image, a video poster, or a canvas as drawn. It reuses what the page already received, and loads anything else as the page would. With no ref it keeps the file the tab received, such as a PDF in the viewer, and requests nothing.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

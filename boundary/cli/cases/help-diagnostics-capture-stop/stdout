@@ -1,0 +1,7 @@
+Usage:
+  betake diagnostics capture stop COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake diagnostics capture stop [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Stop the active diagnostics capture.

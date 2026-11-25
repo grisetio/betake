@@ -21,17 +21,16 @@ from betake.observation import (
     ObservationEngine,
 )
 from betake.protocol import ProtocolError
-from tests.broker_client import (
+from tests.broker_test_support import (
+    DEFAULT_WORKSPACE_ID,
+    FakeDriver,
+    RunningBroker,
     error_of,
     open_command_request,
     receive_message,
     run_cli,
 )
-from tests.broker_test_support import (
-    DEFAULT_WORKSPACE_ID,
-    FakeDriver,
-    RunningBroker,
-)
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class RefLifecycleContractTests(unittest.TestCase):
@@ -299,7 +298,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 )
                 with request:
                     self.assertEqual("accepted", receive_message(request)["type"])
-                    self.assertTrue(capture_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(HANG_GUARD_SECONDS))
                     driver.emit_document_changed("tab-1")
                     capture_gate.release()
                     terminal = receive_message(request)

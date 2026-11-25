@@ -23,19 +23,18 @@ from betake.driver import (
 from betake.observation import ObservationEngine
 from betake.protocol import ProtocolError
 from betake.supervision import SupervisionPolicy
-from tests.broker_client import (
-    error_of,
-    open_command_request,
-    receive_message,
-    result_of,
-)
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    error_of,
+    open_command_request,
+    receive_message,
+    result_of,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 def open_as(socket_path: Path, who: str | None, **keywords: Any) -> socket.socket:
@@ -166,7 +165,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
 
     def settled(self, task: Future[None]) -> BaseException | None:
         try:
-            task.result(2)
+            task.result(HANG_GUARD_SECONDS)
         except Exception as error:  # noqa: BLE001
             return error
         return None
@@ -179,7 +178,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         return self.settled(self.stop_task())
 
     def wait_for_state(self, *states: str) -> str:
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while self.browser_state() not in states:
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.005)
@@ -576,7 +575,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         },
                         receive_message(snapshot_request),
                     )
-                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    self.assertTrue(snapshot_gate.entered.wait(HANG_GUARD_SECONDS))
                     stopping = self.stop_task()
                     self.wait_for_state("stopped")
                     self.assertEqual([], driver.stop_calls)
@@ -647,7 +646,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         },
                         receive_message(snapshot_request),
                     )
-                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    self.assertTrue(snapshot_gate.entered.wait(HANG_GUARD_SECONDS))
                     driver.crash_failures = 1
                     with open_as(
                         root / "broker.sock",
@@ -663,7 +662,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                             },
                             receive_message(crash_request),
                         )
-                        self.assertTrue(driver.crashed.wait(2))
+                        self.assertTrue(driver.crashed.wait(HANG_GUARD_SECONDS))
                         status = self.wait_for_state("failed", "recovering")
                         self.assertEqual([], driver.recover_calls)
                         snapshot_gate.release()
@@ -744,7 +743,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             start_gate = driver.block_start()
             with RunningBroker(self.broker(root, driver), start_browser=False):
                 blocked_start = self.start_task()
-                self.assertTrue(start_gate.entered.wait(2))
+                self.assertTrue(start_gate.entered.wait(HANG_GUARD_SECONDS))
                 state = self.browser_state()
                 conflicting_start = self.start(
                     root,
@@ -773,7 +772,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="start-before-blocked-stop",
                 )
                 blocked_stop = self.stop_task()
-                self.assertTrue(stop_gate.entered.wait(2))
+                self.assertTrue(stop_gate.entered.wait(HANG_GUARD_SECONDS))
                 state = self.browser_state()
                 conflicting_start = self.start(
                     root,
@@ -804,7 +803,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 recovering = asyncio.run_coroutine_threadsafe(
                     running.broker._recover_browser(), running.loop
                 )
-                self.assertTrue(recovery_gate.entered.wait(2))
+                self.assertTrue(recovery_gate.entered.wait(HANG_GUARD_SECONDS))
                 state = self.browser_state()
                 conflicting_stop = self.stop()
                 conflicting_start = self.start(
@@ -812,7 +811,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="start-during-recovery",
                 )
                 recovery_gate.release()
-                recovering.result(2)
+                recovering.result(HANG_GUARD_SECONDS)
                 recovered_state = self.browser_state()
                 recovered_tabs = self.request(
                     root,
@@ -827,7 +826,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     running.broker._recover_browser(), running.loop
                 )
                 with self.assertRaisesRegex(RuntimeError, "recovery failed"):
-                    failed_recovery.result(2)
+                    failed_recovery.result(HANG_GUARD_SECONDS)
                 failed_state = self.browser_state()
                 stop_calls_at_close = list(driver.stop_calls)
 
@@ -896,7 +895,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     arguments={"timeout_ms": 1},
                 ) as creation:
                     self.assertEqual("accepted", receive_message(creation)["type"])
-                    self.assertTrue(creation_gate.entered.wait(2))
+                    self.assertTrue(creation_gate.entered.wait(HANG_GUARD_SECONDS))
                     timed_out = receive_message(creation)
 
                 async def request_tasks_done() -> bool:
@@ -907,7 +906,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.assertTrue(
                     asyncio.run_coroutine_threadsafe(
                         request_tasks_done(), running.loop
-                    ).result(2)
+                    ).result(HANG_GUARD_SECONDS)
                 )
                 open_tabs = set(driver.tabs)
 
@@ -931,15 +930,15 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 replacement_gate = driver.block_create_tab()
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                self.assertTrue(replacement_gate.entered.wait(2))
+                ).result(HANG_GUARD_SECONDS)
+                self.assertTrue(replacement_gate.entered.wait(HANG_GUARD_SECONDS))
 
                 async def begin_close() -> asyncio.Task[None]:
                     return asyncio.ensure_future(running.broker.close())
 
                 closing = asyncio.run_coroutine_threadsafe(
                     begin_close(), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
 
                 async def wait_for_close_drain() -> None:
                     while running.broker._server is not None:
@@ -947,7 +946,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
 
                 asyncio.run_coroutine_threadsafe(
                     wait_for_close_drain(), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 running.loop.call_soon_threadsafe(closing.cancel)
                 replacement_gate.release()
 
@@ -958,11 +957,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.assertTrue(
                     asyncio.run_coroutine_threadsafe(
                         finish_close(), running.loop
-                    ).result(2)
+                    ).result(HANG_GUARD_SECONDS)
                 )
             finally:
                 running.loop.call_soon_threadsafe(running.loop.stop)
-                running.thread.join(5)
+                running.thread.join(HANG_GUARD_SECONDS)
                 running.loop.close()
 
         self.assertEqual(3, driver.next_tab)
@@ -984,12 +983,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 recovering = asyncio.run_coroutine_threadsafe(
                     running.broker._recover_browser(), running.loop
                 )
                 with self.assertRaisesRegex(RuntimeError, "fake tab creation failed"):
-                    recovering.result(2)
+                    recovering.result(HANG_GUARD_SECONDS)
                 status = self.browser_state()
                 tabs = self.request(
                     root,
@@ -1020,8 +1019,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     arguments={"tab_id": "tab-1", "timeout_ms": 1},
                 ) as close_request:
                     self.assertEqual("accepted", receive_message(close_request)["type"])
-                    self.assertTrue(driver.close_called.wait(2))
-                    self.assertTrue(driver.close_gate.entered.wait(2))
+                    self.assertTrue(driver.close_called.wait(HANG_GUARD_SECONDS))
+                    self.assertTrue(driver.close_gate.entered.wait(HANG_GUARD_SECONDS))
                     time.sleep(0.05)
                     driver.close_gate.release()
                     closed = receive_message(close_request)
@@ -1090,8 +1089,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 replacement_gate = driver.block_create_tab()
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                self.assertTrue(replacement_gate.entered.wait(2))
+                ).result(HANG_GUARD_SECONDS)
+                self.assertTrue(replacement_gate.entered.wait(HANG_GUARD_SECONDS))
                 with open_as(
                     root / "broker.sock",
                     self.default_session,
@@ -1121,8 +1120,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 replacement_gate = driver.block_create_tab()
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                self.assertTrue(replacement_gate.entered.wait(2))
+                ).result(HANG_GUARD_SECONDS)
+                self.assertTrue(replacement_gate.entered.wait(HANG_GUARD_SECONDS))
                 with open_as(
                     root / "broker.sock",
                     self.default_session,
@@ -1134,7 +1133,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     listing.settimeout(0.05)
                     with self.assertRaises(TimeoutError):
                         receive_message(listing)
-                    listing.settimeout(2)
+                    listing.settimeout(HANG_GUARD_SECONDS)
                     replacement_gate.release()
                     listed = receive_message(listing)
                 open_tabs = set(driver.tabs)
@@ -1157,8 +1156,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 replacement_gate = driver.block_create_tab()
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                self.assertTrue(replacement_gate.entered.wait(2))
+                ).result(HANG_GUARD_SECONDS)
+                self.assertTrue(replacement_gate.entered.wait(HANG_GUARD_SECONDS))
                 stopping = self.stop_task()
                 time.sleep(0.05)
                 self.assertEqual([], driver.stop_calls)
@@ -1198,15 +1197,15 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 replacement_gate = driver.block_create_tab()
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                self.assertTrue(replacement_gate.entered.wait(2))
+                ).result(HANG_GUARD_SECONDS)
+                self.assertTrue(replacement_gate.entered.wait(HANG_GUARD_SECONDS))
                 recovering = asyncio.run_coroutine_threadsafe(
                     running.broker._recover_browser(), running.loop
                 )
                 self.assertEqual([], driver.recover_calls)
                 replacement_gate.release()
                 driver.create_tab_gate = None
-                recovering.result(2)
+                recovering.result(HANG_GUARD_SECONDS)
                 tabs = self.request(
                     root,
                     self.default_session,
@@ -1233,7 +1232,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 stopped = self.stop()
                 status = self.browser_state()
                 stop_calls_at_close = list(driver.stop_calls)
@@ -1260,7 +1259,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 failed = self.request(
                     root,
                     self.second_session,
@@ -1297,7 +1296,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 failed = self.request(
                     root,
                     self.default_session,
@@ -1356,10 +1355,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         },
                         receive_message(snapshot_request),
                     )
-                    self.assertTrue(capture_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(HANG_GUARD_SECONDS))
                     asyncio.run_coroutine_threadsafe(
                         driver.emit_page_closed("tab-1"), running.loop
-                    ).result(2)
+                    ).result(HANG_GUARD_SECONDS)
                     capture_gate.release()
                     racing = receive_message(snapshot_request)
                 replacement = self.request(

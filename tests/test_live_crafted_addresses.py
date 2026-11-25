@@ -15,9 +15,10 @@ from tests.broker_test_support import (
     RunningBroker,
 )
 from tests.in_process_broker import InProcessLiveHarness
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 
+@parallel_live
 @engine_neutral
 class LiveCraftedAddressTests(InProcessLiveHarness, unittest.TestCase):
     journaled = True

@@ -1,0 +1,7 @@
+Usage:
+  betake setup COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Maintenance commands:
+  betake setup [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]
+      Interactive only. Set up the live view's tailnet node when one is configured: its name, the Tailscale sign-in, the MagicDNS and HTTPS certificate checks, and its key expiry.

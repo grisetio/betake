@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from betake.device_identity import WINDOW_WIDTH
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
     looked_refs,
@@ -385,8 +385,11 @@ class OutOfStep(TypedDict):
     correct_by: list[int]
 
 
+@parallel_live
 @engine_neutral
 class LivePointerTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
@@ -1143,6 +1146,7 @@ class LivePointerTests(LiveHarness, unittest.TestCase):
         self.assertIn("run look again", str(refused["detail"]))
 
 
+@parallel_live
 @engine_neutral
 class FirefoxRegionTests(LiveHarness, unittest.TestCase):
     def test_a_region_is_rendered_at_its_enlargement_not_scaled_up(self) -> None:

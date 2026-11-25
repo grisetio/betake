@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 import re
 from collections.abc import Awaitable, Callable
@@ -11,6 +10,8 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from publicsuffixlist import PublicSuffixList
+
+from .deadlines import DeadlineClock, EventLoopClock, run_within
 
 LOOPBACK_SITE: Final[str] = "<loopback>"
 PRIVATE_SITE: Final[str] = "<private>"
@@ -874,12 +875,18 @@ def challenge_frame_vendor(frame_url: str) -> str | None:
 
 
 async def classify_within_budget(
-    read_signals: Callable[[], Awaitable[PageSignals]], budget_seconds: float
+    read_signals: Callable[[], Awaitable[PageSignals]],
+    budget_seconds: float,
+    clock: DeadlineClock | None = None,
 ) -> Classification:
     if budget_seconds <= 0:
         return UNCLASSIFIED
     try:
-        signals = await asyncio.wait_for(read_signals(), budget_seconds)
+        signals = await run_within(
+            EventLoopClock() if clock is None else clock,
+            read_signals(),
+            budget_seconds,
+        )
         return classify(signals)
     except Exception:  # noqa: BLE001
         return UNCLASSIFIED

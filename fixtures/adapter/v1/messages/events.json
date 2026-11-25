@@ -1,0 +1,278 @@
+{
+  "vectors": [
+    {
+      "name": "dialog_closed",
+      "message": {
+        "type": "event",
+        "event": "dialog_closed",
+        "data": {
+          "tab_id": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000004a7b2274797065223a226576656e74222c226576656e74223a226469616c6f675f636c6f736564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "dialog_opened",
+      "message": {
+        "type": "event",
+        "event": "dialog_opened",
+        "data": {
+          "tab_id": "text",
+          "dialog": {
+            "kind": "prompt",
+            "message": "text",
+            "default_value": "text"
+          },
+          "held": true
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000907b2274797065223a226576656e74222c226576656e74223a226469616c6f675f6f70656e6564222c2264617461223a7b227461625f6964223a2274657874222c226469616c6f67223a7b226b696e64223a2270726f6d7074222c226d657373616765223a2274657874222c2264656661756c745f76616c7565223a2274657874227d2c2268656c64223a747275657d7d"
+    },
+    {
+      "name": "download_started",
+      "message": {
+        "type": "event",
+        "event": "download_started",
+        "data": {
+          "tab_id": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000004d7b2274797065223a226576656e74222c226576656e74223a22646f776e6c6f61645f73746172746564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "external_app_requested",
+      "message": {
+        "type": "event",
+        "event": "external_app_requested",
+        "data": {
+          "tab_id": "é ✓",
+          "scheme": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000006c7b2274797065223a226576656e74222c226576656e74223a2265787465726e616c5f6170705f726571756573746564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133222c22736368656d65223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "file_chooser_opened",
+      "message": {
+        "type": "event",
+        "event": "file_chooser_opened",
+        "data": {
+          "tab_id": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000507b2274797065223a226576656e74222c226576656e74223a2266696c655f63686f6f7365725f6f70656e6564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "input_visible",
+      "message": {
+        "type": "event",
+        "event": "input_visible",
+        "data": {
+          "request_id": 7
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000407b2274797065223a226576656e74222c226576656e74223a22696e7075745f76697369626c65222c2264617461223a7b22726571756573745f6964223a377d7d"
+    },
+    {
+      "name": "launch_configuration",
+      "message": {
+        "type": "event",
+        "event": "launch_configuration",
+        "data": {
+          "configuration": {
+            "browser_mode": "headless",
+            "browser_build": "é ✓",
+            "addons": [
+              "text",
+              "é ✓"
+            ],
+            "identity_digest": "é ✓"
+          }
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000c87b2274797065223a226576656e74222c226576656e74223a226c61756e63685f636f6e66696775726174696f6e222c2264617461223a7b22636f6e66696775726174696f6e223a7b2262726f777365725f6d6f6465223a22686561646c657373222c2262726f777365725f6275696c64223a225c7530306539205c7532373133222c226164646f6e73223a5b2274657874222c225c7530306539205c7532373133225d2c226964656e746974795f646967657374223a225c7530306539205c7532373133227d7d7d"
+    },
+    {
+      "name": "network_request_ended",
+      "message": {
+        "type": "event",
+        "event": "network_request_ended",
+        "data": {
+          "tab_id": "é ✓",
+          "request": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000006c7b2274797065223a226576656e74222c226576656e74223a226e6574776f726b5f726571756573745f656e646564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133222c2272657175657374223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "network_request_started",
+      "message": {
+        "type": "event",
+        "event": "network_request_started",
+        "data": {
+          "tab_id": "é ✓",
+          "request": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000006e7b2274797065223a226576656e74222c226576656e74223a226e6574776f726b5f726571756573745f73746172746564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133222c2272657175657374223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "page_closed",
+      "message": {
+        "type": "event",
+        "event": "page_closed",
+        "data": {
+          "tab_id": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000487b2274797065223a226576656e74222c226576656e74223a22706167655f636c6f736564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "page_loaded",
+      "message": {
+        "type": "event",
+        "event": "page_loaded",
+        "data": {
+          "tab_id": "text",
+          "load": {
+            "url": "text",
+            "status": 7
+          }
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000607b2274797065223a226576656e74222c226576656e74223a22706167655f6c6f61646564222c2264617461223a7b227461625f6964223a2274657874222c226c6f6164223a7b2275726c223a2274657874222c22737461747573223a377d7d7d"
+    },
+    {
+      "name": "page_opened",
+      "message": {
+        "type": "event",
+        "event": "page_opened",
+        "data": {
+          "opened": {
+            "tab": {
+              "tab_id": "text",
+              "url": "text",
+              "title": "text"
+            },
+            "opener_tab_id": "é ✓",
+            "private": true
+          }
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000009d7b2274797065223a226576656e74222c226576656e74223a22706167655f6f70656e6564222c2264617461223a7b226f70656e6564223a7b22746162223a7b227461625f6964223a2274657874222c2275726c223a2274657874222c227469746c65223a2274657874227d2c226f70656e65725f7461625f6964223a225c7530306539205c7532373133222c2270726976617465223a747275657d7d7d"
+    },
+    {
+      "name": "pointer_held",
+      "message": {
+        "type": "event",
+        "event": "pointer_held",
+        "data": {
+          "tab_id": "text",
+          "point": {
+            "x": -12.25,
+            "y": -12.25
+          }
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000607b2274797065223a226576656e74222c226576656e74223a22706f696e7465725f68656c64222c2264617461223a7b227461625f6964223a2274657874222c22706f696e74223a7b2278223a2d31322e32352c2279223a2d31322e32357d7d7d"
+    },
+    {
+      "name": "print_requested",
+      "message": {
+        "type": "event",
+        "event": "print_requested",
+        "data": {
+          "tab_id": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000004c7b2274797065223a226576656e74222c226576656e74223a227072696e745f726571756573746564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133227d7d"
+    },
+    {
+      "name": "stream_encoded",
+      "message": {
+        "type": "event",
+        "event": "stream_encoded",
+        "data": {
+          "stream": 7,
+          "message": {
+            "header": {
+              "type": "still",
+              "stream": 0,
+              "codec": "h264",
+              "composite": 0,
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "device_pixel_ratio": 0.5
+            },
+            "payload": 0
+          }
+        }
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ],
+      "bytes_hex": "000000e17b2274797065223a226576656e74222c226576656e74223a2273747265616d5f656e636f646564222c2264617461223a7b2273747265616d223a372c226d657373616765223a7b22686561646572223a7b2274797065223a227374696c6c222c2273747265616d223a302c22636f646563223a2268323634222c22636f6d706f73697465223a302c2278223a302c2279223a302c227769647468223a302c22686569676874223a302c226465766963655f706978656c5f726174696f223a302e357d2c227061796c6f6164223a307d7d2c226174746163686d656e7473223a317d0000000689504e470d0a"
+    },
+    {
+      "name": "stream_ended",
+      "message": {
+        "type": "event",
+        "event": "stream_ended",
+        "data": {
+          "stream": 0,
+          "reason": "failed"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "0000004d7b2274797065223a226576656e74222c226576656e74223a2273747265616d5f656e646564222c2264617461223a7b2273747265616d223a302c22726561736f6e223a226661696c6564227d7d"
+    },
+    {
+      "name": "stream_frame",
+      "message": {
+        "type": "event",
+        "event": "stream_frame",
+        "data": {
+          "stream": 7,
+          "frame": {
+            "jpeg": 0,
+            "width": 7,
+            "height": 7
+          }
+        }
+      },
+      "attachments_hex": [
+        "89504e470d0a"
+      ],
+      "bytes_hex": "000000737b2274797065223a226576656e74222c226576656e74223a2273747265616d5f6672616d65222c2264617461223a7b2273747265616d223a372c226672616d65223a7b226a706567223a302c227769647468223a372c22686569676874223a377d7d2c226174746163686d656e7473223a317d0000000689504e470d0a"
+    },
+    {
+      "name": "tab_navigated",
+      "message": {
+        "type": "event",
+        "event": "tab_navigated",
+        "data": {
+          "tab_id": "é ✓",
+          "url": "é ✓"
+        }
+      },
+      "attachments_hex": [],
+      "bytes_hex": "000000607b2274797065223a226576656e74222c226576656e74223a227461625f6e6176696761746564222c2264617461223a7b227461625f6964223a225c7530306539205c7532373133222c2275726c223a225c7530306539205c7532373133227d7d"
+    }
+  ]
+}

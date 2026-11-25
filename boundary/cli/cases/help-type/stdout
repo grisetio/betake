@@ -1,0 +1,15 @@
+Usage:
+  betake type COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake type @REF TEXT [--tab TAB_ID]
+      Type after a field's current value, a key at a time; --timeout defaults to 10s plus 0.3s per character.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

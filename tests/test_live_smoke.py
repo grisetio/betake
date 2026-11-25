@@ -4,10 +4,11 @@ import json
 import unittest
 from typing import cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 
+@parallel_live
 @engine_neutral
 class LiveSmokeTests(LiveHarness, unittest.TestCase):
     def test_public_command_surface_on_the_live_browser(self) -> None:

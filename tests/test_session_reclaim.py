@@ -11,13 +11,8 @@ from typing import cast
 
 from betake.registry import SESSION_FORGET_SECONDS, SESSION_TABS_RECLAIM_SECONDS
 from betake.session import session_identity
-from tests.broker_client import (
-    result_of,
-)
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
-)
+from tests.broker_test_support import FakeDriver, RunningBroker, result_of
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_browser_on_demand import WATCHED
 from tests.test_browser_supervision import (
     FIRST_SESSION,
@@ -153,12 +148,12 @@ class SessionReclaimTests(_SupervisionTestCase):
 
                 thread = threading.Thread(target=slow)
                 thread.start()
-                self.assertTrue(driver.navigation_started.wait(5))
+                self.assertTrue(driver.navigation_started.wait(HANG_GUARD_SECONDS))
                 self.advance(running, clock, 2 * RECLAIM)
                 self.settle()
                 during = self.open_tabs(driver)
                 driver.navigation_release.set()
-                thread.join(5)
+                thread.join(HANG_GUARD_SECONDS)
                 self.advance_keeping_the_browser_up(
                     running, clock, root, 3 * RECLAIM - 1
                 )

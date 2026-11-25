@@ -31,14 +31,12 @@ from betake.look_image import (
     PINNED_PILLOW_VERSION,
     scale_view,
 )
-from tests.broker_client import (
-    error_of,
-    result_of,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    error_of,
+    result_of,
+    run_cli,
 )
 
 if TYPE_CHECKING:

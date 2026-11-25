@@ -1,0 +1,8 @@
+{
+  "args": [
+    "get",
+    "title"
+  ],
+  "socket": "absent",
+  "exit": 1
+}

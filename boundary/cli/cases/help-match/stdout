@@ -1,0 +1,16 @@
+Usage:
+  betake match COMMAND [ARGS] [OPTIONS]
+  betake help [COMMAND...]
+
+Commands:
+  betake match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose] [--tab TAB_ID]
+      Rank where each box X,Y,W,H of the latest look reappears, by outline not colour, within --in X,Y,W,H or the whole look; --loose allows turned, resized or recoloured copies.
+      Use it to pick which of several similar slots, gaps, tiles or icons fits a part, or to find a repeated mark. Boxes count pixels of the latest look of the page, region or plain. Matching compares edges, so a part and its shadow, hole or outline match although their colours differ; places mostly covering the box itself are skipped. Scores run up to 1: a clear leader is a good answer, close scores need a look. The offset from the box is how far the part must travel in the look's pixels, which is the drag needed only when the part follows the pointer one to one; otherwise measure a known move first. --loose suits symbols, glyphs or icons shown again turned, recoloured, or at 0.8 to 1.8 times their size, as when a sample row asks for its symbols to be clicked in a picture. Small symbols match far more reliably enlarged, so first look --region over the sample row and the picture together. Then box each sample on its own, snugly, never the whole row, and pass the boxes in order with --in around the picture. It reports each place's centre, turn and size against the box, best score first, and how far it stands out from other places. With several boxes it also names the best set of distinct places, one per box, in box order. Lines or clutter crossing a symbol lower its score; look again when the leaders are close.
+
+Options:
+  --timeout DURATION  Limit how long the command runs once started.
+  --queue-timeout DURATION  Limit how long the command waits to start.
+  --json  Print the result as JSON.
+  --debug  Print a request trace to stderr.
+
+Durations use ms, s, m, or h units.

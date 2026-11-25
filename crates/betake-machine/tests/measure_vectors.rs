@@ -197,8 +197,6 @@ fn expected(case: &Value) -> Checked<(Value, &[Value])> {
     let Some(rust) = case.get("rust") else {
         return Ok((case["python"].clone(), runs));
     };
-    let made = usize::try_from(rust["runs"].as_u64().ok_or("no run count")?)?;
-    let runs = runs.get(..made).ok_or("more runs than Python made")?;
     Ok((json!({"error": rust["error"], "kind": rust["kind"]}), runs))
 }
 

@@ -2728,8 +2728,7 @@
       },
       "rust": {
         "error": "macOS did not describe the main display; run betake machine identity again",
-        "kind": "measure",
-        "runs": 1
+        "kind": "measure"
       }
     },
     {
@@ -2771,8 +2770,7 @@
       },
       "rust": {
         "error": "macOS did not describe the main display; run betake machine identity again",
-        "kind": "measure",
-        "runs": 1
+        "kind": "measure"
       }
     },
     {
@@ -2814,8 +2812,7 @@
       },
       "rust": {
         "error": "macOS did not describe the main display; run betake machine identity again",
-        "kind": "measure",
-        "runs": 1
+        "kind": "measure"
       }
     },
     {
@@ -2857,8 +2854,7 @@
       },
       "rust": {
         "error": "macOS did not describe the main display; run betake machine identity again",
-        "kind": "measure",
-        "runs": 1
+        "kind": "measure"
       }
     },
     {
@@ -2907,8 +2903,7 @@
       },
       "rust": {
         "error": "macOS did not describe the main display; run betake machine identity again",
-        "kind": "measure",
-        "runs": 2
+        "kind": "measure"
       }
     },
     {
@@ -2957,8 +2952,7 @@
       },
       "rust": {
         "error": "macOS did not describe the main display; run betake machine identity again",
-        "kind": "measure",
-        "runs": 2
+        "kind": "measure"
       }
     },
     {
@@ -3118,8 +3112,7 @@
       },
       "rust": {
         "error": "/usr/sbin/system_profiler did not answer, so betake cannot measure this machine; run betake machine identity again",
-        "kind": "measure",
-        "runs": 1
+        "kind": "measure"
       }
     },
     {
@@ -4133,8 +4126,7 @@
       },
       "rust": {
         "error": "fc-list did not answer, so betake cannot measure this machine; run betake machine identity again",
-        "kind": "measure",
-        "runs": 1
+        "kind": "measure"
       }
     },
     {
@@ -4707,8 +4699,7 @@
       },
       "rust": {
         "error": "the X display reports no refresh rate; run betake machine identity again",
-        "kind": "measure",
-        "runs": 2
+        "kind": "measure"
       }
     }
   ]

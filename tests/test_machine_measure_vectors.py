@@ -161,14 +161,9 @@ def found(
 @dataclass(frozen=True)
 class Instead:
     error: str
-    runs: int | None = None
 
-    def record(self, python_runs: int) -> dict[str, object]:
-        return {
-            "error": self.error,
-            "kind": "measure",
-            "runs": python_runs if self.runs is None else self.runs,
-        }
+    def record(self) -> dict[str, object]:
+        return {"error": self.error, "kind": "measure"}
 
 
 @dataclass(frozen=True)
@@ -727,7 +722,7 @@ def vector(case: Case) -> dict[str, object]:
         "python": python,
     }
     if case.rust is not None:
-        record["rust"] = case.rust.record(len(runs))
+        record["rust"] = case.rust.record()
     return record
 
 

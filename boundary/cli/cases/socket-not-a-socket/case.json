@@ -1,0 +1,14 @@
+{
+  "args": [
+    "get",
+    "title"
+  ],
+  "env": {
+    "BETAKE_SOCKET_PATH": "<files>/broker.sock"
+  },
+  "files": {
+    "broker.sock": "not a socket\n"
+  },
+  "socket": "absent",
+  "exit": 1
+}

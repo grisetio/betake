@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     DEFERRED_TITLE,
     MARKUP_TITLE,
@@ -11,6 +11,7 @@ from tests.live_support import (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveTitleTests(LiveHarness, unittest.TestCase):
     def test_every_navigation_returns_the_title_its_document_loaded_with(

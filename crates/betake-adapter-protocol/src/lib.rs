@@ -17,13 +17,15 @@ mod wire;
 
 pub use adapter::{AdapterSession, FromBroker};
 pub use betake_protocol::{FiniteF64, MAX_FRAME_BYTES, Object, Value};
-pub use broker::{BrokerSession, Completion, FromAdapter, Lost, Ticket};
+pub use broker::{BrokerSession, Completion, FromAdapter, Lost, MonotonicMs, Ticket};
 pub use bytes::{Bytes, BytesMut};
 pub use error::{EncodeError, SendError, Violation};
 pub use events::{Event, EventName};
-pub use framing::{Encoded, FrameReader, RawMessage};
-pub use ids::{DeadlineMs, ElementTarget, FrameLimit, HoldId, RequestId, StreamId, TabId};
-pub use json::{IntegerBeyond64Bits, Json, JsonObject};
+pub use framing::{Encoded, FrameReader, MAX_MESSAGE_BYTES, RawMessage};
+pub use ids::{
+    DeadlineMs, ElementTarget, FrameLimit, HoldId, MessageLimit, RequestId, StreamId, TabId,
+};
+pub use json::{IntegerBeyond64Bits, Json, JsonArray, JsonObject};
 pub use message::{
     AdapterMessage, BrokerMessage, Cancel, Hello, INCOMPATIBLE_PROTOCOL, MAJOR, MINORS, PROTOCOL,
     Refused, Reply, Request, ViolationNotice, Welcome, decode_from_adapter, decode_from_broker,

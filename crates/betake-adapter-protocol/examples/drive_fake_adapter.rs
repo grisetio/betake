@@ -144,7 +144,7 @@ fn main() -> Result<(), Failure> {
         DeadlineMs::new(30_000).ok_or("deadline")?,
     )?;
     println!("-> request {} settle", settle.id());
-    pipe.session.cancel(settle.id())?;
+    pipe.session.cancel(&settle)?;
     println!("-> cancel {}", settle.id());
     pipe.flush()?;
     pipe.until(&settle)?;

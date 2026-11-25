@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -9,11 +10,13 @@ from betake import registry
 from betake.protocol import (
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID_BYTES,
+    OPERATION_INTRODUCED_MINOR,
     PROTOCOL_MAJOR,
     STABLE_ERROR_CODES,
     STABLE_WARNING_CODES,
     SUPPORTED_MINORS,
     Acceptance,
+    ConnectionRole,
     FrameDecoder,
     Handshake,
     HandshakeResult,
@@ -28,6 +31,15 @@ from betake.protocol import (
     ensure_operation_available,
     negotiate,
 )
+from betake.protocol.clock import (
+    CLOCK_ROLE_REFUSED_DETAIL,
+    ClockOperation,
+    ClockReading,
+    clock_request,
+    parse_clock_request,
+)
+from betake.protocol.errors import INVALID_HANDSHAKE
+from tests.protocol_vectors import REGENERATE, RESERIALIZED, render, vectors
 
 FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "protocol" / "v1"
 MANIFEST_PATH = FIXTURE_ROOT / "manifest.json"
@@ -59,6 +71,13 @@ class ProtocolFixtureTests(unittest.TestCase):
 
         indexed = {FIXTURE_ROOT / relative for relative in manifest["fixtures"]}
         self.assertEqual(indexed, set(fixture_files()))
+
+    def test_reserialized_vectors_are_what_the_python_messages_write(self) -> None:
+        self.assertEqual(
+            render(vectors()),
+            RESERIALIZED.read_text(encoding="utf-8"),
+            f"run {REGENERATE}",
+        )
 
     def test_handshake_fixtures_replay_byte_for_byte(self) -> None:
         for path in fixture_files():
@@ -118,6 +137,8 @@ class ProtocolFixtureTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError) as caught:
                         negotiate(client, broker)
                     self.assertEqual(caught.exception.code, expected["error"])
+                    if "detail" in expected:
+                        self.assertEqual(caught.exception.detail, expected["detail"])
 
     def test_error_code_fixtures_cover_every_stable_v1_code(self) -> None:
         seen: set[str] = set()
@@ -226,16 +247,111 @@ class ProtocolFixtureTests(unittest.TestCase):
             if fixture["kind"] != "operation":
                 continue
             with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                introduced = fixture.get("introduced", OPERATION_INTRODUCED_MINOR)
                 if fixture["expected"] == "available":
                     ensure_operation_available(
-                        fixture["operation"], fixture["negotiated_minor"]
+                        fixture["operation"], fixture["negotiated_minor"], introduced
                     )
                 else:
                     with self.assertRaises(ProtocolError) as caught:
                         ensure_operation_available(
-                            fixture["operation"], fixture["negotiated_minor"]
+                            fixture["operation"],
+                            fixture["negotiated_minor"],
+                            introduced,
                         )
                     self.assertEqual(caught.exception.code, fixture["expected"])
+                    self.assertEqual(caught.exception.detail, fixture["detail"])
+
+    def test_message_rejection_fixtures_refuse_with_the_recorded_error(self) -> None:
+        parsers: dict[str, Callable[[object], object]] = {
+            "hello": Handshake.parse,
+            "welcome": HandshakeResult.parse,
+            "request": Request.parse,
+            "accepted": Acceptance.parse,
+            "result": TerminalResult.parse,
+            "clock-request": lambda message: parse_clock_request(
+                Request.parse(message)
+            ),
+            "clock-reading": lambda message: ClockReading.parse(
+                cast("dict[str, object]", message)
+            ),
+        }
+        seen: set[str] = set()
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "message-rejection":
+                continue
+            parse = parsers[fixture["parser"]]
+            seen.add(fixture["parser"])
+            for case in fixture["cases"]:
+                with self.subTest(
+                    fixture=path.relative_to(FIXTURE_ROOT).as_posix(), case=case["name"]
+                ):
+                    with self.assertRaises(
+                        (ProtocolViolation, ProtocolError)
+                    ) as caught:
+                        parse(case["message"])
+                    refused = caught.exception
+                    error = (
+                        refused.to_protocol_error()
+                        if isinstance(refused, ProtocolViolation)
+                        else refused
+                    )
+                    self.assertEqual(case["error"], error.to_message()["error"])
+
+        self.assertEqual(set(parsers), seen)
+
+    def test_role_refusal_fixtures_parse_and_refuse_as_recorded(self) -> None:
+        seen = 0
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "role-refusal":
+                continue
+            with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                seen += 1
+                handshake = Handshake.parse(fixture["message"])
+
+                self.assertIs(ConnectionRole.CLOCK, handshake.role)
+                self.assertFalse(fixture["controllable_clock"])
+                refused = ProtocolViolation(
+                    INVALID_HANDSHAKE, CLOCK_ROLE_REFUSED_DETAIL
+                ).to_protocol_error()
+                self.assertEqual(fixture["error"], refused.to_message()["error"])
+
+        self.assertEqual(1, seen)
+
+    def test_clock_exchange_fixtures_replay_byte_for_byte(self) -> None:
+        seen: set[str] = set()
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "clock-exchange":
+                continue
+            for case in fixture["cases"]:
+                with self.subTest(
+                    fixture=path.relative_to(FIXTURE_ROOT).as_posix(), case=case["name"]
+                ):
+                    request = Request.parse(case["request"])
+                    command = parse_clock_request(request)
+                    self.assertEqual(
+                        encode_frame(case["request"]),
+                        encode_frame(
+                            clock_request(request.request_id, command).to_message()
+                        ),
+                    )
+                    result = TerminalResult.parse(case["result"])
+                    assert result.result is not None
+                    reading = ClockReading.parse(result.result)
+                    self.assertEqual(
+                        encode_frame(case["result"]),
+                        encode_frame(
+                            TerminalResult(
+                                request.request_id, result=reading.to_result()
+                            ).to_message()
+                        ),
+                    )
+                    seen.add(request.operation)
+
+        self.assertEqual({operation.value for operation in ClockOperation}, seen)
 
 
 if __name__ == "__main__":

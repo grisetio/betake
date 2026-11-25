@@ -26,6 +26,10 @@ JSON Schema describes documents but has no requests, events or capabilities, and
 
 The Python driver reads its deadline from a context variable the broker sets. An adapter process cannot see it, so each request carries the milliseconds left. The adapter enforces waits it is asked for; the broker owns the overall deadline and cancels when it passes, because only the broker knows how long the agent's command has.
 
+## A stream open that succeeds across the broker's cancel is not a violation (2026-11-21, orchestrator under #552)
+
+A `cancel` and the successful result of a stream open can cross on the wire: the adapter finished the open before the cancel reached it, and it ignores a cancel for a finished request. Neither side broke a rule. The broker therefore does not answer with `violation`, which would close the connection for a race no adapter can avoid. It reports the request as cancelled, since it had stopped waiting for the result, and sends `stream_close` itself, because it is the only side that knows the stream is unwanted. A cancelled stream open then still leaves no stream behind. Found in the review of #635.
+
 ## Values keep to portable domains, and the sender replaces lone surrogates (2026-11-20, orchestrator)
 
 Integers are signed 64-bit, floats finite doubles, and strings Unicode scalar values, everywhere in a message, json values and object keys included, and a decoder refuses a message outside them. Python's JSON holds unbounded integers and lone surrogates, Rust's standard JSON and string types hold neither, and leaving the domains open would make Python's behaviour the contract. Pages can hold lone surrogates, and a page must not be able to make a command fail, so the sending side replaces each with U+FFFD rather than refusing to encode.

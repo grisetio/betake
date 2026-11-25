@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import tty
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +40,7 @@ GENERATED_REQUEST_ID: Final = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 )
 REDIRECTIONS: Final = {"stdout": "1>&-", "stderr": "2>&-"}
+TERMINAL_READ_BYTES: Final = 65536
 
 
 class BinaryMissing(RuntimeError):
@@ -140,33 +143,94 @@ def command(case: Case, executable: Path, places: Places) -> list[str]:
     return [SHELL, "-c", f'exec "$0" "$@" {" ".join(closed)}', *arguments]
 
 
-def _destination(mode: str) -> int:
-    return subprocess.DEVNULL if mode == "devnull" else subprocess.PIPE
+def _destination(mode: str, opened: list[int]) -> int:
+    if mode == "devnull":
+        return subprocess.DEVNULL
+    if mode == "broken":
+        reading, writing = os.pipe()
+        os.close(reading)
+        opened.append(writing)
+        return writing
+    return subprocess.PIPE
+
+
+def _drain(descriptor: int, into: bytearray) -> None:
+    while True:
+        try:
+            data = os.read(descriptor, TERMINAL_READ_BYTES)
+        except OSError:
+            return
+        if not data:
+            return
+        into.extend(data)
 
 
 def _run_binary(
-    case: Case, arguments: list[str], places: Places
+    case: Case,
+    arguments: list[str],
+    places: Places,
+    hanging: threading.Event | None = None,
 ) -> tuple[int | str, bytes, bytes]:
-    with subprocess.Popen(
-        arguments,
-        stdin=subprocess.PIPE,
-        stdout=_destination(case.streams["stdout"]),
-        stderr=_destination(case.streams["stderr"]),
-        env=environment(case, places),
-        cwd=places.files,
-    ) as process:
+    opened: list[int] = []
+    terminal_output = bytearray()
+    terminal: int | None = None
+    if case.terminal:
+        terminal, follower = os.openpty()
+        tty.setraw(follower)
+        opened.append(follower)
+        stdin: int = follower
+        stdout = follower
+    else:
+        stdin = subprocess.PIPE
+        stdout = _destination(case.streams["stdout"], opened)
+    stderr = _destination(case.streams["stderr"], opened)
+    try:
+        process = subprocess.Popen(
+            arguments,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            env=environment(case, places),
+            cwd=places.files,
+        )
+    finally:
+        for descriptor in opened:
+            os.close(descriptor)
+    reading = (
+        None
+        if terminal is None
+        else threading.Thread(
+            target=_drain, args=(terminal, terminal_output), daemon=True
+        )
+    )
+    if reading is not None:
+        reading.start()
+    with process:
+        if (
+            case.signal is not None
+            and hanging is not None
+            and hanging.wait(case.timeout)
+        ):
+            process.send_signal(case.signal)
         try:
-            stdout, stderr = process.communicate(case.stdin, timeout=case.timeout)
+            out, err = process.communicate(
+                None if case.terminal else case.stdin, timeout=case.timeout
+            )
         except subprocess.TimeoutExpired:
             process.kill()
-            stdout, stderr = process.communicate()
-            return TIMED_OUT, stdout or b"", stderr or b""
-    status: int | str = (
-        process.returncode
-        if process.returncode >= 0
-        else f"signal {-process.returncode}"
-    )
-    return status, stdout or b"", stderr or b""
+            out, err = process.communicate()
+            status: int | str = TIMED_OUT
+        else:
+            status = (
+                process.returncode
+                if process.returncode >= 0
+                else f"signal {-process.returncode}"
+            )
+    if reading is not None and terminal is not None:
+        reading.join(case.timeout)
+        os.close(terminal)
+        out = bytes(terminal_output)
+    return status, out or b"", err or b""
 
 
 def _request_id(connections: Sequence[Sequence[bytes | str]]) -> str | None:
@@ -194,7 +258,9 @@ def run(case: Case, executable: Path) -> Outcome:
         arguments = command(case, executable, places)
         if case.socket == "listening":
             with FakeBroker(places.socket, case.connections, case.timeout) as broker:
-                status, stdout, stderr = _run_binary(case, arguments, places)
+                status, stdout, stderr = _run_binary(
+                    case, arguments, places, broker.hanging
+                )
             connections = [list(messages) for messages in broker.connections]
         else:
             if case.socket == "refusing":

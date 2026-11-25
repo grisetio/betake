@@ -186,13 +186,14 @@ impl Shared {
         }
     }
 
-    fn abandon(&self, id: RequestId, cancel: bool) {
+    fn abandon<C: Call>(&self, ticket: &Ticket<C>, cancel: bool) {
+        let id = ticket.id();
         let cancelled = {
             let mut state = self.state.borrow_mut();
             match state.slots.remove(&id) {
                 Some(Slot::Awaited(_)) => {
                     state.slots.insert(id, Slot::Abandoned);
-                    cancel && matches!(state.session.cancel(id), Ok(true))
+                    cancel && matches!(state.session.cancel(ticket), Ok(true))
                 }
                 Some(Slot::Settled(_) | Slot::Abandoned) | None => false,
             }
@@ -232,6 +233,7 @@ impl EngineLink {
                     | SendError::EventNotDeclared(_)
                     | SendError::StreamNotOpen(_)
                     | SendError::NotPending(_)
+                    | SendError::ForeignSession(_)
                     | SendError::CancelledStreamOpen(_)
                     | SendError::Encode(_)) => EngineError::Unsendable(unsendable),
                 })?;
@@ -300,7 +302,7 @@ impl<C: Call> InFlight<C> {
 
     pub fn detach(mut self) {
         self.settled = true;
-        self.shared.abandon(self.ticket.id(), false);
+        self.shared.abandon(&self.ticket, false);
     }
 }
 
@@ -336,7 +338,7 @@ impl<C: Call> Future for InFlight<C> {
 impl<C: Call> Drop for InFlight<C> {
     fn drop(&mut self) {
         if !self.settled {
-            self.shared.abandon(self.ticket.id(), true);
+            self.shared.abandon(&self.ticket, true);
         }
     }
 }

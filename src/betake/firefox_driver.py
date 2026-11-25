@@ -675,6 +675,7 @@ class FirefoxDriver(
         self._downloads = {}
         self._awaited = {}
         self._discards = set()
+        self._download_session = 0
         self._download_started_handler = None
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:

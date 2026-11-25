@@ -7,7 +7,7 @@ use betake_protocol::{Object, Value};
 use bytes::Bytes;
 
 use crate::error::Violation;
-use crate::ids::{DeadlineMs, ElementTarget, HoldId, RequestId, StreamId, TabId};
+use crate::ids::{DeadlineMs, ElementTarget, HoldId, RequestId, SessionKey, StreamId, TabId};
 use crate::json::Json;
 use crate::types::{self, AdapterError, Capability};
 use crate::wire::{
@@ -40,14 +40,16 @@ pub trait Call: Fields + Clone {
 pub struct Responder<C> {
     id: RequestId,
     deadline: DeadlineMs,
+    pub(crate) session: SessionKey,
     call: PhantomData<fn() -> C>,
 }
 
 impl<C> Responder<C> {
-    pub(crate) fn new(id: RequestId, deadline: DeadlineMs) -> Self {
+    pub(crate) fn new(id: RequestId, deadline: DeadlineMs, session: SessionKey) -> Self {
         Self {
             id,
             deadline,
+            session,
             call: PhantomData,
         }
     }
@@ -204,11 +206,16 @@ macro_rules! operations {
                 })
             }
 
-            pub(crate) fn receive(self, id: RequestId, deadline: DeadlineMs) -> Received {
+            pub(crate) fn receive(
+                self,
+                id: RequestId,
+                deadline: DeadlineMs,
+                session: SessionKey,
+            ) -> Received {
                 match self {
                     $(Self::$name(call) => Received::$name(Incoming {
                         call,
-                        responder: Responder::new(id, deadline),
+                        responder: Responder::new(id, deadline, session),
                     }),)*
                 }
             }

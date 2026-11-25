@@ -11,10 +11,23 @@ pub enum Violation {
     Frame(#[from] betake_protocol::Violation),
     #[error("attachments must be a positive integer when present")]
     InvalidAttachments,
+    #[error(
+        "declared frame of {declared} bytes takes the message past its {limit}-byte limit, {held} bytes held"
+    )]
+    MessageTooLarge {
+        declared: usize,
+        held: usize,
+        limit: usize,
+    },
     #[error("{detail}")]
     InvalidHandshake { detail: String },
     #[error("{detail}")]
     InvalidMessage { detail: String },
+    #[error("{operation} request {request} is unanswered past its deadline")]
+    Unanswered {
+        request: RequestId,
+        operation: Operation,
+    },
 }
 
 impl Violation {
@@ -22,8 +35,10 @@ impl Violation {
         match self {
             Self::Frame(violation) => violation.reason(),
             Self::InvalidAttachments => "invalid_attachments",
+            Self::MessageTooLarge { .. } => "frame_too_large",
             Self::InvalidHandshake { .. } => "invalid_handshake",
             Self::InvalidMessage { .. } => "invalid_message",
+            Self::Unanswered { .. } => "unanswered_request",
         }
     }
 
@@ -32,9 +47,11 @@ impl Violation {
             Self::InvalidMessage { detail } => Self::InvalidMessage {
                 detail: format!("{place}.{detail}"),
             },
-            other @ (Self::Frame(_) | Self::InvalidAttachments | Self::InvalidHandshake { .. }) => {
-                other
-            }
+            other @ (Self::Frame(_)
+            | Self::InvalidAttachments
+            | Self::MessageTooLarge { .. }
+            | Self::InvalidHandshake { .. }
+            | Self::Unanswered { .. }) => other,
         }
     }
 }
@@ -51,6 +68,8 @@ pub enum EncodeError {
     Frame(#[from] betake_protocol::EncodeError),
     #[error("attachment of {bytes} bytes exceeds the {limit}-byte limit")]
     AttachmentTooLarge { bytes: usize, limit: usize },
+    #[error("message of {bytes} bytes exceeds the {limit}-byte limit")]
+    MessageTooLarge { bytes: usize, limit: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -69,6 +88,8 @@ pub enum SendError {
     StreamNotOpen(StreamId),
     #[error("request {0} is not pending")]
     NotPending(RequestId),
+    #[error("request {0} belongs to another session")]
+    ForeignSession(RequestId),
     #[error("stream open {0} was cancelled and must not leave a stream behind")]
     CancelledStreamOpen(RequestId),
     #[error(transparent)]
@@ -85,10 +106,13 @@ impl SendError {
             Self::EventNotDeclared(_) => "event_not_declared",
             Self::StreamNotOpen(_) => "stream_not_open",
             Self::NotPending(_) => "not_pending",
+            Self::ForeignSession(_) => "foreign_session",
             Self::CancelledStreamOpen(_) => "cancelled_stream_open",
-            Self::Encode(EncodeError::Frame(_) | EncodeError::AttachmentTooLarge { .. }) => {
-                "output_too_large"
-            }
+            Self::Encode(
+                EncodeError::Frame(_)
+                | EncodeError::AttachmentTooLarge { .. }
+                | EncodeError::MessageTooLarge { .. },
+            ) => "output_too_large",
         }
     }
 }

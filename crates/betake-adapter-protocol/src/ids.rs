@@ -1,9 +1,11 @@
 use alloc::string::String;
 use core::fmt;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use betake_protocol::{Integer, MAX_FRAME_BYTES, Value};
 
 use crate::error::{Violation, invalid};
+use crate::framing::MAX_MESSAGE_BYTES;
 use crate::wire::{
     AttachmentsIn, AttachmentsOut, Definition, Named, Shape, Wire, integer, string_value, text,
 };
@@ -45,6 +47,16 @@ macro_rules! positive_int {
             }
         }
     };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SessionKey(u64);
+
+impl SessionKey {
+    pub(crate) fn fresh() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 positive_int!(RequestId, "a request id must be a positive 64-bit integer");
@@ -177,6 +189,27 @@ impl FrameLimit {
 }
 
 impl Default for FrameLimit {
+    fn default() -> Self {
+        Self::MAX
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MessageLimit(usize);
+
+impl MessageLimit {
+    pub const MAX: Self = Self(MAX_MESSAGE_BYTES);
+
+    pub fn new(bytes: usize) -> Option<Self> {
+        (bytes <= MAX_MESSAGE_BYTES).then_some(Self(bytes))
+    }
+
+    pub fn get(self) -> usize {
+        self.0
+    }
+}
+
+impl Default for MessageLimit {
     fn default() -> Self {
         Self::MAX
     }

@@ -1,0 +1,276 @@
+{
+  "kind": "message-rejection",
+  "parser": "clock-request",
+  "cases": [
+    {
+      "name": "not-clock-operation",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "page.get_url",
+        "arguments": {}
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: operation 'page.get_url' is not a clock operation"
+      }
+    },
+    {
+      "name": "operation-checked-before-arguments",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.Read",
+        "arguments": {
+          "x": 1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: operation 'clock.Read' is not a clock operation"
+      }
+    },
+    {
+      "name": "read-unknown-argument",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until": 1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: unknown clock arguments: until"
+      }
+    },
+    {
+      "name": "unknown-arguments-sorted-by-code-point",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "zeta": 1,
+          "\ud83d\ude00": 1,
+          "until_wait_us": 1,
+          "\ue000": 1,
+          "alpha": 1,
+          "\u00e9": 1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: unknown clock arguments: alpha, zeta, \u00e9, \ue000, \ud83d\ude00"
+      }
+    },
+    {
+      "name": "read-until-null",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": null
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: until_wait_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "read-until-negative",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": -1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: until_wait_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "read-until-over-max",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": 253402300800000000
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: until_wait_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "read-until-wide",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": 18446744073709551616
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: until_wait_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "read-until-boolean",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": true
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: until_wait_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "read-until-float",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": 1.0
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: until_wait_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "read-until-string",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.read",
+        "arguments": {
+          "until_wait_us": "1"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: until_wait_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "advance-missing",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.advance",
+        "arguments": {}
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: us must be an integer from 1 to 253402300799999999"
+      }
+    },
+    {
+      "name": "advance-zero",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 0
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: us must be an integer from 1 to 253402300799999999"
+      }
+    },
+    {
+      "name": "advance-over-max",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 253402300800000000
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: us must be an integer from 1 to 253402300799999999"
+      }
+    },
+    {
+      "name": "advance-unknown-before-range",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.advance",
+        "arguments": {
+          "us": 0,
+          "wall_us": 1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: unknown clock arguments: wall_us"
+      }
+    },
+    {
+      "name": "set-wall-missing",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.set_wall",
+        "arguments": {}
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: wall_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "set-wall-negative",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "wall_us": -1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: wall_us must be an integer from 0 to 253402300799999999"
+      }
+    },
+    {
+      "name": "set-wall-with-us",
+      "message": {
+        "type": "request",
+        "request_id": "clock",
+        "operation": "clock.set_wall",
+        "arguments": {
+          "us": 1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: unknown clock arguments: us"
+      }
+    }
+  ]
+}

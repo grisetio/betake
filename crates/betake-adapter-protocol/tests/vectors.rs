@@ -5,9 +5,11 @@ mod support;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use betake_adapter_protocol::types::Frame;
 use betake_adapter_protocol::{
-    Bytes, FrameReader, MAJOR, MAX_FRAME_BYTES, MINORS, Object, Operation, RawMessage, RequestId,
-    Value, Violation, decode_from_adapter, decode_from_broker, reflect,
+    AdapterMessage, Bytes, Call, Event, FrameLimit, FrameReader, Json, MAJOR, MAX_FRAME_BYTES,
+    MINORS, MessageLimit, Object, Operation, RawMessage, RequestId, StreamId, Value, Violation,
+    decode_from_adapter, decode_from_broker, ops, reflect,
 };
 use support::{get, list, load, object, repository, text};
 
@@ -211,4 +213,137 @@ fn every_invalid_vector_is_refused_with_its_reason() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_page_script_result_nested_to_the_frame_limit_decodes_on_a_small_stack() {
+    let depth = 990;
+    let payload = format!(
+        r#"{{"type":"result","request_id":1,"status":"succeeded","result":{}{}}}"#,
+        "[".repeat(depth),
+        "]".repeat(depth)
+    );
+    let mut bytes = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
+    bytes.extend_from_slice(payload.as_bytes());
+    let raw = read_one(&bytes).unwrap();
+    let pending = |id: RequestId| (id == RequestId::MIN).then_some(Operation::RunPageScript);
+    let decoded = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn_scoped(scope, || decode_from_adapter(&raw, pending))
+            .unwrap()
+            .join()
+            .unwrap()
+    });
+    let AdapterMessage::Reply(reply) = decoded.unwrap() else {
+        panic!("not a reply");
+    };
+    let Ok(Ok(mut json)) = ops::RunPageScript::claim(Box::new(reply.outcome)) else {
+        panic!("not a page script result");
+    };
+    let mut nested = 0;
+    while let Json::Array(mut items) = json {
+        nested += 1;
+        json = items.pop().unwrap_or(Json::Null);
+    }
+    assert_eq!(nested, depth);
+}
+
+fn page_script_result(result: &str) -> RawMessage {
+    let payload =
+        format!(r#"{{"type":"result","request_id":1,"status":"succeeded","result":{result}}}"#);
+    let mut bytes = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
+    bytes.extend_from_slice(payload.as_bytes());
+    read_one(&bytes).unwrap()
+}
+
+fn on_a_small_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn_scoped(scope, work)
+            .unwrap()
+            .join()
+            .unwrap()
+    })
+}
+
+fn page_script(raw: &RawMessage) -> Result<Json, Violation> {
+    let pending = |id: RequestId| (id == RequestId::MIN).then_some(Operation::RunPageScript);
+    let AdapterMessage::Reply(reply) = decode_from_adapter(raw, pending)? else {
+        panic!("not a reply");
+    };
+    let Ok(Ok(json)) = ops::RunPageScript::claim(Box::new(reply.outcome)) else {
+        panic!("not a page script result");
+    };
+    Ok(json)
+}
+
+#[test]
+fn a_page_script_result_refused_after_a_deep_item_is_discarded_on_a_small_stack() {
+    let depth = 988;
+    let raw = page_script_result(&format!(
+        "[{}{},9223372036854775808]",
+        "[".repeat(depth),
+        "]".repeat(depth)
+    ));
+    let refused = on_a_small_stack(|| page_script(&raw).map(drop));
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "run_page_script result.result.an integer is beyond 64 bits"
+    );
+}
+
+#[test]
+fn a_deep_page_script_result_is_cloned_compared_formatted_and_dropped_on_a_small_stack() {
+    let depth = 990;
+    let raw = page_script_result(&format!(
+        "{}{{\"key\":[1,2.5,\"text\",true,null]}}{}",
+        "[".repeat(depth - 1),
+        "]".repeat(depth - 1)
+    ));
+    let (value, equal, debug) = on_a_small_stack(|| {
+        let json = page_script(&raw).unwrap();
+        let copy = json.clone();
+        let equal = json == copy && copy != Json::Null;
+        let debug = format!("{json:?}");
+        (json.to_value(), equal, debug)
+    });
+    assert!(equal);
+    assert_eq!(
+        debug,
+        format!(
+            "{}{{\"key\": [1, 2.5, \"text\", true, null]}}{}",
+            "[".repeat(depth - 1),
+            "]".repeat(depth - 1)
+        )
+    );
+    let expected = raw.object().get("result").unwrap();
+    assert_eq!(&value, expected);
+}
+
+#[test]
+fn a_frame_past_the_message_limit_is_refused_at_its_length() {
+    let jpeg = Bytes::from_static(b"jpeg");
+    let event = Event::StreamFrame {
+        stream: StreamId(7),
+        frame: Frame {
+            jpeg: jpeg.clone(),
+            width: 1,
+            height: 1,
+        },
+    };
+    let bytes = event.encode().unwrap().to_vec();
+    let head = bytes.len() - 2 * 4 - jpeg.len();
+    let mut reader = FrameReader::new(
+        FrameLimit::MAX,
+        MessageLimit::new(head + jpeg.len() - 1).unwrap(),
+    );
+    reader.extend(&bytes[..bytes.len() - jpeg.len()]);
+    assert_eq!(
+        reader
+            .next_message()
+            .map_err(|violation| violation.reason()),
+        Err("frame_too_large")
+    );
 }

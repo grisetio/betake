@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -11,6 +12,10 @@ from tests.done import REPOSITORY_ROOT
 
 TIER1 = REPOSITORY_ROOT / "ci" / "tier1"
 TAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper"
+WORKSPACE_BINARY = "betake-fixture"
+METADATA = json.dumps(
+    {"packages": [{"targets": [{"name": WORKSPACE_BINARY, "kind": ["bin"]}]}]}
+)
 GOT = "sha256-mibghizKFySgfxI3qp7+PFHpFmzsBmeix5b7tpsV0RY="
 MISMATCH = (
     "error: hash mismatch in fixed-output derivation "
@@ -23,7 +28,7 @@ MISMATCH = (
 
 def write_program(directory: Path, name: str, script: str) -> None:
     program = directory / name
-    program.write_text(f"#!/usr/bin/env bash\n{script}")
+    program.write_text(f"#!/bin/sh\n{script}")
     program.chmod(0o755)
 
 
@@ -32,6 +37,7 @@ class PackageStepTests(unittest.TestCase):
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.programs = self.directory / "programs"
         self.programs.mkdir()
+        write_program(self.programs, "cargo", f"printf '%s\\n' '{METADATA}'\n")
 
     def run_package(
         self, *arguments: str | Path, env: Mapping[str, str] | None = None
@@ -58,11 +64,14 @@ class PackageStepTests(unittest.TestCase):
             write_program(out / "bin", binary, "exit 0\n")
         return out
 
+    def package_output(self) -> Path:
+        return self.output("betake", [WORKSPACE_BINARY])
+
     def built_with(self, tags: str) -> None:
         write_program(
             self.programs,
             "go",
-            f"printf '%s\\n' \"$3: go1.26.5\" $'\\tbuild\\t-compiler=gc' $'\\tbuild\\t{tags}'\n",
+            f"printf '%s: go1.26.5\\n\\tbuild\\t-compiler=gc\\n\\tbuild\\t%s\\n' \"$3\" '{tags}'\n",
         )
 
     def helper_build_fails_with(self, log: str) -> None:
@@ -71,7 +80,8 @@ class PackageStepTests(unittest.TestCase):
         write_program(
             self.programs,
             "nix",
-            f"""case "${{@: -1}}" in
+            f"""for last; do :; done
+case "$last" in
 .#default) echo {betake} ;;
 *) cat {self.directory / "log"} >&2; exit 1 ;;
 esac
@@ -122,29 +132,36 @@ esac
 
     def test_a_helper_output_without_the_helper_names_it(self) -> None:
         tailnet = self.output("tailnet")
-        _, stderr = self.run_package(self.output("betake"), tailnet)
-        self.assertIn(
-            f"package: {tailnet}/bin lacks betake-tailnet; "
-            "make nix/tailnet.nix build and install cmd/betake-tailnet\n",
-            stderr,
+        self.assertEqual(
+            (
+                1,
+                (
+                    f"package: {tailnet}/bin lacks betake-tailnet; "
+                    "make nix/tailnet.nix build and install cmd/betake-tailnet\n"
+                ),
+            ),
+            self.run_package(self.package_output(), tailnet),
         )
 
     def test_a_helper_built_with_other_tags_names_both(self) -> None:
         self.built_with("-tags=ts_omit_portmapper")
         tailnet = self.output("tailnet", ["betake-tailnet"])
-        _, stderr = self.run_package(self.output("betake"), tailnet)
-        self.assertIn(
-            "package: betake-tailnet was built with -tags=ts_omit_portmapper "
-            f"and GOFLAGS sets {TAGS}; "
-            "give nix/tailnet.nix the tags of nix/tailnet-tags.nix\n",
-            stderr,
+        self.assertEqual(
+            (
+                1,
+                (
+                    "package: betake-tailnet was built with -tags=ts_omit_portmapper "
+                    f"and GOFLAGS sets {TAGS}; "
+                    "give nix/tailnet.nix the tags of nix/tailnet-tags.nix\n"
+                ),
+            ),
+            self.run_package(self.package_output(), tailnet),
         )
 
-    def test_a_helper_built_with_the_dev_shell_tags_passes_that_check(self) -> None:
+    def test_a_helper_built_with_the_dev_shell_tags_passes(self) -> None:
         self.built_with(TAGS)
         tailnet = self.output("tailnet", ["betake-tailnet"])
-        _, stderr = self.run_package(self.output("betake"), tailnet)
-        self.assertNotIn("betake-tailnet", stderr)
+        self.assertEqual((0, ""), self.run_package(self.package_output(), tailnet))
 
     def test_a_stale_vendor_hash_names_the_value_to_set(self) -> None:
         self.helper_build_fails_with(MISMATCH)

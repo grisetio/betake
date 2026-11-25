@@ -266,6 +266,7 @@ class EnvironmentTests(unittest.TestCase):
             mock.patch.dict(os.environ, environment),
             mock.patch("benchmark.cli.run_suite", suite),
             mock.patch("benchmark.cli.resolve_pi_executable", lambda name: name),
+            contextlib.redirect_stderr(io.StringIO()),
         ):
             skill = Path(directory)
             (skill / "SKILL.md").write_text("skill", encoding="utf-8")

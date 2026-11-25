@@ -11,7 +11,7 @@ betake-lab-targets = { path = "../betake-lab-targets" }
 httparse = "1"
 sha1.workspace = true
 thiserror.workspace = true
-tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

@@ -2,11 +2,16 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
-use tokio::net::{TcpListener, UnixListener};
+use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
 
 pub enum Listener {
     Tcp(TcpListener),
     Unix(UnixListener, PathBuf),
+}
+
+pub(crate) enum Client {
+    Tcp(TcpStream),
+    Unix(UnixStream),
 }
 
 impl Listener {
@@ -24,6 +29,17 @@ impl Listener {
         Ok(match self {
             Self::Tcp(listener) => listener.local_addr()?.to_string(),
             Self::Unix(_, path) => format!("unix:{}", path.display()),
+        })
+    }
+
+    pub(crate) async fn accept(&self) -> io::Result<Client> {
+        Ok(match self {
+            Self::Tcp(listener) => {
+                let (client, _) = listener.accept().await?;
+                let _ = client.set_nodelay(true);
+                Client::Tcp(client)
+            }
+            Self::Unix(listener, _) => Client::Unix(listener.accept().await?.0),
         })
     }
 

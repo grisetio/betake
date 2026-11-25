@@ -616,32 +616,58 @@ impl Write for Broken {
 }
 
 #[test]
-fn a_stalled_or_broken_record_sink_never_holds_up_answers_or_tunnels() {
+fn a_stalled_record_sink_never_holds_up_answers_or_tunnels() {
     let (release, stalled) = std::sync::mpsc::channel();
-    let sinks: [Box<dyn Write + Send>; 2] = [Box::new(Stalled(stalled)), Box::new(Broken)];
-    for sink in sinks {
-        within(async {
-            let (port, fixture) = fixture(REPLY).await.unwrap();
-            let listener = Listener::on_loopback().await.unwrap();
-            let proxy: SocketAddr = listener.endpoint().unwrap().parse().unwrap();
-            let targets = TargetSet::from_configuration(None).unwrap();
-            tokio::spawn(Proxy::run(listener, targets, Names::nowhere(), sink, || 7));
-            for _ in 0..3 {
-                let refused = exchange(proxy, "CONNECT blocked.test:443 HTTP/1.1\r\n\r\n")
-                    .await
-                    .unwrap();
-                assert!(
-                    refused.starts_with("HTTP/1.1 403 Forbidden\r\n"),
-                    "{refused}"
-                );
-            }
-            let admitted = format!("GET http://localhost:{port}/ HTTP/1.1\r\n\r\n");
-            assert_eq!(RELAYED, exchange(proxy, &admitted).await.unwrap());
-            assert_eq!(1, fixture.connections.load(Ordering::SeqCst));
-        })
-        .unwrap();
-    }
+    within(async {
+        let (port, fixture) = fixture(REPLY).await.unwrap();
+        let listener = Listener::on_loopback().await.unwrap();
+        let proxy: SocketAddr = listener.endpoint().unwrap().parse().unwrap();
+        let targets = TargetSet::from_configuration(None).unwrap();
+        let sink = Box::new(Stalled(stalled));
+        tokio::spawn(Proxy::run(listener, targets, Names::nowhere(), sink, || 7));
+        for _ in 0..3 {
+            let refused = exchange(proxy, "CONNECT blocked.test:443 HTTP/1.1\r\n\r\n")
+                .await
+                .unwrap();
+            assert!(
+                refused.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+                "{refused}"
+            );
+        }
+        let admitted = format!("GET http://localhost:{port}/ HTTP/1.1\r\n\r\n");
+        assert_eq!(RELAYED, exchange(proxy, &admitted).await.unwrap());
+        assert_eq!(1, fixture.connections.load(Ordering::SeqCst));
+    })
+    .unwrap();
     drop(release);
+}
+
+#[test]
+fn a_record_sink_that_fails_stops_the_proxy_and_every_connection_it_holds() {
+    within(async {
+        let (port, _fixture) = fixture(REPLY).await.unwrap();
+        let listener = Listener::on_loopback().await.unwrap();
+        let proxy: SocketAddr = listener.endpoint().unwrap().parse().unwrap();
+        let targets = TargetSet::from_configuration(None).unwrap();
+        let running = tokio::spawn(Proxy::run(
+            listener,
+            targets,
+            Names::nowhere(),
+            Box::new(Broken),
+            || 7,
+        ));
+        let open = opened(proxy, &format!("localhost:{port}")).await.unwrap();
+
+        let _ = exchange(proxy, "CONNECT blocked.test:443 HTTP/1.1\r\n\r\n").await;
+        let stopped = running.await.unwrap().map(|_| ()).unwrap_err();
+        assert_eq!(
+            "cannot record refusals: broken pipe",
+            stopped.to_string().to_lowercase()
+        );
+        assert_eq!("", finish(open).await.unwrap_or_default());
+        assert!(TcpStream::connect(proxy).await.is_err());
+    })
+    .unwrap();
 }
 
 #[test]

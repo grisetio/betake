@@ -1,5 +1,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 
 const PROXY: &str = env!("CARGO_BIN_EXE_betake-lab-proxy");
@@ -41,6 +42,45 @@ fn it_prints_its_endpoint_then_each_refusal_and_exits_when_its_input_closes() {
     let mut rest = String::new();
     output.read_to_string(&mut rest).unwrap();
     assert_eq!("", rest);
+}
+
+#[test]
+fn it_exits_and_removes_its_socket_when_it_cannot_write_a_refusal() {
+    let socket = std::env::temp_dir().join(format!("betake-lab-proxy-{}.sock", std::process::id()));
+    let mut proxy = Command::new(PROXY)
+        .arg("--unix")
+        .arg(&socket)
+        .arg("loopback")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = proxy.stdin.take().unwrap();
+    let mut stderr = proxy.stderr.take().unwrap();
+    let mut output = BufReader::new(proxy.stdout.take().unwrap());
+    let mut endpoint = String::new();
+    output.read_line(&mut endpoint).unwrap();
+    assert_eq!(format!("unix:{}\n", socket.display()), endpoint);
+    drop(output);
+
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client
+        .write_all(b"CONNECT blocked.test:443 HTTP/1.1\r\n\r\n")
+        .unwrap();
+    let mut ignored = Vec::new();
+    let _ = client.read_to_end(&mut ignored);
+
+    assert_eq!(Some(2), proxy.wait().unwrap().code());
+    drop(input);
+    let mut errors = String::new();
+    stderr.read_to_string(&mut errors).unwrap();
+    assert!(
+        errors.starts_with("betake-lab-proxy: cannot record refusals: ")
+            && errors.lines().count() == 1,
+        "{errors}"
+    );
+    assert!(!socket.exists());
 }
 
 #[test]

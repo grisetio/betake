@@ -11,13 +11,14 @@ use std::time::Duration;
 use betake_lab_targets::{Host, LabOrigin, LabTunnel, Route, Scheme, TargetSet};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, copy, split};
 use tokio::net::TcpStream;
+use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use crate::address::{Addresses, absolute, screen};
 use crate::body::relay;
 use crate::inbound::{Inbound, Short};
-use crate::listener::Listener;
-use crate::record::{Refusals, recorded_host};
+use crate::listener::{Client, Listener};
+use crate::record::{Refusals, Unrecorded, recorded_host};
 use crate::request::{
     Destination, Head, MAX_HEAD_BYTES, Message, Problem, Request, parse_direct, parse_proxied,
 };
@@ -34,6 +35,14 @@ const ESTABLISHED: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
 const BAD_REQUEST: &str = "400 Bad Request";
 const FORBIDDEN: &str = "403 Forbidden";
 const BAD_GATEWAY: &str = "502 Bad Gateway";
+
+#[derive(Debug, thiserror::Error)]
+pub enum Stopped {
+    #[error("cannot serve: {0}")]
+    Serve(#[from] io::Error),
+    #[error("cannot record refusals: {0}")]
+    Record(#[from] Unrecorded),
+}
 
 pub struct Proxy<R> {
     targets: TargetSet,
@@ -70,28 +79,30 @@ impl<R: Resolve> Proxy<R> {
         resolver: R,
         records: Box<dyn Write + Send>,
         clock: fn() -> u64,
-    ) -> io::Result<Infallible> {
+    ) -> Result<Infallible, Stopped> {
+        let (refusals, mut failures) = Refusals::new(records, clock)?;
         let proxy = Arc::new(Self {
             targets,
             resolver,
-            refusals: Refusals::new(records, clock)?,
+            refusals,
             own: listener.address()?,
         });
+        let mut connections = JoinSet::new();
         loop {
-            match &listener {
-                Listener::Tcp(listener) => match listener.accept().await {
-                    Ok((client, _)) => {
-                        let _ = client.set_nodelay(true);
-                        tokio::spawn(Arc::clone(&proxy).serve(client));
-                    }
-                    Err(_) => sleep(ACCEPT_PAUSE).await,
-                },
-                Listener::Unix(listener, _) => match listener.accept().await {
-                    Ok((client, _)) => {
-                        tokio::spawn(Arc::clone(&proxy).serve(client));
-                    }
-                    Err(_) => sleep(ACCEPT_PAUSE).await,
-                },
+            let accepted = tokio::select! {
+                biased;
+                Some(failure) = failures.recv() => return Err(Stopped::Record(failure)),
+                Some(_) = connections.join_next() => continue,
+                accepted = listener.accept() => accepted,
+            };
+            match accepted {
+                Ok(Client::Tcp(client)) => {
+                    connections.spawn(Arc::clone(&proxy).serve(client));
+                }
+                Ok(Client::Unix(client)) => {
+                    connections.spawn(Arc::clone(&proxy).serve(client));
+                }
+                Err(_) => sleep(ACCEPT_PAUSE).await,
             }
         }
     }
@@ -205,11 +216,19 @@ impl<R: Resolve> Proxy<R> {
         };
         match named {
             Some(name) if Host::parse(&name).ok().as_ref() != Some(tunnel.host()) => {
-                return self.refusals.record(&name, tunnel.port().get()).await;
+                return self
+                    .refusals
+                    .record(&name, tunnel.port().get())
+                    .await
+                    .unwrap_or_default();
             }
             None if !matches!(tunnel.route(), Route::Address(_)) => {
                 let host = tunnel.host().to_string();
-                return self.refusals.record(&host, tunnel.port().get()).await;
+                return self
+                    .refusals
+                    .record(&host, tunnel.port().get())
+                    .await
+                    .unwrap_or_default();
             }
             Some(_) | None => {}
         }
@@ -218,7 +237,11 @@ impl<R: Resolve> Proxy<R> {
                 .admit(Scheme::Https, tunnel.host().clone(), Some(tunnel.port()));
         if admitted.is_err() {
             let host = tunnel.host().to_string();
-            return self.refusals.record(&host, tunnel.port().get()).await;
+            return self
+                .refusals
+                .record(&host, tunnel.port().get())
+                .await
+                .unwrap_or_default();
         }
         let (from_upstream, to_upstream) = upstream.into_split();
         splice(client, to_client, Inbound::new(from_upstream), to_upstream).await;
@@ -270,9 +293,14 @@ impl<R: Resolve> Proxy<R> {
         CR: AsyncRead + Unpin,
         CW: AsyncWrite + Unpin,
     {
-        self.refusals
+        if self
+            .refusals
             .record(&destination.host, destination.port.get())
-            .await;
+            .await
+            .is_err()
+        {
+            return;
+        }
         let line = format!("{} is not a lab target", named(destination));
         answer(client, to_client, FORBIDDEN, &line).await;
     }

@@ -11,37 +11,68 @@ const MAX_NAME_LENGTH: usize = 253;
 const QUEUED_RECORDS: usize = 1024;
 const QUEUE_WAIT: Duration = Duration::from_secs(5);
 
+#[derive(Debug, thiserror::Error)]
+pub enum Unrecorded {
+    #[error(transparent)]
+    Sink(io::Error),
+    #[error("the records went unread for 5 seconds")]
+    Stalled,
+}
+
+pub(crate) struct Halted;
+
 pub(crate) struct Refusals {
     queue: mpsc::Sender<String>,
+    failures: mpsc::Sender<Unrecorded>,
     clock: fn() -> u64,
 }
 
 impl Refusals {
-    pub(crate) fn new(sink: Box<dyn Write + Send>, clock: fn() -> u64) -> io::Result<Self> {
+    pub(crate) fn new(
+        sink: Box<dyn Write + Send>,
+        clock: fn() -> u64,
+    ) -> io::Result<(Self, mpsc::Receiver<Unrecorded>)> {
         let (queue, lines) = mpsc::channel(QUEUED_RECORDS);
+        let (failures, failed) = mpsc::channel(1);
+        let writer = failures.clone();
         thread::Builder::new()
             .name("betake-lab-proxy refusals".to_owned())
-            .spawn(move || write_records(sink, lines))?;
-        Ok(Self { queue, clock })
+            .spawn(move || write_records(sink, lines, &writer))?;
+        Ok((
+            Self {
+                queue,
+                failures,
+                clock,
+            },
+            failed,
+        ))
     }
 
-    pub(crate) async fn record(&self, host: &str, port: u16) {
+    pub(crate) async fn record(&self, host: &str, port: u16) -> Result<(), Halted> {
         let line = format!(
             "{{\"host\":\"{}\",\"port\":{port},\"time_ms\":{}}}\n",
             recorded_host(host),
             (self.clock)()
         );
-        let _ = timeout(QUEUE_WAIT, self.queue.send(line)).await;
+        match timeout(QUEUE_WAIT, self.queue.send(line)).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(Halted),
+            Err(_) => {
+                let _ = self.failures.try_send(Unrecorded::Stalled);
+                Err(Halted)
+            }
+        }
     }
 }
 
-fn write_records(mut sink: Box<dyn Write + Send>, mut lines: mpsc::Receiver<String>) {
+fn write_records(
+    mut sink: Box<dyn Write + Send>,
+    mut lines: mpsc::Receiver<String>,
+    failures: &mpsc::Sender<Unrecorded>,
+) {
     while let Some(line) = lines.blocking_recv() {
-        if sink
-            .write_all(line.as_bytes())
-            .and_then(|()| sink.flush())
-            .is_err()
-        {
+        if let Err(error) = sink.write_all(line.as_bytes()).and_then(|()| sink.flush()) {
+            let _ = failures.try_send(Unrecorded::Sink(error));
             return;
         }
     }
@@ -64,7 +95,44 @@ pub(crate) fn recorded_host(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::recorded_host;
+    use std::io::{self, Write};
+    use std::sync::mpsc;
+
+    use super::{QUEUED_RECORDS, Refusals, Unrecorded, recorded_host};
+
+    struct Stalled(mpsc::Receiver<()>);
+
+    impl Write for Stalled {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            let _ = self.0.recv();
+            Err(io::Error::other("released"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_queue_that_stays_full_for_five_seconds_halts_instead_of_dropping_the_record() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        let (release, stalled) = mpsc::channel();
+        runtime.block_on(async {
+            let (refusals, mut failures) = Refusals::new(Box::new(Stalled(stalled)), || 7).unwrap();
+            let mut queued = 0;
+            while refusals.record("blocked.test", 443).await.is_ok() {
+                queued += 1;
+                assert!(queued <= QUEUED_RECORDS + 1, "{queued}");
+            }
+            assert!(queued >= QUEUED_RECORDS, "{queued}");
+            assert!(matches!(failures.recv().await, Some(Unrecorded::Stalled)));
+        });
+        drop(release);
+    }
 
     #[test]
     fn a_record_holds_a_plain_name_or_an_address_and_nothing_else_a_page_chose() {

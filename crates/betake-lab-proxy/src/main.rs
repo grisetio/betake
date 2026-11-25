@@ -2,7 +2,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use betake_lab_proxy::{Listener, Proxy, SystemResolver, unix_milliseconds};
+use betake_lab_proxy::{Listener, Proxy, Stopped, SystemResolver, unix_milliseconds};
 use betake_lab_targets::{MalformedEntry, TargetSet};
 
 const UNIX_SOCKET: &str = "--unix";
@@ -19,6 +19,8 @@ enum Failure {
     Announce(io::Error),
     #[error("cannot serve: {0}")]
     Serve(io::Error),
+    #[error(transparent)]
+    Stopped(#[from] Stopped),
 }
 
 struct Arguments {
@@ -49,17 +51,20 @@ fn run() -> Result<(), Failure> {
         }
         .map_err(Failure::Listen)?;
         announce(&listener).map_err(Failure::Announce)?;
-        std::thread::spawn(move || exit_when_input_closes(arguments.socket));
-        Proxy::run(
+        let socket = arguments.socket.clone();
+        std::thread::spawn(move || exit_when_input_closes(socket));
+        let stopped = Proxy::run(
             listener,
             arguments.targets,
             SystemResolver,
             Box::new(io::stdout()),
             unix_milliseconds,
         )
-        .await
-        .map(|_| ())
-        .map_err(Failure::Serve)
+        .await;
+        if let Some(path) = &arguments.socket {
+            let _ = std::fs::remove_file(path);
+        }
+        stopped.map(|_| ()).map_err(Failure::Stopped)
     })
 }
 

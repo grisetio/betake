@@ -429,7 +429,6 @@ class Session:
                 {"bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()}
                 for blob in raw.attachments
             ]
-        self.show(line)
         with self.arrived:
             if self.answer is None:
                 self.answer = cast("Welcome | Refused | Violation", message)
@@ -440,6 +439,7 @@ class Session:
                 self.results[message.request_id] = dict(raw.message)
             elif isinstance(message, Event):
                 self.events.append(dict(raw.message))
+            self.show(line)
             self.arrived.notify_all()
 
     def wait[Found](
@@ -875,15 +875,18 @@ def compare(options: argparse.Namespace) -> int:
     return 0
 
 
+MAX_TIMEOUT_SECONDS: Final[float] = min(threading.TIMEOUT_MAX, 100_000_000.0)
+
+
 def seconds(text: str) -> float:
     try:
         value = float(text)
     except ValueError:
         value = math.nan
-    if not (math.isfinite(value) and 0 < value <= threading.TIMEOUT_MAX):
+    if not (math.isfinite(value) and 0 < value <= MAX_TIMEOUT_SECONDS):
         raise argparse.ArgumentTypeError(
             f"{text} is not a number of seconds above 0 and at most "
-            f"{threading.TIMEOUT_MAX:g}"
+            f"{MAX_TIMEOUT_SECONDS:g}"
         )
     return value
 

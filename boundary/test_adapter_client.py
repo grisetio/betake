@@ -5,7 +5,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from collections.abc import Mapping
@@ -670,7 +669,7 @@ class RunTests(Scratch):
 
     def test_a_timeout_that_is_no_usable_wait_is_refused(self) -> None:
         self.write("steps.jsonl", "")
-        for given in ("0", "-1", "nan", "inf", "1e300", "soon"):
+        for given in ("0", "-1", "nan", "inf", "1e9", "1e300", "soon"):
             with self.subTest(given=given):
                 finished = client(
                     self.directory,
@@ -685,7 +684,7 @@ class RunTests(Scratch):
                 self.assertTrue(
                     finished.stderr.endswith(
                         f"argument --timeout: {given} is not a number of seconds "
-                        f"above 0 and at most {threading.TIMEOUT_MAX:g}\n"
+                        f"above 0 and at most {adapter_client.MAX_TIMEOUT_SECONDS:g}\n"
                     ),
                     finished.stderr,
                 )

@@ -29,9 +29,9 @@ fn a_token_names_the_frame_document_and_handle_as_python_writes_them() {
             entry["frame"].as_i64().unwrap(),
             entry["document"].as_str().unwrap(),
             entry["handle"].as_str().unwrap(),
-        )
-        .unwrap();
-        assert_eq!(entry["token"].as_str().unwrap(), target.token().as_str());
+        );
+        let token = target.token().unwrap();
+        assert_eq!(entry["token"].as_str().unwrap(), token.as_str());
         let marker = target.marker();
         assert_eq!(
             entry["marker"]["$element"].as_str().unwrap(),
@@ -41,7 +41,7 @@ fn a_token_names_the_frame_document_and_handle_as_python_writes_them() {
             entry["marker"]["$document"].as_str().unwrap(),
             marker.document
         );
-        assert_eq!(Some(&target), Target::parse(target.token()).as_ref());
+        assert_eq!(Some(&target), Target::parse(&token).as_ref());
     }
 }
 

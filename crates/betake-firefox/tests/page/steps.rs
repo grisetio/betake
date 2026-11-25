@@ -5,8 +5,8 @@ use betake_adapter_protocol::types::{
 };
 use betake_adapter_protocol::{ElementTarget, Json as PageJson, JsonArray, JsonObject, TabId};
 use betake_firefox::page::{
-    Host, MAX_PENDING_LOADS_PER_TAB, PROTECTION_COOKIE_PATTERNS, PageLoads, REPLACEMENT_POLL_MS,
-    WAIT_POLL_MS,
+    HARD_OUTPUT_BYTES, Host, MAX_PENDING_LOADS_PER_TAB, PROTECTION_COOKIE_PATTERNS, PageLoads,
+    REPLACEMENT_POLL_MS, TARGETS_TOO_LARGE_DETAIL, WAIT_POLL_MS,
 };
 use betake_firefox::wire::ids::TabHandle;
 use betake_firefox::wire::json::Object;
@@ -340,4 +340,57 @@ fn the_deepest_element_of_a_page_nested_five_thousand_levels_is_captured_alone()
         ("button", Some(deepest())),
         (node.role.as_str(), node.target.clone())
     );
+}
+
+const LONG_DOCUMENT_BYTES: usize = 64 * 1024;
+
+fn buttons_in_a_long_document(count: usize) -> Replay {
+    let document = "d".repeat(LONG_DOCUMENT_BYTES);
+    let mut entries = vec![json!({"depth": 0, "role": "document"})];
+    entries.extend((0..count).map(|index| {
+        json!({"depth": 1, "role": "button", "name": format!("Button {index}"), "ref": index.to_string(), "hit": true})
+    }));
+    let observed =
+        json!({"value": {"ready": true, "document": document, "url": URL, "entries": entries}});
+    Replay::answering(move |key, _| match method(key) {
+        "describe_tab" => json!({"url": URL, "title": "long"}),
+        _ => observed.clone(),
+    })
+}
+
+#[test]
+fn many_targets_in_one_long_document_are_returned_within_the_output_limit() {
+    let count = HARD_OUTPUT_BYTES / LONG_DOCUMENT_BYTES / 2;
+    let mut host = buttons_in_a_long_document(count);
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    let snapshot = block_on(page.capture(None)).unwrap();
+    let targets = snapshot
+        .document
+        .entries
+        .entries()
+        .iter()
+        .filter(|entry| matches!(entry, SnapshotEntry::Node(node) if node.target.is_some()))
+        .count();
+    assert_eq!(count, targets);
+}
+
+#[test]
+fn targets_beyond_the_output_limit_are_refused_before_they_are_written() {
+    let count = HARD_OUTPUT_BYTES / LONG_DOCUMENT_BYTES + 1;
+    for lookup in [false, true] {
+        let mut host = buttons_in_a_long_document(count);
+        let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+        let error = if lookup {
+            block_on(page.find(LookupKind::Role, "button", None, None)).unwrap_err()
+        } else {
+            block_on(page.capture(None)).unwrap_err()
+        };
+        assert_eq!(
+            (
+                ErrorCode::OutputTooLarge,
+                TARGETS_TOO_LARGE_DETAIL.to_owned()
+            ),
+            refusal(error)
+        );
+    }
 }

@@ -191,8 +191,11 @@ impl<H: Host> Page<'_, H> {
                 .and_then(text)
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned);
+            let Some(token) = element.token() else {
+                continue;
+            };
             clickables.push(Clickable {
-                target: element.token().clone(),
+                target: token,
                 r#box: shown.within(area).bounds()?,
                 name,
             });

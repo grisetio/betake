@@ -136,7 +136,11 @@ mod tests {
     fn encoded(bytes: usize) -> String {
         let quads = bytes.div_ceil(3);
         let pads = quads * 3 - bytes;
-        format!("{}{}", "QUFB".repeat(quads - 1), ["QUFB", "QUE=", "QQ=="][pads])
+        format!(
+            "{}{}",
+            "QUFB".repeat(quads - 1),
+            ["QUFB", "QUE=", "QQ=="][pads]
+        )
     }
 
     #[test]
@@ -157,9 +161,15 @@ mod tests {
     #[test]
     fn an_encoding_too_long_for_the_limit_is_refused_before_decoding() {
         assert!(could_fit(&encoded(DOWNLOAD_MAX_BYTES), DOWNLOAD_MAX_BYTES));
-        assert!(!could_fit(&encoded(DOWNLOAD_MAX_BYTES + 3), DOWNLOAD_MAX_BYTES));
+        assert!(!could_fit(
+            &encoded(DOWNLOAD_MAX_BYTES + 3),
+            DOWNLOAD_MAX_BYTES
+        ));
         let oversized = "A".repeat(DOWNLOAD_MAX_BYTES * 2);
         assert!(!could_fit(&oversized, DOWNLOAD_MAX_BYTES));
-        assert_eq!(None, decoded_body(&Json::from(oversized), DOWNLOAD_MAX_BYTES));
+        assert_eq!(
+            None,
+            decoded_body(&Json::from(oversized), DOWNLOAD_MAX_BYTES)
+        );
     }
 }

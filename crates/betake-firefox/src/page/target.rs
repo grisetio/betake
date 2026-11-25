@@ -1,42 +1,31 @@
+use std::sync::Arc;
+
 use betake_adapter_protocol::ElementTarget;
+use betake_adapter_protocol::types::ErrorCode;
 use betake_observation::{Escape, json_quoted};
 
+use super::HARD_OUTPUT_BYTES;
+use super::fault::{Fault, Step, refused};
 use super::reply::{int, list, text};
 use crate::wire::ids::{ElementMarker, FrameId};
 use crate::wire::json::{Json, Object};
 
 pub const TOP_FRAME: i64 = 0;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     frame: i64,
-    document: String,
+    document: Arc<str>,
     handle: String,
-    token: ElementTarget,
 }
-
-impl PartialEq for Target {
-    fn eq(&self, other: &Self) -> bool {
-        self.frame == other.frame && self.document == other.document && self.handle == other.handle
-    }
-}
-
-impl Eq for Target {}
 
 impl Target {
-    pub fn new(frame: i64, document: impl Into<String>, handle: impl Into<String>) -> Option<Self> {
-        let (document, handle) = (document.into(), handle.into());
-        let token = ElementTarget::new(format!(
-            "[{frame}, {}, {}]",
-            json_quoted(&document, Escape::NonAscii),
-            json_quoted(&handle, Escape::NonAscii)
-        ))?;
-        Some(Self {
+    pub fn new(frame: i64, document: impl Into<Arc<str>>, handle: impl Into<String>) -> Self {
+        Self {
             frame,
-            document,
-            handle,
-            token,
-        })
+            document: document.into(),
+            handle: handle.into(),
+        }
     }
 
     pub fn parse(token: &ElementTarget) -> Option<Self> {
@@ -44,7 +33,7 @@ impl Target {
         let [frame, document, handle] = list(&parsed)? else {
             return None;
         };
-        Self::new(int(frame)?, text(document)?, text(handle)?)
+        Some(Self::new(int(frame)?, text(document)?, text(handle)?))
     }
 
     pub fn frame(&self) -> i64 {
@@ -59,14 +48,19 @@ impl Target {
         &self.handle
     }
 
-    pub fn token(&self) -> &ElementTarget {
-        &self.token
+    pub fn token(&self) -> Option<ElementTarget> {
+        ElementTarget::new(format!(
+            "[{}, {}, {}]",
+            self.frame,
+            json_quoted(&self.document, Escape::NonAscii),
+            json_quoted(&self.handle, Escape::NonAscii)
+        ))
     }
 
     pub fn marker(&self) -> ElementMarker {
         ElementMarker {
             element: self.handle.clone(),
-            document: self.document.clone(),
+            document: self.document.as_ref().to_owned(),
         }
     }
 
@@ -79,7 +73,7 @@ impl Target {
     }
 
     pub(crate) fn pair(&self) -> Json {
-        Json::from(vec![self.document.as_str(), self.handle.as_str()])
+        Json::from(vec![self.document.as_ref(), self.handle.as_str()])
     }
 }
 
@@ -114,9 +108,39 @@ pub(crate) fn element(object: &Object, frame: i64) -> Option<Target> {
     if object.len() != 2 {
         return None;
     }
-    Target::new(frame, object.text("$document")?, object.text("$element")?)
+    Some(Target::new(
+        frame,
+        object.text("$document")?,
+        object.text("$element")?,
+    ))
 }
 
 pub(crate) fn scoped(token: &ElementTarget) -> Option<Target> {
     Target::parse(token)
+}
+
+pub const TARGETS_TOO_LARGE_DETAIL: &str =
+    "the browser returned element targets beyond the output limit";
+
+pub(crate) struct Tokens {
+    left: usize,
+}
+
+impl Tokens {
+    pub(crate) fn within(limit: usize) -> Self {
+        Self { left: limit }
+    }
+
+    pub(crate) fn output() -> Self {
+        Self::within(HARD_OUTPUT_BYTES)
+    }
+
+    pub(crate) fn token(&mut self, target: &Target) -> Step<ElementTarget> {
+        let token = target.token().ok_or(Fault::Malformed)?;
+        self.left = self
+            .left
+            .checked_sub(token.as_str().len())
+            .ok_or_else(|| refused(ErrorCode::OutputTooLarge, TARGETS_TOO_LARGE_DETAIL))?;
+        Ok(token)
+    }
 }

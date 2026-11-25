@@ -166,7 +166,7 @@ impl<H: Host> Page<'_, H> {
                             .map_err(|()| Fault::Malformed)
                     };
                     parts.push(RenderedPart::Control(ControlMark {
-                        target: target.token().clone(),
+                        target: target.token().ok_or(Fault::Malformed)?,
                         value: owned("value")?,
                         placeholder: owned("placeholder")?,
                         shown_text: owned("shown")?,

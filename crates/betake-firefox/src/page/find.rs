@@ -5,7 +5,7 @@ use betake_observation::{AriaRole, split_join};
 
 use super::fault::{Fault, Step, observation};
 use super::snapshot::{Entry, Lookup, Tree};
-use super::target::Target;
+use super::target::{Target, Tokens};
 use super::{Host, Page};
 
 fn candidate(kind: LookupKind, wanted_role: &str, entry: &Entry) -> bool {
@@ -111,7 +111,8 @@ fn matches(
     ordered: &[usize],
     wanted: &Wanted<'_>,
     role: &str,
-) -> Vec<ElementMatch> {
+) -> Step<Vec<ElementMatch>> {
+    let mut tokens = Tokens::output();
     let kind = wanted.kind;
     let chosen: Vec<usize> = ordered
         .iter()
@@ -198,7 +199,7 @@ fn matches(
             found.push(ElementMatch {
                 role: entry.role.clone(),
                 name: entry.name.clone(),
-                target: Some(target.token().clone()),
+                target: Some(tokens.token(target)?),
                 text: if kind == LookupKind::Text {
                     entry_text(tree, *index)
                 } else {
@@ -233,7 +234,7 @@ fn matches(
                 }),
         );
     }
-    collected(found, wanted.limit)
+    Ok(collected(found, wanted.limit))
 }
 
 impl<H: Host> Page<'_, H> {
@@ -288,6 +289,6 @@ impl<H: Host> Page<'_, H> {
     ) -> Step<Vec<ElementMatch>> {
         let (mut tree, top) = self.observe(lookup).await?;
         let ordered = tree.walk(&top.roots);
-        Ok(matches(&mut tree, &ordered, wanted, role))
+        matches(&mut tree, &ordered, wanted, role)
     }
 }

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use betake_adapter_protocol::ElementTarget;
 use betake_adapter_protocol::types::{
@@ -9,7 +10,7 @@ use betake_observation::{AriaRole, Role};
 
 use super::fault::{Fault, Step, observation};
 use super::reply::{field, int, list, mapping, optional_text, text};
-use super::target::{TOP_FRAME, Target, scoped};
+use super::target::{TOP_FRAME, Target, Tokens, scoped};
 use super::{Host, Page};
 use crate::scripts::OBSERVE_SOURCE;
 use crate::wire::json::{Json, Object};
@@ -99,7 +100,7 @@ impl Lookup<'_> {
     }
 }
 
-fn entry(item: &Object, frame: i64, document: &str) -> Option<(i64, Entry)> {
+fn entry(item: &Object, frame: i64, document: &Arc<str>) -> Option<(i64, Entry)> {
     let depth = int(field(item, "depth"))?;
     let role = text(field(item, "role"))?;
     let states = match item.get("states") {
@@ -123,9 +124,8 @@ fn entry(item: &Object, frame: i64, document: &str) -> Option<(i64, Entry)> {
     let owned = |key: &str| optional_text(field(item, key)).map(|found| found.map(str::to_owned));
     let reference = owned("ref").ok()?;
     let choice = owned("choice").ok()?;
-    let at = |handle: Option<String>| match handle {
-        Some(handle) => Target::new(frame, document, handle).map(Some),
-        None => Some(None),
+    let at = |handle: Option<String>| {
+        handle.map(|handle| Target::new(frame, Arc::clone(document), handle))
     };
     Some((
         depth,
@@ -134,9 +134,9 @@ fn entry(item: &Object, frame: i64, document: &str) -> Option<(i64, Entry)> {
             name: owned("name").ok()?,
             states,
             value: owned("value").ok()?,
-            reference: at(reference)?,
+            reference: at(reference),
             frame: child_frame,
-            choice: at(choice)?,
+            choice: at(choice),
             content_name: owned("contentName").ok()?,
             content_named: item.get("contentName").is_some(),
             hit,
@@ -147,7 +147,7 @@ fn entry(item: &Object, frame: i64, document: &str) -> Option<(i64, Entry)> {
 }
 
 impl Tree {
-    fn add(&mut self, value: &Json, frame: i64, document: &str) -> Step<Vec<usize>> {
+    fn add(&mut self, value: &Json, frame: i64, document: &Arc<str>) -> Step<Vec<usize>> {
         let items = list(value).ok_or(Fault::Malformed)?;
         let mut roots = Vec::new();
         let mut stack: Vec<(i64, usize)> = Vec::new();
@@ -249,10 +249,9 @@ impl Tree {
         targets
     }
 
-    fn document_parts(&mut self, roots: &[usize]) -> Vec<SnapshotEntry> {
+    fn document_parts(&mut self, roots: &[usize], tokens: &mut Tokens) -> Step<Vec<SnapshotEntry>> {
         let targets: HashMap<usize, Target> =
             self.assign_content_names(roots).into_iter().collect();
-        let target_of = |index: usize| targets.get(&index).map(|target| target.token().clone());
         enum Work {
             Entry(usize, i64),
             Text(String, i64),
@@ -280,7 +279,7 @@ impl Tree {
                         parts.push(SnapshotEntry::Frame(SnapshotFrame {
                             depth,
                             loaded: true,
-                            target: Some(reference.token().clone()),
+                            target: Some(tokens.token(reference)?),
                             url: Some(url.clone()),
                         }));
                         work.extend(
@@ -308,7 +307,10 @@ impl Tree {
                     role: entry.role.clone(),
                     name: entry.name.clone(),
                     states: entry.states.clone(),
-                    target: target_of(index),
+                    target: targets
+                        .get(&index)
+                        .map(|target| tokens.token(target))
+                        .transpose()?,
                     interactive: entry.interactive(),
                 }));
                 if let Some(value) = &entry.value {
@@ -323,7 +325,7 @@ impl Tree {
                     .map(|child| Work::Entry(*child, depth + 1)),
             );
         }
-        parts
+        Ok(parts)
     }
 }
 
@@ -389,7 +391,8 @@ impl<H: Host> Page<'_, H> {
                     ) else {
                         return Err(Fault::Malformed);
                     };
-                    let roots = tree.add(field(observed, "entries"), frame, document)?;
+                    let document: Arc<str> = Arc::from(document);
+                    let roots = tree.add(field(observed, "entries"), frame, &document)?;
                     return Ok(FrameSnapshot {
                         url: url.to_owned(),
                         roots,
@@ -487,8 +490,9 @@ impl<H: Host> Page<'_, H> {
 
     async fn captured(&mut self, target: Option<&ElementTarget>) -> Step<PageSnapshot> {
         let (mut tree, top) = self.observe(&Lookup::Everything).await?;
+        let mut tokens = Tokens::output();
         let document = match target {
-            None => whole_document(tree.document_parts(&top.roots))?,
+            None => whole_document(tree.document_parts(&top.roots, &mut tokens)?)?,
             Some(token) => {
                 let Some(target) = scoped(token) else {
                     return Err(Fault::Adapter(observation(
@@ -496,7 +500,7 @@ impl<H: Host> Page<'_, H> {
                     )));
                 };
                 match tree.find(&top.roots, &target) {
-                    Some(found) => document(tree.document_parts(&[found]))?,
+                    Some(found) => document(tree.document_parts(&[found], &mut tokens)?)?,
                     None => {
                         if !self.connected(&target).await? {
                             return Err(Fault::Adapter(observation(
@@ -512,5 +516,34 @@ impl<H: Host> Page<'_, H> {
             url: self.tab_url().await?,
             document,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::Tree;
+    use crate::wire::json::Json;
+
+    #[test]
+    fn the_targets_of_a_frame_share_its_document() {
+        let entries = Json::parse(
+            r#"[{"depth": 0, "role": "document"},
+                {"depth": 1, "role": "button", "ref": "1", "choice": "2"},
+                {"depth": 1, "role": "link", "ref": "3"}]"#,
+        )
+        .unwrap();
+        let document: Arc<str> = Arc::from("top");
+        let mut tree = Tree::default();
+        tree.add(&entries, 0, &document).unwrap();
+        let shared: Vec<bool> = tree
+            .entries
+            .iter()
+            .flat_map(|entry| [&entry.reference, &entry.choice])
+            .flatten()
+            .map(|target| std::ptr::eq(target.document(), document.as_ref()))
+            .collect();
+        assert_eq!(vec![true; 3], shared);
     }
 }

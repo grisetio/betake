@@ -29,7 +29,7 @@ pub use signals::{
     PageLoads, document_key, protection_cookie_names,
 };
 pub use snapshot::FRAME_READY_MS;
-pub use target::{TOP_FRAME, Target};
+pub use target::{TARGETS_TOO_LARGE_DETAIL, TOP_FRAME, Target};
 pub use view::{CSS_PIXEL_SCALE, LOOK_CLICKABLE_LIMIT, LOOK_FRAME_LIMIT};
 pub use viewer::{VIEWER_LEFT_DETAIL, VIEWER_TEXT_CUT_DETAIL};
 pub use waits::{REPLACEMENT_POLL_MS, WAIT_POLL_MS};

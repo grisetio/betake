@@ -5,7 +5,7 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     RELEASED_SCRIPT,
     LiveHarness,
@@ -242,6 +242,7 @@ def editor(cover: str, delay_ms: int) -> str:
     return EDITOR.replace("__COVER__", cover).replace("__DELAY__", str(delay_ms))
 
 
+@parallel_live
 @engine_neutral
 class LiveModalTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:

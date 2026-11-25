@@ -7,7 +7,7 @@ from collections import Counter
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import LiveHarness, snapshot_ref
 
 SWATCH = (
@@ -164,6 +164,7 @@ BOOKING = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveChoiceTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, html: str) -> str:

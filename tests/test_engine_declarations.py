@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import contextlib
 import inspect
 import io
@@ -16,6 +17,7 @@ from typing import Final
 from unittest import mock
 
 from tests.live_engines import (
+    APP_COPY_HOME_ENV,
     BROWSER_DIR_ENVS,
     BROWSER_OUTPUT_ENV,
     DEFAULT_ENGINE,
@@ -23,6 +25,7 @@ from tests.live_engines import (
     ENGINE_ENV,
     LIVE_ALTERNATIVES,
     LIVE_DISPLAY_AWAKE,
+    LIVE_LANES,
     LIVE_PATTERN,
     LIVE_PLATFORMS,
     LIVE_QUARANTINES,
@@ -33,33 +36,47 @@ from tests.live_engines import (
     EngineSpecific,
     LiveEngineCase,
     LiveEngineSetupError,
+    ParallelLane,
     Platform,
     PlatformSpecific,
     PublicTarget,
+    SerialLane,
     alternative_to,
+    app_copy_home_dir,
+    app_copy_home_for,
     browser_output_dir,
     declaration_of,
     display_awake_only,
+    lane_of,
     live_engine,
     live_modules,
+    parallel_live,
     platform_skip_reason,
     platform_specific,
     platforms_of,
     quarantined,
+    serial_live,
     skip_reason,
 )
 from tests.live_gate import (
     EngineResult,
     GateOutcome,
     GateResult,
+    LiveClassPlan,
     QuarantineCheck,
     Unread,
     check_quarantines,
     declared_quarantines,
+    default_live_workers,
+    discover_live_classes,
     gate_engine,
+    gate_suite,
+    is_clipboard_case,
+    pack_class_shards,
     print_result,
     read_issue_state,
     verdict,
+    write_json_report,
 )
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
@@ -67,6 +84,7 @@ LIVE_ENVIRONMENT = (
     LIVE_SUITE_ENV,
     ENGINE_ENV,
     BROWSER_OUTPUT_ENV,
+    APP_COPY_HOME_ENV,
     *BROWSER_DIR_ENVS.values(),
 )
 
@@ -225,6 +243,26 @@ class BrowserOutputTests(unittest.TestCase):
         with self.assertRaisesRegex(LiveEngineSetupError, BROWSER_OUTPUT_ENV):
             browser_output_dir({BROWSER_OUTPUT_ENV: str(missing)})
 
+    def test_app_copy_home_keys_each_app_to_its_own_private_seed_directory(
+        self,
+    ) -> None:
+        self.assertIsNone(app_copy_home_dir({}))
+        missing = self.directory / "missing-seed"
+        with self.assertRaisesRegex(LiveEngineSetupError, APP_COPY_HOME_ENV):
+            app_copy_home_dir({APP_COPY_HOME_ENV: str(missing)})
+        app_a = self.directory / "a" / "Firefox.app"
+        app_b = self.directory / "b" / "Firefox.app"
+        app_a.mkdir(parents=True)
+        app_b.mkdir(parents=True)
+        seed_root = self.directory / "seeds"
+        seed_root.mkdir()
+        first = app_copy_home_for(app_a, environ={APP_COPY_HOME_ENV: str(seed_root)})
+        second = app_copy_home_for(app_b, environ={APP_COPY_HOME_ENV: str(seed_root)})
+        assert first is not None and second is not None
+        self.assertNotEqual(first, second)
+        self.assertEqual(first, app_copy_home_for(app_a, base=seed_root))
+        self.assertEqual(0o700, first.stat().st_mode & 0o777)
+
 
 class LiveSkipTests(unittest.TestCase):
     patched_only = EngineSpecific(frozenset({Engine.FIREFOX_PATCHED}), "#292")
@@ -284,15 +322,102 @@ class LiveGateTests(unittest.TestCase):
         result = GateResult(Engine.FIREFOX_PATCHED)
         with contextlib.redirect_stderr(io.StringIO()):
             Subtests("test_parts").run(result)
-        gate = EngineResult(Engine.FIREFOX_PATCHED, result.outcomes)
+        gate = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            result.outcomes,
+            expected_tests=[Subtests("test_parts").id()],
+        )
         self.assertFalse(gate.passed_gate)
+        self.assertEqual(1, len(gate.outcomes))
+        self.assertEqual([], gate.missing_tests)
+        self.assertEqual([], gate.duplicate_tests)
+        (entry,) = gate.problems
+        self.assertEqual("error", entry.outcome)
         self.assertEqual(
             [("failed", "part='wrong'"), ("error", "part='broken'")],
             [
-                (entry.outcome, entry.test.rsplit("(", 1)[1].rstrip(")"))
-                for entry in gate.problems
+                (sub.outcome, sub.subtest.rsplit("(", 1)[1].rstrip(")"))
+                for sub in entry.subtests
             ],
         )
+
+    def test_completeness_fails_on_missing_duplicate_unexpected_or_fixture_errors(
+        self,
+    ) -> None:
+        passed = GateOutcome("a", "passed")
+        self.assertTrue(
+            EngineResult(
+                Engine.FIREFOX_PATCHED, [passed], expected_tests=["a"]
+            ).passed_gate
+        )
+        missing = EngineResult(
+            Engine.FIREFOX_PATCHED, [passed], expected_tests=["a", "b"]
+        )
+        self.assertFalse(missing.passed_gate)
+        self.assertEqual(["b"], missing.missing_tests)
+        duplicate = EngineResult(
+            Engine.FIREFOX_PATCHED, [passed, passed], expected_tests=["a"]
+        )
+        self.assertFalse(duplicate.passed_gate)
+        self.assertEqual(["a"], duplicate.duplicate_tests)
+        unexpected = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [passed, GateOutcome("x", "passed")],
+            expected_tests=["a"],
+        )
+        self.assertFalse(unexpected.passed_gate)
+        self.assertEqual(["x"], unexpected.unexpected_tests)
+        fixture = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [passed, GateOutcome("setUpClass (m.C)", "error", fixture_error=True)],
+            expected_tests=["a"],
+        )
+        self.assertFalse(fixture.passed_gate)
+
+    def test_clipboard_cases_are_ordered_first_in_the_gate_suite(self) -> None:
+        cases = list(gate_suite(LIVE_PATTERN))
+        self.assertTrue(cases)
+        clipboard_flags = [
+            is_clipboard_case(case)
+            for case in cases
+            if isinstance(case, unittest.TestCase)
+        ]
+        self.assertTrue(any(clipboard_flags))
+        first_regular = clipboard_flags.index(False)
+        self.assertFalse(any(clipboard_flags[first_regular:]))
+
+    def test_json_report_serializes_timings_display_skips_and_quarantines(
+        self,
+    ) -> None:
+        result = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [
+                GateOutcome("a", "passed", duration_seconds=1.25, setup_seconds=0.5),
+                GateOutcome(
+                    "b",
+                    "skipped",
+                    declared_skip=True,
+                    display_asleep=True,
+                    duration_seconds=0.01,
+                ),
+            ],
+            workers=2,
+            duration_seconds=1.3,
+            binary="python",
+            expected_tests=["a", "b"],
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "report.json"
+            write_json_report(path, [result], QuarantineCheck({}, {}), 1.3)
+            data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(1, data["schema_version"])
+        self.assertTrue(data["passed"])
+        self.assertEqual(["b"], data["engines"][0]["display_skips"])
+        self.assertEqual(2, data["engines"][0]["workers"])
+        roundtripped = EngineResult.from_report_payload(
+            Engine.FIREFOX_PATCHED, data["engines"][0]
+        )
+        self.assertEqual(result.outcomes, roundtripped.outcomes)
 
     def test_an_engine_without_its_browser_fails_every_live_class_at_setup(
         self,
@@ -437,9 +562,11 @@ class QuarantineTests(unittest.TestCase):
                     failed = [
                         entry for entry in gate.outcomes if entry.outcome != "passed"
                     ]
+                    self.assertEqual(1, len(failed))
+                    self.assertEqual(issue, failed[0].quarantine)
                     self.assertEqual(
-                        [("failed", issue), ("error", issue)],
-                        [(entry.outcome, entry.quarantine) for entry in failed],
+                        ["failed", "error"],
+                        [sub.outcome for sub in failed[0].subtests],
                     )
                     self.assertEqual(issue is not None, gate.passed_gate)
 
@@ -811,7 +938,7 @@ class DisplayAwakeSkipTests(unittest.TestCase):
                     result = EngineResult(
                         Engine.FIREFOX_PATCHED,
                         [
-                            GateOutcome(**json.loads(json.dumps(asdict(entry))))
+                            GateOutcome.from_dict(json.loads(json.dumps(asdict(entry))))
                             for entry in ran.outcomes
                         ],
                     )
@@ -842,6 +969,292 @@ class DisplayAwakeSkipTests(unittest.TestCase):
                         "live gate passed: firefox-patched",
                         verdict([result], quarantines),
                     )
+
+
+HOST_PROBE_MODULES: Final = frozenset(
+    {
+        "tests.macos_windows",
+        "tests.outside_state_support",
+        "tests.windowed_diff",
+    }
+)
+HOST_PROBE_NAMES: Final = frozenset(
+    {
+        "pasteboard_change_count",
+        "PASTEBOARD_PROBE",
+        "osascript",
+        "on_screen_windows",
+        "watched_windows",
+        "outside_state",
+        "read_displays_asleep",
+        "displays_asleep",
+        "DISPLAY_SLEEP_COMMAND",
+        "ioreg",
+        "CGWindowList",
+    }
+)
+PARALLEL_PROBE_EXEMPTIONS: Final[dict[str, str]] = {}
+
+
+def _ast_names(node: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            names.add(child.id)
+        elif isinstance(child, ast.Attribute):
+            names.add(child.attr)
+        elif isinstance(child, ast.Constant) and isinstance(child.value, str):
+            for probe in ("osascript", "ioreg", "CGWindowList"):
+                if probe in child.value:
+                    names.add(probe)
+    return names
+
+
+def _source_host_probes(
+    source: str, filename: str = "<string>"
+) -> tuple[set[str], dict[str, set[str]]]:
+    tree = ast.parse(source, filename=filename)
+    tainted: set[str] = set(HOST_PROBE_NAMES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in HOST_PROBE_MODULES:
+                    tainted.add(alias.asname or alias.name.split(".")[-1])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            module_match = node.module in HOST_PROBE_MODULES or (
+                node.module == "tests"
+                and any(
+                    f"tests.{alias.name}" in HOST_PROBE_MODULES for alias in node.names
+                )
+            )
+            for alias in node.names:
+                if module_match or alias.name in HOST_PROBE_NAMES:
+                    tainted.add(alias.asname or alias.name)
+    functions = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+    changed = True
+    while changed:
+        changed = False
+        for func in functions:
+            if func.name not in tainted and (_ast_names(func) & tainted):
+                tainted.add(func.name)
+                changed = True
+    class_hits: dict[str, set[str]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            class_hits[node.name] = _ast_names(node) & tainted
+    return tainted, class_hits
+
+
+def _module_host_probes(path: Path) -> tuple[set[str], dict[str, set[str]]]:
+    return _source_host_probes(path.read_text(encoding="utf-8"), str(path))
+
+
+def _case_host_probes(case: type, cache: dict[Path, dict[str, set[str]]]) -> set[str]:
+    hits: set[str] = set()
+    for ancestor in case.__mro__:
+        if ancestor is object or ancestor is unittest.TestCase:
+            continue
+        mod = sys.modules.get(ancestor.__module__)
+        mod_file = None if mod is None else getattr(mod, "__file__", None)
+        if not mod_file:
+            continue
+        path = Path(mod_file)
+        if path not in cache:
+            _, cache[path] = _module_host_probes(path)
+        hits |= cache[path].get(ancestor.__name__, set())
+    return hits
+
+
+class LaneDeclarationTests(unittest.TestCase):
+    def test_every_live_class_declares_an_execution_lane(self) -> None:
+        for case in live_test_classes():
+            if not issubclass(case, LiveEngineCase):
+                continue
+            with self.subTest(case=case.__qualname__):
+                lane = lane_of(case)
+                self.assertIsNotNone(
+                    lane,
+                    f"{case.__module__}.{case.__qualname__} must declare "
+                    "@parallel_live or @serial_live(reason=...)",
+                )
+                if isinstance(lane, SerialLane):
+                    self.assertTrue(lane.reason.strip())
+
+    def test_parallel_live_classes_do_not_use_host_global_probes(self) -> None:
+        loader = unittest.TestLoader()
+        cache: dict[Path, dict[str, set[str]]] = {}
+        for module in live_modules(LIVE_PATTERN):
+            for _, case in inspect.getmembers(module, inspect.isclass):
+                if (
+                    case.__module__ != module.__name__
+                    or not issubclass(case, LiveEngineCase)
+                    or not isinstance(lane_of(case), ParallelLane)
+                ):
+                    continue
+                full_name = f"{case.__module__}.{case.__qualname__}"
+                if full_name in PARALLEL_PROBE_EXEMPTIONS:
+                    continue
+                with self.subTest(case=full_name):
+                    self.assertEqual(
+                        set(),
+                        _case_host_probes(case, cache),
+                        f"{full_name} uses host-global probes and must be @serial_live",
+                    )
+                    methods = [
+                        getattr(case, name) for name in loader.getTestCaseNames(case)
+                    ]
+                    self.assertFalse(
+                        any(method in LIVE_DISPLAY_AWAKE for method in methods),
+                        f"{full_name} uses @display_awake_only and must be @serial_live",
+                    )
+
+    def test_ast_guard_catches_aliases_reverse_helper_chains_and_inheritance(
+        self,
+    ) -> None:
+        source = (
+            "from tests.firefox_build_support import read_displays_asleep as rda\n"
+            "def outer(): return inner()\n"
+            "def inner(): return rda()\n"
+            "class Base:\n"
+            "    def probe(self): return outer()\n"
+            "class Direct:\n"
+            "    def test_x(self): return rda()\n"
+            "class LocalImport:\n"
+            "    def test_y(self):\n"
+            "        from tests.firefox_build_support import read_displays_asleep as local_rda\n"
+            "        return local_rda()\n"
+        )
+        _, hits = _source_host_probes(source)
+        self.assertIn("outer", hits["Base"])
+        self.assertIn("rda", hits["Direct"])
+        self.assertIn("local_rda", hits["LocalImport"])
+
+    def test_skipped_subtests_and_setupclass_skiptest_preserve_exact_once_accounting(
+        self,
+    ) -> None:
+        with (
+            mock.patch.dict(LIVE_QUARANTINES),
+            mock.patch.dict(LIVE_DISPLAY_AWAKE),
+        ):
+
+            class SubtestSkip(unittest.TestCase):
+                @quarantined(528, Platform.DARWIN)
+                def test_parts(self) -> None:
+                    with self.subTest(part="skipped"):
+                        self.skipTest("not declared")
+
+            class SubtestDisplayAsleep(unittest.TestCase):
+                @display_awake_only(ASLEEP)
+                def test_parts(self) -> None:
+                    with self.subTest(part="asleep"):
+                        self.skipTest(ASLEEP)
+
+            class SetupSkip(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls) -> None:
+                    raise unittest.SkipTest("class skipped")
+
+                def test_one(self) -> None:
+                    pass
+
+            sub_gate = gate_of(SubtestSkip("test_parts"), platform="darwin")
+            self.assertEqual(1, len(sub_gate.outcomes))
+            self.assertEqual(SubtestSkip("test_parts").id(), sub_gate.outcomes[0].test)
+            self.assertEqual("failed", sub_gate.outcomes[0].outcome)
+            self.assertTrue(sub_gate.outcomes[0].undeclared_subtest_skip)
+            self.assertFalse(sub_gate.passed_gate)
+
+            asleep_gate = gate_of(SubtestDisplayAsleep("test_parts"), platform="darwin")
+            self.assertEqual(1, len(asleep_gate.outcomes))
+            self.assertEqual(
+                [SubtestDisplayAsleep("test_parts").id()],
+                [entry.test for entry in asleep_gate.display_skips],
+            )
+
+            class_gate = gate_of(SetupSkip("test_one"))
+            self.assertFalse(class_gate.passed_gate)
+            self.assertEqual([], class_gate.unexpected_tests)
+
+    def test_malformed_worker_report_payloads_raise_value_error(self) -> None:
+        for bad in (
+            {"outcomes": [None]},
+            {"outcomes": [{"test": "a", "outcome": "bogus"}]},
+            {
+                "outcomes": [
+                    {"test": "a", "outcome": "skipped", "declared_skip": "false"}
+                ]
+            },
+            {"outcomes": [{"test": "a", "outcome": "passed", "detail": []}]},
+            {
+                "outcomes": [
+                    {"test": "a", "outcome": "passed", "duration_seconds": 10**400}
+                ]
+            },
+            {"outcomes": [], "expected_tests": [42]},
+            {"outcomes": "not-a-list"},
+            "not-an-object",
+        ):
+            with self.subTest(bad=bad), self.assertRaises((ValueError, TypeError)):
+                EngineResult.from_report_payload(Engine.FIREFOX_PATCHED, bad)
+
+    def test_exit_code_one_without_quarantined_failure_fails_the_gate(self) -> None:
+        passed = GateOutcome("a", "passed")
+        self.assertFalse(
+            EngineResult(
+                Engine.FIREFOX_PATCHED, [passed], exit_code=1, expected_tests=["a"]
+            ).passed_gate
+        )
+        quarantined_fail = GateOutcome("a", "failed", quarantine=528)
+        self.assertTrue(
+            EngineResult(
+                Engine.FIREFOX_PATCHED,
+                [quarantined_fail],
+                exit_code=1,
+                expected_tests=["a"],
+            ).passed_gate
+        )
+
+    def test_live_lane_sharding_keeps_classes_whole_and_defaults_safely(self) -> None:
+        plans = [
+            LiveClassPlan("m.Big", ("a", "b", "c", "d"), True, False),
+            LiveClassPlan("m.Med", ("e", "f"), True, False),
+            LiveClassPlan("m.Small", ("g",), True, False),
+        ]
+        shards = pack_class_shards(plans, workers=2)
+        self.assertEqual(2, len(shards))
+        self.assertEqual(
+            {plan.class_id for plan in plans},
+            {plan.class_id for shard in shards for plan in shard},
+        )
+        self.assertEqual(4, default_live_workers(platform="darwin", environ={}))
+        self.assertEqual(2, default_live_workers(platform="linux", environ={}))
+        self.assertEqual(
+            3,
+            default_live_workers(
+                platform="darwin", environ={"BETAKE_LIVE_WORKERS": "3"}
+            ),
+        )
+        discovered = discover_live_classes(LIVE_PATTERN)
+        self.assertTrue(any(plan.parallel for plan in discovered))
+        self.assertTrue(any(not plan.parallel for plan in discovered))
+        self.assertTrue(discovered[0].clipboard)
+
+        with mock.patch.dict(LIVE_LANES):
+
+            @parallel_live
+            class P(unittest.TestCase):
+                pass
+
+            @serial_live("uses clipboard")
+            class S(unittest.TestCase):
+                pass
+
+            self.assertIsInstance(lane_of(P), ParallelLane)
+            self.assertEqual(SerialLane("uses clipboard"), lane_of(S))
 
 
 if __name__ == "__main__":

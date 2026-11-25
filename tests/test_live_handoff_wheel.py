@@ -18,7 +18,7 @@ from tests.handoff_live_support import (
     HandoffLiveHarness,
 )
 from tests.handoff_viewer_support import wait_until
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 
 SCROLL_PREFIX: Final = "scroll:"
 SCROLLED: Final = (
@@ -177,6 +177,7 @@ class Flick:
         )
 
 
+@parallel_live
 @engine_neutral
 class HandoffWheelTests(HandoffLiveHarness, unittest.TestCase):
     @contextmanager

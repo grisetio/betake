@@ -6,7 +6,7 @@ import unittest
 from typing import Final, cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness, snapshot_ref
 
 POLL_SECONDS: Final = 0.05
@@ -33,6 +33,7 @@ PAGES: Final = {
 }
 
 
+@parallel_live
 @engine_neutral
 class PopUpPageLoadTests(LiveHarness, unittest.TestCase):
     journaled = True

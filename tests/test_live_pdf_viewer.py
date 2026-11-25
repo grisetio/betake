@@ -11,7 +11,7 @@ from PIL import Image
 
 from betake.shown_documents import VIEWER_DETAIL
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 from tests.paper_site import PLATE_TEXTS, PLATES_PATH, PaperSite
 
@@ -25,6 +25,7 @@ def dark_pixels(path: Path) -> int:
     return sum(histogram[:DARK])
 
 
+@parallel_live
 @engine_neutral
 class LivePdfViewerTests(LiveHarness, unittest.TestCase):
     @contextmanager

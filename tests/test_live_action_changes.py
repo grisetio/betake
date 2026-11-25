@@ -4,7 +4,7 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -154,6 +154,7 @@ EXPERIENCE = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveActionChangeTests(LiveHarness, unittest.TestCase):
     def open_fixture(self, name: str, source: str, ready: str) -> str:

@@ -4,7 +4,7 @@ import time
 import unittest
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 from tests.outside_requests import outside_requests
 
@@ -13,6 +13,7 @@ IDLE_SECONDS = 45.0
 IDLE_NAVIGATIONS = 5
 
 
+@parallel_live
 @engine_neutral
 class LoopbackOnlyTests(LiveHarness, unittest.TestCase):
     def test_a_page_off_loopback_reaches_only_the_recording_proxy(self) -> None:

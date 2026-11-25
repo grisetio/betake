@@ -36,7 +36,12 @@ from betake.private_browsing import firefox_browsing
 from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Platform, engine_neutral, platform_specific
+from tests.live_engines import (
+    Platform,
+    engine_neutral,
+    parallel_live,
+    platform_specific,
+)
 from tests.live_support import LiveHarness
 
 PRIVATE_JAR = "fresh-tab"
@@ -224,6 +229,7 @@ class FailedCheck:
     release_on_disk: FirefoxRelease | None = None
 
 
+@parallel_live
 @engine_neutral
 class FirefoxChannelLiveTests(FirefoxCase):
     @platform_specific(Platform.DARWIN, needs=" ".join(PORT_RANGE_SYSCTL))
@@ -500,6 +506,7 @@ class FirefoxChannelLiveTests(FirefoxCase):
                 self.assertEqual([], list((config.browser_home / "tmp").iterdir()))
 
 
+@parallel_live
 @engine_neutral
 class FirefoxFreshTabTests(FirefoxCase):
     async def test_a_fresh_tab_loads_only_what_the_driver_asks_for(self) -> None:
@@ -539,6 +546,7 @@ class FirefoxFreshTabTests(FirefoxCase):
                 self.assertEqual(0, report["resized"], report)
 
 
+@parallel_live
 @engine_neutral
 class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
     def browser_tree(self) -> dict[int, str]:

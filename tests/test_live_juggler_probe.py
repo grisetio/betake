@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.test_live_firefox_driver import (
     FirefoxCase,
     FixtureServer,
@@ -62,6 +62,7 @@ def probe_urls(*groups: dict[str, tuple[str, ...]]) -> list[str]:
     ]
 
 
+@parallel_live
 @engine_neutral
 class FirefoxJugglerProbeTests(FirefoxCase):
     async def test_juggler_and_marionette_urls_behave_like_unregistered_ones(

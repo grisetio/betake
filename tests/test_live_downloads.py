@@ -25,7 +25,7 @@ from benchmark.studio_fixtures import (
 from benchmark.tasks import KNOWN_TASKS
 from betake.downloads import DOWNLOAD_MAX_BYTES
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -79,6 +79,7 @@ class EndlessDownload:
         self._thread.join(5)
 
 
+@parallel_live
 @engine_neutral
 class LiveDownloadTests(LiveHarness, unittest.TestCase):
     @contextmanager

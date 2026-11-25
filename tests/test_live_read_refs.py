@@ -8,7 +8,7 @@ from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from benchmark.studio_fixtures import png_image
 from betake.registry import READ_REF_LIMIT
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 CATALOG = (
@@ -495,6 +495,7 @@ def marker_ref(content: str, label: str) -> str:
     return match.group(1)
 
 
+@parallel_live
 @engine_neutral
 class LiveReadRefTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:

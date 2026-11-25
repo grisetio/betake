@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 from tests.paper_site import (
     ATLAS,
@@ -26,6 +26,7 @@ from tests.paper_site import (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
     @contextmanager

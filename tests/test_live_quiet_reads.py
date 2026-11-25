@@ -6,7 +6,7 @@ import time
 import unittest
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness, snapshot_ref
 
 TELLS = """<!doctype html>
@@ -85,6 +85,7 @@ document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<but
 REPORT = re.compile(r"report (\{.*?\})(?:\n|$)")
 
 
+@parallel_live
 @engine_neutral
 class LiveQuietReadTests(LiveHarness, unittest.TestCase):
     journaled = True

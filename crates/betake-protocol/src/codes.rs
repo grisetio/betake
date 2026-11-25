@@ -46,6 +46,7 @@ wire_enum! {
         MachineIdentityChanged = "machine_identity_changed",
         MachineIdentitySetUp = "machine_identity_set_up",
         PopupClosedTabLimit = "popup_closed_tab_limit",
+        SecurityUpdatePending = "security_update_pending",
         TabsReclaimed = "tabs_reclaimed",
     }
 }

@@ -61,8 +61,8 @@ SECURITY_STATUS_FIELDS: Final = (
     "behind_since",
     "hours_behind",
     "tolerance_hours_left",
-    "paused",
-    "pause_reason",
+    "warning",
+    "warning_reason",
     "exploited",
     "unknown",
     "checked_at",
@@ -1580,7 +1580,7 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
 
 def _render_security_status(result: Mapping[str, object], out: TextIO) -> None:
     if result.get("applies") is False:
-        out.write("the security pause applies only to the patched Firefox engine\n")
+        out.write("the security warning applies only to the patched Firefox engine\n")
         return
     for field in SECURITY_STATUS_FIELDS:
         if field not in result:

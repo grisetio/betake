@@ -4,7 +4,7 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness, snapshot_ref
 
 TOOLBAR = (
@@ -18,6 +18,7 @@ TOOLBAR = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveFindMissTests(LiveHarness, unittest.TestCase):
     def test_a_partial_name_misses_names_the_button_and_keeps_earlier_refs(

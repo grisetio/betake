@@ -8,7 +8,7 @@ from typing import cast
 
 from betake.registry import SEARCH_ENGINES, SearchEngine
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import public_target
+from tests.live_engines import parallel_live, public_target
 from tests.live_support import LiveHarness
 
 PUBLIC_ENV = "BETAKE_PUBLIC_SEARCH"
@@ -16,6 +16,7 @@ QUERY = "python programming language"
 PUBLIC_CHECK_TIMEOUT = "90s"
 
 
+@parallel_live
 @public_target(PUBLIC_ENV)
 class PublicSearchEngineTests(LiveHarness, unittest.TestCase):
     @contextmanager

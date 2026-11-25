@@ -10,9 +10,9 @@ The browser that carries the user's accounts is Firefox with a small set of beta
 
 Memory, speed and fidelity are improved by patching Firefox, not by changing engine. Each patch stays independent so that it can be rebased every release or dropped. Proprietary builds whose licences forbid modification, such as CloakBrowser, are excluded (2026-10-03).
 
-## No stand-in build, and a seven-day tolerance (2026-10-31)
+## No stand-in build, and a seven-day tolerance (2026-10-31, updated 2026-11-24, user)
 
-No other build stands in for the patched one, because a different build presents a different device to the user's accounts and address. A Firefox security release the patched build has not caught up with is tolerated for seven days, because many people run a browser a few days old.
+No other build stands in for the patched one, because a different build presents a different device to the user's accounts and address. A Firefox security release the patched build has not caught up with is tolerated for seven days, because many people run a browser a few days old. Once seven days pass or Mozilla reports an exploited-in-the-wild flaw in a newer release, browsing emits a `security_update_pending` warning instead of locking or stopping the browser (2026-11-24, user). Accepted risk: signed-in tabs keep browsing on the older release until the patched build is updated.
 
 ## Rapid release, not ESR (2026-11-08)
 

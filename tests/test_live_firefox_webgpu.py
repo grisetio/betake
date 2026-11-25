@@ -9,7 +9,13 @@ from betake.browser_processes import PsProcessTable
 from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 from tests.firefox_live_support import FirefoxCase
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, WEBGPU_PAGE, WEBGPU_REPORT
-from tests.live_engines import Platform, engine_neutral, platform_specific, quarantined
+from tests.live_engines import (
+    Platform,
+    engine_neutral,
+    platform_specific,
+    quarantined,
+    serial_live,
+)
 
 GPU_PROCESS_TYPE: Final = "gpu"
 GPU_PROCESS_WAIT_SECONDS: Final = 10.0
@@ -35,6 +41,7 @@ def gpu_processes(browser_pid: int) -> list[int]:
     ]
 
 
+@serial_live("probes host GPU adapter and GPU process sandbox")
 @engine_neutral
 class HeadlessWebGpuTests(FirefoxCase):
     maxDiff = None

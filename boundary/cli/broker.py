@@ -9,8 +9,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Final, Self, cast
 
+from ..frames import FrameError, FrameReader, decode_payload, encode
 from .cases import Step
-from .frames import FrameError, FrameReader, decode_payload, encode
 
 REQUEST_ID: Final = "<request-id>"
 CHUNK_PAUSE_SECONDS: Final = 0.02
@@ -156,6 +156,11 @@ class FakeBroker:
                 received.append(
                     "the binary kept the connection open past the time limit"
                 )
+            except ConnectionResetError as error:
+                if not hanging:
+                    received.append(
+                        f"connection failed: {error.strerror or type(error).__name__}"
+                    )
             except OSError as error:
                 received.append(
                     f"connection failed: {error.strerror or type(error).__name__}"

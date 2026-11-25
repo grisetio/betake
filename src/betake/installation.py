@@ -67,6 +67,8 @@ BROKER_ENGINE_ENV: Final = "BETAKE_BROKER_ENGINE"
 DEFAULT_BROKER_ENGINE: Final = BrokerEngine.FIREFOX_PATCHED
 PRODUCTION_ENGINES: Final = (BrokerEngine.FIREFOX_PATCHED,)
 ISOLATED_TEST_ROOT_ENV: Final = "BETAKE_ISOLATED_TEST_ROOT"
+SYSTEM_TEMPORARY_DIR: Final = "/tmp"
+SOCKET_PATH_ENV: Final = "BETAKE_SOCKET_PATH"
 BROWSER_DIR_ENVS: Final[Mapping[BrokerEngine, str]] = {
     BrokerEngine.FIREFOX_PATCHED: "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
     BrokerEngine.FIREFOX_SIGNED: "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
@@ -79,7 +81,7 @@ _REQUIRED_ENVIRONMENT = (
     "BETAKE_DATA_DIR",
     "BETAKE_RUNTIME_DIR",
 )
-_ISOLATED_PATHS = (*_REQUIRED_ENVIRONMENT, "BETAKE_SOCKET_PATH")
+_ISOLATED_PATHS = (*_REQUIRED_ENVIRONMENT, SOCKET_PATH_ENV)
 FIREFOX_PROFILE_NAME: Final = "firefox-profile"
 FIREFOX_PROFILE_AUTHORITY_NAME: Final = "firefox-profile-authority.json"
 RELEASE_TAG: Final = re.compile(
@@ -222,36 +224,65 @@ def _account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
     )
 
 
-def _check_isolated_test_root(environ: Mapping[str, str]) -> None:
+def _held_inside(root: Path, resolved_root: Path, value: str) -> Path | None:
+    path = Path(value)
+    if (
+        not path.is_absolute()
+        or ".." in path.parts
+        or path == root
+        or not path.is_relative_to(root)
+    ):
+        return None
+    below = path.parts[len(root.parts) :]
+    if any(
+        root.joinpath(*below[:depth]).is_symlink() for depth in range(1, len(below) + 1)
+    ):
+        return None
+    return resolved_root.joinpath(*below)
+
+
+def _check_isolated_test_root(environ: Mapping[str, str]) -> dict[str, Path]:
     root = Path(environ[ISOLATED_TEST_ROOT_ENV])
-    temporary = Path(environ.get("TMPDIR") or "/tmp").resolve()
+    temporaries = tuple(
+        dict.fromkeys(
+            Path(parent).resolve()
+            for parent in (environ.get("TMPDIR"), SYSTEM_TEMPORARY_DIR)
+            if parent
+        )
+    )
     try:
         verify_private_directory(root)
     except (OSError, ProtectedPathError):
         private = False
     else:
-        private = root.is_absolute()
+        private = root.is_absolute() and ".." not in root.parts
     resolved = root.resolve()
-    held = [
-        Path(environ[name]).resolve() for name in _ISOLATED_PATHS if environ.get(name)
-    ]
+    held = {
+        name: _held_inside(root, resolved, environ[name])
+        for name in _ISOLATED_PATHS
+        if environ.get(name)
+    }
     if not (
         private
-        and resolved != temporary
-        and resolved.is_relative_to(temporary)
+        and any(
+            resolved != temporary and resolved.is_relative_to(temporary)
+            for temporary in temporaries
+        )
         and not any(
             form.is_relative_to(home) or home.is_relative_to(form)
             for home in _account_homes(environ)
             for form in (root, resolved)
         )
-        and all(path != resolved and path.is_relative_to(resolved) for path in held)
+        and all(path is not None for path in held.values())
     ):
         raise RuntimeError(
             f"{ISOLATED_TEST_ROOT_ENV} must name an owner-only directory inside "
-            f"{temporary}, apart from HOME, that holds "
+            + " or ".join(str(temporary) for temporary in temporaries)
+            + ", apart from HOME, that holds "
             + ", ".join(_ISOLATED_PATHS[:-1])
-            + f" and {_ISOLATED_PATHS[-1]}"
+            + f" and {_ISOLATED_PATHS[-1]} without .. or links"
         )
+    return {name: path for name, path in held.items() if path is not None}
 
 
 def _parse_release_line(environ: Mapping[str, str]) -> ReleaseLine:
@@ -279,6 +310,7 @@ class InstallationPaths:
     data_dir: Path
     runtime_dir: Path
     browser_dir: Path
+    socket_path: Path | None = None
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
     phishing_list: Path | None = None
@@ -311,8 +343,7 @@ class InstallationPaths:
             raise RuntimeError(
                 "installation paths are not configured: " + ", ".join(missing)
             )
-        if isolated:
-            _check_isolated_test_root(environ)
+        held = _check_isolated_test_root(environ) if isolated else {}
         if (
             environ.get(MACHINE_IDENTITY_ENV)
             and FIREFOX_BUILDS[engine] is not FirefoxBuild.PATCHED
@@ -322,9 +353,14 @@ class InstallationPaths:
                 f"{BrokerEngine.FIREFOX_PATCHED}, not {engine}"
             )
         return cls(
-            data_dir=Path(environ["BETAKE_DATA_DIR"]),
-            runtime_dir=Path(environ["BETAKE_RUNTIME_DIR"]),
+            data_dir=held.get("BETAKE_DATA_DIR", Path(environ["BETAKE_DATA_DIR"])),
+            runtime_dir=held.get(
+                "BETAKE_RUNTIME_DIR", Path(environ["BETAKE_RUNTIME_DIR"])
+            ),
             browser_dir=Path(environ[browser_dir_env]),
+            socket_path=held.get(
+                SOCKET_PATH_ENV, _optional_path(environ, SOCKET_PATH_ENV)
+            ),
             engine=engine,
             release_line=_parse_release_line(environ),
             addon_paths=_parse_addon_paths(
@@ -531,14 +567,13 @@ async def _serve_broker(
 
 
 def serve_installation_from_environment(argv: Sequence[str] | None = None) -> int:
-    socket_value = os.environ.get("BETAKE_SOCKET_PATH")
-    if not socket_value:
-        raise RuntimeError("BETAKE_SOCKET_PATH is not configured")
     paths = InstallationPaths.from_environment()
+    if paths.socket_path is None:
+        raise RuntimeError(f"{SOCKET_PATH_ENV} is not configured")
     remove_leftover_credentials(paths.data_dir)
     arguments = sys.argv[1:] if argv is None else argv
     broker = create_production_broker(
-        Path(socket_value),
+        paths.socket_path,
         paths,
         clock_control=(
             ControllableClock() if CONTROLLABLE_CLOCK_FLAG in arguments else None

@@ -525,6 +525,20 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 Path(environment[ISOLATED_TEST_ROOT_ENV]) / "home"
             )
 
+        def data_through_parent(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            environment["BETAKE_DATA_DIR"] = f"{root}/missing/../data"
+
+        def runtime_through_link(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            (root / "link").symlink_to(root.parent)
+            environment["BETAKE_RUNTIME_DIR"] = str(root / "link" / "runtime")
+
+        def linked_data(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            (root / "elsewhere").mkdir()
+            (root / "data").symlink_to(root / "elsewhere")
+
         for change in (
             account_data,
             runtime_outside,
@@ -536,6 +550,9 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
             outside_temporary,
             temporary_is_the_root,
             home_inside,
+            data_through_parent,
+            runtime_through_link,
+            linked_data,
         ):
             for engine in BrokerEngine:
                 with self.subTest(change=change.__name__, engine=engine):
@@ -544,8 +561,31 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                         **{BROKER_ENGINE_ENV: engine.value},
                     )
                     change(environment)
-                    with self.assertRaisesRegex(RuntimeError, refused):
+                    with (
+                        mock.patch(
+                            "betake.installation.SYSTEM_TEMPORARY_DIR",
+                            self.unrelated_directory(),
+                        ),
+                        self.assertRaisesRegex(RuntimeError, refused),
+                    ):
                         InstallationPaths.from_environment(environment)
+
+    def unrelated_directory(self) -> str:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        return temporary.name
+
+    def test_a_test_root_inside_the_system_temporary_directory_is_admitted(
+        self,
+    ) -> None:
+        environment = self.isolated_environment()
+        tmp = Path(environment[ISOLATED_TEST_ROOT_ENV]).parent
+        environment["TMPDIR"] = self.unrelated_directory()
+
+        with mock.patch("betake.installation.SYSTEM_TEMPORARY_DIR", str(tmp)):
+            paths = InstallationPaths.from_environment(environment)
+
+        self.assertEqual(Path(environment["BETAKE_DATA_DIR"]), paths.data_dir)
 
     def test_a_test_root_inside_the_account_home_is_refused(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -560,10 +600,13 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
             ("home", str(home), account.pw_dir),
             ("unset home", None, str(home)),
             ("faked home", "/home/elsewhere", str(home)),
+            ("temporary is home", str(home), str(home)),
         ):
             with self.subTest(name):
                 environment = self.isolated_environment(
-                    TMPDIR=str(home / ".local"),
+                    TMPDIR=str(
+                        home if name == "temporary is home" else home / ".local"
+                    ),
                     **{
                         ISOLATED_TEST_ROOT_ENV: str(root),
                         "BETAKE_DATA_DIR": str(data_dir),
@@ -599,10 +642,70 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 mock.patch("betake.installation.create_production_broker") as create,
             ):
                 with self.assertRaisesRegex(
-                    RuntimeError, "holds .* and BETAKE_SOCKET_PATH$"
+                    RuntimeError, "holds .* and BETAKE_SOCKET_PATH without .. or links$"
                 ):
                     serve_installation_from_environment()
                 create.assert_not_called()
+
+    def test_a_socket_path_must_not_leave_the_test_root_on_its_way(self) -> None:
+        environment = self.isolated_environment()
+        root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+        outside = Path(self.unrelated_directory()).resolve()
+        missing = outside / "missing"
+        climbing = f"{missing}/{'/'.join(['..'] * len(outside.parts))}{root}"
+        link = outside / "broker.sock"
+        link.symlink_to(root / "broker.sock")
+        for socket_value in (f"{climbing}/broker.sock", str(link)):
+            with (
+                self.subTest(socket=socket_value),
+                mock.patch.dict(
+                    os.environ,
+                    {**environment, "BETAKE_SOCKET_PATH": socket_value},
+                    clear=True,
+                ),
+                mock.patch("betake.installation.create_production_broker") as create,
+                self.assertRaisesRegex(RuntimeError, "without .. or links$"),
+            ):
+                serve_installation_from_environment()
+            create.assert_not_called()
+        self.assertFalse(missing.exists())
+        self.assertTrue(link.is_symlink())
+
+    def test_the_broker_runs_on_the_resolved_paths_it_was_checked_on(self) -> None:
+        environment = self.isolated_environment()
+        root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+        alias = Path(self.unrelated_directory()) / "alias"
+        alias.symlink_to(root.parent)
+        through_alias = {
+            name: str(alias / Path(environment[name]).relative_to(root.parent))
+            for name in (
+                ISOLATED_TEST_ROOT_ENV,
+                "BETAKE_DATA_DIR",
+                "BETAKE_RUNTIME_DIR",
+            )
+        }
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    **environment,
+                    **through_alias,
+                    "BETAKE_SOCKET_PATH": str(alias / "case" / "broker.sock"),
+                },
+                clear=True,
+            ),
+            mock.patch("betake.installation.create_production_broker") as create,
+            mock.patch(
+                "betake.installation._serve_broker", mock.AsyncMock(return_value=0)
+            ),
+        ):
+            self.assertEqual(0, serve_installation_from_environment([]))
+
+        socket_path, paths = create.call_args.args
+        self.assertEqual(root / "broker.sock", socket_path)
+        self.assertEqual(root / "broker.sock", paths.socket_path)
+        self.assertEqual(root / "data", paths.data_dir)
+        self.assertEqual(root / "runtime", paths.runtime_dir)
 
     def test_only_the_patched_build_presents_a_machine_identity(self) -> None:
         environment = self.isolated_environment(
@@ -670,6 +773,36 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
 class LiveHarnessLaunchTests(unittest.TestCase):
     def test_the_harness_names_the_brokers_isolated_test_root(self) -> None:
         self.assertEqual(ISOLATED_TEST_ROOT_ENV, live_support.ISOLATED_TEST_ROOT_ENV)
+
+    def test_the_harness_leaves_a_build_sandbox_home_for_the_system_tmp(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            sandbox = Path(directory).resolve()
+            browser_dir = make_signed_build(sandbox)
+
+            class SignedHarness(LiveHarness):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            with (
+                mock.patch.dict(
+                    os.environ, {"TMPDIR": str(sandbox), "HOME": "/homeless-shelter"}
+                ),
+                mock.patch.object(tempfile, "tempdir", None),
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=str(sandbox))),
+            ):
+                harness = SignedHarness()
+                harness.setUp()
+                self.addCleanup(harness._temporary.cleanup)
+                self.addCleanup(harness.pages.close)
+                paths = InstallationPaths.from_environment(harness.launch_environment())
+
+            self.assertEqual(Path("/tmp").resolve(), harness.root.parent)
+            self.assertFalse(harness.root.is_relative_to(sandbox))
+            self.assertEqual(harness.data_dir, paths.data_dir)
+            self.assertEqual(harness.socket_path, paths.socket_path)
 
     def test_the_broker_accepts_the_signed_builds_launch_settings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import re
 import shutil
 import signal
@@ -50,6 +51,7 @@ START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
 BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
 ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
+SYSTEM_TEMPORARY_DIR = Path("/tmp")
 BROKER_READY_SECONDS = 30.0
 BROKER_STOP_SECONDS = 60.0
 BROKER_LOG_TAIL_BYTES = 4000
@@ -1135,6 +1137,25 @@ def broker_bin(environ: Mapping[str, str] = os.environ) -> Path:
     return Path(value).absolute() if "/" in value else Path(value)
 
 
+def account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
+    homes = [environ.get("HOME") or ""]
+    try:
+        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        pass
+    return tuple(Path(home).resolve() for home in homes if home)
+
+
+def harness_temporary_dir(environ: Mapping[str, str]) -> Path:
+    temporary = Path(tempfile.gettempdir()).resolve()
+    if any(
+        temporary.is_relative_to(home) or home.is_relative_to(temporary)
+        for home in account_homes(environ)
+    ):
+        return SYSTEM_TEMPORARY_DIR.resolve()
+    return temporary
+
+
 def isolated_environment(environ: Mapping[str, str]) -> dict[str, str]:
     return {
         name: value for name, value in environ.items() if not name.startswith("BETAKE_")
@@ -1301,8 +1322,10 @@ class LiveHarness(LiveEngineCase):
     search_engines: Mapping[str, Mapping[str, str]] | None = None
 
     def setUp(self) -> None:
-        self._temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self._temporary.name)
+        self._temporary = tempfile.TemporaryDirectory(
+            dir=harness_temporary_dir(os.environ)
+        )
+        self.root = Path(self._temporary.name).resolve()
         self.pages = FixturePages(self.root)
         self.data_dir = self.root / "broker-data"
         self.runtime_dir = self.root / "broker-runtime"

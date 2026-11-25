@@ -81,6 +81,7 @@ tests.test_core_deadline_vectors	broker-core	dropped	open	records how Python's D
 tests.test_core_error_vectors	broker-core	dropped	open	records the code and detail text of each error Python raises in fixtures/core/errors.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
 tests.test_core_session_vectors	broker-core	dropped	open	records Python's session ids and text rules in fixtures/core/, which crates/betake-core replays; goes with betake.session, and the files stay as the record
 tests.test_core_supervision_vectors	broker-core	dropped	open	records the restart delays, retry hints and failure streaks Python decides in fixtures/core/supervision.json, which crates/betake-core replays; goes with betake.supervision, and the file stays as the record
+tests.test_core_tab_vectors	broker-core	dropped	open	records each step of Python's TabState, with the driver calls it makes and its records after, in fixtures/core/tabs.json, which crates/betake-core replays; goes with betake.tab_state, and the file stays as the record
 tests.test_data_broker	broker-core	broker-boundary	open	
 tests.test_date_keys	broker-core	rust-unit	open	covered by crates/betake-core/tests/date_key_vectors.rs on fixtures/core/date-keys.json
 tests.test_deadlines.ControllableClockTests	broker-core	rust-unit	open	

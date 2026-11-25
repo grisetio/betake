@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::fmt::Write;
 
-use crate::unicode_tables::{CONTROL_OR_FORMAT, DECIMAL_DIGIT, PRINTABLE, PYTHON_SPACE, WORD};
+use crate::unicode_tables::{CONTROL_OR_FORMAT, PRINTABLE, PYTHON_SPACE, WORD};
 
 fn range_of(table: &[(u32, u32)], character: char) -> Option<(u32, u32)> {
     let point = u32::from(character);
@@ -29,10 +29,6 @@ pub(crate) fn is_control_or_format(character: char) -> bool {
 
 pub(crate) fn is_word(character: char) -> bool {
     range_of(WORD, character).is_some()
-}
-
-pub(crate) fn decimal_value(character: char) -> Option<u32> {
-    range_of(DECIMAL_DIGIT, character).map(|(first, _)| (u32::from(character) - first) % 10)
 }
 
 pub(crate) fn strip(text: &str) -> &str {

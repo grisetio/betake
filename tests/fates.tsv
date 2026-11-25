@@ -65,7 +65,7 @@ tests.test_capture_store	broker-core	rust-unit	open	ported to crates/betake-arti
 tests.test_challenge_input	firefox-adapter	rust-unit	open	
 tests.test_challenges.AutomaticChallengeTests	broker-core	broker-boundary	open	
 tests.test_challenges.BlockedLandingTests	broker-core	dropped	open	duplicates the blocked landing and landing status cases of tests.test_challenges_broker
-tests.test_challenges.ChallengeNeedsHumanTests	broker-core	rust-unit	open	
+tests.test_challenges.ChallengeNeedsHumanTests	broker-core	rust-unit	open	covered: both cases are scenarios in fixtures/core/navigation.json that crates/betake-core replays; goes with betake.challenges
 tests.test_challenges.CheckboxChallengeTests	broker-core	broker-boundary	open	
 tests.test_challenges.ConsentWallTests	broker-core	broker-boundary	open	
 tests.test_challenges.PuzzleChallengeTests	broker-core	dropped	open	duplicates the puzzle cases of tests.test_challenges_broker and the undeclared kind cases of tests.test_classifier_rules and ChallengeNeedsHumanTests

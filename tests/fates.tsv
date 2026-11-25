@@ -133,7 +133,7 @@ tests.test_firefox_release_lines	stays-python	stays	done	tests engine/firefox/re
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals.CookieChannelTests	firefox-adapter	rust-unit	open	covered by fixtures/firefox/page, which crates/betake-firefox/tests/page replays, with the cookie pattern check as a test there
 tests.test_firefox_signals.DriverPageLoadEventTests	firefox-adapter	rust-unit	open	covered by tests that crates/betake-firefox/tests/page holds, which route page_load and tab_closed events into PageLoads
-tests.test_firefox_signals.ExperimentManifestTests	firefox-adapter	rust-unit	open	needs a Rust test that reads the manifest of the extension files crates/betake-firefox embeds
+tests.test_firefox_signals.ExperimentManifestTests	firefox-adapter	rust-unit	open	covered by crates/betake-firefox/tests/embedded_files.rs, which reads the manifest of the extension files crates/betake-firefox embeds
 tests.test_firefox_signals.PageLoadTests	firefox-adapter	rust-unit	open	covered by tests that crates/betake-firefox/tests/page holds
 tests.test_firefox_signals.SignalReadTests	firefox-adapter	rust-unit	open	covered by fixtures/firefox/page, which crates/betake-firefox/tests/page replays
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	covered by fixtures/firefox/page, which crates/betake-firefox/tests/page replays; the refusal wording is in betake-observation and the viewer error class in fixtures/firefox/wire/errors.json

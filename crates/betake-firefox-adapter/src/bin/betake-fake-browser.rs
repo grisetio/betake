@@ -71,6 +71,20 @@ fn pause(script: &Value, field: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+fn fill(result: &mut Value, lengths: Option<&Value>) {
+    let (Value::Object(fields), Some(Value::Object(lengths))) = (result, lengths) else {
+        return;
+    };
+    for (name, length) in lengths {
+        if let Some(length) = length
+            .as_u64()
+            .and_then(|length| usize::try_from(length).ok())
+        {
+            fields.insert(name.clone(), Value::String("u".repeat(length)));
+        }
+    }
+}
+
 fn frames(sends: Option<&Value>, id: &Value) -> Result<Vec<u8>, Failure> {
     let mut out = Vec::new();
     for send in sends.and_then(Value::as_array).into_iter().flatten() {
@@ -151,7 +165,8 @@ impl Browser {
         } else if let Some(error) = reply.get("error") {
             Some(json!({"type": "response", "id": id, "error": substitute(error, &id)}))
         } else {
-            let result = substitute(reply.get("result").unwrap_or(&json!({})), &id);
+            let mut result = substitute(reply.get("result").unwrap_or(&json!({})), &id);
+            fill(&mut result, reply.get("fill"));
             Some(json!({"type": "response", "id": id, "result": result}))
         };
         if let Some(response) = response {

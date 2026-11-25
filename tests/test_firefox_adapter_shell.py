@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import functools
 import json
 import os
@@ -8,17 +9,23 @@ import tempfile
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
+from betake.adapter import AdapterCodec, AdapterFrameDecoder, Hello, encode_message
 from betake.firefox_driver import PLATFORM, plan_launch
 from betake.firefox_install import MACOS
 from betake.installation import InstallationPaths, firefox_driver_config
+from betake.protocol import MAX_FRAME_BYTES
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 CRATE: Final = "betake-firefox-adapter"
 ADAPTER: Final = "betake-firefox-adapter"
+FAKE_BROWSER: Final = "betake-fake-browser"
 ACCEPTED_DATE: Final = "termsofuse.acceptedDate"
 UBLOCK_ID: Final = "uBlock0@raymondhill.net"
+DEADLINE_MS: Final = 60_000
+READ_BYTES: Final = 1 << 20
+COMPACT: Final = (",", ":")
 
 
 @functools.cache
@@ -172,6 +179,112 @@ class LaunchPlanParityTests(unittest.TestCase):
             ["user-filters", "zeta", "easylist", "curben-phishing"],
             lists["toOverwrite"]["filterLists"],
         )
+
+
+def request(
+    request_id: int, operation: str, arguments: Mapping[str, object]
+) -> dict[str, object]:
+    return {
+        "type": "request",
+        "request_id": request_id,
+        "operation": operation,
+        "deadline_ms": DEADLINE_MS,
+        "arguments": dict(arguments),
+    }
+
+
+def frame_bytes(message: Mapping[str, object]) -> int:
+    return len(json.dumps(message, separators=COMPACT).encode())
+
+
+class AsyncioFrameTests(unittest.IsolatedAsyncioTestCase):
+    async def test_from_asyncio_the_largest_frames_pass_each_way(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            blank = {
+                "type": "result",
+                "request_id": 3,
+                "status": "succeeded",
+                "result": {"tab_id": "tab-1", "url": "", "title": ""},
+            }
+            url_bytes = MAX_FRAME_BYTES - frame_bytes(blank)
+            script = root / "script.json"
+            script.write_text(
+                json.dumps(
+                    {
+                        "replies": [
+                            {
+                                "method": "open_tab",
+                                "result": {"tab": "big", "title": ""},
+                                "fill": {"url": url_bytes},
+                            }
+                        ]
+                    }
+                )
+            )
+            binaries = executables()
+            process = await asyncio.create_subprocess_exec(
+                binaries[ADAPTER],
+                "--config",
+                adapter_config(root),
+                "--scripted-browser",
+                binaries[FAKE_BROWSER],
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                env={**os.environ, "BETAKE_FAKE_BROWSER_SCRIPT": str(script)},
+            )
+            assert process.stdin is not None and process.stdout is not None
+            output = process.stdout
+            decoder = AdapterFrameDecoder()
+            waiting: list[dict[str, Any]] = []
+
+            async def result(request_id: int) -> dict[str, Any]:
+                while True:
+                    for message in waiting:
+                        if message.get("request_id") == request_id:
+                            return message
+                    chunk = await output.read(READ_BYTES)
+                    self.assertTrue(chunk, "the adapter closed its output")
+                    waiting.extend(
+                        cast("dict[str, Any]", raw.message)
+                        for raw in decoder.feed(chunk)
+                        if raw.message.get("type") == "result"
+                    )
+
+            process.stdin.write(AdapterCodec().encode(Hello((0,))))
+            process.stdin.write(encode_message(request(1, "start", {})))
+            self.assertEqual("succeeded", (await result(1))["status"])
+
+            upload = request(
+                2,
+                "upload",
+                {
+                    "tab_id": "tab-1",
+                    "file": {"name": "large.bin", "content": 0},
+                    "target": '[0,"d","e"]',
+                },
+            )
+            attachment = b"\x07" * MAX_FRAME_BYTES
+            process.stdin.write(
+                await asyncio.to_thread(encode_message, upload, [attachment])
+            )
+            await process.stdin.drain()
+            uploaded = await result(2)
+            self.assertEqual("unsupported_operation", uploaded["error"]["code"])
+
+            create = request(
+                3, "create_tab", {"url": None, "tab_id": None, "jar": None}
+            )
+            process.stdin.write(encode_message(create))
+            await process.stdin.drain()
+            created = await result(3)
+            self.assertEqual(
+                MAX_FRAME_BYTES, await asyncio.to_thread(frame_bytes, created)
+            )
+            self.assertEqual("u" * url_bytes, created["result"]["url"])
+
+            process.stdin.close()
+            self.assertEqual(0, await process.wait())
 
 
 if __name__ == "__main__":

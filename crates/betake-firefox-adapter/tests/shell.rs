@@ -16,6 +16,7 @@ use betake_adapter_protocol::{
     MINORS, Outcome, TabId, Ticket, ops,
 };
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
 
 const ADAPTER: &str = env!("CARGO_BIN_EXE_betake-firefox-adapter");
@@ -710,19 +711,105 @@ fn a_browser_that_speaks_another_version_fails_the_start_and_is_closed() {
     assert!(adapter.close().0.success());
 }
 
-#[test]
-fn a_frame_of_the_largest_size_passes_the_input_pump() {
-    let scene = Scene::new("largest-frame");
-    let mut adapter = Driven::start(&scene, None);
+struct Pumped {
+    input: tokio::process::ChildStdin,
+    output: tokio::process::ChildStdout,
+    session: BrokerSession,
+}
 
-    let uploaded = adapter.call(ops::Upload {
+impl Pumped {
+    async fn flush(&mut self) {
+        while let Some(encoded) = self.session.poll_transmit() {
+            for chunk in encoded.chunks() {
+                self.input.write_all(chunk).await.unwrap();
+            }
+        }
+        self.input.flush().await.unwrap();
+    }
+
+    async fn next(&mut self) -> FromAdapter {
+        loop {
+            if let Some(message) = self.session.poll_message().unwrap() {
+                return message;
+            }
+            let buffer = self.session.buffer_mut();
+            buffer.reserve(READ_BYTES);
+            let read = self.output.read_buf(buffer).await.unwrap();
+            assert_ne!(read, 0, "the adapter closed its output");
+        }
+    }
+
+    async fn result<C: Call>(&mut self, ticket: &Ticket<C>) -> Outcome<C::Output> {
+        loop {
+            match self.next().await {
+                FromAdapter::Event(_) => {}
+                FromAdapter::Completed(completion) => return ticket.claim(completion).unwrap(),
+                other @ (FromAdapter::Welcomed(_)
+                | FromAdapter::Refused(_)
+                | FromAdapter::Violation(_)) => {
+                    panic!("no result for request {}: {other:?}", ticket.id())
+                }
+            }
+        }
+    }
+
+    async fn call<C: Call>(&mut self, call: C) -> Outcome<C::Output> {
+        let ticket = self
+            .session
+            .send(call, DeadlineMs::new(30_000).unwrap())
+            .unwrap();
+        self.flush().await;
+        self.result(&ticket).await
+    }
+}
+
+fn result_frame_bytes(request: u64, tab: &Tab) -> usize {
+    json!({
+        "type": "result",
+        "request_id": request,
+        "status": "succeeded",
+        "result": {"tab_id": tab.tab_id.as_str(), "url": tab.url, "title": tab.title},
+    })
+    .to_string()
+    .len()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn from_tokio_the_largest_frames_pass_each_way() {
+    let scene = Scene::new("largest-frames");
+    let blank = Tab {
         tab_id: tab("tab-1"),
-        file: UploadFile {
-            name: "large.bin".into(),
-            content: Bytes::from(vec![7; MAX_FRAME_BYTES]),
-        },
-        target: ElementTarget::new("[0,\"d\",\"e\"]").unwrap(),
+        url: String::new(),
+        title: String::new(),
+    };
+    let url_bytes = MAX_FRAME_BYTES - result_frame_bytes(3, &blank);
+    let script = json!({
+        "replies": [{"method": "open_tab", "result": {"tab": "big", "title": ""},
+                     "fill": {"url": url_bytes}}],
     });
+    let mut child = tokio::process::Command::from(scene.command(Some(&script)))
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut adapter = Pumped {
+        input: child.stdin.take().unwrap(),
+        output: child.stdout.take().unwrap(),
+        session: BrokerSession::new(MINORS.to_vec()).unwrap(),
+    };
+    adapter.flush().await;
+    assert!(matches!(adapter.next().await, FromAdapter::Welcomed(_)));
+    assert_eq!(adapter.call(ops::Start {}).await, Ok(()));
+
+    let uploaded = adapter
+        .call(ops::Upload {
+            tab_id: tab("tab-1"),
+            file: UploadFile {
+                name: "large.bin".into(),
+                content: Bytes::from(vec![7; MAX_FRAME_BYTES]),
+            },
+            target: ElementTarget::new("[0,\"d\",\"e\"]").unwrap(),
+        })
+        .await;
     assert_eq!(
         uploaded,
         Err(failed(
@@ -730,8 +817,22 @@ fn a_frame_of_the_largest_size_passes_the_input_pump() {
             "this adapter does not support upload"
         ))
     );
-    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
-    assert!(adapter.close().0.success());
+
+    let created = adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: None,
+            jar: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(created.url.len(), url_bytes);
+    assert!(created.url.bytes().all(|byte| byte == b'u'));
+    assert_eq!(result_frame_bytes(3, &created), MAX_FRAME_BYTES);
+    assert_eq!(adapter.call(ops::Sync {}).await, Ok(()));
+
+    drop(adapter);
+    assert!(child.wait().await.unwrap().success());
 }
 
 const SHORT_DEADLINE_MS: i64 = 25;

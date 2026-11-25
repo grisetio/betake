@@ -9,8 +9,8 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum WireError {
-    #[error("unknown arguments: {}", .0.join(", "))]
-    Unknown(Vec<String>),
+    #[error("{}", self.detail())]
+    Unknown(Vec<JsonString>),
     #[error("missing required arguments: {}", .0.join(", "))]
     Missing(Vec<&'static str>),
     #[error("{name} has an invalid {kind} value")]
@@ -27,6 +27,28 @@ pub enum WireError {
     Url { label: String, refusal: UrlRefusal },
     #[error(transparent)]
     Rule(#[from] Refusal),
+}
+
+impl WireError {
+    pub fn detail(&self) -> JsonString {
+        match self {
+            Self::Unknown(names) => {
+                let mut units: Vec<u16> = "unknown arguments: ".encode_utf16().collect();
+                for (index, name) in names.iter().enumerate() {
+                    if index > 0 {
+                        units.extend(", ".encode_utf16());
+                    }
+                    units.extend_from_slice(name.units());
+                }
+                JsonString::from_units(units)
+            }
+            Self::Missing(_)
+            | Self::InvalidValue { .. }
+            | Self::InvalidList { .. }
+            | Self::Url { .. }
+            | Self::Rule(_) => JsonString::from(self.to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -355,9 +377,7 @@ pub fn check(command: &Command, arguments: &Object) -> Result<CheckedArguments, 
         .collect();
     if !unknown.is_empty() {
         unknown.sort_by(|left, right| code_points(left).cmp(code_points(right)));
-        return Err(WireError::Unknown(
-            unknown.into_iter().map(JsonString::to_string).collect(),
-        ));
+        return Err(WireError::Unknown(unknown.into_iter().cloned().collect()));
     }
     let missing: Vec<&'static str> = command
         .request_arguments()
@@ -450,6 +470,20 @@ mod tests {
             Some("timeout_ms has an invalid duration value".to_owned()),
             refusal(&[("timeout_ms", whole(0)), ("reason", lone)])
         );
+    }
+
+    #[test]
+    fn an_unknown_name_keeps_its_lone_surrogate_in_the_refusal() {
+        let mut object = Object::new();
+        object.insert(JsonString::from_units(vec![0x7A, 0xDC80]), whole(1));
+        object.insert("reason", Value::String(JsonString::from("r")));
+        object.insert("b", whole(1));
+        let refusal = check(Operation::TabHandoff.command(), &object)
+            .err()
+            .map(|refusal| refusal.detail());
+        let mut expected: Vec<u16> = "unknown arguments: b, z".encode_utf16().collect();
+        expected.push(0xDC80);
+        assert_eq!(Some(JsonString::from_units(expected)), refusal);
     }
 
     #[test]

@@ -100,7 +100,7 @@ fn admitted(broker: &Broker, request: &Request, minor: &Minor) -> Result<Admitte
         return Err(RequestError::DebugUnavailable.into());
     }
     let arguments = wire::check(registered, &request.arguments)
-        .map_err(|refusal| RequestError::Arguments(refusal.to_string()))?;
+        .map_err(|refusal| RequestError::Arguments(refusal.detail()))?;
     let queue_timeout_ms = arguments
         .integer(ArgumentName::QueueTimeoutMs)
         .map_or(0, |timeout| {

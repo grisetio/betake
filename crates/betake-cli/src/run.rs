@@ -1,15 +1,18 @@
 use std::ffi::OsString;
 use std::io::Write;
 
+use betake_client::Usage;
+use betake_protocol::SkillHash;
 use betake_values::UploadError;
+use sha2::{Digest, Sha256};
 
 use crate::help::{help_topic, render_help};
-use crate::parse::{UsageError, parse_command};
+use crate::parse::{ParsedCommand, UsageError, parse_command};
+use crate::skill::render_skill;
 
 pub const FAILURE_STATUS: u8 = 1;
 pub const USAGE_STATUS: u8 = 2;
-const NO_BROKER_CLIENT: &str =
-    "this betake parses commands but cannot send them to the broker yet; run the Python betake";
+const SKILL_HASH_HEX: usize = 16;
 
 fn decoded(arguments: &[OsString]) -> Result<Vec<String>, UsageError> {
     arguments
@@ -67,6 +70,27 @@ fn refuse(err: &mut dyn Write, error: &UsageError) -> u8 {
     }
 }
 
+fn usage() -> Option<Usage> {
+    let digest = Sha256::digest(render_skill().as_bytes());
+    let hex: String = digest
+        .iter()
+        .take(SKILL_HASH_HEX / 2)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Some(Usage {
+        skill_hash: SkillHash::new(&hex)?,
+    })
+}
+
+fn client_command(parsed: ParsedCommand) -> betake_client::ParsedCommand {
+    betake_client::ParsedCommand {
+        operation: parsed.command.operation,
+        arguments: parsed.arguments,
+        json: parsed.json,
+        debug: parsed.debug,
+    }
+}
+
 pub fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let tokens = match decoded(arguments) {
         Ok(tokens) => tokens,
@@ -79,7 +103,10 @@ pub fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> 
         };
     }
     match parse_command(&tokens) {
-        Ok(_) => fail(err, &format!("betake: {NO_BROKER_CLIENT}"), FAILURE_STATUS),
+        Ok(parsed) => match usage() {
+            Some(usage) => betake_client::run(&client_command(parsed), &usage),
+            None => FAILURE_STATUS,
+        },
         Err(error) => refuse(err, &error),
     }
 }

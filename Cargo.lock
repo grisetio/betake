@@ -42,9 +42,11 @@ dependencies = [
 name = "betake-cli"
 version = "0.1.0"
 dependencies = [
+ "betake-client",
  "betake-protocol",
  "betake-registry",
  "betake-values",
+ "sha2",
  "thiserror",
 ]
 

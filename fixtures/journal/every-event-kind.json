@@ -1,0 +1,3454 @@
+{
+  "name": "every-event-kind",
+  "steps": [
+    {
+      "do": "open",
+      "now": 1767323045000000
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222",
+          "generation": 4
+        },
+        "phase": "accepted",
+        "operation": "page.snapshot"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222",
+          "generation": 4
+        },
+        "phase": "queued",
+        "operation": "page.snapshot"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "execution_started",
+        "operation": "page.snapshot",
+        "queue_duration_us": 1200
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.snapshot",
+        "outcome": "failed",
+        "error_code": "wait_timeout",
+        "queue_duration_us": 1200,
+        "execution_duration_us": 3400
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "<unrecognized>",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "admin.workspace.rotate",
+        "outcome": "unknown",
+        "error_code": "unknown_outcome"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.read",
+        "outcome": "succeeded",
+        "usage": {}
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "driver_failure",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "operation": "page.click",
+        "stage": "element_ref_resolution",
+        "cause": "unresolved_target"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "broker",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "phase": "started"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "broker",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "phase": "clean_stopped"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "broker",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "phase": "journal_failed"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null,
+          "generation": 2
+        },
+        "phase": "starting"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null,
+          "generation": 2
+        },
+        "phase": "started"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null,
+          "generation": 2
+        },
+        "phase": "stopping"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null,
+          "generation": 2
+        },
+        "phase": "stopped"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null,
+          "generation": 2
+        },
+        "phase": "recovery_started"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null,
+          "generation": 2
+        },
+        "phase": "recovered"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "phase": "starting",
+        "previous_state": "failed"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "phase": "starting",
+        "previous_state": "stopped"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "phase": "failed",
+        "outcome": "failed",
+        "error_code": "browser_crashed"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "phase": "failed",
+        "outcome": "unknown",
+        "previous_state": "recovering"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "handoff",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "started"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "handoff",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "taken_back"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "handoff",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "done"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "handoff",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "cancelled"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "handoff",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "timed_out"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "handoff",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "closed"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "ownership",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "workspace_created"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "ownership",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "workspace_closed"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "ownership",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "tab_opened"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "ownership",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "tab_selected"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "ownership",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "tab_closed"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "ownership",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "kind": "workspace_created"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "credential",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "action": "created",
+        "outcome": "succeeded"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "credential",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "action": "rotated",
+        "outcome": "failed",
+        "error_code": "invalid_session"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "credential",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "action": "closed",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "warning",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "popup_limit"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "warning",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "output_bound"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "warning",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "kind": "output_truncated"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "retention",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "pruned_records": 7
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "armed",
+        "operation": "diagnostics.capture.start"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "stopped",
+        "operation": "diagnostics.capture.start"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "completed",
+        "operation": "diagnostics.capture.start"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "expired",
+        "operation": "diagnostics.capture.start"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "purged",
+        "operation": "diagnostics.capture.start"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "failed",
+        "operation": "diagnostics.capture.start"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "completed",
+        "operation": "diagnostics.capture.stop",
+        "artifact_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "ok",
+        "http_status": 200,
+        "launch_config": "f3d624120d3fe479",
+        "site": "example.com"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "unclassified",
+        "site": "example.com"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "ok",
+        "flags": ["login_wall", "http_403_title"],
+        "site": "example.com"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "challenge",
+        "vendor": "cloudflare",
+        "rule": "cloudflare_challenge_title",
+        "launch_config": "f3d624120d3fe479",
+        "http_status": 403,
+        "site": "example.com"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "challenge",
+        "vendor": "cloudflare",
+        "rule": "cloudflare_challenge_title",
+        "launch_config": "f3d624120d3fe479",
+        "challenge_outcome": "cleared_by_click",
+        "flags": ["recaptcha_challenge"],
+        "site": "example.com"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "blocked",
+        "vendor": "datadome",
+        "rule": "cloudflare_blocked_text",
+        "launch_config": "f3d624120d3fe479",
+        "site": "other.org"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "consent",
+        "vendor": "cloudflare",
+        "rule": "google_consent_url",
+        "launch_config": "f3d624120d3fe479",
+        "site": "other.org"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "verification",
+        "vendor": "cloudflare",
+        "rule": "account_verification_url",
+        "launch_config": "f3d624120d3fe479",
+        "http_status": 599,
+        "site": "b\u00fccher.example"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "error",
+        "vendor": "cloudflare",
+        "rule": "http_403_title",
+        "launch_config": "f3d624120d3fe479",
+        "http_status": 100,
+        "site": "<loopback>"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "ok",
+        "site": "<private>"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "launch",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "configuration": {
+          "browser_mode": "headed",
+          "browser_build": "build-1",
+          "addons": ["a@1"],
+          "identity_digest": "0123456789abcdef"
+        }
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "launch",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "configuration": {
+          "browser_mode": "headed",
+          "browser_build": "build-1",
+          "addons": [],
+          "identity_digest": "0123456789abcdef"
+        }
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "launch",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "configuration": {
+          "browser_mode": "headless",
+          "browser_build": "build-2",
+          "addons": ["uBlock0@raymondhill.net", "gdpr@cavi.au.dk"],
+          "identity_digest": "0123456789abcdef"
+        }
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "screen",
+        "new": "1920x1080"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "fonts",
+        "old": "",
+        "new": "Arial,Helvetica"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "field": "time_zone",
+        "old": "Europe/Paris",
+        "new": "UTC"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "available",
+        "new": "1920x1050"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "pixel_ratio",
+        "new": "2"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "colour_depth",
+        "new": "24"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "hdr",
+        "new": "false"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "refresh_rate",
+        "new": "60"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "graphics",
+        "new": "Apple M2"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "logical_cores",
+        "new": "8"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "machine_identity",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "field": "languages",
+        "new": "en-GB,en"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.open",
+        "outcome": "succeeded",
+        "usage": {
+          "tab": "t1",
+          "ref_origin": "page.snapshot",
+          "ref_age": 2,
+          "flags": ["no_effect", "loading", "downloads"],
+          "late_download_after": ["page.click", ""],
+          "hint": ["fresh_snapshot", "open_url"],
+          "followed_hint": true,
+          "gap_ms": 1500,
+          "stderr_discarded": false,
+          "skill_hash": "fedcba9876543210"
+        }
+      },
+      "usage": [
+        {
+          "table": "usage_command_daily",
+          "keys": ["page.open", "succeeded", "", "1-5s", "no"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_flag_daily",
+          "keys": ["page.click", "late_download"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_ref_daily",
+          "keys": ["page.click", "page.snapshot", "2", "succeeded", ""],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_after_error_daily",
+          "keys": ["page.click", "stale_ref", "page.snapshot", "succeeded", "", "yes"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_recovery_daily",
+          "keys": ["action", "stale_ref", "2", "page.snapshot", "page.click"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_loop_daily",
+          "keys": ["action", "stale_ref"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_handoff_daily",
+          "keys": ["page.click", "5-30s", "0"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_site_daily",
+          "keys": ["example.com", "page.open", "failed", "navigation_failed"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        }
+      ]
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.click",
+        "outcome": "failed",
+        "error_code": "stale_ref"
+      },
+      "usage": [
+        {
+          "table": "usage_command_daily",
+          "keys": ["page.open", "succeeded", "", "1-5s", "no"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_command_daily",
+          "keys": ["page.click", "failed", "stale_ref", "first", "unknown"],
+          "betake_version": "unknown",
+          "skill_hash": "unknown"
+        }
+      ]
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333"
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "do": "health"
+    },
+    {
+      "do": "usage_report",
+      "now": 1767323045000000,
+      "days": 1
+    },
+    {
+      "do": "page_load_report",
+      "now": 1767323045000000,
+      "days": 1
+    },
+    {
+      "do": "page_load_report",
+      "now": 1767323045000000,
+      "days": 1,
+      "split_by_launch": true
+    },
+    {
+      "do": "exportable_rollups",
+      "day": "2026-01-02"
+    },
+    {
+      "do": "exportable_rollups",
+      "day": "2026-01-03"
+    },
+    {
+      "do": "close"
+    },
+    {
+      "do": "dump"
+    },
+    {
+      "do": "open",
+      "now": 1767323045000000
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "limit": 1000
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "page_load",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "page_class": "challenge",
+        "vendor": "cloudflare",
+        "rule": "cloudflare_challenge_title",
+        "launch_config": "f3d624120d3fe479",
+        "site": "example.com"
+      },
+      "usage": [
+        {
+          "table": "usage_command_daily",
+          "keys": ["page.open", "succeeded", "", "1-5s", "no"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_flag_daily",
+          "keys": ["page.click", "late_download"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_ref_daily",
+          "keys": ["page.click", "page.snapshot", "2", "succeeded", ""],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_after_error_daily",
+          "keys": ["page.click", "stale_ref", "page.snapshot", "succeeded", "", "yes"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_recovery_daily",
+          "keys": ["action", "stale_ref", "2", "page.snapshot", "page.click"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_loop_daily",
+          "keys": ["action", "stale_ref"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_handoff_daily",
+          "keys": ["page.click", "5-30s", "0"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        },
+        {
+          "table": "usage_site_daily",
+          "keys": ["example.com", "page.open", "failed", "navigation_failed"],
+          "betake_version": "0.1.0",
+          "skill_hash": "fedcba9876543210"
+        }
+      ]
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "launch",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "configuration": {
+          "browser_mode": "headed",
+          "browser_build": "build-1",
+          "addons": ["a@1"],
+          "identity_digest": "0123456789abcdef"
+        }
+      }
+    },
+    {
+      "do": "close"
+    },
+    {
+      "do": "dump"
+    }
+  ],
+  "results": [
+    {
+      "ok": true
+    },
+    {
+      "sequence": 1
+    },
+    {
+      "sequence": 2
+    },
+    {
+      "sequence": 3
+    },
+    {
+      "sequence": 4
+    },
+    {
+      "sequence": 5
+    },
+    {
+      "sequence": 6
+    },
+    {
+      "sequence": 7
+    },
+    {
+      "sequence": 8
+    },
+    {
+      "sequence": 9
+    },
+    {
+      "sequence": 10
+    },
+    {
+      "sequence": 11
+    },
+    {
+      "sequence": 12
+    },
+    {
+      "sequence": 13
+    },
+    {
+      "sequence": 14
+    },
+    {
+      "sequence": 15
+    },
+    {
+      "sequence": 16
+    },
+    {
+      "sequence": 17
+    },
+    {
+      "sequence": 18
+    },
+    {
+      "sequence": 19
+    },
+    {
+      "sequence": 20
+    },
+    {
+      "sequence": 21
+    },
+    {
+      "sequence": 22
+    },
+    {
+      "sequence": 23
+    },
+    {
+      "sequence": 24
+    },
+    {
+      "sequence": 25
+    },
+    {
+      "sequence": 26
+    },
+    {
+      "sequence": 27
+    },
+    {
+      "sequence": 28
+    },
+    {
+      "sequence": 29
+    },
+    {
+      "sequence": 30
+    },
+    {
+      "sequence": 31
+    },
+    {
+      "sequence": 32
+    },
+    {
+      "sequence": 33
+    },
+    {
+      "sequence": 34
+    },
+    {
+      "sequence": 35
+    },
+    {
+      "sequence": 36
+    },
+    {
+      "sequence": 37
+    },
+    {
+      "sequence": 38
+    },
+    {
+      "sequence": 39
+    },
+    {
+      "sequence": 40
+    },
+    {
+      "sequence": 41
+    },
+    {
+      "sequence": 42
+    },
+    {
+      "sequence": 43
+    },
+    {
+      "sequence": 44
+    },
+    {
+      "sequence": 45
+    },
+    {
+      "sequence": 46
+    },
+    {
+      "sequence": 47
+    },
+    {
+      "sequence": 48
+    },
+    {
+      "sequence": 49
+    },
+    {
+      "sequence": 50
+    },
+    {
+      "sequence": 51
+    },
+    {
+      "sequence": 52
+    },
+    {
+      "sequence": 53
+    },
+    {
+      "sequence": 54
+    },
+    {
+      "sequence": 55
+    },
+    {
+      "sequence": 56
+    },
+    {
+      "sequence": 57
+    },
+    {
+      "sequence": 58
+    },
+    {
+      "sequence": 59
+    },
+    {
+      "sequence": 60
+    },
+    {
+      "sequence": 61
+    },
+    {
+      "sequence": 62
+    },
+    {
+      "sequence": 63
+    },
+    {
+      "sequence": 64
+    },
+    {
+      "sequence": 65
+    },
+    {
+      "sequence": 66
+    },
+    {
+      "sequence": 67
+    },
+    {
+      "sequence": 68
+    },
+    {
+      "sequence": 69
+    },
+    {
+      "sequence": 70
+    },
+    {
+      "sequence": 71
+    },
+    {
+      "sequence": 72
+    },
+    {
+      "sequence": 73
+    },
+    {
+      "records": [
+        [
+          ["sequence", 73],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.click"],
+          ["outcome", "failed"],
+          ["error_code", "stale_ref"]
+        ],
+        [
+          ["sequence", 72],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["outcome", "succeeded"],
+          ["usage_tab", "t1"],
+          ["ref_origin", "page.snapshot"],
+          ["ref_age", 2],
+          ["result_flags", "downloads,loading,no_effect"],
+          ["late_download_after", "page.click,"],
+          ["hint_tags", "fresh_snapshot,open_url"],
+          ["hint_followed", 1],
+          ["gap_ms", 1500],
+          ["stderr_discarded", 0],
+          ["skill_hash", "fedcba9876543210"]
+        ],
+        [
+          ["sequence", 63],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "machine_identity.time_zone"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_from", "Europe/Paris"],
+          ["state_to", "UTC"]
+        ],
+        [
+          ["sequence", 57],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "ok"],
+          ["launch_config", "unknown"]
+        ],
+        [
+          ["sequence", 56],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "error"],
+          ["vendor", "cloudflare"],
+          ["rule", "http_403_title"],
+          ["http_status", 100],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 55],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "verification"],
+          ["vendor", "cloudflare"],
+          ["rule", "account_verification_url"],
+          ["http_status", 599],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 54],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "consent"],
+          ["vendor", "cloudflare"],
+          ["rule", "google_consent_url"],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 53],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "blocked"],
+          ["vendor", "datadome"],
+          ["rule", "cloudflare_blocked_text"],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 52],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "challenge"],
+          ["vendor", "cloudflare"],
+          ["rule", "cloudflare_challenge_title"],
+          ["page_flags", "recaptcha_challenge"],
+          ["launch_config", "f3d624120d3fe479"],
+          ["challenge_outcome", "cleared_by_click"]
+        ],
+        [
+          ["sequence", 51],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "challenge"],
+          ["vendor", "cloudflare"],
+          ["rule", "cloudflare_challenge_title"],
+          ["http_status", 403],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 50],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "ok"],
+          ["page_flags", "login_wall,http_403_title"],
+          ["launch_config", "unknown"]
+        ],
+        [
+          ["sequence", 49],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "unclassified"],
+          ["launch_config", "unknown"]
+        ],
+        [
+          ["sequence", 48],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "ok"],
+          ["http_status", 200],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 47],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.completed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.stop"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "completed"],
+          ["artifact_id", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]
+        ],
+        [
+          ["sequence", 46],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.failed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "failed"]
+        ],
+        [
+          ["sequence", 45],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.purged"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "completed"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 44],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.expired"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "expired"]
+        ],
+        [
+          ["sequence", 43],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.completed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "completed"]
+        ],
+        [
+          ["sequence", 42],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.stopped"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 41],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.armed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "inactive"],
+          ["state_to", "armed"]
+        ],
+        [
+          ["sequence", 39],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "warning.output_truncated"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"]
+        ],
+        [
+          ["sequence", 38],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "warning.output_bound"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"]
+        ],
+        [
+          ["sequence", 37],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "warning.popup_limit"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"]
+        ],
+        [
+          ["sequence", 32],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.tab_closed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "tab"],
+          ["state_from", "owned"],
+          ["state_to", "closed"]
+        ],
+        [
+          ["sequence", 31],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.tab_selected"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "tab"],
+          ["state_from", "owned"],
+          ["state_to", "owned"]
+        ],
+        [
+          ["sequence", 30],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.tab_opened"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "tab"],
+          ["state_from", "absent"],
+          ["state_to", "owned"]
+        ],
+        [
+          ["sequence", 29],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.workspace_closed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "workspace"],
+          ["state_from", "active"],
+          ["state_to", "closed"]
+        ],
+        [
+          ["sequence", 28],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.workspace_created"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "workspace"],
+          ["state_from", "absent"],
+          ["state_to", "active"]
+        ],
+        [
+          ["sequence", 27],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.closed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 26],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.timed_out"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 25],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.cancelled"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 24],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.done"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 23],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.taken_back"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 22],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.started"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "inactive"],
+          ["state_to", "active"]
+        ],
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.click"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "element_ref_resolution"],
+          ["sanitized_cause", "unresolved_target"]
+        ],
+        [
+          ["sequence", 7],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.read"],
+          ["outcome", "succeeded"]
+        ],
+        [
+          ["sequence", 6],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "admin.workspace.rotate"],
+          ["outcome", "unknown"],
+          ["error_code", "unknown_outcome"]
+        ],
+        [
+          ["sequence", 5],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "<unrecognized>"],
+          ["outcome", "rejected"]
+        ],
+        [
+          ["sequence", 4],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["error_code", "wait_timeout"],
+          ["queue_duration_us", 1200],
+          ["execution_duration_us", 3400]
+        ],
+        [
+          ["sequence", 3],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.execution_started"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["queue_duration_us", 1200]
+        ],
+        [
+          ["sequence", 2],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.queued"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["browser_generation", 4],
+          ["operation", "page.snapshot"]
+        ],
+        [
+          ["sequence", 1],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.accepted"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["browser_generation", 4],
+          ["operation", "page.snapshot"]
+        ]
+      ],
+      "retained_range": [1, 73],
+      "size": 9908,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [],
+      "retained_range": [null, null],
+      "size": 0,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "state": "healthy",
+      "retained_range": [1, 73],
+      "size": 14483,
+      "pruning_occurred": false
+    },
+    {
+      "days": 1,
+      "sections": [
+        [
+          "loops",
+          [
+            [
+              ["kind", "action"],
+              ["error_code", "stale_ref"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "after_error",
+          [
+            [
+              ["operation", "page.click"],
+              ["error_code", "stale_ref"],
+              ["next_operation", "page.snapshot"],
+              ["next_outcome", "succeeded"],
+              ["next_error_code", ""],
+              ["hint_followed", "yes"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "recovery",
+          [
+            [
+              ["kind", "action"],
+              ["error_code", "stale_ref"],
+              ["tries", "2"],
+              ["recovered_by", "page.snapshot"],
+              ["preceded_by", "page.click"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "flags",
+          [
+            [
+              ["operation", "page.click"],
+              ["flag", "late_download"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "handoff",
+          [
+            [
+              ["first_action", "page.click"],
+              ["gap", "5-30s"],
+              ["refused", "0"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "refs",
+          [
+            [
+              ["operation", "page.click"],
+              ["ref_origin", "page.snapshot"],
+              ["ref_age", "2"],
+              ["outcome", "succeeded"],
+              ["error_code", ""],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "sites",
+          [
+            [
+              ["site", "example.com"],
+              ["operation", "page.open"],
+              ["outcome", "failed"],
+              ["error_code", "navigation_failed"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "gaps",
+          [
+            [
+              ["gap", "1-5s"],
+              ["stderr_discarded", "no"],
+              ["count", 2]
+            ],
+            [
+              ["gap", "first"],
+              ["stderr_discarded", "unknown"],
+              ["count", 1]
+            ]
+          ]
+        ],
+        [
+          "skills",
+          [
+            [
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["count", 2]
+            ],
+            [
+              ["betake_version", "unknown"],
+              ["skill_hash", "unknown"],
+              ["count", 1]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "days": 1,
+      "rows": [
+        [
+          ["site", "other.org"],
+          ["loads", 2],
+          ["flagged", 2],
+          [
+            "classes",
+            [
+              ["blocked", 1],
+              ["consent", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1],
+              ["datadome", 1]
+            ]
+          ]
+        ],
+        [
+          ["site", "<loopback>"],
+          ["loads", 1],
+          ["flagged", 1],
+          [
+            "classes",
+            [
+              ["error", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1]
+            ]
+          ]
+        ],
+        [
+          ["site", "b\u00fccher.example"],
+          ["loads", 1],
+          ["flagged", 1],
+          [
+            "classes",
+            [
+              ["verification", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1]
+            ]
+          ]
+        ],
+        [
+          ["site", "example.com"],
+          ["loads", 5],
+          ["flagged", 2],
+          [
+            "classes",
+            [
+              ["ok", 2],
+              ["challenge", 2],
+              ["unclassified", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 2]
+            ]
+          ]
+        ],
+        [
+          ["site", "<private>"],
+          ["loads", 1],
+          ["flagged", 0],
+          [
+            "classes",
+            [
+              ["ok", 1]
+            ]
+          ],
+          ["vendors", []]
+        ]
+      ],
+      "launches": [],
+      "pacing": []
+    },
+    {
+      "days": 1,
+      "rows": [
+        [
+          ["site", "other.org"],
+          ["launch", "f3d624120d3fe479"],
+          ["loads", 2],
+          ["flagged", 2],
+          [
+            "classes",
+            [
+              ["blocked", 1],
+              ["consent", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1],
+              ["datadome", 1]
+            ]
+          ]
+        ],
+        [
+          ["site", "<loopback>"],
+          ["launch", "f3d624120d3fe479"],
+          ["loads", 1],
+          ["flagged", 1],
+          [
+            "classes",
+            [
+              ["error", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1]
+            ]
+          ]
+        ],
+        [
+          ["site", "b\u00fccher.example"],
+          ["launch", "f3d624120d3fe479"],
+          ["loads", 1],
+          ["flagged", 1],
+          [
+            "classes",
+            [
+              ["verification", 1]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 1]
+            ]
+          ]
+        ],
+        [
+          ["site", "example.com"],
+          ["launch", "f3d624120d3fe479"],
+          ["loads", 3],
+          ["flagged", 2],
+          [
+            "classes",
+            [
+              ["ok", 1],
+              ["challenge", 2]
+            ]
+          ],
+          [
+            "vendors",
+            [
+              ["cloudflare", 2]
+            ]
+          ]
+        ],
+        [
+          ["site", "example.com"],
+          ["launch", "unknown"],
+          ["loads", 2],
+          ["flagged", 0],
+          [
+            "classes",
+            [
+              ["ok", 1],
+              ["unclassified", 1]
+            ]
+          ],
+          ["vendors", []]
+        ],
+        [
+          ["site", "<private>"],
+          ["launch", "unknown"],
+          ["loads", 1],
+          ["flagged", 0],
+          [
+            "classes",
+            [
+              ["ok", 1]
+            ]
+          ],
+          ["vendors", []]
+        ]
+      ],
+      "launches": [
+        [
+          "f3d624120d3fe479",
+          "headed",
+          "build-1",
+          ["a@1"],
+          "0123456789abcdef"
+        ]
+      ],
+      "pacing": []
+    },
+    {
+      "tables": [
+        [
+          "usage_command_daily",
+          [
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["operation", "page.open"],
+              ["outcome", "succeeded"],
+              ["error_code", ""],
+              ["gap", "1-5s"],
+              ["stderr_discarded", "no"],
+              ["commands", 2]
+            ],
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "unknown"],
+              ["skill_hash", "unknown"],
+              ["operation", "page.click"],
+              ["outcome", "failed"],
+              ["error_code", "stale_ref"],
+              ["gap", "first"],
+              ["stderr_discarded", "unknown"],
+              ["commands", 1]
+            ]
+          ]
+        ],
+        [
+          "usage_flag_daily",
+          [
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["operation", "page.click"],
+              ["flag", "late_download"],
+              ["commands", 1]
+            ]
+          ]
+        ],
+        [
+          "usage_ref_daily",
+          [
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["operation", "page.click"],
+              ["ref_origin", "page.snapshot"],
+              ["ref_age", "2"],
+              ["outcome", "succeeded"],
+              ["error_code", ""],
+              ["uses", 1]
+            ]
+          ]
+        ],
+        [
+          "usage_after_error_daily",
+          [
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["operation", "page.click"],
+              ["error_code", "stale_ref"],
+              ["next_operation", "page.snapshot"],
+              ["next_outcome", "succeeded"],
+              ["next_error_code", ""],
+              ["hint_followed", "yes"],
+              ["commands", 1]
+            ]
+          ]
+        ],
+        [
+          "usage_recovery_daily",
+          [
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["kind", "action"],
+              ["error_code", "stale_ref"],
+              ["tries", "2"],
+              ["recovered_by", "page.snapshot"],
+              ["preceded_by", "page.click"],
+              ["recoveries", 1]
+            ]
+          ]
+        ],
+        [
+          "usage_loop_daily",
+          [
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["kind", "action"],
+              ["error_code", "stale_ref"],
+              ["loops", 1]
+            ]
+          ]
+        ],
+        [
+          "usage_handoff_daily",
+          [
+            [
+              ["day", "2026-01-02"],
+              ["betake_version", "0.1.0"],
+              ["skill_hash", "fedcba9876543210"],
+              ["first_action", "page.click"],
+              ["gap", "5-30s"],
+              ["refused", "0"],
+              ["handoffs", 1]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "tables": [
+        ["usage_command_daily", []],
+        ["usage_flag_daily", []],
+        ["usage_ref_daily", []],
+        ["usage_after_error_daily", []],
+        ["usage_recovery_daily", []],
+        ["usage_loop_daily", []],
+        ["usage_handoff_daily", []]
+      ]
+    },
+    {
+      "ok": true
+    },
+    {
+      "pragmas": [
+        ["user_version", 0],
+        ["application_id", 0],
+        ["journal_mode", "wal"],
+        ["page_size", 4096],
+        ["auto_vacuum", 0],
+        ["encoding", "UTF-8"]
+      ],
+      "schema": [
+        ["index", "journal_events_scope_sequence", "journal_events", "CREATE INDEX journal_events_scope_sequence\n                ON journal_events(workspace_id, sequence DESC)"],
+        ["index", "journal_events_trace_sequence", "journal_events", "CREATE INDEX journal_events_trace_sequence\n                ON journal_events(trace_id, sequence)"],
+        ["index", "sqlite_autoindex_launch_configurations_1", "launch_configurations", null],
+        ["table", "journal_events", "journal_events", "CREATE TABLE journal_events (\n                sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp_us INTEGER NOT NULL,\n                event_type TEXT NOT NULL,\n                broker_instance_id TEXT NOT NULL,\n                trace_id TEXT,\n                scope_kind TEXT NOT NULL,\n                workspace_id TEXT,\n                operation TEXT,\n                browser_generation INTEGER,\n                outcome TEXT,\n                error_code TEXT,\n                queue_duration_us INTEGER,\n                execution_duration_us INTEGER,\n                state_domain TEXT,\n                state_from TEXT,\n                state_to TEXT,\n                diagnostic_stage TEXT,\n                sanitized_cause TEXT,\n                event_count INTEGER,\n                record_bytes INTEGER NOT NULL,\n                artifact_id TEXT,\n                page_class TEXT, vendor TEXT, rule TEXT, http_status INTEGER, page_flags TEXT, launch_config TEXT, browser_mode TEXT, browser_build TEXT, addons TEXT, identity_digest TEXT, challenge_outcome TEXT, usage_tab TEXT, ref_origin TEXT, ref_age INTEGER, result_flags TEXT, late_download_after TEXT, hint_tags TEXT, hint_followed INTEGER, gap_ms INTEGER, stderr_discarded INTEGER, skill_hash TEXT\n            )"],
+        ["table", "journal_metadata", "journal_metadata", "CREATE TABLE journal_metadata (\n                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n                schema_version INTEGER NOT NULL,\n                pruning_occurred INTEGER NOT NULL CHECK (pruning_occurred IN (0, 1))\n            )"],
+        ["table", "launch_configurations", "launch_configurations", "CREATE TABLE launch_configurations (\n        config_id TEXT PRIMARY KEY,\n        browser_mode TEXT NOT NULL,\n        browser_build TEXT NOT NULL,\n        addons TEXT NOT NULL,\n        identity_digest TEXT NOT NULL\n    )"],
+        ["table", "pacing_wait_daily", "pacing_wait_daily", "CREATE TABLE pacing_wait_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        waits INTEGER NOT NULL CHECK (waits > 0),\n        wait_ms INTEGER NOT NULL CHECK (wait_ms >= 0),\n        PRIMARY KEY (day, site)\n    ) WITHOUT ROWID\n    "],
+        ["table", "page_load_daily", "page_load_daily", "CREATE TABLE page_load_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        page_class TEXT NOT NULL,\n        vendor TEXT NOT NULL,\n        launch_config TEXT NOT NULL,\n        loads INTEGER NOT NULL CHECK (loads > 0),\n        PRIMARY KEY (day, site, page_class, vendor, launch_config)\n    ) WITHOUT ROWID\n    "],
+        ["table", "site_breaker", "site_breaker", "CREATE TABLE site_breaker (\n        site TEXT PRIMARY KEY,\n        level INTEGER NOT NULL CHECK (level > 0),\n        reopens_at INTEGER NOT NULL\n    ) WITHOUT ROWID\n    "],
+        ["table", "sqlite_sequence", "sqlite_sequence", "CREATE TABLE sqlite_sequence(name,seq)"],
+        ["table", "usage_after_error_daily", "usage_after_error_daily", "CREATE TABLE usage_after_error_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, error_code TEXT NOT NULL, next_operation TEXT NOT NULL, next_outcome TEXT NOT NULL, next_error_code TEXT NOT NULL, hint_followed TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, error_code, next_operation, next_outcome, next_error_code, hint_followed)) WITHOUT ROWID"],
+        ["table", "usage_command_daily", "usage_command_daily", "CREATE TABLE usage_command_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, gap TEXT NOT NULL, stderr_discarded TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, outcome, error_code, gap, stderr_discarded)) WITHOUT ROWID"],
+        ["table", "usage_flag_daily", "usage_flag_daily", "CREATE TABLE usage_flag_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, flag TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, flag)) WITHOUT ROWID"],
+        ["table", "usage_handoff_daily", "usage_handoff_daily", "CREATE TABLE usage_handoff_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, first_action TEXT NOT NULL, gap TEXT NOT NULL, refused TEXT NOT NULL, handoffs INTEGER NOT NULL CHECK (handoffs > 0), PRIMARY KEY (day, betake_version, skill_hash, first_action, gap, refused)) WITHOUT ROWID"],
+        ["table", "usage_loop_daily", "usage_loop_daily", "CREATE TABLE usage_loop_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, kind TEXT NOT NULL, error_code TEXT NOT NULL, loops INTEGER NOT NULL CHECK (loops > 0), PRIMARY KEY (day, betake_version, skill_hash, kind, error_code)) WITHOUT ROWID"],
+        ["table", "usage_recovery_daily", "usage_recovery_daily", "CREATE TABLE usage_recovery_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, kind TEXT NOT NULL, error_code TEXT NOT NULL, tries TEXT NOT NULL, recovered_by TEXT NOT NULL, preceded_by TEXT NOT NULL, recoveries INTEGER NOT NULL CHECK (recoveries > 0), PRIMARY KEY (day, betake_version, skill_hash, kind, error_code, tries, recovered_by, preceded_by)) WITHOUT ROWID"],
+        ["table", "usage_ref_daily", "usage_ref_daily", "CREATE TABLE usage_ref_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, ref_origin TEXT NOT NULL, ref_age TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, uses INTEGER NOT NULL CHECK (uses > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, ref_origin, ref_age, outcome, error_code)) WITHOUT ROWID"],
+        ["table", "usage_site_daily", "usage_site_daily", "CREATE TABLE usage_site_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, site TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, site, operation, outcome, error_code)) WITHOUT ROWID"],
+        ["trigger", "journal_events_immutable", "journal_events", "CREATE TRIGGER journal_events_immutable\n        BEFORE UPDATE ON journal_events\n        BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"]
+      ],
+      "tables": [
+        {
+          "name": "journal_events",
+          "columns": ["sequence", "timestamp_us", "event_type", "broker_instance_id", "trace_id", "scope_kind", "workspace_id", "operation", "browser_generation", "outcome", "error_code", "queue_duration_us", "execution_duration_us", "state_domain", "state_from", "state_to", "diagnostic_stage", "sanitized_cause", "event_count", "record_bytes", "artifact_id", "page_class", "vendor", "rule", "http_status", "page_flags", "launch_config", "browser_mode", "browser_build", "addons", "identity_digest", "challenge_outcome", "usage_tab", "ref_origin", "ref_age", "result_flags", "late_download_after", "hint_tags", "hint_followed", "gap_ms", "stderr_discarded", "skill_hash"],
+          "rows": [
+            [1, 1767323045000000, "request.accepted", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", 4, null, null, null, null, null, null, null, null, null, null, 220, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [2, 1767323045000000, "request.queued", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", 4, null, null, null, null, null, null, null, null, null, null, 218, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [3, 1767323045000000, "request.execution_started", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", null, null, null, 1200, null, null, null, null, null, null, null, 229, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [4, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", null, "failed", "wait_timeout", 1200, 3400, null, null, null, null, null, null, 238, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [5, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "<unrecognized>", null, "rejected", null, null, null, null, null, null, null, null, null, 229, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [6, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "admin.workspace.rotate", null, "unknown", "unknown_outcome", null, null, null, null, null, null, null, null, 251, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [7, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.read", null, "succeeded", null, null, null, null, null, null, null, null, null, 225, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [8, 1767323045000000, "driver.failure", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.click", null, "failed", null, null, null, null, null, null, "element_ref_resolution", "unresolved_target", null, 254, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [9, 1767323045000000, "broker.started", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "broker", "starting", "running", null, null, null, 127, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [10, 1767323045000000, "broker.clean_stopped", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "broker", "running", "stopped", null, null, null, 139, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [11, 1767323045000000, "broker.journal_failed", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "broker", "running", "journal_failed", null, null, null, 141, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [12, 1767323045000000, "browser.starting", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "stopped", "starting", null, null, null, 146, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [13, 1767323045000000, "browser.started", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "starting", "running", null, null, null, 145, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [14, 1767323045000000, "browser.stopping", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "running", "stopping", null, null, null, 146, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [15, 1767323045000000, "browser.stopped", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "stopping", "stopped", null, null, null, 145, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [16, 1767323045000000, "browser.recovery_started", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "failed", "recovering", null, null, null, 161, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [17, 1767323045000000, "browser.recovered", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "recovering", "running", null, null, null, 151, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [18, 1767323045000000, "browser.starting", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "succeeded", null, null, null, "browser", "failed", "starting", null, null, null, 145, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [19, 1767323045000000, "browser.starting", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "succeeded", null, null, null, "browser", "stopped", "starting", null, null, null, 146, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [20, 1767323045000000, "browser.failed", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "failed", "browser_crashed", null, null, "browser", "running", "failed", null, null, null, 154, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [21, 1767323045000000, "browser.failed", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "unknown", null, null, null, "browser", "recovering", "failed", null, null, null, 143, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [22, 1767323045000000, "handoff.started", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "inactive", "active", null, null, null, 213, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [23, 1767323045000000, "handoff.taken_back", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 219, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [24, 1767323045000000, "handoff.done", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 207, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [25, 1767323045000000, "handoff.cancelled", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 217, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [26, 1767323045000000, "handoff.timed_out", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 217, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [27, 1767323045000000, "handoff.closed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 211, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [28, 1767323045000000, "ownership.workspace_created", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "workspace", "absent", "active", null, null, null, 235, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [29, 1767323045000000, "ownership.workspace_closed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "workspace", "active", "closed", null, null, null, 233, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [30, 1767323045000000, "ownership.tab_opened", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "tab", "absent", "owned", null, null, null, 221, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [31, 1767323045000000, "ownership.tab_selected", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "tab", "owned", "owned", null, null, null, 225, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [32, 1767323045000000, "ownership.tab_closed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "tab", "owned", "closed", null, null, null, 221, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [33, 1767323045000000, "ownership.workspace_created", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "workspace", "absent", "active", null, null, null, 150, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [34, 1767323045000000, "credential.created", "11111111-1111-4111-8111-111111111111", null, "system", null, "admin.workspace.create", null, "succeeded", null, null, null, null, null, null, null, null, null, 162, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [35, 1767323045000000, "credential.rotated", "11111111-1111-4111-8111-111111111111", null, "system", null, "admin.workspace.rotate", null, "failed", "invalid_session", null, null, null, null, null, null, null, null, 174, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [36, 1767323045000000, "credential.closed", "11111111-1111-4111-8111-111111111111", null, "system", null, "admin.workspace.close", null, "rejected", null, null, null, null, null, null, null, null, null, 158, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [37, 1767323045000000, "warning.popup_limit", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 221, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [38, 1767323045000000, "warning.output_bound", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 223, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [39, 1767323045000000, "warning.output_truncated", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 231, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [40, 1767323045000000, "retention", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, 7, 116, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [41, 1767323045000000, "capture.armed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "inactive", "armed", null, null, null, 234, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [42, 1767323045000000, "capture.stopped", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "inactive", null, null, null, 238, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [43, 1767323045000000, "capture.completed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "completed", null, null, null, 242, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [44, 1767323045000000, "capture.expired", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "expired", null, null, null, 238, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [45, 1767323045000000, "capture.purged", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "completed", "inactive", null, null, null, 236, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [46, 1767323045000000, "capture.failed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "failed", null, null, null, 236, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [47, 1767323045000000, "capture.completed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.stop", null, null, null, null, null, "capture", "armed", "completed", null, null, null, 277, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [48, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 221, null, "ok", null, null, 200, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [49, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 219, null, "unclassified", null, null, null, null, "unknown", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [50, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 234, null, "ok", null, null, null, "login_wall,http_403_title", "unknown", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [51, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 264, null, "challenge", "cloudflare", "cloudflare_challenge_title", 403, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [52, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 296, null, "challenge", "cloudflare", "cloudflare_challenge_title", null, "recaptcha_challenge", "f3d624120d3fe479", null, null, null, null, "cleared_by_click", null, null, null, null, null, null, null, null, null, null],
+            [53, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 254, null, "blocked", "datadome", "cloudflare_blocked_text", null, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [54, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 251, null, "consent", "cloudflare", "google_consent_url", null, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [55, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 265, null, "verification", "cloudflare", "account_verification_url", 599, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [56, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 248, null, "error", "cloudflare", "http_403_title", 100, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [57, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 209, null, "ok", null, null, null, null, "unknown", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [58, 1767323045000000, "launch.configured", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, null, 171, null, null, null, null, null, null, "f3d624120d3fe479", "headed", "build-1", "a@1", "0123456789abcdef", null, null, null, null, null, null, null, null, null, null, null],
+            [59, 1767323045000000, "launch.configured", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, null, 168, null, null, null, null, null, null, "17d92e8b5342431e", "headed", "build-1", "", "0123456789abcdef", null, null, null, null, null, null, null, null, null, null, null],
+            [60, 1767323045000000, "launch.configured", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, null, 209, null, null, null, null, null, null, "aa068d3d8618c708", "headless", "build-2", "uBlock0@raymondhill.net,gdpr@cavi.au.dk", "0123456789abcdef", null, null, null, null, null, null, null, null, null, null, null],
+            [61, 1767323045000000, "machine_identity.screen", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "1920x1080", null, null, null, 138, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [62, 1767323045000000, "machine_identity.fonts", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, "", "Arial,Helvetica", null, null, null, 143, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [63, 1767323045000000, "machine_identity.time_zone", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, "Europe/Paris", "UTC", null, null, null, 232, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [64, 1767323045000000, "machine_identity.available", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "1920x1050", null, null, null, 141, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [65, 1767323045000000, "machine_identity.pixel_ratio", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "2", null, null, null, 135, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [66, 1767323045000000, "machine_identity.colour_depth", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "24", null, null, null, 137, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [67, 1767323045000000, "machine_identity.hdr", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "false", null, null, null, 131, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [68, 1767323045000000, "machine_identity.refresh_rate", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "60", null, null, null, 137, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [69, 1767323045000000, "machine_identity.graphics", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "Apple M2", null, null, null, 139, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [70, 1767323045000000, "machine_identity.logical_cores", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "8", null, null, null, 137, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [71, 1767323045000000, "machine_identity.languages", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "en-GB,en", null, null, null, 140, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [72, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.open", null, "succeeded", null, null, null, null, null, null, null, null, null, 324, null, null, null, null, null, null, null, null, null, null, null, null, "t1", "page.snapshot", 2, "downloads,loading,no_effect", "page.click,", "fresh_snapshot,open_url", 1, 1500, 0, "fedcba9876543210"],
+            [73, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.click", null, "failed", "stale_ref", null, null, null, null, null, null, null, null, 232, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+          ]
+        },
+        {
+          "name": "journal_metadata",
+          "columns": ["singleton", "schema_version", "pruning_occurred"],
+          "rows": [
+            [1, 11, 0]
+          ]
+        },
+        {
+          "name": "launch_configurations",
+          "columns": ["config_id", "browser_mode", "browser_build", "addons", "identity_digest"],
+          "rows": [
+            ["17d92e8b5342431e", "headed", "build-1", "", "0123456789abcdef"],
+            ["aa068d3d8618c708", "headless", "build-2", "uBlock0@raymondhill.net,gdpr@cavi.au.dk", "0123456789abcdef"],
+            ["f3d624120d3fe479", "headed", "build-1", "a@1", "0123456789abcdef"]
+          ]
+        },
+        {
+          "name": "pacing_wait_daily",
+          "columns": ["day", "site", "waits", "wait_ms"],
+          "rows": []
+        },
+        {
+          "name": "page_load_daily",
+          "columns": ["day", "site", "page_class", "vendor", "launch_config", "loads"],
+          "rows": [
+            ["2026-01-02", "<loopback>", "error", "cloudflare", "f3d624120d3fe479", 1],
+            ["2026-01-02", "<private>", "ok", "", "unknown", 1],
+            ["2026-01-02", "b\u00fccher.example", "verification", "cloudflare", "f3d624120d3fe479", 1],
+            ["2026-01-02", "example.com", "challenge", "cloudflare", "f3d624120d3fe479", 2],
+            ["2026-01-02", "example.com", "ok", "", "f3d624120d3fe479", 1],
+            ["2026-01-02", "example.com", "ok", "", "unknown", 1],
+            ["2026-01-02", "example.com", "unclassified", "", "unknown", 1],
+            ["2026-01-02", "other.org", "blocked", "datadome", "f3d624120d3fe479", 1],
+            ["2026-01-02", "other.org", "consent", "cloudflare", "f3d624120d3fe479", 1]
+          ]
+        },
+        {
+          "name": "site_breaker",
+          "columns": ["site", "level", "reopens_at"],
+          "rows": []
+        },
+        {
+          "name": "sqlite_sequence",
+          "columns": ["name", "seq"],
+          "rows": [
+            ["journal_events", 73]
+          ]
+        },
+        {
+          "name": "usage_after_error_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "error_code", "next_operation", "next_outcome", "next_error_code", "hint_followed", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "stale_ref", "page.snapshot", "succeeded", "", "yes", 1]
+          ]
+        },
+        {
+          "name": "usage_command_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "outcome", "error_code", "gap", "stderr_discarded", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.open", "succeeded", "", "1-5s", "no", 2],
+            ["2026-01-02", "unknown", "unknown", "page.click", "failed", "stale_ref", "first", "unknown", 1]
+          ]
+        },
+        {
+          "name": "usage_flag_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "flag", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "late_download", 1]
+          ]
+        },
+        {
+          "name": "usage_handoff_daily",
+          "columns": ["day", "betake_version", "skill_hash", "first_action", "gap", "refused", "handoffs"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "5-30s", "0", 1]
+          ]
+        },
+        {
+          "name": "usage_loop_daily",
+          "columns": ["day", "betake_version", "skill_hash", "kind", "error_code", "loops"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "action", "stale_ref", 1]
+          ]
+        },
+        {
+          "name": "usage_recovery_daily",
+          "columns": ["day", "betake_version", "skill_hash", "kind", "error_code", "tries", "recovered_by", "preceded_by", "recoveries"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "action", "stale_ref", "2", "page.snapshot", "page.click", 1]
+          ]
+        },
+        {
+          "name": "usage_ref_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "ref_origin", "ref_age", "outcome", "error_code", "uses"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "page.snapshot", "2", "succeeded", "", 1]
+          ]
+        },
+        {
+          "name": "usage_site_daily",
+          "columns": ["day", "betake_version", "skill_hash", "site", "operation", "outcome", "error_code", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "example.com", "page.open", "failed", "navigation_failed", 1]
+          ]
+        }
+      ]
+    },
+    {
+      "ok": true
+    },
+    {
+      "records": [
+        [
+          ["sequence", 73],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.click"],
+          ["outcome", "failed"],
+          ["error_code", "stale_ref"]
+        ],
+        [
+          ["sequence", 72],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["outcome", "succeeded"],
+          ["usage_tab", "t1"],
+          ["ref_origin", "page.snapshot"],
+          ["ref_age", 2],
+          ["result_flags", "downloads,loading,no_effect"],
+          ["late_download_after", "page.click,"],
+          ["hint_tags", "fresh_snapshot,open_url"],
+          ["hint_followed", 1],
+          ["gap_ms", 1500],
+          ["stderr_discarded", 0],
+          ["skill_hash", "fedcba9876543210"]
+        ],
+        [
+          ["sequence", 63],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "machine_identity.time_zone"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_from", "Europe/Paris"],
+          ["state_to", "UTC"]
+        ],
+        [
+          ["sequence", 57],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "ok"],
+          ["launch_config", "unknown"]
+        ],
+        [
+          ["sequence", 56],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "error"],
+          ["vendor", "cloudflare"],
+          ["rule", "http_403_title"],
+          ["http_status", 100],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 55],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "verification"],
+          ["vendor", "cloudflare"],
+          ["rule", "account_verification_url"],
+          ["http_status", 599],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 54],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "consent"],
+          ["vendor", "cloudflare"],
+          ["rule", "google_consent_url"],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 53],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "blocked"],
+          ["vendor", "datadome"],
+          ["rule", "cloudflare_blocked_text"],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 52],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "challenge"],
+          ["vendor", "cloudflare"],
+          ["rule", "cloudflare_challenge_title"],
+          ["page_flags", "recaptcha_challenge"],
+          ["launch_config", "f3d624120d3fe479"],
+          ["challenge_outcome", "cleared_by_click"]
+        ],
+        [
+          ["sequence", 51],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "challenge"],
+          ["vendor", "cloudflare"],
+          ["rule", "cloudflare_challenge_title"],
+          ["http_status", 403],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 50],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "ok"],
+          ["page_flags", "login_wall,http_403_title"],
+          ["launch_config", "unknown"]
+        ],
+        [
+          ["sequence", 49],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "unclassified"],
+          ["launch_config", "unknown"]
+        ],
+        [
+          ["sequence", 48],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "page.load"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["page_class", "ok"],
+          ["http_status", 200],
+          ["launch_config", "f3d624120d3fe479"]
+        ],
+        [
+          ["sequence", 47],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.completed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.stop"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "completed"],
+          ["artifact_id", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]
+        ],
+        [
+          ["sequence", 46],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.failed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "failed"]
+        ],
+        [
+          ["sequence", 45],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.purged"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "completed"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 44],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.expired"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "expired"]
+        ],
+        [
+          ["sequence", 43],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.completed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "completed"]
+        ],
+        [
+          ["sequence", 42],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.stopped"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "armed"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 41],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "capture.armed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "diagnostics.capture.start"],
+          ["state_domain", "capture"],
+          ["state_from", "inactive"],
+          ["state_to", "armed"]
+        ],
+        [
+          ["sequence", 39],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "warning.output_truncated"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"]
+        ],
+        [
+          ["sequence", 38],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "warning.output_bound"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"]
+        ],
+        [
+          ["sequence", 37],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "warning.popup_limit"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"]
+        ],
+        [
+          ["sequence", 32],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.tab_closed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "tab"],
+          ["state_from", "owned"],
+          ["state_to", "closed"]
+        ],
+        [
+          ["sequence", 31],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.tab_selected"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "tab"],
+          ["state_from", "owned"],
+          ["state_to", "owned"]
+        ],
+        [
+          ["sequence", 30],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.tab_opened"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "tab"],
+          ["state_from", "absent"],
+          ["state_to", "owned"]
+        ],
+        [
+          ["sequence", 29],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.workspace_closed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "workspace"],
+          ["state_from", "active"],
+          ["state_to", "closed"]
+        ],
+        [
+          ["sequence", 28],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "ownership.workspace_created"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "workspace"],
+          ["state_from", "absent"],
+          ["state_to", "active"]
+        ],
+        [
+          ["sequence", 27],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.closed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 26],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.timed_out"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 25],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.cancelled"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 24],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.done"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 23],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.taken_back"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "active"],
+          ["state_to", "inactive"]
+        ],
+        [
+          ["sequence", 22],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "handoff.started"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["state_domain", "handoff"],
+          ["state_from", "inactive"],
+          ["state_to", "active"]
+        ],
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.click"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "element_ref_resolution"],
+          ["sanitized_cause", "unresolved_target"]
+        ],
+        [
+          ["sequence", 7],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.read"],
+          ["outcome", "succeeded"]
+        ],
+        [
+          ["sequence", 6],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "admin.workspace.rotate"],
+          ["outcome", "unknown"],
+          ["error_code", "unknown_outcome"]
+        ],
+        [
+          ["sequence", 5],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "<unrecognized>"],
+          ["outcome", "rejected"]
+        ],
+        [
+          ["sequence", 4],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["error_code", "wait_timeout"],
+          ["queue_duration_us", 1200],
+          ["execution_duration_us", 3400]
+        ],
+        [
+          ["sequence", 3],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.execution_started"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["queue_duration_us", 1200]
+        ],
+        [
+          ["sequence", 2],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.queued"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["browser_generation", 4],
+          ["operation", "page.snapshot"]
+        ],
+        [
+          ["sequence", 1],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.accepted"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["browser_generation", 4],
+          ["operation", "page.snapshot"]
+        ]
+      ],
+      "retained_range": [1, 73],
+      "size": 9908,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "sequence": 74
+    },
+    {
+      "sequence": 75
+    },
+    {
+      "ok": true
+    },
+    {
+      "pragmas": [
+        ["user_version", 0],
+        ["application_id", 0],
+        ["journal_mode", "wal"],
+        ["page_size", 4096],
+        ["auto_vacuum", 0],
+        ["encoding", "UTF-8"]
+      ],
+      "schema": [
+        ["index", "journal_events_scope_sequence", "journal_events", "CREATE INDEX journal_events_scope_sequence\n                ON journal_events(workspace_id, sequence DESC)"],
+        ["index", "journal_events_trace_sequence", "journal_events", "CREATE INDEX journal_events_trace_sequence\n                ON journal_events(trace_id, sequence)"],
+        ["index", "sqlite_autoindex_launch_configurations_1", "launch_configurations", null],
+        ["table", "journal_events", "journal_events", "CREATE TABLE journal_events (\n                sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n                timestamp_us INTEGER NOT NULL,\n                event_type TEXT NOT NULL,\n                broker_instance_id TEXT NOT NULL,\n                trace_id TEXT,\n                scope_kind TEXT NOT NULL,\n                workspace_id TEXT,\n                operation TEXT,\n                browser_generation INTEGER,\n                outcome TEXT,\n                error_code TEXT,\n                queue_duration_us INTEGER,\n                execution_duration_us INTEGER,\n                state_domain TEXT,\n                state_from TEXT,\n                state_to TEXT,\n                diagnostic_stage TEXT,\n                sanitized_cause TEXT,\n                event_count INTEGER,\n                record_bytes INTEGER NOT NULL,\n                artifact_id TEXT,\n                page_class TEXT, vendor TEXT, rule TEXT, http_status INTEGER, page_flags TEXT, launch_config TEXT, browser_mode TEXT, browser_build TEXT, addons TEXT, identity_digest TEXT, challenge_outcome TEXT, usage_tab TEXT, ref_origin TEXT, ref_age INTEGER, result_flags TEXT, late_download_after TEXT, hint_tags TEXT, hint_followed INTEGER, gap_ms INTEGER, stderr_discarded INTEGER, skill_hash TEXT\n            )"],
+        ["table", "journal_metadata", "journal_metadata", "CREATE TABLE journal_metadata (\n                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n                schema_version INTEGER NOT NULL,\n                pruning_occurred INTEGER NOT NULL CHECK (pruning_occurred IN (0, 1))\n            )"],
+        ["table", "launch_configurations", "launch_configurations", "CREATE TABLE launch_configurations (\n        config_id TEXT PRIMARY KEY,\n        browser_mode TEXT NOT NULL,\n        browser_build TEXT NOT NULL,\n        addons TEXT NOT NULL,\n        identity_digest TEXT NOT NULL\n    )"],
+        ["table", "pacing_wait_daily", "pacing_wait_daily", "CREATE TABLE pacing_wait_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        waits INTEGER NOT NULL CHECK (waits > 0),\n        wait_ms INTEGER NOT NULL CHECK (wait_ms >= 0),\n        PRIMARY KEY (day, site)\n    ) WITHOUT ROWID\n    "],
+        ["table", "page_load_daily", "page_load_daily", "CREATE TABLE page_load_daily (\n        day TEXT NOT NULL,\n        site TEXT NOT NULL,\n        page_class TEXT NOT NULL,\n        vendor TEXT NOT NULL,\n        launch_config TEXT NOT NULL,\n        loads INTEGER NOT NULL CHECK (loads > 0),\n        PRIMARY KEY (day, site, page_class, vendor, launch_config)\n    ) WITHOUT ROWID\n    "],
+        ["table", "site_breaker", "site_breaker", "CREATE TABLE site_breaker (\n        site TEXT PRIMARY KEY,\n        level INTEGER NOT NULL CHECK (level > 0),\n        reopens_at INTEGER NOT NULL\n    ) WITHOUT ROWID\n    "],
+        ["table", "sqlite_sequence", "sqlite_sequence", "CREATE TABLE sqlite_sequence(name,seq)"],
+        ["table", "usage_after_error_daily", "usage_after_error_daily", "CREATE TABLE usage_after_error_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, error_code TEXT NOT NULL, next_operation TEXT NOT NULL, next_outcome TEXT NOT NULL, next_error_code TEXT NOT NULL, hint_followed TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, error_code, next_operation, next_outcome, next_error_code, hint_followed)) WITHOUT ROWID"],
+        ["table", "usage_command_daily", "usage_command_daily", "CREATE TABLE usage_command_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, gap TEXT NOT NULL, stderr_discarded TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, outcome, error_code, gap, stderr_discarded)) WITHOUT ROWID"],
+        ["table", "usage_flag_daily", "usage_flag_daily", "CREATE TABLE usage_flag_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, flag TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, flag)) WITHOUT ROWID"],
+        ["table", "usage_handoff_daily", "usage_handoff_daily", "CREATE TABLE usage_handoff_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, first_action TEXT NOT NULL, gap TEXT NOT NULL, refused TEXT NOT NULL, handoffs INTEGER NOT NULL CHECK (handoffs > 0), PRIMARY KEY (day, betake_version, skill_hash, first_action, gap, refused)) WITHOUT ROWID"],
+        ["table", "usage_loop_daily", "usage_loop_daily", "CREATE TABLE usage_loop_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, kind TEXT NOT NULL, error_code TEXT NOT NULL, loops INTEGER NOT NULL CHECK (loops > 0), PRIMARY KEY (day, betake_version, skill_hash, kind, error_code)) WITHOUT ROWID"],
+        ["table", "usage_recovery_daily", "usage_recovery_daily", "CREATE TABLE usage_recovery_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, kind TEXT NOT NULL, error_code TEXT NOT NULL, tries TEXT NOT NULL, recovered_by TEXT NOT NULL, preceded_by TEXT NOT NULL, recoveries INTEGER NOT NULL CHECK (recoveries > 0), PRIMARY KEY (day, betake_version, skill_hash, kind, error_code, tries, recovered_by, preceded_by)) WITHOUT ROWID"],
+        ["table", "usage_ref_daily", "usage_ref_daily", "CREATE TABLE usage_ref_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, operation TEXT NOT NULL, ref_origin TEXT NOT NULL, ref_age TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, uses INTEGER NOT NULL CHECK (uses > 0), PRIMARY KEY (day, betake_version, skill_hash, operation, ref_origin, ref_age, outcome, error_code)) WITHOUT ROWID"],
+        ["table", "usage_site_daily", "usage_site_daily", "CREATE TABLE usage_site_daily (day TEXT NOT NULL, betake_version TEXT NOT NULL, skill_hash TEXT NOT NULL, site TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, error_code TEXT NOT NULL, commands INTEGER NOT NULL CHECK (commands > 0), PRIMARY KEY (day, betake_version, skill_hash, site, operation, outcome, error_code)) WITHOUT ROWID"],
+        ["trigger", "journal_events_immutable", "journal_events", "CREATE TRIGGER journal_events_immutable\n        BEFORE UPDATE ON journal_events\n        BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"]
+      ],
+      "tables": [
+        {
+          "name": "journal_events",
+          "columns": ["sequence", "timestamp_us", "event_type", "broker_instance_id", "trace_id", "scope_kind", "workspace_id", "operation", "browser_generation", "outcome", "error_code", "queue_duration_us", "execution_duration_us", "state_domain", "state_from", "state_to", "diagnostic_stage", "sanitized_cause", "event_count", "record_bytes", "artifact_id", "page_class", "vendor", "rule", "http_status", "page_flags", "launch_config", "browser_mode", "browser_build", "addons", "identity_digest", "challenge_outcome", "usage_tab", "ref_origin", "ref_age", "result_flags", "late_download_after", "hint_tags", "hint_followed", "gap_ms", "stderr_discarded", "skill_hash"],
+          "rows": [
+            [1, 1767323045000000, "request.accepted", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", 4, null, null, null, null, null, null, null, null, null, null, 220, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [2, 1767323045000000, "request.queued", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", 4, null, null, null, null, null, null, null, null, null, null, 218, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [3, 1767323045000000, "request.execution_started", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", null, null, null, 1200, null, null, null, null, null, null, null, 229, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [4, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.snapshot", null, "failed", "wait_timeout", 1200, 3400, null, null, null, null, null, null, 238, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [5, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "<unrecognized>", null, "rejected", null, null, null, null, null, null, null, null, null, 229, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [6, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "admin.workspace.rotate", null, "unknown", "unknown_outcome", null, null, null, null, null, null, null, null, 251, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [7, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.read", null, "succeeded", null, null, null, null, null, null, null, null, null, 225, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [8, 1767323045000000, "driver.failure", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.click", null, "failed", null, null, null, null, null, null, "element_ref_resolution", "unresolved_target", null, 254, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [9, 1767323045000000, "broker.started", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "broker", "starting", "running", null, null, null, 127, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [10, 1767323045000000, "broker.clean_stopped", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "broker", "running", "stopped", null, null, null, 139, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [11, 1767323045000000, "broker.journal_failed", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "broker", "running", "journal_failed", null, null, null, 141, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [12, 1767323045000000, "browser.starting", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "stopped", "starting", null, null, null, 146, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [13, 1767323045000000, "browser.started", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "starting", "running", null, null, null, 145, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [14, 1767323045000000, "browser.stopping", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "running", "stopping", null, null, null, 146, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [15, 1767323045000000, "browser.stopped", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "stopping", "stopped", null, null, null, 145, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [16, 1767323045000000, "browser.recovery_started", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "failed", "recovering", null, null, null, 161, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [17, 1767323045000000, "browser.recovered", "11111111-1111-4111-8111-111111111111", null, "system", null, null, 2, "succeeded", null, null, null, "browser", "recovering", "running", null, null, null, 151, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [18, 1767323045000000, "browser.starting", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "succeeded", null, null, null, "browser", "failed", "starting", null, null, null, 145, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [19, 1767323045000000, "browser.starting", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "succeeded", null, null, null, "browser", "stopped", "starting", null, null, null, 146, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [20, 1767323045000000, "browser.failed", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "failed", "browser_crashed", null, null, "browser", "running", "failed", null, null, null, 154, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [21, 1767323045000000, "browser.failed", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, "unknown", null, null, null, "browser", "recovering", "failed", null, null, null, 143, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [22, 1767323045000000, "handoff.started", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "inactive", "active", null, null, null, 213, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [23, 1767323045000000, "handoff.taken_back", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 219, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [24, 1767323045000000, "handoff.done", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 207, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [25, 1767323045000000, "handoff.cancelled", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 217, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [26, 1767323045000000, "handoff.timed_out", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 217, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [27, 1767323045000000, "handoff.closed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "handoff", "active", "inactive", null, null, null, 211, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [28, 1767323045000000, "ownership.workspace_created", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "workspace", "absent", "active", null, null, null, 235, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [29, 1767323045000000, "ownership.workspace_closed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "workspace", "active", "closed", null, null, null, 233, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [30, 1767323045000000, "ownership.tab_opened", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "tab", "absent", "owned", null, null, null, 221, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [31, 1767323045000000, "ownership.tab_selected", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "tab", "owned", "owned", null, null, null, 225, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [32, 1767323045000000, "ownership.tab_closed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, "tab", "owned", "closed", null, null, null, 221, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [33, 1767323045000000, "ownership.workspace_created", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, "workspace", "absent", "active", null, null, null, 150, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [34, 1767323045000000, "credential.created", "11111111-1111-4111-8111-111111111111", null, "system", null, "admin.workspace.create", null, "succeeded", null, null, null, null, null, null, null, null, null, 162, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [35, 1767323045000000, "credential.rotated", "11111111-1111-4111-8111-111111111111", null, "system", null, "admin.workspace.rotate", null, "failed", "invalid_session", null, null, null, null, null, null, null, null, 174, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [36, 1767323045000000, "credential.closed", "11111111-1111-4111-8111-111111111111", null, "system", null, "admin.workspace.close", null, "rejected", null, null, null, null, null, null, null, null, null, 158, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [37, 1767323045000000, "warning.popup_limit", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 221, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [38, 1767323045000000, "warning.output_bound", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 223, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [39, 1767323045000000, "warning.output_truncated", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 231, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [40, 1767323045000000, "retention", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, 7, 116, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [41, 1767323045000000, "capture.armed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "inactive", "armed", null, null, null, 234, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [42, 1767323045000000, "capture.stopped", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "inactive", null, null, null, 238, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [43, 1767323045000000, "capture.completed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "completed", null, null, null, 242, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [44, 1767323045000000, "capture.expired", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "expired", null, null, null, 238, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [45, 1767323045000000, "capture.purged", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "completed", "inactive", null, null, null, 236, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [46, 1767323045000000, "capture.failed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.start", null, null, null, null, null, "capture", "armed", "failed", null, null, null, 236, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [47, 1767323045000000, "capture.completed", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "diagnostics.capture.stop", null, null, null, null, null, "capture", "armed", "completed", null, null, null, 277, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [48, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 221, null, "ok", null, null, 200, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [49, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 219, null, "unclassified", null, null, null, null, "unknown", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [50, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 234, null, "ok", null, null, null, "login_wall,http_403_title", "unknown", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [51, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 264, null, "challenge", "cloudflare", "cloudflare_challenge_title", 403, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [52, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 296, null, "challenge", "cloudflare", "cloudflare_challenge_title", null, "recaptcha_challenge", "f3d624120d3fe479", null, null, null, null, "cleared_by_click", null, null, null, null, null, null, null, null, null, null],
+            [53, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 254, null, "blocked", "datadome", "cloudflare_blocked_text", null, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [54, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 251, null, "consent", "cloudflare", "google_consent_url", null, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [55, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 265, null, "verification", "cloudflare", "account_verification_url", 599, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [56, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 248, null, "error", "cloudflare", "http_403_title", 100, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [57, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 209, null, "ok", null, null, null, null, "unknown", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [58, 1767323045000000, "launch.configured", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, null, 171, null, null, null, null, null, null, "f3d624120d3fe479", "headed", "build-1", "a@1", "0123456789abcdef", null, null, null, null, null, null, null, null, null, null, null],
+            [59, 1767323045000000, "launch.configured", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, null, 168, null, null, null, null, null, null, "17d92e8b5342431e", "headed", "build-1", "", "0123456789abcdef", null, null, null, null, null, null, null, null, null, null, null],
+            [60, 1767323045000000, "launch.configured", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, null, 209, null, null, null, null, null, null, "aa068d3d8618c708", "headless", "build-2", "uBlock0@raymondhill.net,gdpr@cavi.au.dk", "0123456789abcdef", null, null, null, null, null, null, null, null, null, null, null],
+            [61, 1767323045000000, "machine_identity.screen", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "1920x1080", null, null, null, 138, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [62, 1767323045000000, "machine_identity.fonts", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, "", "Arial,Helvetica", null, null, null, 143, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [63, 1767323045000000, "machine_identity.time_zone", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, "Europe/Paris", "UTC", null, null, null, 232, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [64, 1767323045000000, "machine_identity.available", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "1920x1050", null, null, null, 141, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [65, 1767323045000000, "machine_identity.pixel_ratio", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "2", null, null, null, 135, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [66, 1767323045000000, "machine_identity.colour_depth", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "24", null, null, null, 137, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [67, 1767323045000000, "machine_identity.hdr", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "false", null, null, null, 131, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [68, 1767323045000000, "machine_identity.refresh_rate", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "60", null, null, null, 137, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [69, 1767323045000000, "machine_identity.graphics", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "Apple M2", null, null, null, 139, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [70, 1767323045000000, "machine_identity.logical_cores", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "8", null, null, null, 137, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [71, 1767323045000000, "machine_identity.languages", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, "en-GB,en", null, null, null, 140, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [72, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.open", null, "succeeded", null, null, null, null, null, null, null, null, null, 324, null, null, null, null, null, null, null, null, null, null, null, null, "t1", "page.snapshot", 2, "downloads,loading,no_effect", "page.click,", "fresh_snapshot,open_url", 1, 1500, 0, "fedcba9876543210"],
+            [73, 1767323045000000, "request.terminal", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", "page.click", null, "failed", "stale_ref", null, null, null, null, null, null, null, null, 232, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [74, 1767323045000000, "page.load", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "workspace", "workspace-33333333-3333-4333-8333-333333333333", null, null, null, null, null, null, null, null, null, null, null, null, 261, null, "challenge", "cloudflare", "cloudflare_challenge_title", null, null, "f3d624120d3fe479", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+            [75, 1767323045000000, "launch.configured", "11111111-1111-4111-8111-111111111111", null, "system", null, null, null, null, null, null, null, null, null, null, null, null, null, 171, null, null, null, null, null, null, "f3d624120d3fe479", "headed", "build-1", "a@1", "0123456789abcdef", null, null, null, null, null, null, null, null, null, null, null]
+          ]
+        },
+        {
+          "name": "journal_metadata",
+          "columns": ["singleton", "schema_version", "pruning_occurred"],
+          "rows": [
+            [1, 11, 0]
+          ]
+        },
+        {
+          "name": "launch_configurations",
+          "columns": ["config_id", "browser_mode", "browser_build", "addons", "identity_digest"],
+          "rows": [
+            ["17d92e8b5342431e", "headed", "build-1", "", "0123456789abcdef"],
+            ["aa068d3d8618c708", "headless", "build-2", "uBlock0@raymondhill.net,gdpr@cavi.au.dk", "0123456789abcdef"],
+            ["f3d624120d3fe479", "headed", "build-1", "a@1", "0123456789abcdef"]
+          ]
+        },
+        {
+          "name": "pacing_wait_daily",
+          "columns": ["day", "site", "waits", "wait_ms"],
+          "rows": []
+        },
+        {
+          "name": "page_load_daily",
+          "columns": ["day", "site", "page_class", "vendor", "launch_config", "loads"],
+          "rows": [
+            ["2026-01-02", "<loopback>", "error", "cloudflare", "f3d624120d3fe479", 1],
+            ["2026-01-02", "<private>", "ok", "", "unknown", 1],
+            ["2026-01-02", "b\u00fccher.example", "verification", "cloudflare", "f3d624120d3fe479", 1],
+            ["2026-01-02", "example.com", "challenge", "cloudflare", "f3d624120d3fe479", 3],
+            ["2026-01-02", "example.com", "ok", "", "f3d624120d3fe479", 1],
+            ["2026-01-02", "example.com", "ok", "", "unknown", 1],
+            ["2026-01-02", "example.com", "unclassified", "", "unknown", 1],
+            ["2026-01-02", "other.org", "blocked", "datadome", "f3d624120d3fe479", 1],
+            ["2026-01-02", "other.org", "consent", "cloudflare", "f3d624120d3fe479", 1]
+          ]
+        },
+        {
+          "name": "site_breaker",
+          "columns": ["site", "level", "reopens_at"],
+          "rows": []
+        },
+        {
+          "name": "sqlite_sequence",
+          "columns": ["name", "seq"],
+          "rows": [
+            ["journal_events", 75]
+          ]
+        },
+        {
+          "name": "usage_after_error_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "error_code", "next_operation", "next_outcome", "next_error_code", "hint_followed", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "stale_ref", "page.snapshot", "succeeded", "", "yes", 2]
+          ]
+        },
+        {
+          "name": "usage_command_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "outcome", "error_code", "gap", "stderr_discarded", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.open", "succeeded", "", "1-5s", "no", 3],
+            ["2026-01-02", "unknown", "unknown", "page.click", "failed", "stale_ref", "first", "unknown", 1]
+          ]
+        },
+        {
+          "name": "usage_flag_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "flag", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "late_download", 2]
+          ]
+        },
+        {
+          "name": "usage_handoff_daily",
+          "columns": ["day", "betake_version", "skill_hash", "first_action", "gap", "refused", "handoffs"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "5-30s", "0", 2]
+          ]
+        },
+        {
+          "name": "usage_loop_daily",
+          "columns": ["day", "betake_version", "skill_hash", "kind", "error_code", "loops"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "action", "stale_ref", 2]
+          ]
+        },
+        {
+          "name": "usage_recovery_daily",
+          "columns": ["day", "betake_version", "skill_hash", "kind", "error_code", "tries", "recovered_by", "preceded_by", "recoveries"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "action", "stale_ref", "2", "page.snapshot", "page.click", 2]
+          ]
+        },
+        {
+          "name": "usage_ref_daily",
+          "columns": ["day", "betake_version", "skill_hash", "operation", "ref_origin", "ref_age", "outcome", "error_code", "uses"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "page.click", "page.snapshot", "2", "succeeded", "", 2]
+          ]
+        },
+        {
+          "name": "usage_site_daily",
+          "columns": ["day", "betake_version", "skill_hash", "site", "operation", "outcome", "error_code", "commands"],
+          "rows": [
+            ["2026-01-02", "0.1.0", "fedcba9876543210", "example.com", "page.open", "failed", "navigation_failed", 2]
+          ]
+        }
+      ]
+    }
+  ]
+}

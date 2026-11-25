@@ -57,7 +57,13 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         table = browser_tree()
-        processes = fake_processes(table)
+        policy = ShutdownPolicy(
+            graceful_timeout=2.0,
+            terminate_timeout=FAST.terminate_timeout,
+            kill_timeout=FAST.kill_timeout,
+            poll_interval=FAST.poll_interval,
+        )
+        processes = fake_processes(table, policy=policy)
         await processes.adopt()
 
         async def shutdown() -> None:

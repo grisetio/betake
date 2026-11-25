@@ -14,13 +14,13 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import patchset
-
-from betake.firefox_releases import (
+from release_data import (
+    Advisory,
     ReleaseLine,
     UpstreamRelease,
     line_releases,
+    parse_advisory,
 )
-from betake.security_advisories import Advisory, parse_advisory
 
 LINES = (ReleaseLine.RAPID, ReleaseLine.ESR)
 
@@ -48,10 +48,6 @@ class Window:
     def each_day(self) -> Iterable[date]:
         for offset in range(self.days):
             yield self.start + timedelta(days=offset)
-
-
-def all_releases(document: object, line: ReleaseLine) -> tuple[UpstreamRelease, ...]:
-    return line_releases(document, line, since=date.min)
 
 
 def tracked_releases(
@@ -100,7 +96,7 @@ def line_counts(
     document: object, advisories: Sequence[Advisory], window: Window
 ) -> dict[ReleaseLine, LineCount]:
     tracked = {
-        line: tracked_releases(all_releases(document, line), line) for line in LINES
+        line: tracked_releases(line_releases(document, line), line) for line in LINES
     }
     security = {line: fixed_on(tracked[line], advisories, line) for line in LINES}
     security_days = {
@@ -162,9 +158,9 @@ class MajorGap:
 
 def esr_major_gap(document: object, window: Window) -> MajorGap:
     rapid = tracked_releases(
-        all_releases(document, ReleaseLine.RAPID), ReleaseLine.RAPID
+        line_releases(document, ReleaseLine.RAPID), ReleaseLine.RAPID
     )
-    esr = tracked_releases(all_releases(document, ReleaseLine.ESR), ReleaseLine.ESR)
+    esr = tracked_releases(line_releases(document, ReleaseLine.ESR), ReleaseLine.ESR)
     gaps: list[int] = []
     for day in window.each_day():
         newest = newest_major(rapid, day)
@@ -179,7 +175,7 @@ def days_behind_newest_major(
     document: object, window: Window, catch_up_days: int
 ) -> int:
     rapid = tracked_releases(
-        all_releases(document, ReleaseLine.RAPID), ReleaseLine.RAPID
+        line_releases(document, ReleaseLine.RAPID), ReleaseLine.RAPID
     )
     debuts = sorted(
         {release.published_on for release in rapid if len(release.version.numbers) == 1}
@@ -498,7 +494,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"rapid-days-one-major-behind\tcatch-up {catch_up}\t{behind}")
         return 0
     series = adoption_series(read_json(arguments.latest_version))
-    rapid = all_releases(document, ReleaseLine.RAPID)
+    rapid = line_releases(document, ReleaseLine.RAPID)
     print("version\tweek\tpercent-on-latest")
     for share in release_week_shares(series, rapid, window):
         print(f"{share.version}\t{share.week}\t{share.percent:.1f}")

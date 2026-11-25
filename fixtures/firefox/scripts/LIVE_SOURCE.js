@@ -1,0 +1,1 @@
+(pairs) => betakePage.live(pairs)

@@ -56,6 +56,7 @@ from betake.protocol.clock import (
     ReadClock,
 )
 from betake.protocol.errors import IDENTITY_INCOMPATIBLE, SENSITIVE_INPUT
+from betake.protocol.harness import HARNESS_ROLE_REFUSED_DETAIL, HarnessOperation
 from betake.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
 from betake.security_hold import watch_state_path
 from betake.tailnet_node import (
@@ -65,6 +66,7 @@ from betake.tailnet_node import (
 )
 from betake.tailnet_view import TailnetNotSetUp, TailnetView
 from tests import live_engines, live_support
+from tests.broker_client import HarnessRefused, tell_harness
 from tests.broker_test_support import (
     ClockRefused,
     FakeDriver,
@@ -1261,6 +1263,70 @@ class ClockRoleLaunchTests(unittest.TestCase):
         self.assertIsInstance(answer, ClockReading)
         assert isinstance(answer, ClockReading)
         self.assertEqual(0, answer.monotonic_us)
+
+
+class HarnessRoleLaunchTests(unittest.TestCase):
+    def answer(self, isolated: bool) -> dict[str, object] | HarnessRefused:
+        with tempfile.TemporaryDirectory(
+            dir=live_support.harness_temporary_dir(os.environ)
+        ) as directory:
+            root = Path(directory).resolve()
+            socket_path = root / "broker.sock"
+            answers: list[dict[str, object] | HarnessRefused] = []
+
+            def check() -> dict[str, object] | HarnessRefused:
+                try:
+                    return tell_harness(socket_path, HarnessOperation.CHECK_BROWSER)
+                except HarnessRefused as refused:
+                    return refused
+
+            async def serve(broker: Broker, **_options: object) -> int:
+                await broker.start()
+                try:
+                    with ThreadPoolExecutor(max_workers=1) as client:
+                        answers.append(
+                            await asyncio.get_running_loop().run_in_executor(
+                                client, check
+                            )
+                        )
+                finally:
+                    await broker.close()
+                return 0
+
+            environment = {
+                "BETAKE_DATA_DIR": str(root / "data"),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(socket_path),
+                **({ISOLATED_TEST_ROOT_ENV: str(root)} if isolated else {}),
+            }
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker", side_effect=serve),
+            ):
+                self.assertEqual(0, serve_installation_from_environment(()))
+            return answers[0]
+
+    def test_the_installed_launch_refuses_the_harness_role(self) -> None:
+        answer = self.answer(isolated=False)
+
+        self.assertIsInstance(answer, HarnessRefused)
+        assert isinstance(answer, HarnessRefused)
+        self.assertEqual(
+            {
+                "type": "error",
+                "error": {
+                    "code": "protocol_violation",
+                    "detail": f"invalid_handshake: {HARNESS_ROLE_REFUSED_DETAIL}",
+                },
+            },
+            answer.message,
+        )
+
+    def test_a_launch_in_an_isolated_test_root_answers_the_harness_role(
+        self,
+    ) -> None:
+        self.assertEqual({"healthy": False}, self.answer(isolated=True))
 
 
 if __name__ == "__main__":

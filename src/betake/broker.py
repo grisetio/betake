@@ -222,6 +222,11 @@ from .protocol.errors import (
     WAIT_TIMEOUT,
 )
 from .protocol.framing import FrameTooLargeError
+from .protocol.harness import (
+    HARNESS_ROLE_REFUSED_DETAIL,
+    HarnessOperation,
+    parse_harness_request,
+)
 from .protocol.requests import INVALID_REQUEST
 from .protocol.warning_codes import (
     BROWSER_RESTARTED,
@@ -752,12 +757,14 @@ class Broker:
         security_hold: SecurityHold | None = None,
         machine_setup: MachineSetup | None = None,
         clock_control: ControllableClock | None = None,
+        harness_control: bool = False,
     ) -> None:
         if clock_control is not None and (clock is not None or wall_clock is not None):
             raise ValueError("a controlled broker reads only its controllable clock")
         self.socket_path = Path(socket_path)
         self.socket_failure: OSError | None = None
         self._clock_control = clock_control
+        self._harness_control = harness_control
         if clock_control is not None:
             clock, wall_clock = clock_control, clock_control.now
         self._security_hold = security_hold
@@ -3131,6 +3138,42 @@ class Broker:
                 ).to_message(),
             )
 
+    async def _serve_harness(
+        self,
+        handshake: Handshake,
+        messages: _AsyncMessageReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        if not self._harness_control:
+            raise ProtocolViolation(INVALID_HANDSHAKE, HARNESS_ROLE_REFUSED_DETAIL)
+        version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
+        caller = session_identity(handshake.session)
+        await _send_message(writer, self._welcome(version, caller))
+        request = Request.parse(await messages.receive())
+        match parse_harness_request(request):
+            case HarnessOperation.END_SESSION:
+                await self._end_session(caller.workspace_id)
+                result: dict[str, object] = {}
+            case HarnessOperation.CHECK_BROWSER:
+                result = {
+                    "healthy": self._browser_state is BrowserState.RUNNING
+                    and await self._browser_is_healthy()
+                }
+        await _send_message(
+            writer, TerminalResult(request.request_id, result=result).to_message()
+        )
+
+    async def _end_session(self, session_id: str) -> None:
+        if (
+            session_id in await self._tabs.loaded_workspaces()
+            and not self._tabs_can_be_closed()
+        ):
+            raise ProtocolError(NOT_RUNNING, _BROWSER_STOPPED_DETAIL)
+        async with self._tab_reclamation_turn(session_id):
+            await self._tabs.forget(session_id)
+            self._reader.forget(session_id)
+            self._drop_session_state(session_id)
+
     async def _handle_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -3150,6 +3193,9 @@ class Broker:
             handshake = Handshake.parse(await messages.receive())
             if handshake.role is ConnectionRole.CLOCK:
                 await self._serve_clock(handshake, messages, reader, writer)
+                return
+            if handshake.role is ConnectionRole.HARNESS:
+                await self._serve_harness(handshake, messages, writer)
                 return
             caller = self._session_for(handshake)
             if self._session_activity.touch(caller.workspace_id):

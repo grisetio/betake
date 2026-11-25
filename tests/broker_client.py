@@ -64,6 +64,49 @@ def connect_command(
         raise
 
 
+class HarnessRefused(RuntimeError):
+    def __init__(self, message: Mapping[str, object]) -> None:
+        super().__init__(f"broker refused the harness role: {message!r}")
+        self.message = message
+
+
+def tell_harness(
+    socket_path: Path,
+    operation: str,
+    *,
+    session: str | None = None,
+    timeout: float = HANG_GUARD_SECONDS,
+) -> dict[str, object]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(timeout)
+        connection.connect(str(socket_path))
+        hello: dict[str, object] = {
+            "type": "hello",
+            "protocol": {"major": 1, "minors": [0]},
+            "role": "harness",
+        }
+        if session is not None:
+            hello["session"] = session
+        connection.sendall(encode_frame(hello))
+        welcome = receive_message(connection)
+        if welcome.get("type") != "welcome":
+            raise HarnessRefused(welcome)
+        connection.sendall(
+            encode_frame(
+                {
+                    "type": "request",
+                    "request_id": "harness",
+                    "operation": operation,
+                    "arguments": {},
+                }
+            )
+        )
+        answer = receive_message(connection)
+        if answer.get("status") != "succeeded":
+            raise HarnessRefused(answer)
+        return result_of(answer)
+
+
 def send_command_request(
     connection: socket.socket,
     *,

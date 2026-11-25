@@ -327,6 +327,7 @@ class InstallationPaths:
     private_idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     start_browser: bool = False
     search_engines: tuple[SearchEngine, ...] = SEARCH_ENGINES
+    isolated: bool = False
 
     @classmethod
     def from_environment(
@@ -393,6 +394,7 @@ class InstallationPaths:
             search_engines=_parse_search_engines(
                 SEARCH_ENGINES_ENV, environ.get(SEARCH_ENGINES_ENV)
             ),
+            isolated=isolated,
         )
 
     @property
@@ -627,6 +629,7 @@ def serve_installation_from_environment(argv: Sequence[str] | None = None) -> in
         paths,
         driver_config=launch.driver_config,
         clock_control=ControllableClock() if launch.controllable_clock else None,
+        harness_control=paths.isolated,
     )
     try:
         return asyncio.run(_serve_broker(broker, start_browser=paths.start_browser))
@@ -648,6 +651,7 @@ def create_production_broker(
     machine_setup: MachineSetup | None = None,
     driver_config: FirefoxDriverConfig | None = None,
     clock_control: ControllableClock | None = None,
+    harness_control: bool = False,
 ) -> Broker:
     machine = (
         None
@@ -698,5 +702,6 @@ def create_production_broker(
         handoff_view=tailnet_view,
         serve_view_on_loopback=paths.serve_view_on_loopback,
         clock_control=clock_control,
+        harness_control=harness_control,
         search_engines=paths.search_engines,
     )

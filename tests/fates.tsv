@@ -212,6 +212,7 @@ tests.test_installation.BrokerEngineEnvironmentTests	install-supervision	rust-un
 tests.test_installation.BrokerServeTests	install-supervision	broker-boundary	open	
 tests.test_installation.ClockRoleLaunchTests	install-supervision	broker-boundary	open	
 tests.test_installation.FirefoxInstallationTests	install-supervision	rust-unit	open	
+tests.test_installation.HarnessRoleLaunchTests	install-supervision	broker-boundary	open	
 tests.test_installation.InstallationTests.test_from_environment_extends_the_account_tier_with_registrable_domains	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
 tests.test_installation.InstallationTests.test_from_environment_orders_addon_paths_and_accepts_a_single_path	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
 tests.test_installation.InstallationTests.test_from_environment_parses_addon_disable_setting	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation

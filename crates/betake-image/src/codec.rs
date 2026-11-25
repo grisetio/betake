@@ -3,13 +3,17 @@ use std::io::Cursor;
 use image_webp::WebPDecoder;
 use png::{BitDepth, ColorType, Compression, Filter, Transformations};
 
-use crate::buffer::{filled, product, reserved};
+use crate::buffer::{copied, filled, product, reserved};
 use crate::error::ImageError;
 use crate::types::{GrayBuffer, RgbBuffer};
 
 pub const MAX_IMAGE_PIXELS: u64 = 89_478_485;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const LARGEST_SAMPLE_BYTES: u64 = 8;
+const RIFF_HEADER_BYTES: usize = 12;
+const CHUNK_HEADER_BYTES: usize = 8;
+const ANMF_FLAGS_OFFSET: usize = 15;
+const ANMF_NO_BLEND: u8 = 0b10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Channels {
@@ -154,8 +158,50 @@ fn decode_png(bytes: &[u8]) -> Result<Decoded, ImageError> {
     })
 }
 
+fn first_frame_flags(bytes: &[u8]) -> Option<usize> {
+    let mut offset = RIFF_HEADER_BYTES;
+    while let Some(header) = bytes.get(offset..offset.checked_add(CHUNK_HEADER_BYTES)?) {
+        let size = usize::try_from(u32::from_le_bytes(header[4..].try_into().ok()?)).ok()?;
+        if &header[..4] == b"ANMF" {
+            let flags = offset + CHUNK_HEADER_BYTES + ANMF_FLAGS_OFFSET;
+            return (size > ANMF_FLAGS_OFFSET && flags < bytes.len()).then_some(flags);
+        }
+        offset = offset
+            .checked_add(CHUNK_HEADER_BYTES)?
+            .checked_add(size)?
+            .checked_add(size % 2)?;
+    }
+    None
+}
+
+fn unblended_first_frame(bytes: &[u8]) -> Result<Option<Vec<u8>>, ImageError> {
+    let Some(flags) = first_frame_flags(bytes) else {
+        return Ok(None);
+    };
+    if bytes[flags] & ANMF_NO_BLEND != 0 {
+        return Ok(None);
+    }
+    let mut patched = copied(bytes)?;
+    patched[flags] |= ANMF_NO_BLEND;
+    Ok(Some(patched))
+}
+
 fn decode_webp(bytes: &[u8]) -> Result<Decoded, ImageError> {
-    let mut decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(|_| ImageError::Unidentified)?;
+    let decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(|_| ImageError::Unidentified)?;
+    let unblended = if decoder.is_animated() {
+        unblended_first_frame(bytes)?
+    } else {
+        None
+    };
+    match unblended {
+        Some(patched) => decode_webp_with(
+            WebPDecoder::new(Cursor::new(&patched[..])).map_err(|_| ImageError::Unidentified)?,
+        ),
+        None => decode_webp_with(decoder),
+    }
+}
+
+fn decode_webp_with(mut decoder: WebPDecoder<Cursor<&[u8]>>) -> Result<Decoded, ImageError> {
     let (width, height) = decoder.dimensions();
     checked_size(width, height)?;
     let channels = if decoder.has_alpha() {

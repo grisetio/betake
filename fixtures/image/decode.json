@@ -377,6 +377,15 @@
    "rgb_sha256": "f82e82fef6d63d374dc1aa2f1d866829168615a0181f36d357f6aaddfdadb403"
   },
   {
+   "name": "webp-animated-blended-first-frame",
+   "input": "decode-animated-blended.webp",
+   "format": "WEBP",
+   "width": 4,
+   "height": 4,
+   "gray_sha256": "748f164db0deb277130f05193b06e14b745740b3448bacb8bf3903ec1e652453",
+   "rgb_sha256": "8917afc0bd77625b53489b9eb72dde5211d76f3db274f71a61d9463b68f4cd60"
+  },
+  {
    "name": "png-animated-first-frame",
    "input": "decode-animated.png",
    "format": "PNG",

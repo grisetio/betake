@@ -1501,6 +1501,43 @@ def raw_png(
     )
 
 
+def webp_chunk(kind: bytes, data: bytes) -> bytes:
+    return kind + struct.pack("<I", len(data)) + data + b"\0" * (len(data) % 2)
+
+
+def webp_lossless_chunk(image: Image.Image) -> bytes:
+    still = encode_webp_lossless(image)
+    offset = 12
+    while still[offset : offset + 4] != b"VP8L":
+        offset += 8 + (struct.unpack_from("<I", still, offset + 4)[0] + 1) // 2 * 2
+    size = struct.unpack_from("<I", still, offset + 4)[0]
+    return webp_chunk(b"VP8L", still[offset + 8 : offset + 8 + size])
+
+
+def blended_animation(frames: Sequence[Image.Image]) -> bytes:
+    width, height = frames[0].size
+    canvas = struct.pack("<I", width - 1)[:3] + struct.pack("<I", height - 1)[:3]
+    blend_and_keep = 0
+    anmf = b"".join(
+        webp_chunk(
+            b"ANMF",
+            bytes(6)
+            + canvas
+            + struct.pack("<I", 100)[:3]
+            + bytes([blend_and_keep])
+            + webp_lossless_chunk(frame),
+        )
+        for frame in frames
+    )
+    body = (
+        b"WEBP"
+        + webp_chunk(b"VP8X", bytes([0x12, 0, 0, 0]) + canvas)
+        + webp_chunk(b"ANIM", bytes([30, 200, 10, 255]) + struct.pack("<H", 0))
+        + anmf
+    )
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
 def wide_row(*samples: int) -> bytes:
     return b"".join(struct.pack(">H", sample) for sample in samples)
 
@@ -1635,6 +1672,16 @@ def build_decode_vectors(assets: AssetStore) -> Entry:
                 append_images=clear_frames[1:],
                 lossless=True,
                 background=(10, 200, 30, 255),
+            ),
+        ),
+        (
+            "webp-animated-blended-first-frame",
+            "decode-animated-blended.webp",
+            blended_animation(
+                [
+                    Image.new("RGBA", (4, 4), (200, 100, 50, 127)),
+                    Image.new("RGBA", (4, 4), (20, 40, 60, 255)),
+                ]
             ),
         ),
         (

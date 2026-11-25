@@ -5,8 +5,8 @@ mod custody {
 
     use betake_core::handoff_machine::{
         Arrival, Custody, Effect, Ending, EndsAt, Farewell, HandedBack, Handoff, PageSeen, Start,
-        TakeBack, TakeBackRefusal, ViewAccess, ViewEntry, ViewFallback, ViewerId, ViewerIdentity,
-        refuse_start, take_back_target,
+        TakeBack, ViewAccess, ViewEntry, ViewFallback, ViewerId, ViewerIdentity, refuse_start,
+        take_back_target,
     };
     use betake_core::{ErrorCode, Monotonic, Span, TabId, Wall};
     use betake_protocol::{JsonString, Object, Value, decode_payload, encode_frame};
@@ -354,18 +354,25 @@ mod custody {
                 .map(|((_, tab), _)| *tab)
                 .collect();
             let target = take_back_target(
-                tab(field(step, "requested")),
+                maybe_text(field(step, "requested")).as_deref(),
                 tab(field(step, "current_tab")),
                 &held,
             );
-            assert_eq!(tab(field(step, "target")), target, "take-back target");
-            let Some(tab) = target else {
-                let refusal = TakeBackRefusal::NothingToTakeBack { tab: None };
-                return Outcome {
-                    result: None,
-                    error: Some(error(refusal.code(), &refusal.to_string())),
-                };
+            let recorded = maybe_text(field(step, "target"));
+            let tab = match target {
+                Ok(tab) => tab,
+                Err(refusal) => {
+                    assert!(
+                        recorded.as_deref().and_then(TabId::parse).is_none(),
+                        "take-back target"
+                    );
+                    return Outcome {
+                        result: None,
+                        error: Some(error(refusal.code(), &refusal.to_string())),
+                    };
+                }
             };
+            assert_eq!(recorded, Some(tab.to_string()), "take-back target");
             let index = self.index(&session, tab);
             let ending = match self.tabs[index].1.take_back(tab, now) {
                 Err(refusal) => {

@@ -215,6 +215,12 @@ def other_tabs_and_sessions(stage: Stage) -> None:
     stage.take_back(tab="tab-7")
 
 
+def a_tab_named_off_the_wire_is_not_taken_back(stage: Stage) -> None:
+    stage.hand_over()
+    stage.take_back(tab="tab-01")
+    stage.take_back()
+
+
 def two_tabs_handed_over(stage: Stage) -> None:
     stage.command("tab.new", {"url": "https://other.example/"})
     stage.command("tab.new", {"url": "https://third.example/"})
@@ -374,6 +380,7 @@ SCENARIOS: tuple[Callable[[Stage], None], ...] = (
     browser_stops_after_a_take_back,
     forgotten_session,
     other_tabs_and_sessions,
+    a_tab_named_off_the_wire_is_not_taken_back,
     two_tabs_handed_over,
     acting_after_a_handoff,
     a_failed_look_shows_nothing,

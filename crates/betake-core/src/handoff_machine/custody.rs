@@ -9,7 +9,7 @@ use super::report::{
 use super::viewers::{Arrival, Farewell, ViewerId, ViewerIdentity, Viewers};
 use crate::error_code::ErrorCode;
 use crate::handoff::message::{MAX_PATH_POINTS, NAMED_KEYS};
-use crate::handoff_refusal::HandoffError;
+use crate::handoff_refusal::{HandoffError, RequestedTab};
 use crate::ids::TabId;
 use crate::time::{Monotonic, Span, UtcSecond, Wall};
 
@@ -383,23 +383,25 @@ impl CommandRefusal {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TakeBackRefusal {
     #[error("{}{note}", HandoffError::PersonStillActive { tab: *tab, active_seconds: PERSON_ACTIVE_SECONDS })]
     PersonActive { tab: TabId, note: FallbackNote },
-    #[error("{}", HandoffError::NothingToTakeBack { tab: *tab })]
-    NothingToTakeBack { tab: Option<TabId> },
+    #[error("{}", HandoffError::NothingToTakeBack { tab: tab.clone() })]
+    NothingToTakeBack { tab: Option<RequestedTab> },
 }
 
 impl TakeBackRefusal {
     pub fn code(&self) -> ErrorCode {
-        match *self {
+        match self {
             Self::PersonActive { tab, .. } => HandoffError::PersonStillActive {
-                tab,
+                tab: *tab,
                 active_seconds: PERSON_ACTIVE_SECONDS,
             }
             .code(),
-            Self::NothingToTakeBack { tab } => HandoffError::NothingToTakeBack { tab }.code(),
+            Self::NothingToTakeBack { tab } => {
+                HandoffError::NothingToTakeBack { tab: tab.clone() }.code()
+            }
         }
     }
 }
@@ -518,7 +520,9 @@ impl Custody {
             Self::Agent { ended, .. } => ended
                 .take()
                 .map(|ended| TakeBack::Reports(ended.into()))
-                .ok_or(TakeBackRefusal::NothingToTakeBack { tab: Some(tab) }),
+                .ok_or(TakeBackRefusal::NothingToTakeBack {
+                    tab: Some(RequestedTab::Tab(tab)),
+                }),
         }
     }
 
@@ -603,15 +607,21 @@ impl Custody {
 }
 
 pub fn take_back_target(
-    requested: Option<TabId>,
+    requested: Option<&str>,
     current: Option<TabId>,
     held: &[TabId],
-) -> Option<TabId> {
-    match (requested, current, held) {
-        (Some(requested), _, _) => Some(requested),
-        (None, Some(current), held) if held.contains(&current) => Some(current),
-        (None, _, [only]) => Some(*only),
-        (None, current, _) => current,
+) -> Result<TabId, TakeBackRefusal> {
+    match (requested.map(RequestedTab::parse), current, held) {
+        (Some(RequestedTab::Tab(requested)), _, _) => Ok(requested),
+        (Some(unparsed @ RequestedTab::Unparsed(_)), _, _) => {
+            Err(TakeBackRefusal::NothingToTakeBack {
+                tab: Some(unparsed),
+            })
+        }
+        (None, Some(current), held) if held.contains(&current) => Ok(current),
+        (None, _, [only]) => Ok(*only),
+        (None, Some(current), _) => Ok(current),
+        (None, None, _) => Err(TakeBackRefusal::NothingToTakeBack { tab: None }),
     }
 }
 

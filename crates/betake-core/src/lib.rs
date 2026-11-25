@@ -41,7 +41,7 @@ pub use challenge_kind::ChallengeKind;
 pub use date_keys::{DateKeyError, Segment, SegmentFacts, SegmentedKind, segment_keys};
 pub use deadline::{Deadline, DeadlineExpired, DeadlinePause, MonotonicSource};
 pub use error_code::ErrorCode;
-pub use handoff_refusal::HandoffError;
+pub use handoff_refusal::{HandoffError, RequestedTab};
 pub use ids::{ArtifactId, BrowserGeneration, RequestId, RequestIdError, TabId, TraceId};
 pub use launch_failure::LaunchFailureCause;
 pub use outcome::OutcomeError;

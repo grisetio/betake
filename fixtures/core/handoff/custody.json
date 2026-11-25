@@ -7136,6 +7136,115 @@
     ]
   },
   {
+    "name": "a_tab_named_off_the_wire_is_not_taken_back",
+    "steps": [
+      {
+        "do": "hand_over",
+        "tab": "tab-1",
+        "current": true,
+        "reason": "Sign in with your password",
+        "timeout_us": 3600000000,
+        "site": "example.com",
+        "mono_us": 0,
+        "wall_us": 1794657600000000,
+        "view_refusal": null,
+        "pointer_held": false,
+        "view_opens": true,
+        "entry": {
+          "link": "<link>",
+          "unavailable": null,
+          "warning": null
+        },
+        "result": {
+          "tab_id": "tab-1",
+          "ends_at": "2026-11-14T13:00:00Z",
+          "ends": "at 2026-11-14T13:00:00Z, in 60 minutes",
+          "viewing": false,
+          "link": "<link>",
+          "next": "put the link in your reply with what the person must do there, then end your turn and wait for their reply in chat; take the tab back only after they reply",
+          "take_back": "betake takeback"
+        },
+        "warnings": [],
+        "effects": [
+          "journal:started",
+          "arm_timer:3600000000",
+          "open_view"
+        ],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": null,
+            "viewing": false,
+            "armed": true
+          }
+        }
+      },
+      {
+        "do": "take_back",
+        "session": "agent",
+        "requested": "tab-01",
+        "current_tab": "tab-1",
+        "target": "tab-01",
+        "current": false,
+        "waits": false,
+        "mono_us": 0,
+        "wall_us": 1794657600000000,
+        "farewells": {},
+        "error": {
+          "code": "not_found",
+          "detail": "tab tab-01 is not handed over and no handoff of it is left to take back"
+        },
+        "warnings": [],
+        "effects": [],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "person",
+            "ending": null,
+            "viewing": false,
+            "armed": true
+          }
+        }
+      },
+      {
+        "do": "take_back",
+        "session": "agent",
+        "requested": null,
+        "current_tab": "tab-1",
+        "target": "tab-1",
+        "current": true,
+        "waits": false,
+        "mono_us": 0,
+        "wall_us": 1794657600000000,
+        "farewells": {},
+        "result": {
+          "tab_id": "tab-1",
+          "outcome": "taken_back",
+          "url": "https://accounts.example.com/login",
+          "title": "Sign in",
+          "recovery": [
+            "betake read"
+          ]
+        },
+        "warnings": [],
+        "effects": [
+          "revoke_view",
+          "session_active",
+          "forget_observations",
+          "journal:taken_back"
+        ],
+        "tabs": {
+          "agent/tab-1": {
+            "ended": null,
+            "with": "agent",
+            "seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
     "name": "two_tabs_handed_over",
     "steps": [
       {

@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::encode::encoded;
 use crate::error::MachineIdentityError;
+use crate::text::{Text, marked_json};
 
 pub const MACHINE_IDENTITY_VERSION: u32 = 4;
 pub const MACHINE_IDENTITY_FILE: &str = "machine-identity.json";
@@ -80,8 +81,13 @@ pub(crate) fn strings(
         .ok_or(MachineIdentityError::NotNames(name))
 }
 
-fn plain(character: char) -> bool {
-    !character.is_ascii_control()
+fn plain(point: u32) -> bool {
+    !matches!(point, 0x00..=0x1F | 0x7F)
+}
+
+fn plain_text(text: &Text, characters: RangeInclusive<usize>) -> bool {
+    characters.contains(&text.code_points().len())
+        && text.code_points().iter().all(|point| plain(*point))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,23 +165,22 @@ impl Area {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Graphics {
-    vendor: String,
-    renderer: String,
+    vendor: Text,
+    renderer: Text,
 }
 
 impl Graphics {
     pub fn new(
-        vendor: impl Into<String>,
-        renderer: impl Into<String>,
+        vendor: impl Into<Text>,
+        renderer: impl Into<Text>,
     ) -> Result<Self, MachineIdentityError> {
         let graphics = Self {
             vendor: vendor.into(),
             renderer: renderer.into(),
         };
-        let plain_text = |text: &String| {
-            GRAPHICS_TEXT_CHARACTERS.contains(&text.chars().count()) && text.chars().all(plain)
-        };
-        if plain_text(&graphics.vendor) && plain_text(&graphics.renderer) {
+        if plain_text(&graphics.vendor, GRAPHICS_TEXT_CHARACTERS)
+            && plain_text(&graphics.renderer, GRAPHICS_TEXT_CHARACTERS)
+        {
             Ok(graphics)
         } else {
             Err(MachineIdentityError::GraphicsNotPlainText)
@@ -185,17 +190,17 @@ impl Graphics {
     fn from_record(value: &Value) -> Result<Self, MachineIdentityError> {
         match members(value, ["vendor", "renderer"])? {
             [Value::String(vendor), Value::String(renderer)] => {
-                Self::new(vendor.as_str(), renderer.as_str())
+                Self::new(Text::unmarked(vendor), Text::unmarked(renderer))
             }
             [_, _] => Err(MachineIdentityError::GraphicsNotPlainText),
         }
     }
 
-    pub fn vendor(&self) -> &str {
+    pub fn vendor(&self) -> &Text {
         &self.vendor
     }
 
-    pub fn renderer(&self) -> &str {
+    pub fn renderer(&self) -> &Text {
         &self.renderer
     }
 }
@@ -324,11 +329,12 @@ fn language_tag(tag: &str) -> bool {
         })
 }
 
-fn font_name(name: &str) -> bool {
-    FONT_NAME_CHARACTERS.contains(&name.chars().count())
-        && name
-            .chars()
-            .all(|character| plain(character) && character != '"' && character != '\\')
+fn font_name(name: &Text) -> bool {
+    plain_text(name, FONT_NAME_CHARACTERS)
+        && !name
+            .code_points()
+            .iter()
+            .any(|point| [u32::from('"'), u32::from('\\')].contains(point))
 }
 
 fn distinct<T: std::hash::Hash + Eq>(items: impl Iterator<Item = T>) -> bool {
@@ -344,7 +350,7 @@ pub(crate) struct Draft {
     pub(crate) hdr: Value,
     pub(crate) refresh_rate: Value,
     pub(crate) graphics: Option<Graphics>,
-    pub(crate) fonts: Vec<String>,
+    pub(crate) fonts: Vec<Text>,
     pub(crate) logical_cores: Value,
     pub(crate) time_zone: Value,
     pub(crate) languages: Vec<String>,
@@ -359,7 +365,7 @@ pub struct MachineIdentity {
     hdr: bool,
     refresh_rate: u16,
     graphics: Option<Graphics>,
-    fonts: Vec<String>,
+    fonts: Vec<Text>,
     logical_cores: u16,
     time_zone: String,
     languages: Vec<String>,
@@ -393,10 +399,7 @@ impl MachineIdentity {
             return Err(MachineIdentityError::Languages);
         }
         let mut fonts = draft.fonts;
-        if fonts.len() > FONT_LIMIT
-            || !fonts.iter().all(|name| font_name(name))
-            || !distinct(fonts.iter())
-        {
+        if fonts.len() > FONT_LIMIT || !fonts.iter().all(font_name) || !distinct(fonts.iter()) {
             return Err(MachineIdentityError::Fonts);
         }
         fonts.sort();
@@ -415,7 +418,7 @@ impl MachineIdentity {
         })
     }
 
-    pub fn from_record(record: &Map<String, Value>) -> Result<Self, MachineIdentityError> {
+    fn from_record(record: &Map<String, Value>) -> Result<Self, MachineIdentityError> {
         let version = record.get("version").and_then(Value::as_f64);
         if version != Some(f64::from(MACHINE_IDENTITY_VERSION)) {
             return Err(MachineIdentityError::AnotherVersion);
@@ -456,7 +459,10 @@ impl MachineIdentity {
             hdr: hdr.clone(),
             refresh_rate: refresh_rate.clone(),
             graphics,
-            fonts: strings(fonts, "fonts")?,
+            fonts: strings(fonts, "fonts")?
+                .iter()
+                .map(|name| Text::unmarked(name))
+                .collect(),
             logical_cores: logical_cores.clone(),
             time_zone: time_zone.clone(),
             languages: strings(languages, "languages")?,
@@ -502,7 +508,7 @@ impl MachineIdentity {
         self.graphics.as_ref()
     }
 
-    pub fn fonts(&self) -> &[String] {
+    pub fn fonts(&self) -> &[Text] {
         &self.fonts
     }
 
@@ -555,8 +561,8 @@ pub fn load_machine_identity(path: &Path) -> Result<MachineIdentity, MachineIden
     let content = PrivateDir::verify(directory)
         .and_then(|directory| directory.read(name))
         .map_err(|_| MachineIdentityError::Unreadable)?;
-    let record: Value =
-        serde_json::from_slice(&content).map_err(|_| MachineIdentityError::Unreadable)?;
+    let record: Value = serde_json::from_slice(&marked_json(&content))
+        .map_err(|_| MachineIdentityError::Unreadable)?;
     MachineIdentity::from_record(record.as_object().ok_or(MachineIdentityError::Malformed)?)
 }
 

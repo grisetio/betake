@@ -12,6 +12,7 @@ use crate::identity::{
 };
 use crate::measured::MeasuredMachine;
 use crate::repository::{inside_repository, source_repository};
+use crate::text::Text;
 
 pub const MACHINE_IDENTITY_COMMAND: &str = "betake machine identity";
 
@@ -143,8 +144,8 @@ pub fn describe(identity: &MachineIdentity) -> String {
     )
 }
 
-fn fonts_change(old: &[String], new: &[String]) -> String {
-    let (old, new): (BTreeSet<&String>, BTreeSet<&String>) =
+fn fonts_change(old: &[Text], new: &[Text]) -> String {
+    let (old, new): (BTreeSet<&Text>, BTreeSet<&Text>) =
         (old.iter().collect(), new.iter().collect());
     let mut parts = vec![format!("{} fonts", new.len())];
     for (label, names) in [
@@ -154,10 +155,10 @@ fn fonts_change(old: &[String], new: &[String]) -> String {
         if names.is_empty() {
             continue;
         }
-        let shown: Vec<&str> = names
+        let shown: Vec<String> = names
             .iter()
             .take(LISTED_FONT_CHANGES)
-            .map(|name| name.as_str())
+            .map(ToString::to_string)
             .collect();
         let more = match names.len().saturating_sub(LISTED_FONT_CHANGES) {
             0 => String::new(),
@@ -318,7 +319,10 @@ impl MachineSetup {
         match fs::metadata(&path) {
             Ok(_) => {}
             Err(missing)
-                if matches!(missing.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                if matches!(
+                    missing.kind(),
+                    ErrorKind::NotFound | ErrorKind::NotADirectory
+                ) =>
             {
                 return Ok(None);
             }

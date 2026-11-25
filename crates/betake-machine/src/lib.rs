@@ -5,6 +5,7 @@ mod identity;
 mod measured;
 mod repository;
 mod setup;
+mod text;
 
 pub use error::{MachineIdentityError, MachineMeasureError, MachineSetupError};
 pub use identity::{
@@ -16,3 +17,4 @@ pub use repository::source_repository;
 pub use setup::{
     IdentityChange, IdentityField, MACHINE_IDENTITY_COMMAND, MachineSetup, SetupReport, describe,
 };
+pub use text::Text;

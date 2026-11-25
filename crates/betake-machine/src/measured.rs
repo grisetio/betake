@@ -1,5 +1,6 @@
 use crate::error::MachineIdentityError;
 use crate::identity::{Area, ColourDepth, Draft, Graphics, MachineIdentity, PixelRatio, Size};
+use crate::text::Text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MeasuredDisplay {
@@ -55,7 +56,11 @@ impl MeasuredMachine {
             hdr: display.hdr.into(),
             refresh_rate: display.refresh_rate.into(),
             graphics,
-            fonts: self.fonts.clone(),
+            fonts: self
+                .fonts
+                .iter()
+                .map(|name| Text::from(name.as_str()))
+                .collect(),
             logical_cores: self.logical_cores.into(),
             time_zone: self.time_zone.as_str().into(),
             languages: self.languages.clone(),

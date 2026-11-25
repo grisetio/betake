@@ -2,6 +2,7 @@ use serde_json::{Map, Value};
 
 use crate::error::MachineIdentityError;
 use crate::identity::{Area, Draft, Graphics, MachineIdentity, Size, strings, whole};
+use crate::text::Text;
 
 const CAPTURE_SCHEMA: f64 = 1.0;
 const HUMAN_CAPTURE: &str = "human";
@@ -105,7 +106,10 @@ impl MachineIdentity {
             hdr: hdr.clone(),
             refresh_rate: refresh_rate(frames)?,
             graphics: graphics(member(device, "webgl"))?,
-            fonts: strings(member(device, "fonts"), "fonts")?,
+            fonts: strings(member(device, "fonts"), "fonts")?
+                .into_iter()
+                .map(Text::from)
+                .collect(),
             logical_cores: member(navigator, "hardwareConcurrency").clone(),
             time_zone: member(intl, "timeZone").clone(),
             languages: strings(member(navigator, "languages"), "languages")?,

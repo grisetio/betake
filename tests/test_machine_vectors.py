@@ -38,6 +38,11 @@ NON_ASCII = dataclasses.replace(
     graphics=Graphics('Größe "quoted" \\ back/slash', "Renderer – 日本語"),
     fonts=("Noto Sans CJK 日本語", "Ærial ö", "Emoji \U0001f600", "Tilde ~"),
 )
+LONE_SURROGATES = dataclasses.replace(
+    SYNTHETIC_IDENTITY,
+    graphics=Graphics("Vendor \ud800", "Renderer \udfff \U0001f600"),
+    fonts=("Lone \ue000", "Lone \U0001f600", "Lone \udc00\ud800", "Lone \ud800"),
+)
 
 
 def compact(**changes: object) -> bytes:
@@ -57,6 +62,7 @@ def nested(key: str, **changes: object) -> bytes:
 WRITTEN_BY_PYTHON: tuple[tuple[str, bytes], ...] = (
     ("written-by-python", encoded_identity(SYNTHETIC_IDENTITY)),
     ("written-by-python-non-ascii", encoded_identity(NON_ASCII)),
+    ("written-by-python-lone-surrogates", encoded_identity(LONE_SURROGATES)),
     (
         "written-by-python-without-graphics-or-fonts",
         encoded_identity(
@@ -123,6 +129,12 @@ STORED: tuple[tuple[str, bytes], ...] = (
     ("font-name-is-empty", compact(fonts=[""])),
     ("font-name-too-long", compact(fonts=["f" * 65])),
     ("font-name-at-the-limit", compact(fonts=["\U0001f600" * 64])),
+    ("font-name-of-lone-surrogates-at-the-limit", compact(fonts=["\ud800" * 64])),
+    ("escaped-surrogate-pair-joins", compact(fonts=["\ud83d\ude00"])),
+    ("escaped-null-before-surrogate-digits", compact(fonts=["\x00d800"])),
+    ("graphics-vendor-with-an-escaped-null", nested("graphics", vendor="\x00\x00")),
+    ("time-zone-is-a-lone-surrogate", compact(time_zone="\ud800")),
+    ("language-is-a-lone-surrogate", compact(languages=["\ud800"])),
     ("too-many-fonts", compact(fonts=[f"Font {number}" for number in range(4097)])),
     ("languages-is-an-object", compact(languages={})),
     ("no-languages", compact(languages=[])),

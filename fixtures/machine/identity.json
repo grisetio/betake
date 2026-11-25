@@ -16,6 +16,13 @@
    }
   },
   {
+   "name": "written-by-python-lone-surrogates",
+   "file": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Lone \\ud800\",\n    \"Lone \\udc00\\ud800\",\n    \"Lone \\ue000\",\n    \"Lone \\ud83d\\ude00\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Renderer \\udfff \\ud83d\\ude00\",\n    \"vendor\": \"Vendor \\ud800\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"Lone \\ud800\",\n    \"Lone \\udc00\\ud800\",\n    \"Lone \\ue000\",\n    \"Lone \\ud83d\\ude00\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Renderer \\udfff \\ud83d\\ude00\",\n    \"vendor\": \"Vendor \\ud800\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
    "name": "written-by-python-without-graphics-or-fonts",
    "file": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [],\n  \"graphics\": null,\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n",
    "outcome": {
@@ -391,6 +398,48 @@
    "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
    "outcome": {
     "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "font-name-of-lone-surrogates-at-the-limit",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\\ud800\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "escaped-surrogate-pair-joins",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"\\ud83d\\ude00\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "encoded": "{\n  \"available\": {\n    \"height\": 824,\n    \"left\": 0,\n    \"top\": 25,\n    \"width\": 1440\n  },\n  \"colour_depth\": 30,\n  \"fonts\": [\n    \"\\ud83d\\ude00\"\n  ],\n  \"graphics\": {\n    \"renderer\": \"Synthetic Renderer 0\",\n    \"vendor\": \"Synthetic Graphics Vendor\"\n  },\n  \"hdr\": true,\n  \"languages\": [\n    \"en-NZ\",\n    \"mi\"\n  ],\n  \"logical_cores\": 10,\n  \"pixel_ratio\": 2,\n  \"refresh_rate\": 100,\n  \"screen\": {\n    \"height\": 900,\n    \"width\": 1440\n  },\n  \"time_zone\": \"Pacific/Chatham\",\n  \"version\": 4\n}\n"
+   }
+  },
+  {
+   "name": "escaped-null-before-surrogate-digits",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"\\u0000d800\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the fonts are not distinct font names"
+   }
+  },
+  {
+   "name": "graphics-vendor-with-an-escaped-null",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"\\u0000\\u0000\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the graphics renderer is not plain text"
+   }
+  },
+  {
+   "name": "time-zone-is-a-lone-surrogate",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"en-NZ\", \"mi\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"\\ud800\", \"version\": 4}",
+   "outcome": {
+    "error": "the time zone is not a known zone"
+   }
+  },
+  {
+   "name": "language-is-a-lone-surrogate",
+   "file": "{\"available\": {\"height\": 824, \"left\": 0, \"top\": 25, \"width\": 1440}, \"colour_depth\": 30, \"fonts\": [\"Synthetic Mono\", \"Synthetic Sans\"], \"graphics\": {\"renderer\": \"Synthetic Renderer 0\", \"vendor\": \"Synthetic Graphics Vendor\"}, \"hdr\": true, \"languages\": [\"\\ud800\"], \"logical_cores\": 10, \"pixel_ratio\": 2, \"refresh_rate\": 100, \"screen\": {\"height\": 900, \"width\": 1440}, \"time_zone\": \"Pacific/Chatham\", \"version\": 4}",
+   "outcome": {
+    "error": "the languages are not distinct language tags"
    }
   },
   {

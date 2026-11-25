@@ -1,4 +1,5 @@
 use crate::identity::{MACHINE_IDENTITY_VERSION, MachineIdentity};
+use crate::text::Text;
 
 pub(crate) fn encoded(identity: &MachineIdentity) -> Vec<u8> {
     let (screen, available) = (identity.screen(), identity.available());
@@ -14,17 +15,21 @@ pub(crate) fn encoded(identity: &MachineIdentity) -> Vec<u8> {
         "  \"colour_depth\": {},\n",
         identity.colour_depth_text()
     ));
-    list(&mut out, "fonts", identity.fonts());
+    list(&mut out, "fonts", identity.fonts().iter().map(text));
     match identity.graphics() {
         None => out.push_str("  \"graphics\": null,\n"),
         Some(graphics) => out.push_str(&format!(
             "  \"graphics\": {{\n    \"renderer\": {},\n    \"vendor\": {}\n  }},\n",
-            string(graphics.renderer()),
-            string(graphics.vendor()),
+            text(graphics.renderer()),
+            text(graphics.vendor()),
         )),
     }
     out.push_str(&format!("  \"hdr\": {},\n", identity.hdr()));
-    list(&mut out, "languages", identity.languages());
+    list(
+        &mut out,
+        "languages",
+        identity.languages().iter().map(|tag| string(tag)),
+    );
     out.push_str(&format!(
         "  \"logical_cores\": {},\n  \"pixel_ratio\": {},\n  \"refresh_rate\": {},\n",
         identity.logical_cores(),
@@ -43,21 +48,30 @@ pub(crate) fn encoded(identity: &MachineIdentity) -> Vec<u8> {
     out.into_bytes()
 }
 
-fn list(out: &mut String, key: &str, items: &[String]) {
-    if items.is_empty() {
+fn list(out: &mut String, key: &str, items: impl Iterator<Item = String>) {
+    let lines: Vec<String> = items.map(|item| format!("    {item}")).collect();
+    if lines.is_empty() {
         out.push_str(&format!("  \"{key}\": [],\n"));
         return;
     }
-    let lines: Vec<String> = items
-        .iter()
-        .map(|item| format!("    {}", string(item)))
-        .collect();
     out.push_str(&format!("  \"{key}\": [\n{}\n  ],\n", lines.join(",\n")));
 }
 
 fn string(text: &str) -> String {
+    quoted(text.chars().map(u32::from))
+}
+
+fn text(text: &Text) -> String {
+    quoted(text.code_points().iter().copied())
+}
+
+fn quoted(points: impl Iterator<Item = u32>) -> String {
     let mut out = String::from('"');
-    for character in text.chars() {
+    for point in points {
+        let Some(character) = char::from_u32(point) else {
+            out.push_str(&format!("\\u{point:04x}"));
+            continue;
+        };
         match character {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),

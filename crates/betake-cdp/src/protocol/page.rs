@@ -5,15 +5,37 @@ use crate::command::{PageScope, command};
 use crate::event::events;
 use crate::protocol::Empty;
 use crate::protocol::network::LoaderId;
+use crate::protocol::runtime::ExecutionContextId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FrameId(String);
 
+impl FrameId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Enable {}
 
 command!(Enable => "Page.enable", PageScope, Empty);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SetLifecycleEventsEnabled {
+    pub enabled: bool,
+}
+
+command!(
+    SetLifecycleEventsEnabled => "Page.setLifecycleEventsEnabled",
+    PageScope,
+    Empty
+);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Navigate {
@@ -29,6 +51,92 @@ pub struct Navigated {
 }
 
 command!(Navigate => "Page.navigate", PageScope, Navigated);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ignore_cache: Option<bool>,
+}
+
+command!(Reload => "Page.reload", PageScope, Empty);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct GetNavigationHistory {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavigationEntry {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavigationHistory {
+    pub current_index: usize,
+    pub entries: Vec<NavigationEntry>,
+}
+
+command!(
+    GetNavigationHistory => "Page.getNavigationHistory",
+    PageScope,
+    NavigationHistory
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavigateToHistoryEntry {
+    pub entry_id: i64,
+}
+
+command!(
+    NavigateToHistoryEntry => "Page.navigateToHistoryEntry",
+    PageScope,
+    Empty
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct GetFrameTree {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameTree {
+    pub frame: Frame,
+    #[serde(default)]
+    pub child_frames: Vec<FrameTree>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameTreeResult {
+    pub frame_tree: FrameTree,
+}
+
+command!(GetFrameTree => "Page.getFrameTree", PageScope, FrameTreeResult);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateIsolatedWorld {
+    pub frame_id: FrameId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grant_universal_access: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IsolatedWorld {
+    pub execution_context_id: ExecutionContextId,
+}
+
+command!(
+    CreateIsolatedWorld => "Page.createIsolatedWorld",
+    PageScope,
+    IsolatedWorld
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -85,11 +193,54 @@ pub struct Frame {
     pub parent_id: Option<FrameId>,
     pub loader_id: LoaderId,
     pub url: String,
+    #[serde(default)]
+    pub url_fragment: Option<String>,
+}
+
+impl Frame {
+    pub fn full_url(&self) -> String {
+        match &self.url_fragment {
+            Some(fragment) => format!("{}{fragment}", self.url),
+            None => self.url.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum NavigationType {
+    Navigation,
+    BackForwardCacheRestore,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FrameNavigated {
     pub frame: Frame,
+    #[serde(rename = "type", default)]
+    pub kind: Option<NavigationType>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavigatedWithinDocument {
+    pub frame_id: FrameId,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameStoppedLoading {
+    pub frame_id: FrameId,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LifecycleEvent {
+    pub frame_id: FrameId,
+    pub loader_id: LoaderId,
+    pub name: String,
+    pub timestamp: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -104,6 +255,9 @@ pub struct LoadEventFired {
 
 events! {
     "Page.frameNavigated" => FrameNavigated,
+    "Page.navigatedWithinDocument" => NavigatedWithinDocument,
+    "Page.frameStoppedLoading" => FrameStoppedLoading,
+    "Page.lifecycleEvent" => LifecycleEvent,
     "Page.domContentEventFired" => DomContentEventFired,
     "Page.loadEventFired" => LoadEventFired,
 }

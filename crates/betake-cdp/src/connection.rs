@@ -214,6 +214,19 @@ impl Events {
             .fetch_sub(queued.bytes, Ordering::Relaxed);
         Some(queued.event)
     }
+
+    pub(crate) fn try_recv(&mut self) -> Result<Option<Event>, ()> {
+        match self.receiver.try_recv() {
+            Ok(queued) => {
+                self.backlog
+                    .bytes
+                    .fetch_sub(queued.bytes, Ordering::Relaxed);
+                Ok(Some(queued.event))
+            }
+            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::error::TryRecvError::Disconnected) => Err(()),
+        }
+    }
 }
 
 impl Drop for Events {

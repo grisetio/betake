@@ -3,14 +3,27 @@ use serde::{Deserialize, Serialize};
 use crate::command::{PageScope, command};
 use crate::event::events;
 use crate::protocol::Empty;
+use crate::protocol::page::FrameId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct RequestId(String);
 
+impl RequestId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct LoaderId(String);
+
+impl LoaderId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum ResourceType {
@@ -61,6 +74,8 @@ pub struct RequestWillBeSent {
     pub request: Request,
     #[serde(rename = "type")]
     pub kind: Option<ResourceType>,
+    #[serde(default)]
+    pub frame_id: Option<FrameId>,
     pub timestamp: f64,
 }
 
@@ -68,9 +83,13 @@ pub struct RequestWillBeSent {
 #[serde(rename_all = "camelCase")]
 pub struct ResponseReceived {
     pub request_id: RequestId,
+    #[serde(default)]
+    pub loader_id: Option<LoaderId>,
     #[serde(rename = "type")]
     pub kind: ResourceType,
     pub response: Response,
+    #[serde(default)]
+    pub frame_id: Option<FrameId>,
     pub timestamp: f64,
 }
 

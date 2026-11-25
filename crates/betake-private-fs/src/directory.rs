@@ -54,24 +54,13 @@ impl PrivateDir {
         create_directory(&path, DIRECTORY_MODE)?;
         let os = |errno| PrivateFsError::os(errno, &path);
         let descriptor = match open_directory(&path) {
-            Ok(descriptor) => {
-                if !owned(&fstat(&descriptor).map_err(os)?) {
-                    return Err(PrivateFsError::DirectoryNotPrivate(path));
-                }
-                descriptor
-            }
+            Ok(descriptor) => descriptor,
             Err(_) => {
-                let found = lstat(&path).map_err(os)?;
-                if FileType::from_raw_mode(found.st_mode) != FileType::Directory {
-                    return Err(PrivateFsError::NotADirectory(path));
-                }
-                if !owned(&found) {
-                    return Err(PrivateFsError::DirectoryNotPrivate(path));
-                }
-                chmod_unfollowed(&path, DIRECTORY_MODE).map_err(os)?;
+                chmod_unfollowed(&path, DIRECTORY_MODE)?;
                 open_directory(&path).map_err(os)?
             }
         };
+        owned_directory(&fstat(&descriptor).map_err(os)?, &path)?;
         fchmod(&descriptor, DIRECTORY_MODE).map_err(os)?;
         Self::checked(descriptor, path)
     }
@@ -229,16 +218,30 @@ fn without_dots(path: PathBuf) -> PathBuf {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn chmod_unfollowed(path: &Path, mode: Mode) -> Result<(), Errno> {
+fn chmod_unfollowed(path: &Path, mode: Mode) -> Result<(), PrivateFsError> {
     use std::os::fd::AsRawFd;
-    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let descriptor = open(path, flags, Mode::empty())?;
-    rustix::fs::chmod(format!("/proc/self/fd/{}", descriptor.as_raw_fd()), mode)
+    let os = |errno| PrivateFsError::os(errno, path);
+    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let descriptor = open(path, flags, Mode::empty()).map_err(os)?;
+    owned_directory(&fstat(&descriptor).map_err(os)?, path)?;
+    rustix::fs::chmod(format!("/proc/self/fd/{}", descriptor.as_raw_fd()), mode).map_err(os)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn chmod_unfollowed(path: &Path, mode: Mode) -> Result<(), Errno> {
-    rustix::fs::chmodat(rustix::fs::CWD, path, mode, AtFlags::SYMLINK_NOFOLLOW)
+fn chmod_unfollowed(path: &Path, mode: Mode) -> Result<(), PrivateFsError> {
+    let os = |errno| PrivateFsError::os(errno, path);
+    owned_directory(&lstat(path).map_err(os)?, path)?;
+    rustix::fs::chmodat(rustix::fs::CWD, path, mode, AtFlags::SYMLINK_NOFOLLOW).map_err(os)
+}
+
+fn owned_directory(found: &Stat, path: &Path) -> Result<(), PrivateFsError> {
+    if FileType::from_raw_mode(found.st_mode) != FileType::Directory {
+        Err(PrivateFsError::NotADirectory(path.to_path_buf()))
+    } else if owned(found) {
+        Ok(())
+    } else {
+        Err(PrivateFsError::DirectoryNotPrivate(path.to_path_buf()))
+    }
 }
 
 fn owned(found: &Stat) -> bool {

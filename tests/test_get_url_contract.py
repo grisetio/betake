@@ -21,6 +21,7 @@ from tests.broker_test_support import (
     receive_message,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class SingleReplyBroker:
@@ -51,7 +52,7 @@ class SingleReplyBroker:
     def __exit__(self, *args: object) -> None:
         assert self.listener is not None
         self.listener.close()
-        self.thread.join(5)
+        self.thread.join(HANG_GUARD_SECONDS)
         if self.thread.is_alive():
             raise RuntimeError("reply broker did not stop")
         if self.error is not None:
@@ -172,7 +173,7 @@ class GetUrlContractTests(unittest.TestCase):
                 RunningBroker(self.broker(root, driver)),
                 socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
             ):
-                connection.settimeout(2)
+                connection.settimeout(HANG_GUARD_SECONDS)
                 connection.connect(str(root / "broker.sock"))
                 connection.sendall(
                     encode_frame(
@@ -217,7 +218,7 @@ class GetUrlContractTests(unittest.TestCase):
                 RunningBroker(self.broker(root, driver)),
                 socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
             ):
-                connection.settimeout(2)
+                connection.settimeout(HANG_GUARD_SECONDS)
                 connection.connect(str(root / "broker.sock"))
                 connection.sendall(
                     encode_frame(
@@ -272,7 +273,7 @@ class GetUrlContractTests(unittest.TestCase):
                 RunningBroker(wrong_uid, start_browser=False),
                 socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
             ):
-                connection.settimeout(2)
+                connection.settimeout(HANG_GUARD_SECONDS)
                 connection.connect(str(root / "broker.sock"))
                 rejected_uid = receive_message(connection)
                 self.assertEqual(b"", connection.recv(1))

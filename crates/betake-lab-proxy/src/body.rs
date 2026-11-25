@@ -104,6 +104,9 @@ where
 async fn line<R: AsyncRead + Unpin>(from: &mut Inbound<R>) -> Result<Vec<u8>, Broken> {
     loop {
         if let Some(end) = from.buffered().iter().position(|byte| *byte == b'\n') {
+            if end > MAX_CHUNK_LINE {
+                return Err(Broken::Chunk);
+            }
             let line = from
                 .buffered()
                 .get(..end)
@@ -192,6 +195,41 @@ mod tests {
                 String::from_utf8_lossy(input)
             );
         }
+    }
+
+    fn relayed_in_two_reads(input: &[u8], split: usize, framing: Framing) -> Option<Vec<u8>> {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().ok()?;
+        runtime.block_on(async {
+            let (first, second) = input.split_at_checked(split)?;
+            let mut from = Inbound::new(first.chain(second));
+            let mut to = Vec::new();
+            relay(&mut from, &mut to, framing).await.ok()?;
+            Some(to)
+        })
+    }
+
+    #[test]
+    fn a_chunk_line_is_held_to_its_limit_however_its_bytes_arrive() {
+        for (extension, accepted) in [(4093, true), (4094, false)] {
+            let mut input = format!("5;{}", "x".repeat(extension)).into_bytes();
+            let line = input.len() + 1;
+            input.extend_from_slice(b"\r\nhello\r\n0\r\n\r\n");
+            let expected = accepted.then(|| b"5\r\nhello\r\n0\r\n\r\n".to_vec());
+            assert_eq!(
+                expected,
+                relayed(&input, Framing::Chunked).map(|(body, _)| body),
+                "{line}"
+            );
+            for split in [line - 1, line, line + 1] {
+                assert_eq!(
+                    expected,
+                    relayed_in_two_reads(&input, split, Framing::Chunked),
+                    "{line} {split}"
+                );
+            }
+        }
+        let trailer = format!("0\r\nX-Long: {}\r\n\r\n", "x".repeat(4096));
+        assert_eq!(None, relayed(trailer.as_bytes(), Framing::Chunked));
     }
 
     #[test]

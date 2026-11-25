@@ -60,7 +60,9 @@ def rerun(command: Sequence[str]) -> str:
 
 def failing_modules(output: str) -> list[str]:
     modules = (
-        test if where.startswith(FAILED_IMPORT) else where.split(".", 1)[0]
+        test
+        if where.startswith(FAILED_IMPORT)
+        else where.removeprefix("tests.").split(".", 1)[0]
         for test, where in UNITTEST_FAILURE.findall(output)
     )
     return list(dict.fromkeys(f"tests.{module}" for module in modules))
@@ -365,14 +367,17 @@ def step_environment(
 ) -> dict[str, str]:
     env = dict(environ)
     budget = max(2, os.cpu_count() or 4)
-    per_step = str(max(2, budget // 2))
-    if tuple(command) == UNIT_COMMAND and "BETAKE_UNIT_WORKERS" not in env:
+    per_step = str(max(2, budget // 3))
+    cmd = tuple(command)
+    if cmd == UNIT_COMMAND and "BETAKE_UNIT_WORKERS" not in env:
         env["BETAKE_UNIT_WORKERS"] = per_step
-    if (
-        tuple(command) == ("ci/tier1", "rust-test")
-        and "NEXTEST_TEST_THREADS" not in env
-    ):
+    if cmd == ("ci/tier1", "rust-test") and "NEXTEST_TEST_THREADS" not in env:
         env["NEXTEST_TEST_THREADS"] = per_step
+    if (
+        cmd in {("ci/tier1", "boundary"), ("ci/tier1", "broker-boundary")}
+        and "BETAKE_BOUNDARY_WORKERS" not in env
+    ):
+        env["BETAKE_BOUNDARY_WORKERS"] = per_step
     return env
 
 
@@ -417,7 +422,7 @@ def check(
                 return
 
     workers = (
-        min(len(STEP_LANES), max(4, os.cpu_count() or 4))
+        min(len(STEP_LANES), min(4, max(2, (os.cpu_count() or 4) // 2)))
         if max_workers is None
         else max(1, max_workers)
     )

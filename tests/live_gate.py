@@ -36,6 +36,7 @@ from tests.live_engines import (
     PlatformSpecific,
     PublicTarget,
     declaration_of,
+    kill_browsers_launched_under,
     known_engine,
     lane_of,
     live_modules,
@@ -49,8 +50,11 @@ SubtestOutcome = Literal["failed", "error"]
 ISSUE_REPOSITORY = "grisetio/betake"
 GH_TIMEOUT_SECONDS = 30
 REPORT_SCHEMA_VERSION = 1
-CLIPBOARD_MODULES = frozenset(
-    {"tests.test_live_firefox_paste", "tests.test_live_firefox_input"}
+CLIPBOARD_CLASSES = frozenset(
+    {
+        "tests.test_live_firefox_paste.FirefoxPasteTests",
+        "tests.test_live_firefox_input.FirefoxInputClipboardTests",
+    }
 )
 LIVE_WORKERS_ENV = "BETAKE_LIVE_WORKERS"
 SHORT_TMPDIR_THRESHOLD = 40
@@ -222,8 +226,15 @@ class EngineResult:
 
     @property
     def passed_gate(self) -> bool:
+        expected_exit = self.exit_code == 0 or (
+            self.exit_code == 1
+            and any(
+                entry.quarantine is not None and entry.outcome in {"failed", "error"}
+                for entry in self.outcomes
+            )
+        )
         return (
-            self.exit_code in {0, 1}
+            expected_exit
             and not self.problems
             and not self.fixture_errors
             and not self.missing_tests
@@ -355,7 +366,7 @@ def _cases(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
 
 
 def is_clipboard_case(case: unittest.TestCase) -> bool:
-    return type(case).__module__ in CLIPBOARD_MODULES
+    return class_id_of(type(case)) in CLIPBOARD_CLASSES
 
 
 def gate_suite(
@@ -397,7 +408,7 @@ def discover_live_classes(pattern: str) -> list[LiveClassPlan]:
             class_id=cid,
             tests=tuple(case.id() for case in cases),
             parallel=isinstance(lane_of(class_types[cid]), ParallelLane),
-            clipboard=class_types[cid].__module__ in CLIPBOARD_MODULES,
+            clipboard=cid in CLIPBOARD_CLASSES,
         )
         for cid, cases in grouped.items()
     ]
@@ -590,6 +601,33 @@ class GateResult(unittest.TestResult):
 
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
         super().addSkip(test, reason)
+        parent = getattr(test, "test_case", None)
+        if parent is not None and isinstance(parent, unittest.TestCase):
+            outside = platform_skip(parent, self.platform)
+            asleep = display_skip(parent, reason)
+            is_declared = (
+                declared_skip(parent, self.engine) or outside is not None or asleep
+            )
+            if not is_declared:
+                self._subtests.setdefault(parent.id(), []).append(
+                    SubtestProblem(
+                        subtest=test.id(),
+                        outcome="failed",
+                        detail=f"undeclared skip: {reason}",
+                    )
+                )
+            return
+        if not isinstance(test, unittest.TestCase):
+            self._emit(
+                GateOutcome(
+                    test.id(),
+                    "skipped",
+                    declared_skip=False,
+                    detail=reason,
+                    fixture_error=True,
+                )
+            )
+            return
         outside = platform_skip(test, self.platform)
         asleep = display_skip(test, reason)
         entry = GateOutcome(
@@ -710,9 +748,11 @@ def run_engine_suite(
         binary=_reported_binary(os.environ),
         expected_tests=expected_tests,
     )
-    report.write_text(
+    staged = report.with_name(f".{report.name}.tmp")
+    staged.write_text(
         json.dumps(engine_result.to_report_dict(), indent=2), encoding="utf-8"
     )
+    staged.replace(report)
     return 0 if result.wasSuccessful() else 1
 
 
@@ -786,9 +826,14 @@ def _run_worker(
             returncode = process.wait()
     outcomes: list[GateOutcome] = []
     if report.is_file():
-        payload = json.loads(report.read_text(encoding="utf-8"))
-        parsed = EngineResult.from_report_payload(engine, payload, exit_code=returncode)
-        outcomes = parsed.outcomes
+        try:
+            payload = json.loads(report.read_text(encoding="utf-8"))
+            parsed = EngineResult.from_report_payload(
+                engine, payload, exit_code=returncode
+            )
+            outcomes = parsed.outcomes
+        except (OSError, ValueError, KeyError):
+            returncode = returncode if returncode not in {0, 1} else 2
     return returncode, outcomes
 
 
@@ -883,6 +928,7 @@ def gate_engine(
             expected_tests=expected_tests,
         )
     finally:
+        kill_browsers_launched_under(scratch)
         if app_copy_dir is not None:
             _cleanup_tree(app_copy_dir)
         _cleanup_tree(scratch)
@@ -1035,7 +1081,13 @@ def write_json_report(
     results: Sequence[EngineResult],
     quarantines: QuarantineCheck,
     duration_seconds: float,
+    declared: Mapping[int, Sequence[str]] | None = None,
 ) -> None:
+    quarantine_payload = quarantines.to_dict()
+    if declared is not None:
+        quarantine_payload["declared"] = {
+            str(issue): list(tests) for issue, tests in sorted(declared.items())
+        }
     payload = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "platform": sys.platform,
@@ -1043,7 +1095,7 @@ def write_json_report(
         "passed": not failing(results, quarantines),
         "verdict": verdict(results, quarantines),
         "engines": [result.to_report_dict() for result in results],
-        "quarantines": quarantines.to_dict(),
+        "quarantines": quarantine_payload,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_name(f".{path.name}.tmp")
@@ -1062,7 +1114,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     for result in results:
         print_result(result)
-    quarantines = check_quarantines(declared_quarantines(arguments.pattern))
+    declared = declared_quarantines(arguments.pattern)
+    quarantines = check_quarantines(declared)
     for line in quarantines.lines():
         print(line)
     if arguments.json_report is not None:
@@ -1071,6 +1124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             results,
             quarantines,
             max(0.0, time.monotonic() - started),
+            declared,
         )
     print(verdict(results, quarantines))
     return 1 if failing(results, quarantines) else 0

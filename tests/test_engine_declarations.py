@@ -986,6 +986,11 @@ HOST_PROBE_NAMES: Final = frozenset(
         "on_screen_windows",
         "watched_windows",
         "outside_state",
+        "read_displays_asleep",
+        "displays_asleep",
+        "DISPLAY_SLEEP_COMMAND",
+        "ioreg",
+        "CGWindowList",
     }
 )
 PARALLEL_PROBE_EXEMPTIONS: Final[dict[str, str]] = {}
@@ -998,17 +1003,17 @@ def _ast_names(node: ast.AST) -> set[str]:
             names.add(child.id)
         elif isinstance(child, ast.Attribute):
             names.add(child.attr)
-        elif (
-            isinstance(child, ast.Constant)
-            and isinstance(child.value, str)
-            and "osascript" in child.value
-        ):
-            names.add("osascript")
+        elif isinstance(child, ast.Constant) and isinstance(child.value, str):
+            for probe in ("osascript", "ioreg", "CGWindowList"):
+                if probe in child.value:
+                    names.add(probe)
     return names
 
 
-def _module_host_probes(path: Path) -> tuple[set[str], dict[str, set[str]]]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+def _source_host_probes(
+    source: str, filename: str = "<string>"
+) -> tuple[set[str], dict[str, set[str]]]:
+    tree = ast.parse(source, filename=filename)
     tainted: set[str] = set(HOST_PROBE_NAMES)
     for node in tree.body:
         if isinstance(node, ast.Import):
@@ -1016,30 +1021,52 @@ def _module_host_probes(path: Path) -> tuple[set[str], dict[str, set[str]]]:
                 if alias.name in HOST_PROBE_MODULES:
                     tainted.add(alias.asname or alias.name.split(".")[-1])
         elif isinstance(node, ast.ImportFrom) and node.module:
-            if node.module in HOST_PROBE_MODULES or (
+            module_match = node.module in HOST_PROBE_MODULES or (
                 node.module == "tests"
                 and any(
                     f"tests.{alias.name}" in HOST_PROBE_MODULES for alias in node.names
                 )
-            ):
-                for alias in node.names:
+            )
+            for alias in node.names:
+                if module_match or alias.name in HOST_PROBE_NAMES:
                     tainted.add(alias.asname or alias.name)
-            elif node.module.startswith("tests.test_live_"):
-                for alias in node.names:
-                    if alias.name in HOST_PROBE_NAMES:
-                        tainted.add(alias.asname or alias.name)
-    helpers: dict[str, set[str]] = {}
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            used = _ast_names(node) & tainted
-            if used:
-                tainted.add(node.name)
-                helpers[node.name] = used
+    functions = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+    changed = True
+    while changed:
+        changed = False
+        for func in functions:
+            if func.name not in tainted and (_ast_names(func) & tainted):
+                tainted.add(func.name)
+                changed = True
     class_hits: dict[str, set[str]] = {}
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
             class_hits[node.name] = _ast_names(node) & tainted
     return tainted, class_hits
+
+
+def _module_host_probes(path: Path) -> tuple[set[str], dict[str, set[str]]]:
+    return _source_host_probes(path.read_text(encoding="utf-8"), str(path))
+
+
+def _case_host_probes(case: type, cache: dict[Path, dict[str, set[str]]]) -> set[str]:
+    hits: set[str] = set()
+    for ancestor in case.__mro__:
+        if ancestor is object or ancestor is unittest.TestCase:
+            continue
+        mod = sys.modules.get(ancestor.__module__)
+        mod_file = None if mod is None else getattr(mod, "__file__", None)
+        if not mod_file:
+            continue
+        path = Path(mod_file)
+        if path not in cache:
+            _, cache[path] = _module_host_probes(path)
+        hits |= cache[path].get(ancestor.__name__, set())
+    return hits
 
 
 class LaneDeclarationTests(unittest.TestCase):
@@ -1059,10 +1086,8 @@ class LaneDeclarationTests(unittest.TestCase):
 
     def test_parallel_live_classes_do_not_use_host_global_probes(self) -> None:
         loader = unittest.TestLoader()
+        cache: dict[Path, dict[str, set[str]]] = {}
         for module in live_modules(LIVE_PATTERN):
-            module_file = getattr(module, "__file__", None)
-            assert module_file is not None
-            _, class_hits = _module_host_probes(Path(module_file))
             for _, case in inspect.getmembers(module, inspect.isclass):
                 if (
                     case.__module__ != module.__name__
@@ -1076,7 +1101,7 @@ class LaneDeclarationTests(unittest.TestCase):
                 with self.subTest(case=full_name):
                     self.assertEqual(
                         set(),
-                        class_hits.get(case.__name__, set()),
+                        _case_host_probes(case, cache),
                         f"{full_name} uses host-global probes and must be @serial_live",
                     )
                     methods = [
@@ -1086,6 +1111,65 @@ class LaneDeclarationTests(unittest.TestCase):
                         any(method in LIVE_DISPLAY_AWAKE for method in methods),
                         f"{full_name} uses @display_awake_only and must be @serial_live",
                     )
+
+    def test_ast_guard_catches_aliases_reverse_helper_chains_and_inheritance(
+        self,
+    ) -> None:
+        source = (
+            "from tests.firefox_build_support import read_displays_asleep as rda\n"
+            "def outer(): return inner()\n"
+            "def inner(): return rda()\n"
+            "class Base:\n"
+            "    def probe(self): return outer()\n"
+            "class Direct:\n"
+            "    def test_x(self): return rda()\n"
+        )
+        _, hits = _source_host_probes(source)
+        self.assertIn("outer", hits["Base"])
+        self.assertIn("rda", hits["Direct"])
+
+    def test_skipped_subtests_and_setupclass_skiptest_preserve_exact_once_accounting(
+        self,
+    ) -> None:
+        class SubtestSkip(unittest.TestCase):
+            def test_parts(self) -> None:
+                with self.subTest(part="skipped"):
+                    self.skipTest("not declared")
+
+        class SetupSkip(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls) -> None:
+                raise unittest.SkipTest("class skipped")
+
+            def test_one(self) -> None:
+                pass
+
+        sub_gate = gate_of(SubtestSkip("test_parts"))
+        self.assertEqual(1, len(sub_gate.outcomes))
+        self.assertEqual(SubtestSkip("test_parts").id(), sub_gate.outcomes[0].test)
+        self.assertEqual("failed", sub_gate.outcomes[0].outcome)
+        self.assertFalse(sub_gate.passed_gate)
+
+        class_gate = gate_of(SetupSkip("test_one"))
+        self.assertFalse(class_gate.passed_gate)
+        self.assertEqual([], class_gate.unexpected_tests)
+
+    def test_exit_code_one_without_quarantined_failure_fails_the_gate(self) -> None:
+        passed = GateOutcome("a", "passed")
+        self.assertFalse(
+            EngineResult(
+                Engine.FIREFOX_PATCHED, [passed], exit_code=1, expected_tests=["a"]
+            ).passed_gate
+        )
+        quarantined_fail = GateOutcome("a", "failed", quarantine=528)
+        self.assertTrue(
+            EngineResult(
+                Engine.FIREFOX_PATCHED,
+                [quarantined_fail],
+                exit_code=1,
+                expected_tests=["a"],
+            ).passed_gate
+        )
 
     def test_live_lane_sharding_keeps_classes_whole_and_defaults_safely(self) -> None:
         plans = [

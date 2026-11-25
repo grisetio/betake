@@ -187,16 +187,22 @@ class CheckTests(unittest.TestCase):
             [name for lane in STEP_LANES for name in lane],
         )
         ran_rust_test = threading.Event()
+        both_started = threading.Barrier(2, timeout=5)
         runner = FakeRunner("ci/tier1 rust-lint", "clippy error\n")
 
         def tracked(command: Sequence[str]) -> tuple[int, str]:
-            if tuple(command) == ("ci/tier1", "rust-test"):
+            cmd = tuple(command)
+            if cmd == ("ci/tier1", "rust-test"):
                 ran_rust_test.set()
-            if tuple(command) == ("ci/tier1", "unit"):
+            if cmd == ("ci/tier1", "rust-lint"):
+                both_started.wait()
+                return runner(command)
+            if cmd == ("ci/tier1", "unit"):
+                both_started.wait()
                 return 1, "unit error\n"
             return runner(command)
 
-        status, lines = check(clean, tracked, max_workers=4)
+        status, lines = check(clean, tracked, max_workers=len(STEP_LANES))
         self.assertEqual(1, status)
         self.assertFalse(ran_rust_test.is_set())
         self.assertEqual("clippy error", lines[0])
@@ -236,13 +242,15 @@ class StepTests(unittest.TestCase):
         output = (
             "FAIL: test_one (test_alpha.AlphaTests.test_one)\n"
             "ERROR: test_two (test_alpha.AlphaTests.test_two)\n"
+            "FAIL: test_three (tests.test_unit_runner.T.test_three)\n"
             "ERROR: setUpClass (test_gamma.GammaTests)\n"
             "ERROR: test_beta (unittest.loader._FailedTest.test_beta)\n"
         )
         _, lines = check(clean, FakeRunner("ci/tier1 unit", output))
         self.assertEqual(
             "unit failed; rerun them with devenv shell -- uv run python -m unittest "
-            f"tests.test_alpha tests.test_gamma tests.test_beta, then {DONE_COMMAND}",
+            "tests.test_alpha tests.test_unit_runner tests.test_gamma "
+            f"tests.test_beta, then {DONE_COMMAND}",
             lines[-1],
         )
 

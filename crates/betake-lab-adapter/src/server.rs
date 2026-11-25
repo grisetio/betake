@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
@@ -14,7 +14,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::backend::{Backend, EventSink, PageKey};
-use crate::mirror::{Mirror, Timeline};
+use crate::mirror::{Answer, Mirror, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
 use crate::{lifecycle, observe, reads};
@@ -96,8 +96,48 @@ struct Server<B> {
     core: Arc<Shared<B>>,
     session: AdapterSession,
     cancels: HashMap<RequestId, oneshot::Sender<()>>,
-    opening_streams: HashMap<StreamId, Vec<Event>>,
+    opening: HashSet<StreamId>,
+    held: VecDeque<Out>,
     requests: JoinSet<()>,
+}
+
+enum Out {
+    Event(Event),
+    Answer {
+        id: RequestId,
+        opens_stream: bool,
+        answer: Answer,
+    },
+}
+
+impl Out {
+    fn stream(&self) -> Option<StreamId> {
+        match self {
+            Self::Event(
+                Event::StreamFrame { stream, .. }
+                | Event::StreamEncoded { stream, .. }
+                | Event::StreamEnded { stream, .. },
+            ) => Some(*stream),
+            Self::Event(
+                Event::LaunchConfiguration { .. }
+                | Event::PageOpened { .. }
+                | Event::TabNavigated { .. }
+                | Event::PageClosed { .. }
+                | Event::PageLoaded { .. }
+                | Event::NetworkRequestStarted { .. }
+                | Event::NetworkRequestEnded { .. }
+                | Event::InputVisible { .. }
+                | Event::PointerHeld { .. }
+                | Event::DialogOpened { .. }
+                | Event::DialogClosed { .. }
+                | Event::DownloadStarted { .. }
+                | Event::FileChooserOpened { .. }
+                | Event::ExternalAppRequested { .. }
+                | Event::PrintRequested { .. },
+            )
+            | Self::Answer { .. } => None,
+        }
+    }
 }
 
 async fn within<T>(
@@ -227,7 +267,7 @@ impl<B: Backend> Server<B> {
             Received::AnswerDialog(incoming) => self.run(incoming, lifecycle::answer_dialog),
             Received::StreamFramesOpen(incoming) => {
                 let stream = StreamId::from(incoming.responder.id());
-                self.opening_streams.insert(stream, Vec::new());
+                self.opening.insert(stream);
                 self.run(incoming, move |core, call| {
                     lifecycle::stream_frames_open(core, call, stream)
                 });
@@ -270,33 +310,7 @@ impl<B: Backend> Server<B> {
 
     fn timeline(&mut self, item: Timeline) {
         match item {
-            Timeline::Emit(event) => {
-                let opening = match &event {
-                    Event::StreamFrame { stream, .. }
-                    | Event::StreamEncoded { stream, .. }
-                    | Event::StreamEnded { stream, .. } => self.opening_streams.get_mut(stream),
-                    Event::LaunchConfiguration { .. }
-                    | Event::PageOpened { .. }
-                    | Event::TabNavigated { .. }
-                    | Event::PageClosed { .. }
-                    | Event::PageLoaded { .. }
-                    | Event::NetworkRequestStarted { .. }
-                    | Event::NetworkRequestEnded { .. }
-                    | Event::InputVisible { .. }
-                    | Event::PointerHeld { .. }
-                    | Event::DialogOpened { .. }
-                    | Event::DialogClosed { .. }
-                    | Event::DownloadStarted { .. }
-                    | Event::FileChooserOpened { .. }
-                    | Event::ExternalAppRequested { .. }
-                    | Event::PrintRequested { .. } => None,
-                };
-                if let Some(queued) = opening {
-                    queued.push(event);
-                } else {
-                    drop(self.session.event(event));
-                }
-            }
+            Timeline::Emit(event) => self.queue(Out::Event(event)),
             Timeline::Dismiss(page) => {
                 let core = Arc::clone(&self.core);
                 self.requests.spawn(async move {
@@ -308,24 +322,72 @@ impl<B: Backend> Server<B> {
                 opens_stream,
                 answer,
             } => {
-                drop(answer(&mut self.session));
                 self.cancels.remove(&id);
-                if opens_stream {
-                    let stream = StreamId::from(id);
-                    let queued = self.opening_streams.remove(&stream).unwrap_or_default();
-                    if self.session.is_stream_open(stream) {
-                        for event in queued {
-                            drop(self.session.event(event));
-                        }
-                    } else {
-                        let core = Arc::clone(&self.core);
-                        self.requests
-                            .spawn(async move { core.release(stream).await });
-                    }
+                let out = Out::Answer {
+                    id,
+                    opens_stream,
+                    answer,
+                };
+                let stream = StreamId::from(id);
+                if opens_stream
+                    && self.opening.remove(&stream)
+                    && let Some(first) = self
+                        .held
+                        .iter()
+                        .position(|held| held.stream() == Some(stream))
+                {
+                    self.held.insert(first, out);
+                    self.release_held();
+                    return;
                 }
+                self.queue(out);
             }
         }
         while self.requests.try_join_next().is_some() {}
+    }
+
+    fn blocks(&self, out: &Out) -> bool {
+        out.stream()
+            .is_some_and(|stream| self.opening.contains(&stream))
+    }
+
+    fn queue(&mut self, out: Out) {
+        if self.held.is_empty() && !self.blocks(&out) {
+            self.send(out);
+        } else {
+            self.held.push_back(out);
+        }
+    }
+
+    fn release_held(&mut self) {
+        while let Some(front) = self.held.front() {
+            if self.blocks(front) {
+                return;
+            }
+            if let Some(out) = self.held.pop_front() {
+                self.send(out);
+            }
+        }
+    }
+
+    fn send(&mut self, out: Out) {
+        match out {
+            Out::Event(event) => drop(self.session.event(event)),
+            Out::Answer {
+                id,
+                opens_stream,
+                answer,
+            } => {
+                drop(answer(&mut self.session));
+                let stream = StreamId::from(id);
+                if opens_stream && !self.session.is_stream_open(stream) {
+                    self.held.retain(|held| held.stream() != Some(stream));
+                    let core = Arc::clone(&self.core);
+                    self.requests
+                        .spawn(async move { core.release(stream).await });
+                }
+            }
+        }
     }
 
     fn message(&mut self, message: FromBroker) -> Result<(), ServeError> {
@@ -451,7 +513,8 @@ pub async fn serve<B: Backend>(
         core: Arc::clone(&core),
         session: AdapterSession::new(engine, capabilities, MINORS.to_vec()),
         cancels: HashMap::new(),
-        opening_streams: HashMap::new(),
+        opening: HashSet::new(),
+        held: VecDeque::new(),
         requests: JoinSet::new(),
     };
     let served = server.serve(items, &mut input, &mut output).await;

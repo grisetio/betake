@@ -558,6 +558,45 @@ async fn a_frame_stream_carries_frames_from_its_open_to_its_close_and_no_further
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_pending_open_sends_its_result_before_its_frames_and_later_results_after_them() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("start_frames");
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    let stream = StreamId::from(open.id());
+    let sync = lab.send(ops::Sync {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    gate.open();
+
+    let mut seen = Vec::new();
+    loop {
+        let message = lab.next().await;
+        if let FromAdapter::Event(Event::StreamFrame { stream: of, frame }) = &message
+            && *of == stream
+        {
+            seen.push(format!("frame {}", frame.width));
+            continue;
+        }
+        let FromAdapter::Completed(completion) = message else {
+            panic!("unexpected {message:?}");
+        };
+        match open.claim(completion) {
+            Ok(opened) => {
+                assert_eq!(opened, Ok(()));
+                seen.push("open".to_owned());
+            }
+            Err(completion) => {
+                assert_eq!(sync.claim(completion), Ok(Ok(())));
+                seen.push("sync".to_owned());
+                break;
+            }
+        }
+    }
+    assert_eq!(seen, ["open", "frame 1", "frame 2", "sync"]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_closing_tab_opens_no_stream_and_a_cancelled_close_leaves_its_engine_close_reported() {
     let mut lab = Lab::started().await;
     let gate = lab.backend.gate("close_page");

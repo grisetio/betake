@@ -291,7 +291,8 @@ impl BrowserProcesses {
         let claim = authority
             .claim_id()
             .ok_or(ProfileGuardError::ProfileInUse)?;
-        if self.reap(authority.held(), executable, table, clock) {
+        let permitted = || authority.permits_reaping(&self.profile);
+        if self.reap(permitted, executable, table, clock) {
             Ok(LeftoversCleared::of(self.profile.clone(), claim))
         } else {
             Err(ProfileGuardError::OutsideBrowser)
@@ -300,7 +301,7 @@ impl BrowserProcesses {
 
     pub(crate) fn reap(
         &self,
-        profile_lock_held: bool,
+        permitted: impl Fn() -> bool,
         executable: &Path,
         table: &impl ProcessTable,
         clock: &impl Clock,
@@ -315,7 +316,7 @@ impl BrowserProcesses {
         if roots.is_empty() {
             return true;
         }
-        if !profile_lock_held {
+        if !permitted() {
             return false;
         }
         let mut known: Started = roots
@@ -327,7 +328,7 @@ impl BrowserProcesses {
             &mut known,
             roots.iter().map(|record| record.pid).collect(),
         );
-        self.terminate_leftovers(&mut known, table, clock)
+        self.terminate_leftovers(&mut known, &permitted, table, clock)
     }
 
     fn graceful_window(&self, lease: &ProfileLease, clock: &impl Clock) -> GracefulWindow {
@@ -416,6 +417,7 @@ impl BrowserProcesses {
     fn terminate_leftovers(
         &self,
         known: &mut Started,
+        permitted: &impl Fn() -> bool,
         table: &impl ProcessTable,
         clock: &impl Clock,
     ) -> bool {
@@ -429,6 +431,9 @@ impl BrowserProcesses {
             };
             if tree.is_empty() {
                 return true;
+            }
+            if !permitted() {
+                return false;
             }
             for record in &tree {
                 table.send(&record.key(), signal);

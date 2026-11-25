@@ -118,6 +118,12 @@ impl Authority {
         self.claim.as_ref().map(|claim| claim.id)
     }
 
+    pub(crate) fn permits_reaping(&self, profile: &str) -> bool {
+        self.claim
+            .as_ref()
+            .is_some_and(|claim| claim.profile == profile && claim.held())
+    }
+
     pub fn verify(
         mut self,
         leftovers: LeftoversCleared,

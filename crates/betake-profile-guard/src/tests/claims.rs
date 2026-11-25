@@ -13,6 +13,7 @@ use crate::host::hostname;
 use crate::probe::ProcessProbe;
 use crate::proof::LeftoversCleared;
 use crate::record::AuthorityRecord;
+use crate::table::{ProcessRecord, Signal};
 
 fn identity(path: &Path) -> (u64, u64) {
     let metadata = fs::symlink_metadata(path).unwrap();
@@ -222,4 +223,53 @@ fn a_proof_for_an_earlier_lease_does_not_release_a_later_one_on_the_same_profile
 
     assert!(kept);
     assert!(!space.authority_path.exists());
+}
+
+fn orphaned_browser(space: &Workspace, profile: &Path) -> ProcessRecord {
+    ProcessRecord {
+        pid: 500,
+        parent_pid: 1,
+        started: "Thu Jan 1 00:00:00 1970".to_owned(),
+        command: format!(
+            "{} -profile {}",
+            space.root.join("firefox").display(),
+            profile.display()
+        ),
+        defunct: false,
+    }
+}
+
+#[test]
+fn an_authority_for_one_profile_does_not_reap_the_leftovers_of_another() {
+    let space = Workspace::new();
+    let probe = probe();
+    let other_profile = space.root.join("other-profile");
+    let authority = Authority::claim(&space.profile_dir, &space.authority_path, &probe).unwrap();
+    let other_authority = Authority::claim(
+        &other_profile,
+        &space.root.join("runtime/other-authority.json"),
+        &probe,
+    )
+    .unwrap();
+    let refused_table = FakeTable::default();
+    refused_table.put([orphaned_browser(&space, &other_profile)]);
+    let reaped_table = FakeTable::default();
+    reaped_table.put([orphaned_browser(&space, &other_profile)]);
+    let reap = |authority: &Authority, table: &FakeTable| {
+        processes_of(&other_profile).reap_leftovers(
+            authority,
+            &space.root.join("firefox"),
+            table,
+            &FakeClock::default(),
+        )
+    };
+
+    let refused = reap(&authority, &refused_table);
+    let reaped = reap(&other_authority, &reaped_table);
+
+    assert_eq!(Some(ProfileGuardError::OutsideBrowser), refused.err());
+    assert_eq!(Vec::<(i64, Signal)>::new(), *refused_table.sent.borrow());
+    assert!(refused_table.records.borrow().contains_key(&500));
+    assert!(reaped.is_ok());
+    assert_eq!(vec![(500, Signal::Terminate)], *reaped_table.sent.borrow());
 }

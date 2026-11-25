@@ -274,12 +274,8 @@ fn a_close_and_a_reaping_end_as_pythons_do() {
                     assert_eq!(expected(step), observed(&table, &tracked), "{at}");
                 }
                 "reap" => {
-                    let cleared = tracked.reap(
-                        step["lock_held"].as_bool().unwrap(),
-                        executable,
-                        &table,
-                        &clock,
-                    );
+                    let lock_held = step["lock_held"].as_bool().unwrap();
+                    let cleared = tracked.reap(|| lock_held, executable, &table, &clock);
                     assert_eq!(step["cleared"], cleared, "{at}");
                     assert_eq!(expected(step), observed(&table, &tracked), "{at}");
                 }

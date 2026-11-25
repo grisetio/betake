@@ -60,6 +60,16 @@ LIVE_WORKERS_ENV = "BETAKE_LIVE_WORKERS"
 SHORT_TMPDIR_THRESHOLD = 40
 
 
+VALID_OUTCOMES = frozenset({"passed", "failed", "error", "skipped"})
+VALID_SUBTEST_OUTCOMES = frozenset({"failed", "error"})
+
+
+def _number(value: object, field_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TypeError(f"{field_name} must be a number")
+    return float(value)
+
+
 @dataclass(frozen=True)
 class SubtestProblem:
     subtest: str
@@ -67,11 +77,22 @@ class SubtestProblem:
     detail: str = ""
 
     @classmethod
-    def from_dict(cls, raw: Mapping[str, object]) -> SubtestProblem:
+    def from_dict(cls, raw: object) -> SubtestProblem:
+        if not isinstance(raw, Mapping):
+            raise TypeError("subtest problem must be an object")
+        subtest = raw.get("subtest")
+        outcome = raw.get("outcome")
+        if not isinstance(subtest, str) or not subtest:
+            raise ValueError("subtest name must be a non-empty string")
+        if not isinstance(outcome, str) or outcome not in VALID_SUBTEST_OUTCOMES:
+            raise ValueError(f"invalid subtest outcome: {outcome!r}")
+        detail = raw.get("detail", "")
+        if not isinstance(detail, str):
+            raise TypeError("subtest detail must be a string")
         return cls(
-            subtest=str(raw["subtest"]),
-            outcome=cast("SubtestOutcome", str(raw["outcome"])),
-            detail=str(raw.get("detail", "")),
+            subtest=subtest,
+            outcome=cast("SubtestOutcome", outcome),
+            detail=detail,
         )
 
 
@@ -90,42 +111,47 @@ class GateOutcome:
     teardown_seconds: float = 0.0
     subtests: tuple[SubtestProblem, ...] = ()
     fixture_error: bool = False
+    undeclared_subtest_skip: bool = False
 
     @classmethod
-    def from_dict(cls, raw: Mapping[str, object]) -> GateOutcome:
+    def from_dict(cls, raw: object) -> GateOutcome:
+        if not isinstance(raw, Mapping):
+            raise TypeError("gate outcome must be an object")
+        test = raw.get("test")
+        outcome = raw.get("outcome")
+        if not isinstance(test, str) or not test:
+            raise ValueError("outcome test must be a non-empty string")
+        if not isinstance(outcome, str) or outcome not in VALID_OUTCOMES:
+            raise ValueError(f"invalid outcome: {outcome!r}")
         raw_subtests = raw.get("subtests", ())
-        subtests = (
-            tuple(
-                SubtestProblem.from_dict(cast("Mapping[str, object]", item))
-                for item in raw_subtests
-            )
-            if isinstance(raw_subtests, list | tuple)
-            else ()
-        )
+        if not isinstance(raw_subtests, list | tuple):
+            raise TypeError("subtests must be a list")
+        subtests = tuple(SubtestProblem.from_dict(item) for item in raw_subtests)
         quarantine_raw = raw.get("quarantine")
-        quarantine = (
-            int(quarantine_raw)
-            if isinstance(quarantine_raw, int) and not isinstance(quarantine_raw, bool)
-            else None
-        )
+        if quarantine_raw is not None and (
+            isinstance(quarantine_raw, bool) or not isinstance(quarantine_raw, int)
+        ):
+            raise ValueError("quarantine must be an integer or null")
+        quarantine = quarantine_raw
         return cls(
-            test=str(raw["test"]),
-            outcome=cast("Outcome", str(raw["outcome"])),
+            test=test,
+            outcome=cast("Outcome", outcome),
             declared_skip=bool(raw.get("declared_skip", False)),
             detail=str(raw.get("detail", "")),
             quarantine=quarantine,
             alternative=str(raw.get("alternative", "")),
             platforms=str(raw.get("platforms", "")),
             display_asleep=bool(raw.get("display_asleep", False)),
-            duration_seconds=float(
-                cast("int | float", raw.get("duration_seconds", 0.0))
+            duration_seconds=_number(
+                raw.get("duration_seconds", 0.0), "duration_seconds"
             ),
-            setup_seconds=float(cast("int | float", raw.get("setup_seconds", 0.0))),
-            teardown_seconds=float(
-                cast("int | float", raw.get("teardown_seconds", 0.0))
+            setup_seconds=_number(raw.get("setup_seconds", 0.0), "setup_seconds"),
+            teardown_seconds=_number(
+                raw.get("teardown_seconds", 0.0), "teardown_seconds"
             ),
             subtests=subtests,
             fixture_error=bool(raw.get("fixture_error", False)),
+            undeclared_subtest_skip=bool(raw.get("undeclared_subtest_skip", False)),
         )
 
 
@@ -222,6 +248,7 @@ class EngineResult:
             for entry in self.outcomes
             if (entry.outcome in {"failed", "error"} and entry.quarantine is None)
             or (entry.outcome == "skipped" and not self.skip_declared(entry))
+            or entry.undeclared_subtest_skip
         ]
 
     @property
@@ -305,40 +332,34 @@ class EngineResult:
         if isinstance(payload, list):
             return cls(
                 engine,
-                outcomes=[
-                    GateOutcome.from_dict(cast("Mapping[str, object]", item))
-                    for item in payload
-                ],
+                outcomes=[GateOutcome.from_dict(item) for item in payload],
                 exit_code=exit_code,
                 expected_tests=list(expected_tests),
             )
-        if not isinstance(payload, dict):
-            return cls(engine, exit_code=exit_code, expected_tests=list(expected_tests))
+        if not isinstance(payload, Mapping):
+            raise TypeError("engine report payload must be an object or list")
         data = cast("Mapping[str, object]", payload)
-        raw_outcomes = data.get("outcomes", [])
-        outcomes = (
-            [
-                GateOutcome.from_dict(cast("Mapping[str, object]", item))
-                for item in raw_outcomes
-            ]
-            if isinstance(raw_outcomes, list)
-            else []
-        )
+        raw_outcomes = data.get("outcomes")
+        if not isinstance(raw_outcomes, list):
+            raise TypeError("engine report outcomes must be a list")
+        outcomes = [GateOutcome.from_dict(item) for item in raw_outcomes]
         raw_expected = data.get("expected_tests")
+        if raw_expected is not None and not isinstance(raw_expected, list):
+            raise TypeError("expected_tests must be a list")
         expected = (
             [str(item) for item in raw_expected]
             if isinstance(raw_expected, list) and not expected_tests
             else list(expected_tests)
         )
         workers_raw = data.get("workers", 1)
-        workers = int(workers_raw) if isinstance(workers_raw, int) else 1
-        duration_raw = data.get("duration_seconds", 0.0)
-        duration = float(duration_raw) if isinstance(duration_raw, int | float) else 0.0
+        if isinstance(workers_raw, bool) or not isinstance(workers_raw, int):
+            raise TypeError("workers must be an integer")
+        duration = _number(data.get("duration_seconds", 0.0), "duration_seconds")
         return cls(
             engine=str(data.get("engine", engine)),
             outcomes=outcomes,
             exit_code=exit_code,
-            workers=workers,
+            workers=workers_raw,
             duration_seconds=duration,
             binary=str(data.get("binary", "")),
             expected_tests=expected,
@@ -514,6 +535,8 @@ class GateResult(unittest.TestResult):
         self._started: dict[str, float] = {}
         self._pending: dict[str, tuple[Outcome, list[str]]] = {}
         self._subtests: dict[str, list[SubtestProblem]] = {}
+        self._subtest_undeclared_skips: set[str] = set()
+        self._subtest_display_asleep: set[str] = set()
         self._skips: dict[str, GateOutcome] = {}
 
     def _emit(self, entry: GateOutcome) -> None:
@@ -534,6 +557,8 @@ class GateResult(unittest.TestResult):
         self._started[test_id] = time.monotonic()
         self._pending.pop(test_id, None)
         self._subtests[test_id] = []
+        self._subtest_undeclared_skips.discard(test_id)
+        self._subtest_display_asleep.discard(test_id)
         self._skips.pop(test_id, None)
         if isinstance(test, LiveEngineCase):
             test._gate_setup_seconds = 0.0
@@ -605,10 +630,13 @@ class GateResult(unittest.TestResult):
         if parent is not None and isinstance(parent, unittest.TestCase):
             outside = platform_skip(parent, self.platform)
             asleep = display_skip(parent, reason)
+            if asleep:
+                self._subtest_display_asleep.add(parent.id())
             is_declared = (
                 declared_skip(parent, self.engine) or outside is not None or asleep
             )
             if not is_declared:
+                self._subtest_undeclared_skips.add(parent.id())
                 self._subtests.setdefault(parent.id(), []).append(
                     SubtestProblem(
                         subtest=test.id(),
@@ -674,11 +702,16 @@ class GateResult(unittest.TestResult):
         skip_entry = self._skips.pop(test_id, None)
         pending = self._pending.pop(test_id, None)
         subtests = tuple(self._subtests.pop(test_id, ()))
+        subtest_undeclared_skip = test_id in self._subtest_undeclared_skips
+        self._subtest_undeclared_skips.discard(test_id)
+        subtest_display_asleep = test_id in self._subtest_display_asleep
+        self._subtest_display_asleep.discard(test_id)
 
         if skip_entry is not None and pending is None and not subtests:
             self._emit(
                 dataclasses.replace(
                     skip_entry,
+                    display_asleep=skip_entry.display_asleep or subtest_display_asleep,
                     duration_seconds=duration,
                     setup_seconds=setup,
                     teardown_seconds=teardown,
@@ -704,10 +737,12 @@ class GateResult(unittest.TestResult):
                 outcome,
                 detail=_join_details(details),
                 quarantine=quarantine_issue(test, self.platform),
+                display_asleep=subtest_display_asleep,
                 duration_seconds=duration,
                 setup_seconds=setup,
                 teardown_seconds=teardown,
                 subtests=subtests,
+                undeclared_subtest_skip=subtest_undeclared_skip,
             )
         )
 
@@ -832,8 +867,9 @@ def _run_worker(
                 engine, payload, exit_code=returncode
             )
             outcomes = parsed.outcomes
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             returncode = returncode if returncode not in {0, 1} else 2
+            outcomes = []
     return returncode, outcomes
 
 

@@ -362,12 +362,18 @@ STEP_LANES: tuple[tuple[str, ...], ...] = (
 )
 
 
+def _lane_workers(cpus: int | None = None) -> int:
+    budget = max(1, (os.cpu_count() or 4) if cpus is None else cpus)
+    return min(len(STEP_LANES), min(4, max(1, budget // 2)))
+
+
 def step_environment(
     command: Sequence[str], environ: Mapping[str, str] = os.environ
 ) -> dict[str, str]:
     env = dict(environ)
-    budget = max(2, os.cpu_count() or 4)
-    per_step = str(max(2, budget // 3))
+    budget = max(1, os.cpu_count() or 4)
+    lanes = _lane_workers(budget)
+    per_step = str(max(1, budget // lanes))
     cmd = tuple(command)
     if cmd == UNIT_COMMAND and "BETAKE_UNIT_WORKERS" not in env:
         env["BETAKE_UNIT_WORKERS"] = per_step
@@ -421,11 +427,7 @@ def check(
                 failed.set()
                 return
 
-    workers = (
-        min(len(STEP_LANES), min(4, max(2, (os.cpu_count() or 4) // 2)))
-        if max_workers is None
-        else max(1, max_workers)
-    )
+    workers = _lane_workers() if max_workers is None else max(1, max_workers)
     if workers == 1:
         for lane in STEP_LANES:
             run_lane(lane)

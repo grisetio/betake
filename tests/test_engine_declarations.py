@@ -1015,7 +1015,7 @@ def _source_host_probes(
 ) -> tuple[set[str], dict[str, set[str]]]:
     tree = ast.parse(source, filename=filename)
     tainted: set[str] = set(HOST_PROBE_NAMES)
-    for node in tree.body:
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name in HOST_PROBE_MODULES:
@@ -1123,36 +1123,71 @@ class LaneDeclarationTests(unittest.TestCase):
             "    def probe(self): return outer()\n"
             "class Direct:\n"
             "    def test_x(self): return rda()\n"
+            "class LocalImport:\n"
+            "    def test_y(self):\n"
+            "        from tests.firefox_build_support import read_displays_asleep as local_rda\n"
+            "        return local_rda()\n"
         )
         _, hits = _source_host_probes(source)
         self.assertIn("outer", hits["Base"])
         self.assertIn("rda", hits["Direct"])
+        self.assertIn("local_rda", hits["LocalImport"])
 
     def test_skipped_subtests_and_setupclass_skiptest_preserve_exact_once_accounting(
         self,
     ) -> None:
-        class SubtestSkip(unittest.TestCase):
-            def test_parts(self) -> None:
-                with self.subTest(part="skipped"):
-                    self.skipTest("not declared")
+        with (
+            mock.patch.dict(LIVE_QUARANTINES),
+            mock.patch.dict(LIVE_DISPLAY_AWAKE),
+        ):
 
-        class SetupSkip(unittest.TestCase):
-            @classmethod
-            def setUpClass(cls) -> None:
-                raise unittest.SkipTest("class skipped")
+            class SubtestSkip(unittest.TestCase):
+                @quarantined(528, Platform.DARWIN)
+                def test_parts(self) -> None:
+                    with self.subTest(part="skipped"):
+                        self.skipTest("not declared")
 
-            def test_one(self) -> None:
-                pass
+            class SubtestDisplayAsleep(unittest.TestCase):
+                @display_awake_only(ASLEEP)
+                def test_parts(self) -> None:
+                    with self.subTest(part="asleep"):
+                        self.skipTest(ASLEEP)
 
-        sub_gate = gate_of(SubtestSkip("test_parts"))
-        self.assertEqual(1, len(sub_gate.outcomes))
-        self.assertEqual(SubtestSkip("test_parts").id(), sub_gate.outcomes[0].test)
-        self.assertEqual("failed", sub_gate.outcomes[0].outcome)
-        self.assertFalse(sub_gate.passed_gate)
+            class SetupSkip(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls) -> None:
+                    raise unittest.SkipTest("class skipped")
 
-        class_gate = gate_of(SetupSkip("test_one"))
-        self.assertFalse(class_gate.passed_gate)
-        self.assertEqual([], class_gate.unexpected_tests)
+                def test_one(self) -> None:
+                    pass
+
+            sub_gate = gate_of(SubtestSkip("test_parts"), platform="darwin")
+            self.assertEqual(1, len(sub_gate.outcomes))
+            self.assertEqual(SubtestSkip("test_parts").id(), sub_gate.outcomes[0].test)
+            self.assertEqual("failed", sub_gate.outcomes[0].outcome)
+            self.assertTrue(sub_gate.outcomes[0].undeclared_subtest_skip)
+            self.assertFalse(sub_gate.passed_gate)
+
+            asleep_gate = gate_of(SubtestDisplayAsleep("test_parts"), platform="darwin")
+            self.assertEqual(1, len(asleep_gate.outcomes))
+            self.assertEqual(
+                [SubtestDisplayAsleep("test_parts").id()],
+                [entry.test for entry in asleep_gate.display_skips],
+            )
+
+            class_gate = gate_of(SetupSkip("test_one"))
+            self.assertFalse(class_gate.passed_gate)
+            self.assertEqual([], class_gate.unexpected_tests)
+
+    def test_malformed_worker_report_payloads_raise_value_error(self) -> None:
+        for bad in (
+            {"outcomes": [None]},
+            {"outcomes": [{"test": "a", "outcome": "bogus"}]},
+            {"outcomes": "not-a-list"},
+            "not-an-object",
+        ):
+            with self.subTest(bad=bad), self.assertRaises((ValueError, TypeError)):
+                EngineResult.from_report_payload(Engine.FIREFOX_PATCHED, bad)
 
     def test_exit_code_one_without_quarantined_failure_fails_the_gate(self) -> None:
         passed = GateOutcome("a", "passed")

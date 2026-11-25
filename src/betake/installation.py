@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import json
 import os
@@ -51,7 +52,7 @@ from .protected_fs import (
 from .protocol import ProtocolError
 from .protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
-from .security_hold import patched_build_hold
+from .security_hold import SecurityHold, watch_state_path
 from .tailnet_node import TAILNET_HELPER_ENV, TailnetSettings
 from .tailnet_view import BitrateCaps, TailnetView, tailnet_spawner
 
@@ -137,7 +138,7 @@ def _parse_account_sites(value: str | None) -> tuple[str, ...]:
 class InstallationPaths:
     data_dir: Path
     runtime_dir: Path
-    browser_dir: Path
+    browser_dir: Path | None
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
     phishing_list: Path | None = None
@@ -146,6 +147,7 @@ class InstallationPaths:
     release_line: ReleaseLine = DEFAULT_RELEASE_LINE
     tailnet_helper: Path | None = None
     serve_view_on_loopback: bool = False
+    expected_release: str | None = None
 
     @classmethod
     def from_environment(
@@ -153,9 +155,15 @@ class InstallationPaths:
     ) -> InstallationPaths:
         engine = _parse_engine(environ.get(BROKER_ENGINE_ENV))
         browser_dir_env = BROWSER_DIR_ENVS[engine]
+        browser_required = (
+            adapter_command_from_environment(environ) == default_adapter_command()
+        )
         missing = [
             name
-            for name in (*_REQUIRED_ENVIRONMENT, browser_dir_env)
+            for name in (
+                *_REQUIRED_ENVIRONMENT,
+                *((browser_dir_env,) if browser_required else ()),
+            )
             if not environ.get(name)
         ]
         if missing:
@@ -165,7 +173,9 @@ class InstallationPaths:
         return cls(
             data_dir=Path(environ["BETAKE_DATA_DIR"]),
             runtime_dir=Path(environ["BETAKE_RUNTIME_DIR"]),
-            browser_dir=Path(environ[browser_dir_env]),
+            browser_dir=(
+                Path(environ[browser_dir_env]) if environ.get(browser_dir_env) else None
+            ),
             engine=engine,
             release_line=_parse_release_line(environ),
             addon_paths=_parse_addon_paths(
@@ -256,11 +266,16 @@ def _ensure_private_directories(*directories: Path) -> None:
 
 
 def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
+    browser_dir = paths.browser_dir
+    if browser_dir is None:
+        raise RuntimeError(
+            "installation paths are not configured: " + BROWSER_DIR_ENVS[paths.engine]
+        )
     return FirefoxDriverConfig(
         profile_dir=paths.firefox_profile_dir,
-        browser_dir=paths.browser_dir,
+        browser_dir=browser_dir,
         build=FirefoxBuild.PATCHED,
-        release=read_release(find_app(paths.browser_dir)),
+        release=read_release(find_app(browser_dir)),
         profile_authority_path=paths.firefox_profile_authority_path,
         addon_paths=paths.addon_paths,
         disable_addons=paths.disable_addons,
@@ -305,9 +320,22 @@ def check_patched_build(config: FirefoxDriverConfig, line: ReleaseLine) -> None:
         )
 
 
+def check_expected_release(
+    paths: InstallationPaths, config: FirefoxDriverConfig
+) -> None:
+    expected = paths.expected_release
+    if expected is not None and config.release.version != expected:
+        raise LaunchCheckError(
+            LaunchFailureCause.BROWSER_VERSION_MISMATCH,
+            f"the browser on disk is Firefox {config.release.version}, not the "
+            f"{expected} the broker started with; restart the broker",
+        )
+
+
 def setup_firefox_installation(
     paths: InstallationPaths, config: FirefoxDriverConfig, machine: MachineSetup
 ) -> None:
+    check_expected_release(paths, config)
     _check_addon_directories(paths)
     enabled_addons(config.addon_paths, disabled=config.disable_addons)
     _ensure_private_directories(
@@ -341,7 +369,9 @@ def adapter_config(paths: InstallationPaths) -> bytes:
             {
                 "data_dir": str(paths.data_dir),
                 "runtime_dir": str(paths.runtime_dir),
-                "browser_dir": str(paths.browser_dir),
+                "browser_dir": None
+                if paths.browser_dir is None
+                else str(paths.browser_dir),
                 "addon_paths": [str(path) for path in paths.addon_paths],
                 "disable_addons": paths.disable_addons,
                 "phishing_list": None
@@ -349,6 +379,7 @@ def adapter_config(paths: InstallationPaths) -> bytes:
                 else str(paths.phishing_list),
                 "engine": paths.engine.value,
                 "release_line": paths.release_line.value,
+                "expected_release": paths.expected_release,
             },
             indent=2,
         )
@@ -359,15 +390,17 @@ def adapter_config(paths: InstallationPaths) -> bytes:
 def paths_from_adapter_config(text: str) -> InstallationPaths:
     fields = json.loads(text)
     phishing_list = fields["phishing_list"]
+    browser_dir = fields["browser_dir"]
     return InstallationPaths(
         data_dir=Path(fields["data_dir"]),
         runtime_dir=Path(fields["runtime_dir"]),
-        browser_dir=Path(fields["browser_dir"]),
+        browser_dir=None if browser_dir is None else Path(browser_dir),
         addon_paths=tuple(Path(path) for path in fields["addon_paths"]),
         disable_addons=bool(fields["disable_addons"]),
         phishing_list=None if phishing_list is None else Path(phishing_list),
         engine=BrokerEngine(fields["engine"]),
         release_line=ReleaseLine(fields["release_line"]),
+        expected_release=fields["expected_release"],
     )
 
 
@@ -379,6 +412,17 @@ def write_adapter_config(paths: InstallationPaths) -> Path:
     except ProtectedPathError as error:
         raise PermissionError(str(error)) from error
     return path
+
+
+def pin_release(paths: InstallationPaths, command: Sequence[str]) -> InstallationPaths:
+    if (
+        tuple(command) != default_adapter_command()
+        or paths.expected_release is not None
+    ):
+        return paths
+    return dataclasses.replace(
+        paths, expected_release=firefox_driver_config(paths).release.version
+    )
 
 
 def firefox_adapter_proxy(
@@ -418,11 +462,12 @@ def serve_installation_from_environment(argv: Sequence[str] | None = None) -> in
     socket_value = os.environ.get("BETAKE_SOCKET_PATH")
     if not socket_value:
         raise RuntimeError("BETAKE_SOCKET_PATH is not configured")
+    command = adapter_command_from_environment()
     paths = InstallationPaths.from_environment()
     remove_leftover_credentials(paths.data_dir)
     arguments = sys.argv[1:] if argv is None else argv
     machine = MachineSetup(paths.data_dir, measure=measure_machine)
-    command = adapter_command_from_environment()
+    paths = pin_release(paths, command)
     driver = firefox_adapter_proxy(paths, machine, command)
     broker = create_production_broker(
         Path(socket_value),
@@ -459,14 +504,15 @@ def create_production_broker(
         if adapter_command is None
         else tuple(adapter_command)
     )
+    paths = pin_release(paths, command)
     if driver is None:
         driver = firefox_adapter_proxy(paths, machine, command)
     security_hold = (
-        patched_build_hold(
-            firefox_driver_config(paths), paths.data_dir, paths.release_line
+        None
+        if paths.expected_release is None
+        else SecurityHold(
+            watch_state_path(paths.data_dir), paths.expected_release, paths.release_line
         )
-        if command == default_adapter_command()
-        else None
     )
     if clock_control is not None:
         clock_control.watch_adapter(driver)

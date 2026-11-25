@@ -183,7 +183,6 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
         environment = {
             "BETAKE_DATA_DIR": str(data_dir),
             "BETAKE_RUNTIME_DIR": str(runtime_dir),
-            "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(self.root / "no-build"),
             "BETAKE_SOCKET_PATH": str(self.root / "broker.sock"),
             ADAPTER_COMMAND_ENV: json.dumps(command),
         }
@@ -217,7 +216,9 @@ class AdapterLaunchSettingTests(FakeAdapters, unittest.TestCase):
             ][:2],
             ["hello", "start"],
         )
-        self.assertEqual(json.loads(config.read_text())["data_dir"], str(data_dir))
+        written = json.loads(config.read_text())
+        self.assertEqual(written["data_dir"], str(data_dir))
+        self.assertIsNone(written["browser_dir"])
         self.assertEqual(stat.S_IMODE(config.stat().st_mode), 0o600)
         self.assertEqual(
             adapter_command_from_environment({}), default_adapter_command()

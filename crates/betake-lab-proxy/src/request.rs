@@ -1,4 +1,6 @@
-use betake_lab_targets::{LabTarget, Scheme, parse_port, split_authority};
+use std::num::NonZeroU16;
+
+use betake_lab_targets::{LabOrigin, Scheme, parse_port, split_authority};
 
 pub(crate) const MAX_HEAD_BYTES: usize = 16 * 1024;
 const MAX_HEADERS: usize = 100;
@@ -23,7 +25,7 @@ pub(crate) enum Request {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Destination {
     pub(crate) host: String,
-    pub(crate) port: u16,
+    pub(crate) port: NonZeroU16,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -111,8 +113,8 @@ fn passes_on(name: &str) -> bool {
 }
 
 impl Forwarded {
-    pub(crate) fn head(&self, target: &LabTarget) -> Vec<u8> {
-        let port = if target.port() == Scheme::Http.default_port() {
+    pub(crate) fn head(&self, target: &LabOrigin) -> Vec<u8> {
+        let port = if target.port() == target.scheme().default_port() {
             String::new()
         } else {
             format!(":{}", target.port())
@@ -145,11 +147,11 @@ mod tests {
             Head::Complete {
                 request: Request::Tunnel(destination),
                 ..
-            } => Some(("tunnel", destination.host, destination.port)),
+            } => Some(("tunnel", destination.host, destination.port.get())),
             Head::Complete {
                 request: Request::Forward(destination, _),
                 ..
-            } => Some(("forward", destination.host, destination.port)),
+            } => Some(("forward", destination.host, destination.port.get())),
             Head::Partial | Head::Malformed => None,
         }
     }

@@ -1,5 +1,6 @@
 use std::fmt;
 use std::net::IpAddr;
+use std::num::NonZeroU16;
 
 use crate::entry::{Entry, MalformedEntry, Scheme};
 use crate::host::{Form, Host};
@@ -10,16 +11,23 @@ pub struct TargetSet {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct LabTarget {
+pub struct LabOrigin {
+    scheme: Scheme,
     host: Host,
-    port: u16,
+    port: NonZeroU16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LabTunnel {
+    host: Host,
+    port: NonZeroU16,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, thiserror::Error)]
 #[error("{host}:{port} is not a lab target")]
 pub struct NotATarget {
     host: Host,
-    port: u16,
+    port: NonZeroU16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,34 +64,28 @@ impl TargetSet {
         &self,
         scheme: Scheme,
         host: Host,
-        port: Option<u16>,
-    ) -> Result<LabTarget, NotATarget> {
-        self.decide(
-            Some(scheme),
-            host,
-            port.unwrap_or_else(|| scheme.default_port()),
-        )
-    }
-
-    pub fn admit_tunnel(&self, host: Host, port: u16) -> Result<LabTarget, NotATarget> {
-        self.decide(None, host, port)
-    }
-
-    fn decide(
-        &self,
-        scheme: Option<Scheme>,
-        host: Host,
-        port: u16,
-    ) -> Result<LabTarget, NotATarget> {
-        if self
-            .entries
-            .iter()
-            .any(|entry| entry.admits(scheme, &host, port))
-        {
-            Ok(LabTarget { host, port })
+        port: Option<NonZeroU16>,
+    ) -> Result<LabOrigin, NotATarget> {
+        let port = port.unwrap_or_else(|| scheme.default_port());
+        if self.admits(Some(scheme), &host, port) {
+            Ok(LabOrigin { scheme, host, port })
         } else {
             Err(NotATarget { host, port })
         }
+    }
+
+    pub fn admit_tunnel(&self, host: Host, port: NonZeroU16) -> Result<LabTunnel, NotATarget> {
+        if self.admits(None, &host, port) {
+            Ok(LabTunnel { host, port })
+        } else {
+            Err(NotATarget { host, port })
+        }
+    }
+
+    fn admits(&self, scheme: Option<Scheme>, host: &Host, port: NonZeroU16) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.admits(scheme, host, port))
     }
 }
 
@@ -93,22 +95,35 @@ impl fmt::Display for TargetSet {
     }
 }
 
-impl LabTarget {
+impl LabOrigin {
+    pub fn scheme(&self) -> Scheme {
+        self.scheme
+    }
+
     pub fn host(&self) -> &Host {
         &self.host
     }
 
-    pub fn port(&self) -> u16 {
+    pub fn port(&self) -> NonZeroU16 {
         self.port
     }
 
     pub fn route(&self) -> Route<'_> {
-        match self.host.form() {
-            Form::Name(_) if self.host.is_loopback() => Route::Loopback,
-            Form::Name(name) => Route::Lookup(name),
-            Form::V4(address) => Route::Address(IpAddr::V4(*address)),
-            Form::V6(address) => Route::Address(IpAddr::V6(*address)),
-        }
+        route(&self.host)
+    }
+}
+
+impl LabTunnel {
+    pub fn host(&self) -> &Host {
+        &self.host
+    }
+
+    pub fn port(&self) -> NonZeroU16 {
+        self.port
+    }
+
+    pub fn route(&self) -> Route<'_> {
+        route(&self.host)
     }
 }
 
@@ -117,7 +132,16 @@ impl NotATarget {
         &self.host
     }
 
-    pub fn port(&self) -> u16 {
+    pub fn port(&self) -> NonZeroU16 {
         self.port
+    }
+}
+
+fn route(host: &Host) -> Route<'_> {
+    match host.form() {
+        Form::Name(_) if host.is_loopback() => Route::Loopback,
+        Form::Name(name) => Route::Lookup(name),
+        Form::V4(address) => Route::Address(IpAddr::V4(*address)),
+        Form::V6(address) => Route::Address(IpAddr::V6(*address)),
     }
 }

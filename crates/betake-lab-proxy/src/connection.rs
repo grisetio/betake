@@ -1,10 +1,11 @@
 use std::convert::Infallible;
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
 
-use betake_lab_targets::{Host, LabTarget, Route, Scheme, TargetSet};
+use betake_lab_targets::{Host, LabOrigin, LabTunnel, Route, Scheme, TargetSet};
 use tokio::io::{
     AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy, copy_bidirectional, split,
 };
@@ -13,7 +14,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::listener::Listener;
 use crate::record::{Refusals, recorded_host};
-use crate::request::{Destination, Forwarded, Head, MAX_HEAD_BYTES, Request, parse};
+use crate::request::{Forwarded, Head, MAX_HEAD_BYTES, Request, parse};
 use crate::resolve::Resolve;
 
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -26,6 +27,11 @@ pub struct Proxy<R> {
     resolver: R,
     refusals: Refusals,
     own: Option<SocketAddr>,
+}
+
+enum Admitted {
+    Tunnel(LabTunnel),
+    Origin(LabOrigin, Forwarded),
 }
 
 enum Unserved {
@@ -85,20 +91,26 @@ impl<R: Resolve> Proxy<R> {
                 }
             };
         let pending = buffer.split_off(length);
-        let (scheme, destination, forwarded) = match request {
-            Request::Tunnel(destination) => (None, destination, None),
-            Request::Forward(destination, forwarded) => {
-                (Some(Scheme::Http), destination, Some(forwarded))
+        let (host, port) = match &request {
+            Request::Tunnel(destination) | Request::Forward(destination, _) => {
+                (destination.host.clone(), destination.port)
             }
         };
-        let named = format!("{}:{}", recorded_host(&destination.host), destination.port);
-        match self.reach(scheme, &destination).await {
-            Ok((target, upstream)) => match forwarded {
-                None => tunnel(client, upstream, &pending).await,
-                Some(forwarded) => forward(client, upstream, &forwarded, &target, &pending).await,
-            },
+        let named = format!("{}:{port}", recorded_host(&host));
+        let reached = match self.admit(request) {
+            Some(admitted) => self
+                .reach(&admitted)
+                .await
+                .map(|upstream| (admitted, upstream)),
+            None => Err(Unserved::Refused),
+        };
+        match reached {
+            Ok((Admitted::Tunnel(_), upstream)) => tunnel(client, upstream, &pending).await,
+            Ok((Admitted::Origin(origin, forwarded), upstream)) => {
+                forward(client, upstream, &forwarded, &origin, &pending).await;
+            }
             Err(Unserved::Refused) => {
-                self.refusals.record(&destination.host, destination.port);
+                self.refusals.record(&host, port.get());
                 answer(
                     client,
                     "403 Forbidden",
@@ -117,19 +129,31 @@ impl<R: Resolve> Proxy<R> {
         }
     }
 
-    async fn reach(
-        &self,
-        scheme: Option<Scheme>,
-        destination: &Destination,
-    ) -> Result<(LabTarget, TcpStream), Unserved> {
-        let host = Host::parse(&destination.host).map_err(|_| Unserved::Refused)?;
-        let target = match scheme {
-            Some(scheme) => self.targets.admit(scheme, host, Some(destination.port)),
-            None => self.targets.admit_tunnel(host, destination.port),
+    fn admit(&self, request: Request) -> Option<Admitted> {
+        match request {
+            Request::Tunnel(destination) => {
+                let host = Host::parse(&destination.host).ok()?;
+                let tunnel = self.targets.admit_tunnel(host, destination.port).ok()?;
+                Some(Admitted::Tunnel(tunnel))
+            }
+            Request::Forward(destination, forwarded) => {
+                let host = Host::parse(&destination.host).ok()?;
+                let origin = self
+                    .targets
+                    .admit(Scheme::Http, host, Some(destination.port))
+                    .ok()?;
+                Some(Admitted::Origin(origin, forwarded))
+            }
         }
-        .map_err(|_| Unserved::Refused)?;
+    }
+
+    async fn reach(&self, admitted: &Admitted) -> Result<TcpStream, Unserved> {
+        let (route, port) = match admitted {
+            Admitted::Tunnel(tunnel) => (tunnel.route(), tunnel.port()),
+            Admitted::Origin(origin, _) => (origin.route(), origin.port()),
+        };
         let addresses = self
-            .addresses(&target)
+            .addresses(route, port)
             .await
             .map_err(|_| Unserved::Unreachable)?;
         if addresses.iter().any(|address| Some(*address) == self.own) {
@@ -138,15 +162,15 @@ impl<R: Resolve> Proxy<R> {
         for address in addresses {
             if let Ok(Ok(upstream)) = timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
                 let _ = upstream.set_nodelay(true);
-                return Ok((target, upstream));
+                return Ok(upstream);
             }
         }
         Err(Unserved::Unreachable)
     }
 
-    async fn addresses(&self, target: &LabTarget) -> io::Result<Vec<SocketAddr>> {
-        let port = target.port();
-        match target.route() {
+    async fn addresses(&self, route: Route<'_>, port: NonZeroU16) -> io::Result<Vec<SocketAddr>> {
+        let port = port.get();
+        match route {
             Route::Address(address) => Ok(vec![SocketAddr::new(address, port)]),
             Route::Loopback => Ok(vec![
                 SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
@@ -204,7 +228,7 @@ async fn forward<S>(
     client: S,
     upstream: TcpStream,
     forwarded: &Forwarded,
-    target: &LabTarget,
+    target: &LabOrigin,
     pending: &[u8],
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,

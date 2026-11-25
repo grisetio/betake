@@ -1,8 +1,9 @@
 use std::net::{IpAddr, Ipv4Addr};
+use std::num::NonZeroU16;
 
 use betake_lab_targets::{Host, Route, Scheme, TargetSet, parse_port, split_authority};
 
-fn address(text: &str) -> Option<(Scheme, Host, Option<u16>)> {
+fn address(text: &str) -> Option<(Scheme, Host, Option<NonZeroU16>)> {
     let (scheme, authority) = text.split_once("://")?;
     let scheme = match scheme {
         "http" => Scheme::Http,
@@ -17,6 +18,10 @@ fn address(text: &str) -> Option<(Scheme, Host, Option<u16>)> {
         None => None,
     };
     Some((scheme, Host::parse(host).ok()?, port))
+}
+
+fn port(number: u16) -> NonZeroU16 {
+    NonZeroU16::new(number).unwrap_or(NonZeroU16::MAX)
 }
 
 fn admits(configuration: Option<&str>, text: &str) -> Option<bool> {
@@ -327,12 +332,13 @@ fn a_tunnel_is_admitted_by_host_and_port_whatever_it_carries() {
     let targets =
         TargetSet::from_configuration(Some("https://staging.example.com,http://dev.test:8080"))
             .unwrap();
-    let tunnel = |host: &str, port| targets.admit_tunnel(Host::parse(host).unwrap(), port);
+    let tunnel =
+        |host: &str, number| targets.admit_tunnel(Host::parse(host).unwrap(), port(number));
     assert!(tunnel("staging.example.com", 443).is_ok());
     assert!(tunnel("dev.test", 8080).is_ok());
     let refused = tunnel("staging.example.com", 80).unwrap_err();
     assert_eq!("staging.example.com", refused.host().to_string());
-    assert_eq!(80, refused.port());
+    assert_eq!(80, refused.port().get());
     assert_eq!(
         "staging.example.com:80 is not a lab target",
         refused.to_string()
@@ -342,13 +348,42 @@ fn a_tunnel_is_admitted_by_host_and_port_whatever_it_carries() {
 }
 
 #[test]
+fn an_origin_is_admitted_with_its_scheme_and_a_tunnel_without_one() {
+    let targets = TargetSet::from_configuration(Some("http://dev.test:8443,loopback")).unwrap();
+    let host = || Host::parse("dev.test").unwrap();
+    assert!(targets.admit_tunnel(host(), port(8443)).is_ok());
+    assert!(
+        targets
+            .admit(Scheme::Https, host(), Some(port(8443)))
+            .is_err()
+    );
+    let origin = targets.admit(Scheme::Ws, host(), Some(port(8443))).unwrap();
+    assert_eq!(
+        (Scheme::Ws, "dev.test".to_owned(), 8443),
+        (
+            origin.scheme(),
+            origin.host().to_string(),
+            origin.port().get()
+        )
+    );
+    let secure = targets
+        .admit(Scheme::Wss, Host::parse("localhost").unwrap(), None)
+        .unwrap();
+    assert_eq!((Scheme::Wss, 443), (secure.scheme(), secure.port().get()));
+    for text in ["0", "00", "65536", ""] {
+        assert_eq!(None, parse_port(text), "{text}");
+    }
+    assert_eq!(Some(port(65535)), parse_port("65535"));
+}
+
+#[test]
 fn an_admitted_target_says_how_to_reach_it_without_a_lookup_for_loopback() {
     let targets = TargetSet::from_configuration(Some("loopback,http://dev.test:*")).unwrap();
     let route = |host: &str| {
         let target = targets
-            .admit_tunnel(Host::parse(host).unwrap(), 3000)
+            .admit_tunnel(Host::parse(host).unwrap(), port(3000))
             .unwrap();
-        assert_eq!(3000, target.port());
+        assert_eq!(3000, target.port().get());
         match target.route() {
             Route::Address(address) => format!("address {address}"),
             Route::Loopback => "loopback".to_owned(),

@@ -1,3 +1,5 @@
+use std::num::NonZeroU16;
+
 pub fn split_authority(authority: &str) -> Option<(&str, Option<&str>)> {
     if authority.starts_with('[') {
         let (host, after) = authority.split_at_checked(authority.find(']')? + 1)?;
@@ -12,7 +14,7 @@ pub fn split_authority(authority: &str) -> Option<(&str, Option<&str>)> {
     })
 }
 
-pub fn parse_port(text: &str) -> Option<u16> {
+pub fn parse_port(text: &str) -> Option<NonZeroU16> {
     let plain =
         text.len() <= 5 && !text.starts_with('0') && text.bytes().all(|b| b.is_ascii_digit());
     if plain { text.parse().ok() } else { None }

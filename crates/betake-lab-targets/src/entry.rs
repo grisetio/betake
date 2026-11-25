@@ -1,4 +1,5 @@
 use std::fmt;
+use std::num::NonZeroU16;
 
 use crate::authority::{parse_port, split_authority};
 use crate::host::{Host, HostProblem};
@@ -6,6 +7,14 @@ use crate::host::{Host, HostProblem};
 const LOOPBACK: &str = "loopback";
 const ANY: &str = "*";
 const SUBDOMAINS: &str = "*.";
+const HTTP_PORT: NonZeroU16 = match NonZeroU16::new(80) {
+    Some(port) => port,
+    None => unreachable!(),
+};
+const HTTPS_PORT: NonZeroU16 = match NonZeroU16::new(443) {
+    Some(port) => port,
+    None => unreachable!(),
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scheme {
@@ -16,10 +25,10 @@ pub enum Scheme {
 }
 
 impl Scheme {
-    pub fn default_port(self) -> u16 {
+    pub fn default_port(self) -> NonZeroU16 {
         match self {
-            Self::Http | Self::Ws => 80,
-            Self::Https | Self::Wss => 443,
+            Self::Http | Self::Ws => HTTP_PORT,
+            Self::Https | Self::Wss => HTTPS_PORT,
         }
     }
 }
@@ -38,7 +47,7 @@ impl Listed {
         }
     }
 
-    fn default_port(self) -> u16 {
+    fn default_port(self) -> NonZeroU16 {
         match self {
             Self::Http => Scheme::Http.default_port(),
             Self::Https => Scheme::Https.default_port(),
@@ -62,7 +71,7 @@ pub(crate) enum Hosts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ports {
     Any,
-    Exactly(u16),
+    Exactly(NonZeroU16),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,7 +126,7 @@ impl Entry {
         })
     }
 
-    pub(crate) fn admits(&self, scheme: Option<Scheme>, host: &Host, port: u16) -> bool {
+    pub(crate) fn admits(&self, scheme: Option<Scheme>, host: &Host, port: NonZeroU16) -> bool {
         match self {
             Self::Loopback => host.is_loopback(),
             Self::Origin {
@@ -146,7 +155,7 @@ impl Hosts {
 }
 
 impl Ports {
-    fn admit(self, port: u16) -> bool {
+    fn admit(self, port: NonZeroU16) -> bool {
         match self {
             Self::Any => true,
             Self::Exactly(listed) => listed == port,

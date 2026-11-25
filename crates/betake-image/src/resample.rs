@@ -204,19 +204,38 @@ fn resample_vertical<const C: usize>(
     Ok(out)
 }
 
+struct Resampled {
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+}
+
 fn cropped<const C: usize>(
     src: &[u8],
     width: usize,
-    left: usize,
-    top: usize,
-    out_width: usize,
-    out_height: usize,
-) -> Result<Vec<u8>, ImageError> {
-    let mut out = reserved(product(&[out_width, out_height, C])?)?;
-    for row in top..top + out_height {
-        out.extend_from_slice(&src[(row * width + left) * C..(row * width + left + out_width) * C]);
+    height: usize,
+    [left, top, right, bottom]: [f32; 4],
+) -> Result<Resampled, ImageError> {
+    let (left, top) = (left as usize, top as usize);
+    let (right, bottom) = (right as usize, bottom as usize);
+    let out_width = right - left;
+    let out_height = bottom - top;
+    let mut data = filled(product(&[out_width, out_height, C])?, 0_u8)?;
+    let shown = width.saturating_sub(left).min(out_width) * C;
+    let rows = if shown == 0 {
+        0
+    } else {
+        height.saturating_sub(top).min(out_height)
+    };
+    for (row, dst_row) in data.chunks_exact_mut(out_width * C).take(rows).enumerate() {
+        let start = ((top + row) * width + left) * C;
+        dst_row[..shown].copy_from_slice(&src[start..start + shown]);
     }
-    Ok(out)
+    Ok(Resampled {
+        width: u32::try_from(out_width).map_err(|_| ImageError::TooLarge)?,
+        height: u32::try_from(out_height).map_err(|_| ImageError::TooLarge)?,
+        data,
+    })
 }
 
 fn copied(src: &[u8]) -> Result<Vec<u8>, ImageError> {
@@ -233,7 +252,7 @@ fn resample_channels<const C: usize>(
     out_height: u32,
     filter: ResampleFilter,
     crop: Option<[f64; 4]>,
-) -> Result<Vec<u8>, ImageError> {
+) -> Result<Resampled, ImageError> {
     if in_width == 0 || in_height == 0 || out_width == 0 || out_height == 0 {
         return Err(ImageError::InvalidDimensions);
     }
@@ -244,8 +263,13 @@ fn resample_channels<const C: usize>(
     if requested.iter().any(|value| !value.is_finite()) {
         return Err(ImageError::InvalidCrop);
     }
+    let resampled = |data| Resampled {
+        width: out_width,
+        height: out_height,
+        data,
+    };
     if (out_width, out_height) == (in_width, in_height) && requested == whole {
-        return copied(src);
+        return copied(src).map(resampled);
     }
     let [left, top, right, bottom] = requested.map(|value| value as f32);
     if left < 0.0
@@ -263,14 +287,7 @@ fn resample_channels<const C: usize>(
         && top - top.trunc() == 0.0
         && bottom - top == out_height as f32
     {
-        return cropped::<C>(
-            src,
-            width,
-            left as usize,
-            top as usize,
-            out_width as usize,
-            out_height as usize,
-        );
+        return cropped::<C>(src, width, height, [left, top, right, bottom]);
     }
 
     let need_x = out_width != in_width || left != 0.0 || right != out_width as f32;
@@ -295,9 +312,9 @@ fn resample_channels<const C: usize>(
     };
 
     if need_y {
-        resample_vertical::<C>(&current, current_width, current_first_row, &vertical)
+        resample_vertical::<C>(&current, current_width, current_first_row, &vertical).map(resampled)
     } else {
-        Ok(current)
+        Ok(resampled(current))
     }
 }
 
@@ -308,10 +325,10 @@ pub fn resample_rgb(
     filter: ResampleFilter,
     crop: Option<[f64; 4]>,
 ) -> Result<RgbBuffer, ImageError> {
-    let data = resample_channels::<3>(
+    let out = resample_channels::<3>(
         &src.data, src.width, src.height, out_width, out_height, filter, crop,
     )?;
-    RgbBuffer::from_raw(out_width, out_height, data)
+    RgbBuffer::from_raw(out.width, out.height, out.data)
 }
 
 pub fn resample_gray(
@@ -321,8 +338,57 @@ pub fn resample_gray(
     filter: ResampleFilter,
     crop: Option<[f64; 4]>,
 ) -> Result<GrayBuffer, ImageError> {
-    let data = resample_channels::<1>(
+    let out = resample_channels::<1>(
         &src.data, src.width, src.height, out_width, out_height, filter, crop,
     )?;
-    GrayBuffer::from_raw(out_width, out_height, data)
+    GrayBuffer::from_raw(out.width, out.height, out.data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ResampleFilter, resample_gray};
+    use crate::error::ImageError;
+    use crate::types::GrayBuffer;
+
+    const PAST_F32: u32 = 16_777_219;
+
+    fn ramp(width: u32, height: u32) -> Result<GrayBuffer, ImageError> {
+        let data = (0..width as usize * height as usize)
+            .map(|index| (index % 251) as u8)
+            .collect();
+        GrayBuffer::from_raw(width, height, data)
+    }
+
+    #[test]
+    fn crop_edge_rounded_past_the_row_pads_with_zero() -> Result<(), ImageError> {
+        let row = ramp(PAST_F32, 1)?;
+        let crop = [1.0, 0.0, f64::from(PAST_F32), 1.0];
+        let out = resample_gray(&row, PAST_F32, 1, ResampleFilter::Bilinear, Some(crop))?;
+        assert_eq!((PAST_F32, 1), (out.width, out.height));
+        assert_eq!(&row.data[1..], &out.data[..out.data.len() - 1]);
+        assert_eq!(Some(&0), out.data.last());
+        Ok(())
+    }
+
+    #[test]
+    fn crop_edge_rounded_past_the_column_pads_with_zero() -> Result<(), ImageError> {
+        let column = ramp(1, PAST_F32)?;
+        let crop = [0.0, 1.0, 1.0, f64::from(PAST_F32)];
+        let out = resample_gray(&column, 1, PAST_F32, ResampleFilter::Bilinear, Some(crop))?;
+        assert_eq!((1, PAST_F32), (out.width, out.height));
+        assert_eq!(&column.data[1..], &out.data[..out.data.len() - 1]);
+        assert_eq!(Some(&0), out.data.last());
+        Ok(())
+    }
+
+    #[test]
+    fn crop_wider_than_the_row_takes_the_rounded_size() -> Result<(), ImageError> {
+        let row = ramp(PAST_F32, 1)?;
+        let crop = [0.0, 0.0, f64::from(PAST_F32 + 1), 1.0];
+        let out = resample_gray(&row, PAST_F32, 1, ResampleFilter::Bilinear, Some(crop))?;
+        assert_eq!((PAST_F32 + 1, 1), (out.width, out.height));
+        assert_eq!(&row.data[..], &out.data[..row.data.len()]);
+        assert_eq!(Some(&0), out.data.last());
+        Ok(())
+    }
 }

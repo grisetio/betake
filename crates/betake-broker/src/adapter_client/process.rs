@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
+use std::ops::Deref;
 use std::os::fd::AsFd;
 use std::process::Stdio;
 use std::rc::Rc;
@@ -34,8 +35,25 @@ impl AdapterCommand {
     }
 }
 
+struct EndsOnDrop(Rc<Shared>);
+
+impl Deref for EndsOnDrop {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.0
+    }
+}
+
+impl Drop for EndsOnDrop {
+    fn drop(&mut self) {
+        self.0.end(LinkEnd::Lost);
+        self.0.report_lost_streams();
+    }
+}
+
 pub struct EngineDriver {
-    shared: Rc<Shared>,
+    shared: EndsOnDrop,
     child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
@@ -65,7 +83,7 @@ pub async fn connect(
             Ok((
                 link,
                 EngineDriver {
-                    shared,
+                    shared: EndsOnDrop(shared),
                     child,
                     stdin,
                     stdout,

@@ -13,7 +13,8 @@ use betake_adapter_protocol::{
     Bytes, ElementTarget, Event, Operation, RequestId, StreamId, TabId, ops,
 };
 use betake_broker::adapter_client::{
-    AdapterCommand, ConnectError, EngineError, EngineEvents, EngineLink, LinkEnd, connect,
+    AdapterCommand, ConnectError, EngineDriver, EngineError, EngineEvents, EngineLink, LinkEnd,
+    connect,
 };
 use betake_core::{
     Capability, Deadline, ErrorCode, LaunchFailureCause, Monotonic, MonotonicSource, Span,
@@ -116,6 +117,14 @@ impl Engine {
     }
 
     async fn connect(command: &AdapterCommand) -> Result<Self, ConnectError> {
+        let (engine, driver) = Self::unstarted(command).await?;
+        Ok(Self {
+            driver: tokio::task::spawn_local(driver.run()),
+            ..engine
+        })
+    }
+
+    async fn unstarted(command: &AdapterCommand) -> Result<(Self, EngineDriver), ConnectError> {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let clock = Rc::new(TestClock(Cell::new(Monotonic::from_micros(1_200_000))));
         let (link, driver) = connect(
@@ -124,12 +133,15 @@ impl Engine {
             Box::new(Recorder(Rc::clone(&seen))),
         )
         .await?;
-        Ok(Self {
-            link,
-            driver: tokio::task::spawn_local(driver.run()),
-            seen,
-            clock,
-        })
+        Ok((
+            Self {
+                link,
+                driver: tokio::task::spawn_local(std::future::pending()),
+                seen,
+                clock,
+            },
+            driver,
+        ))
     }
 
     fn seen(&self) -> Vec<Seen> {
@@ -711,6 +723,55 @@ fn an_adapter_that_outlives_its_closed_input_ends_when_killed() {
         assert_eq!(settling.await, Err(EngineError::Lost));
         assert_eq!(engine.driver.await.unwrap(), LinkEnd::Closed);
     });
+}
+
+#[test]
+fn a_driver_dropped_before_it_runs_or_aborted_while_running_ends_its_link() {
+    let fake = Fake::new(
+        "dropped-driver",
+        &json!({
+            "welcome": {"capabilities": ["core", "frame_stream"]},
+            "replies": [
+                {"operation": "stream_frames_open", "result": null},
+                {"operation": "settle", "await_cancel": true, "repeat": true},
+            ],
+        }),
+    );
+
+    let (unrun, aborted) = run(async {
+        let (engine, driver) = Engine::unstarted(&fake.command()).await.unwrap();
+        let settling = engine.link.send(settle(), &deadline()).unwrap();
+        drop(driver);
+        let unrun = (
+            settling.await,
+            engine.link.send(ops::Sync {}, &deadline()).err(),
+            engine.link.ended(),
+        );
+
+        let engine = Engine::start(&fake.command()).await;
+        let open = engine
+            .link
+            .send(ops::StreamFramesOpen { tab_id: tab() }, &deadline())
+            .unwrap();
+        let stream = StreamId::from(open.id());
+        assert_eq!(open.await, Ok(()));
+        let settling = engine.link.send(settle(), &deadline()).unwrap();
+        engine.driver.abort();
+        let aborted = (
+            settling.await,
+            engine.link.send(ops::Sync {}, &deadline()).err(),
+            engine.link.ended(),
+        );
+        assert_eq!(engine.seen(), [Seen::StreamLost(stream)]);
+        (unrun, aborted)
+    });
+
+    let lost = (
+        Err(EngineError::Lost),
+        Some(EngineError::Lost),
+        Some(LinkEnd::Lost),
+    );
+    assert_eq!((unrun, aborted), (lost.clone(), lost));
 }
 
 #[test]

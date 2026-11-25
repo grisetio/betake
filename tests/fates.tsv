@@ -195,14 +195,15 @@ tests.test_handoff.ScriptedViewerTests	stays-python	dropped	open	pins a timeout 
 tests.test_handoff.TailnetNotSetUpTests	broker-core	broker-boundary	open	
 tests.test_handoff.TakeBackGuardTests	broker-core	broker-boundary	open	needs the boundary runner to act as the viewer over HTTP and WebSocket
 tests.test_handoff_messages.FieldReportTests	broker-core	broker-boundary	open	
-tests.test_handoff_messages.FilledLoginMessageTests	broker-core	rust-unit	open	
-tests.test_handoff_messages.PastedTextMessageTests	broker-core	rust-unit	open	
+tests.test_handoff_messages.FilledLoginMessageTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
+tests.test_handoff_messages.PastedTextMessageTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
 tests.test_handoff_messages.ViewerHistoryTests	broker-core	broker-boundary	open	
-tests.test_handoff_messages.ViewerMessageTests	broker-core	rust-unit	open	
+tests.test_handoff_messages.ViewerMessageTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647), except its reads through focused_field_of, which turn the extension's result into a FocusedField and move with the Firefox adapter (#619)
 tests.test_handoff_phone_viewer	stays-python	stays	open	drives the viewer JavaScript as a phone; needs BETAKE_BROKER_BIN against the scripted fake adapter (#612); loses betake.broker, betake.driver, betake.firefox_handoff, betake.journal, betake.protocol.errors
-tests.test_handoff_window.ViewerReportTests	broker-core	rust-unit	open	
+tests.test_handoff_vectors	broker-core	dropped	open	records what betake.handoff and betake.handoff_window do in fixtures/core/handoff, which crates/betake-core/tests/handoff_vectors.rs replays; goes with betake.handoff, and the files stay as the record
+tests.test_handoff_window.ViewerReportTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
 tests.test_handoff_window.WindowFitTests	broker-core	broker-boundary	open	
-tests.test_handoff_window.WindowSizeTests	broker-core	rust-unit	open	
+tests.test_handoff_window.WindowSizeTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
 tests.test_held_dialogs	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	open	
 tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	open	
@@ -429,8 +430,9 @@ tests.test_shown_documents.DocumentFileTests	broker-core	rust-unit	open	covered 
 tests.test_shown_documents.ShownDocumentReplyTests	firefox-adapter	rust-unit	open	
 tests.test_shown_documents.ShownFileTests	broker-core	rust-unit	open	covered by fixtures/core/wording/shown-documents.json, which betake-core replays
 tests.test_shown_file_broker	broker-core	broker-boundary	open	
-tests.test_site_pacing	broker-core	rust-unit	open	
+tests.test_site_pacing	broker-core	rust-unit	open	covered: every case is a script in fixtures/core/site-pacing that crates/betake-core replays; goes with betake.site_pacing
 tests.test_site_pacing_broker	broker-core	broker-boundary	open	
+tests.test_site_pacing_vectors	broker-core	dropped	open	records what the Python pacer does in fixtures/core/site-pacing, which the Rust site pacing replays; goes with betake.site_pacing, and the files stay as the record
 tests.test_skill.GeneratedSkillTests.test_actions_go_through_refs_and_points_only_from_a_fresh_look	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_downloads_are_taken_from_reports_not_from_a_folder	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_failure_guidance_keeps_the_whole_output	cli	rust-unit	open	

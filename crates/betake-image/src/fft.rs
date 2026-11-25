@@ -1,10 +1,11 @@
 use std::f64::consts::PI;
+use std::sync::Arc;
 
-use realfft::RealFftPlanner;
-use rustfft::FftPlanner;
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use rustfft::num_complex::Complex;
+use rustfft::{Fft, FftDirection, FftPlanner};
 
-use crate::buffer::{at_least, collected, copied, filled, product, reserved, sized};
+use crate::buffer::{at_least, collected, copied, filled, product, reserved, room, sized};
 use crate::error::ImageError;
 use crate::types::{ComplexPlane, Plane};
 
@@ -24,7 +25,10 @@ impl ColumnSpectrum {
     }
 }
 
+const FFT_PLAN_BYTES_PER_POINT: usize = 512;
+
 pub(crate) struct FftContext {
+    planned: usize,
     complex: FftPlanner<f64>,
     real: RealFftPlanner<f64>,
     real_buf: Vec<f64>,
@@ -36,6 +40,7 @@ pub(crate) struct FftContext {
 impl FftContext {
     pub(crate) fn new() -> Self {
         Self {
+            planned: 0,
             complex: FftPlanner::new(),
             real: RealFftPlanner::new(),
             real_buf: Vec::new(),
@@ -43,6 +48,33 @@ impl FftContext {
             real_scratch: Vec::new(),
             complex_scratch: Vec::new(),
         }
+    }
+
+    fn plan_room(&mut self, len: usize) -> Result<(), ImageError> {
+        if len > self.planned {
+            room(product(&[len, FFT_PLAN_BYTES_PER_POINT])?)?;
+            self.planned = len;
+        }
+        Ok(())
+    }
+
+    fn complex_plan(
+        &mut self,
+        len: usize,
+        direction: FftDirection,
+    ) -> Result<Arc<dyn Fft<f64>>, ImageError> {
+        self.plan_room(len)?;
+        Ok(self.complex.plan_fft(len, direction))
+    }
+
+    fn real_forward(&mut self, len: usize) -> Result<Arc<dyn RealToComplex<f64>>, ImageError> {
+        self.plan_room(len)?;
+        Ok(self.real.plan_fft_forward(len))
+    }
+
+    fn real_inverse(&mut self, len: usize) -> Result<Arc<dyn ComplexToReal<f64>>, ImageError> {
+        self.plan_room(len)?;
+        Ok(self.real.plan_fft_inverse(len))
     }
 
     pub(crate) fn fast_length(size: usize) -> usize {
@@ -69,7 +101,7 @@ impl FftContext {
         let mut buffer = filled(n, 0.0)?;
         let copy_len = input.len().min(n);
         buffer[..copy_len].copy_from_slice(&input[..copy_len]);
-        let r2c = self.real.plan_fft_forward(n);
+        let r2c = self.real_forward(n)?;
         let mut output = filled(n / 2 + 1, Complex::new(0.0, 0.0))?;
         let scratch_len = r2c.get_scratch_len();
         at_least(&mut self.real_scratch, scratch_len, Complex::new(0.0, 0.0))?;
@@ -87,7 +119,7 @@ impl FftContext {
         spectrum: &[Complex<f64>],
         n: usize,
     ) -> Result<Vec<f64>, ImageError> {
-        let c2r = self.real.plan_fft_inverse(n);
+        let c2r = self.real_inverse(n)?;
         let expected = n / 2 + 1;
         let mut input = filled(expected, Complex::new(0.0, 0.0))?;
         let copy_len = spectrum.len().min(expected);
@@ -125,7 +157,7 @@ impl FftContext {
         if n <= 1 {
             return Ok(buffer);
         }
-        let plan = self.complex.plan_fft_forward(n);
+        let plan = self.complex_plan(n, FftDirection::Forward)?;
         let scratch_len = plan.get_inplace_scratch_len();
         at_least(
             &mut self.complex_scratch,
@@ -145,7 +177,7 @@ impl FftContext {
         if n <= 1 {
             return Ok(buffer);
         }
-        let plan = self.complex.plan_fft_inverse(n);
+        let plan = self.complex_plan(n, FftDirection::Inverse)?;
         let scratch_len = plan.get_inplace_scratch_len();
         at_least(
             &mut self.complex_scratch,
@@ -165,7 +197,7 @@ impl FftContext {
         let w = plane.width;
         let mut data = reserved(plane.data.len())?;
         data.extend(plane.data.iter().map(|&v| Complex::new(v, 0.0)));
-        let row_plan = self.complex.plan_fft_forward(w);
+        let row_plan = self.complex_plan(w, FftDirection::Forward)?;
         let row_scratch_len = row_plan.get_inplace_scratch_len();
         at_least(
             &mut self.complex_scratch,
@@ -175,7 +207,7 @@ impl FftContext {
         for row in data.chunks_exact_mut(w) {
             row_plan.process_with_scratch(row, &mut self.complex_scratch[..row_scratch_len]);
         }
-        let col_plan = self.complex.plan_fft_forward(h);
+        let col_plan = self.complex_plan(h, FftDirection::Forward)?;
         let col_scratch_len = col_plan.get_inplace_scratch_len();
         at_least(
             &mut self.complex_scratch,
@@ -205,7 +237,7 @@ impl FftContext {
         let w = spectrum.width;
         let mut data = reserved(spectrum.data.len())?;
         data.extend_from_slice(&spectrum.data);
-        let col_plan = self.complex.plan_fft_inverse(h);
+        let col_plan = self.complex_plan(h, FftDirection::Inverse)?;
         let col_scratch_len = col_plan.get_inplace_scratch_len();
         at_least(
             &mut self.complex_scratch,
@@ -223,7 +255,7 @@ impl FftContext {
                 data[row * w + col] = column[row];
             }
         }
-        let row_plan = self.complex.plan_fft_inverse(w);
+        let row_plan = self.complex_plan(w, FftDirection::Inverse)?;
         let row_scratch_len = row_plan.get_inplace_scratch_len();
         at_least(
             &mut self.complex_scratch,
@@ -259,7 +291,7 @@ impl FftContext {
         out.data.clear();
         sized(&mut out.data, length, Complex::new(0.0, 0.0))?;
 
-        let r2c = self.real.plan_fft_forward(out_w);
+        let r2c = self.real_forward(out_w)?;
         let r_scratch = r2c.get_scratch_len();
         sized(&mut self.real_buf, out_w, 0.0)?;
         sized(&mut self.half_buf, half_w, Complex::new(0.0, 0.0))?;
@@ -281,7 +313,7 @@ impl FftContext {
             }
         }
 
-        let col_plan = self.complex.plan_fft_forward(out_h);
+        let col_plan = self.complex_plan(out_h, FftDirection::Forward)?;
         let c_scratch = col_plan.get_inplace_scratch_len();
         at_least(&mut self.complex_scratch, c_scratch, Complex::new(0.0, 0.0))?;
         for col_slice in out.data.chunks_exact_mut(out_h) {
@@ -312,14 +344,14 @@ impl FftContext {
         let (full_h, full_w) = shape;
         let half_w = spectrum.half_width;
 
-        let col_plan = self.complex.plan_fft_inverse(full_h);
+        let col_plan = self.complex_plan(full_h, FftDirection::Inverse)?;
         let c_scratch = col_plan.get_inplace_scratch_len();
         at_least(&mut self.complex_scratch, c_scratch, Complex::new(0.0, 0.0))?;
         for col_slice in spectrum.data.chunks_exact_mut(full_h) {
             col_plan.process_with_scratch(col_slice, &mut self.complex_scratch[..c_scratch]);
         }
 
-        let c2r = self.real.plan_fft_inverse(full_w);
+        let c2r = self.real_inverse(full_w)?;
         let r_scratch = c2r.get_scratch_len();
         sized(&mut self.half_buf, half_w, Complex::new(0.0, 0.0))?;
         sized(&mut self.real_buf, full_w, 0.0)?;
@@ -387,4 +419,41 @@ pub(crate) fn fftfreq(n: usize) -> Result<Vec<f64>, ImageError> {
 pub(crate) fn rfftfreq(n: usize) -> Result<Vec<f64>, ImageError> {
     let nf = n as f64;
     collected(n / 2 + 1, (0..=n / 2).map(|k| k as f64 / nf))
+}
+
+#[cfg(test)]
+mod tests {
+    use rustfft::num_complex::Complex;
+
+    use super::FftContext;
+    use crate::error::ImageError;
+    use crate::types::{ComplexPlane, Plane};
+
+    const UNPLANNABLE: usize = 1 << 55;
+
+    #[test]
+    fn fft_lengths_past_addressable_memory_are_too_large() {
+        let mut fft = FftContext::new();
+        let wide = Plane {
+            height: 1,
+            width: UNPLANNABLE,
+            data: Vec::new(),
+        };
+        assert!(matches!(fft.fft2_real(&wide), Err(ImageError::TooLarge)));
+        let tall = ComplexPlane {
+            height: UNPLANNABLE,
+            width: 1,
+            data: Vec::<Complex<f64>>::new(),
+        };
+        assert!(matches!(fft.ifft2_real(&tall), Err(ImageError::TooLarge)));
+    }
+
+    #[test]
+    fn planned_lengths_skip_the_room_check() -> Result<(), ImageError> {
+        let mut fft = FftContext::new();
+        fft.fft_1d(&[Complex::new(1.0, 0.0); 4])?;
+        fft.rfft_1d(&[1.0; 3], 3)?;
+        assert_eq!(4, fft.planned);
+        Ok(())
+    }
 }

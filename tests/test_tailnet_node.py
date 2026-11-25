@@ -50,15 +50,14 @@ from tests.broker_test_support import (
     result_of,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS, wait_until
 from tests.tailnet_helper_support import (
-    HELPER_TIMEOUT,
     HOST,
     READY,
     RUNNING,
     FakeHelper,
     InProcessHelpers,
     serving,
-    wait_until,
 )
 
 CAPS = BitrateCaps(150_000, 2_500_000, 8_000_000)
@@ -234,7 +233,7 @@ class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
         return helper
 
     async def reported(self, state: NodeState, **fields: object) -> None:
-        async with asyncio.timeout(HELPER_TIMEOUT):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not (
                 self.view.report.state is state
                 and all(
@@ -245,7 +244,7 @@ class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.01)
 
     async def stopped(self) -> None:
-        async with asyncio.timeout(HELPER_TIMEOUT):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while (
                 self.view._supervisor is not None and not self.view._supervisor.done()
             ):
@@ -288,7 +287,7 @@ class TailnetEntryTests(unittest.IsolatedAsyncioTestCase):
         helper.send(RUNNING)
         helper.send(READY)
         link = await self.opened(helper, handoff)
-        async with asyncio.timeout(HELPER_TIMEOUT):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             while self.view.entry(handoff).link is None:
                 await asyncio.sleep(0.01)
         self.assertEqual(ViewEntry(link, None), self.view.entry(handoff))

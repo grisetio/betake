@@ -27,7 +27,7 @@ Measure a change by the turns and output an agent spends to finish its task.
 | `benchmark/` | Benchmarks and their harnesses | [AGENTS.md](benchmark/AGENTS.md) |
 | `engine/` | Firefox patch series and build, Playwright bundle rebuild | [AGENTS.md](engine/AGENTS.md) |
 | `crates/` | Rust workspace that replaces the Python broker and CLI one component at a time, starting with `betake-protocol` | |
-| `flake.nix`, `nix/` | Nix package of the Rust workspace, built with the nixpkgs that `devenv.lock` pins; `nix/package.nix` lists the files a build reads and fails the build of a binary that links a library outside `nix/dynamic-libraries.nix` | |
+| `flake.nix`, `nix/` | Nix package of the Rust workspace, built with the nixpkgs that `devenv.lock` pins; `nix/package.nix` lists the files a build reads, the crates and the data they embed, and fails the build of a binary that links a library outside `nix/dynamic-libraries.nix` | |
 | `tailnet/` | Go helper that serves the handoff view on the tailnet | [AGENTS.md](tailnet/AGENTS.md) |
 | `schema/` | Adapter protocol schema, the driver seam as data that the Python and Rust codecs share | |
 | `fixtures/` | Recorded inputs for tests | |

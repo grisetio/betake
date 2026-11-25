@@ -256,6 +256,15 @@ class CheckTests(unittest.TestCase):
         )
         self.assertEqual(3, len(lines))
 
+    def test_a_change_to_embedded_data_names_the_package_step(self) -> None:
+        changed = frozenset({"fixtures/firefox/scripts/SCROLL_SCRIPT.js"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertEqual(
+            "package: fixtures/firefox/scripts/SCROLL_SCRIPT.js change the packaged binaries; "
+            "run devenv shell -- ci/tier1 package, which needs the network.",
+            lines[1],
+        )
+
     def test_passing_without_a_base_says_the_live_gate_is_unknown(self) -> None:
         worktree = clean()
         unknown = Worktree(worktree.tracked, changed=None)

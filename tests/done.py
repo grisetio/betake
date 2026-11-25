@@ -53,6 +53,8 @@ PACKAGE_PATHS = (
     "Cargo.toml",
     "Cargo.lock",
     "crates/*",
+    "fixtures/firefox/scripts/*",
+    "src/betake/firefox_experiment/*",
 )
 LISTED_PATHS = 3
 

@@ -94,18 +94,18 @@ impl IdentityField {
             Self::ColourDepth => identity.colour_depth_text(),
             Self::Hdr => String::from(if identity.hdr() { "on" } else { "off" }),
             Self::RefreshRate => identity.refresh_rate().to_string(),
-            Self::Graphics => graphics_text(identity.graphics()),
+            Self::Graphics => return shortened(&graphics_text(identity.graphics())),
             Self::Fonts => format!("{} fonts", identity.fonts().len()),
             Self::LogicalCores => identity.logical_cores().to_string(),
             Self::TimeZone => identity.time_zone().to_owned(),
             Self::Languages => identity.languages().join(", "),
         };
-        shortened(&text)
+        shortened(&Text::from(text))
     }
 }
 
-fn shortened(text: &str) -> String {
-    text.chars().take(VALUE_CHARACTERS).collect()
+fn shortened(text: &Text) -> String {
+    text.prefix(VALUE_CHARACTERS).to_string()
 }
 
 fn size_text(size: Size) -> String {
@@ -122,10 +122,10 @@ fn area_text(area: Area) -> String {
     )
 }
 
-fn graphics_text(graphics: Option<&Graphics>) -> String {
+fn graphics_text(graphics: Option<&Graphics>) -> Text {
     graphics.map_or_else(
-        || String::from("none"),
-        |graphics| format!("{} / {}", graphics.vendor(), graphics.renderer()),
+        || Text::from("none"),
+        |graphics| Text::joined([graphics.vendor(), graphics.renderer()], " / "),
     )
 }
 
@@ -144,10 +144,10 @@ pub fn describe(identity: &MachineIdentity) -> String {
     )
 }
 
-fn fonts_change(old: &[Text], new: &[Text]) -> String {
+fn fonts_change(old: &[Text], new: &[Text]) -> Text {
     let (old, new): (BTreeSet<&Text>, BTreeSet<&Text>) =
         (old.iter().collect(), new.iter().collect());
-    let mut parts = vec![format!("{} fonts", new.len())];
+    let mut parts = vec![Text::from(format!("{} fonts", new.len()))];
     for (label, names) in [
         ("added", new.difference(&old).collect::<Vec<_>>()),
         ("removed", old.difference(&new).collect::<Vec<_>>()),
@@ -155,18 +155,20 @@ fn fonts_change(old: &[Text], new: &[Text]) -> String {
         if names.is_empty() {
             continue;
         }
-        let shown: Vec<String> = names
-            .iter()
-            .take(LISTED_FONT_CHANGES)
-            .map(ToString::to_string)
-            .collect();
+        let shown = Text::joined(
+            names.iter().take(LISTED_FONT_CHANGES).map(|name| **name),
+            ", ",
+        );
         let more = match names.len().saturating_sub(LISTED_FONT_CHANGES) {
             0 => String::new(),
             more => format!(" and {more} more"),
         };
-        parts.push(format!("{label} {}{more}", shown.join(", ")));
+        parts.push(Text::joined(
+            [&Text::from(format!("{label} ")), &shown, &Text::from(more)],
+            "",
+        ));
     }
-    parts.join("; ")
+    Text::joined(&parts, "; ")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -431,6 +433,7 @@ mod tests {
     use crate::error::MachineSetupError;
     use crate::identity::Graphics;
     use crate::measured::MeasuredMachine;
+    use crate::text::Text;
 
     fn machine() -> MeasuredMachine {
         MeasuredMachine {
@@ -473,6 +476,39 @@ mod tests {
             "{refused:?}"
         );
         assert_eq!(written, kept);
+    }
+
+    #[test]
+    fn graphics_names_that_differ_only_in_a_lone_surrogate_are_reported_apart() {
+        let root = scratch("surrogates");
+        let mut setup = MachineSetup::new(root.join("data"), Some(root.join("repository")), || {
+            Ok(machine())
+        });
+        setup.apply().unwrap();
+        let mut reports = Vec::new();
+        for vendor in ["Vendor \0d800", "Vendor \0dc00"] {
+            setup.take_reports();
+            setup
+                .observe_graphics(Some(
+                    Graphics::new(Text::unmarked(vendor), "Renderer").unwrap(),
+                ))
+                .unwrap();
+            reports = setup.take_reports();
+        }
+        fs::remove_dir_all(&root).unwrap();
+
+        let changes: Vec<(Option<String>, String)> = reports
+            .iter()
+            .flat_map(|report| report.changes())
+            .map(|change| (change.old, change.new))
+            .collect();
+        assert_eq!(
+            vec![(
+                Some(String::from("Vendor \\ud800 / Renderer")),
+                String::from("Vendor \\udc00 / Renderer")
+            )],
+            changes
+        );
     }
 
     #[test]

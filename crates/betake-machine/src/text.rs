@@ -31,6 +31,22 @@ impl Text {
         }
         Self(points)
     }
+
+    pub(crate) fn joined<'a>(parts: impl IntoIterator<Item = &'a Self>, separator: &str) -> Self {
+        let separator = Self::from(separator);
+        let mut points = Vec::new();
+        for (index, part) in parts.into_iter().enumerate() {
+            if index > 0 {
+                points.extend_from_slice(&separator.0);
+            }
+            points.extend_from_slice(&part.0);
+        }
+        Self(points)
+    }
+
+    pub(crate) fn prefix(&self, limit: usize) -> Self {
+        Self(self.0.iter().take(limit).copied().collect())
+    }
 }
 
 impl From<&str> for Text {
@@ -47,10 +63,12 @@ impl From<String> for Text {
 
 impl fmt::Display for Text {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|point| {
-            let character = char::from_u32(*point).unwrap_or(char::REPLACEMENT_CHARACTER);
-            fmt::Write::write_char(formatter, character)
-        })
+        self.0
+            .iter()
+            .try_for_each(|point| match char::from_u32(*point) {
+                Some(character) => fmt::Write::write_char(formatter, character),
+                None => write!(formatter, "\\u{point:04x}"),
+            })
     }
 }
 

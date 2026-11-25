@@ -1870,7 +1870,10 @@ class LaneDeclarationTests(unittest.TestCase):
             try:
                 yield 1
             finally:
-                await asyncio.sleep(0.25)
+                try:
+                    await asyncio.sleep(0.25)
+                except asyncio.CancelledError:
+                    await asyncio.sleep(0.25)
 
         async def prime_gen() -> object:
             gen = slow_asyncgen()

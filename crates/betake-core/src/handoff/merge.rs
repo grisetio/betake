@@ -232,29 +232,17 @@ impl Run {
         match self {
             Self::Motion(motion) => motion_run(motion),
             Self::Wheel {
-                position,
-                deltas,
-                total,
+                position, total, ..
             } => Step::from(ViewerInput::Wheel {
                 position,
-                delta: if deltas.len() > 1 {
-                    total
-                } else {
-                    deltas.first().copied().unwrap_or(total)
-                },
+                delta: total,
             }),
             Self::Pan {
-                position,
-                deltas,
-                total,
+                position, total, ..
             } => Step::from(ViewerInput::Pan {
                 position,
                 phase: PanPhase::Update,
-                delta: if deltas.len() > 1 {
-                    total
-                } else {
-                    deltas.first().copied().unwrap_or(total)
-                },
+                delta: total,
             }),
             Self::Single(input) => Step::from(input),
         }

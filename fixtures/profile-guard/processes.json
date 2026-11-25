@@ -2135,6 +2135,46 @@
    "strangers": [
     400
    ]
+  },
+  {
+   "name": "a-profile-under-two-leading-slashes-keeps-them",
+   "profile": "//profiles/betake",
+   "records": [
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile //profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 450,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile //profiles/betake about:blank",
+     "defunct": false
+    }
+   ],
+   "members": [
+    450
+   ],
+   "strangers": [
+    400
+   ]
   }
  ],
  "scenarios": [
@@ -5808,6 +5848,69 @@
       901,
       950,
       951
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a-profile-under-two-leading-slashes-keeps-them",
+   "profile": "//profiles/betake",
+   "records": [
+    {
+     "pid": 400,
+     "parent_pid": 1,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile //profiles/betake about:blank",
+     "defunct": false
+    },
+    {
+     "pid": 401,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -contentproc",
+     "defunct": false
+    },
+    {
+     "pid": 402,
+     "parent_pid": 400,
+     "started": "t0",
+     "command": "plugin-container -isForBrowser",
+     "defunct": false
+    },
+    {
+     "pid": 450,
+     "parent_pid": 100,
+     "started": "t0",
+     "command": "/pinned/firefox -no-remote -profile //profiles/betake about:blank",
+     "defunct": false
+    }
+   ],
+   "immune": [],
+   "exits_after_snapshots": {},
+   "failing": false,
+   "put_after_snapshot": {},
+   "steps": [
+    {
+     "do": "reap",
+     "lock_held": true,
+     "cleared": true,
+     "sent": [
+      [
+       400,
+       "terminate"
+      ],
+      [
+       401,
+       "terminate"
+      ],
+      [
+       402,
+       "terminate"
+      ]
+     ],
+     "tracking": false,
+     "remaining": [
+      450
      ]
     }
    ]

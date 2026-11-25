@@ -345,6 +345,15 @@ SCENARIOS: tuple[Scenario, ...] = (
         (REAP,),
         profile=Path("/profiles/betake profile"),
     ),
+    Scenario(
+        "a-profile-under-two-leading-slashes-keeps-them",
+        (
+            *leftover_records(Path("//profiles/betake")),
+            record(450, OWNER, leftover_command(Path("//profiles/betake"))),
+        ),
+        (REAP,),
+        profile=Path("//profiles/betake"),
+    ),
     Scenario("a-clean-profile-clears-without-signals", tree(), (REAP,)),
     Scenario(
         "a-pid-reused-after-the-first-survey-is-not-signalled",

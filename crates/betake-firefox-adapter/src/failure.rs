@@ -1,7 +1,10 @@
 use betake_adapter_protocol::Operation;
 use betake_adapter_protocol::types::{
     AdapterError, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed, LaunchFailureCause,
-    PlainFailure, SanitizedCause, Unexpected,
+    NavigationFailed, NavigationFailureReason, PlainFailure, SanitizedCause, Unexpected,
+};
+use betake_firefox::wire::error::{
+    self as engine, ExtensionError, FailureCause, FailureStage, Outcome,
 };
 
 use crate::channel::CallError;
@@ -17,8 +20,8 @@ pub enum Failure {
     NotRunning,
     #[error("the browser channel closed")]
     ChannelLost,
-    #[error("the browser failed the request")]
-    EngineFailed,
+    #[error(transparent)]
+    Extension(ExtensionError),
     #[error("the browser failed its liveness probe")]
     ProbeFailed,
     #[error("tab was not found")]
@@ -50,7 +53,7 @@ pub enum Failure {
 
 impl Failure {
     pub fn answered_by_the_browser(&self) -> bool {
-        matches!(self, Self::EngineFailed | Self::TabNotFound)
+        matches!(self, Self::Extension(_) | Self::TabNotFound)
     }
 }
 
@@ -80,9 +83,7 @@ impl From<Failure> for AdapterError {
             Failure::ChannelLost => {
                 return driver_failure(SanitizedCause::EngineTransportFailure, detail);
             }
-            Failure::EngineFailed => {
-                return driver_failure(SanitizedCause::EnginePageFailure, detail);
-            }
+            Failure::Extension(error) => return extension_error(error.outcome()),
             Failure::Launch { cause, .. } => {
                 return Self::LaunchFailed(LaunchFailed { cause, detail });
             }
@@ -101,5 +102,77 @@ impl From<Failure> for AdapterError {
             Failure::Unsupported(_) => ErrorCode::UnsupportedOperation,
         };
         Self::Failed(PlainFailure { code, detail })
+    }
+}
+
+fn extension_error(outcome: Outcome) -> AdapterError {
+    match outcome {
+        Outcome::NavigationFailed(reason) => AdapterError::NavigationFailed(NavigationFailed {
+            reason: navigation_reason(reason),
+        }),
+        Outcome::DeadlineExpired => AdapterError::DeadlineExpired,
+        Outcome::ViewerShown => AdapterError::ViewerShown,
+        Outcome::UnsupportedCodec => AdapterError::UnsupportedCodec,
+        Outcome::Failed { code, detail } => AdapterError::Failed(PlainFailure {
+            code: error_code(code),
+            detail,
+        }),
+        Outcome::DriverFailure {
+            stage,
+            cause,
+            code,
+            detail,
+        } => AdapterError::DriverFailure(DriverFailure {
+            stage: match stage {
+                FailureStage::TargetValidation => DiagnosticStage::TargetValidation,
+                FailureStage::Transport => DiagnosticStage::Transport,
+            },
+            cause: match cause {
+                FailureCause::InvalidTarget => SanitizedCause::InvalidTarget,
+                FailureCause::EnginePageFailure => SanitizedCause::EnginePageFailure,
+                FailureCause::EngineTransportFailure => SanitizedCause::EngineTransportFailure,
+            },
+            code: error_code(code),
+            detail,
+        }),
+    }
+}
+
+fn error_code(code: engine::ErrorCode) -> ErrorCode {
+    match code {
+        engine::ErrorCode::NotFound => ErrorCode::NotFound,
+        engine::ErrorCode::StaleRef => ErrorCode::StaleRef,
+        engine::ErrorCode::BrowserPage => ErrorCode::BrowserPage,
+        engine::ErrorCode::UnsupportedOperation => ErrorCode::UnsupportedOperation,
+        engine::ErrorCode::InvalidTarget => ErrorCode::InvalidTarget,
+        engine::ErrorCode::BrowserCrashed => ErrorCode::BrowserCrashed,
+    }
+}
+
+fn navigation_reason(reason: engine::NavigationFailureReason) -> NavigationFailureReason {
+    match reason {
+        engine::NavigationFailureReason::NameNotResolved => {
+            NavigationFailureReason::NameNotResolved
+        }
+        engine::NavigationFailureReason::ConnectionRefused => {
+            NavigationFailureReason::ConnectionRefused
+        }
+        engine::NavigationFailureReason::ConnectionReset => {
+            NavigationFailureReason::ConnectionReset
+        }
+        engine::NavigationFailureReason::ConnectionTimedOut => {
+            NavigationFailureReason::ConnectionTimedOut
+        }
+        engine::NavigationFailureReason::ConnectionFailed => {
+            NavigationFailureReason::ConnectionFailed
+        }
+        engine::NavigationFailureReason::TlsFailed => NavigationFailureReason::TlsFailed,
+        engine::NavigationFailureReason::Aborted => NavigationFailureReason::Aborted,
+        engine::NavigationFailureReason::RedirectLoop => NavigationFailureReason::RedirectLoop,
+        engine::NavigationFailureReason::Blocked => NavigationFailureReason::Blocked,
+        engine::NavigationFailureReason::DownloadStarted => {
+            NavigationFailureReason::DownloadStarted
+        }
+        engine::NavigationFailureReason::Failed => NavigationFailureReason::Failed,
     }
 }

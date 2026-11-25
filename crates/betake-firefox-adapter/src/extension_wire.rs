@@ -1,4 +1,6 @@
 use betake_adapter_protocol::{Bytes, BytesMut};
+use betake_firefox::wire::error::ExtensionError;
+use betake_firefox::wire::json::Json;
 use betake_protocol::{Integer, JsonString, Object, Value, decode_payload, encode_frame};
 
 use crate::failure::Failure;
@@ -206,12 +208,6 @@ pub fn refused() -> Result<Vec<u8>, WireError> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ErrorReply {
-    pub class: Option<String>,
-    pub fields: Object,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct ExtensionEvent {
     pub name: String,
     pub tab: String,
@@ -222,18 +218,44 @@ pub struct ExtensionEvent {
 pub enum FromExtension {
     Response {
         id: i64,
-        outcome: Result<Value, ErrorReply>,
+        outcome: Result<Value, ExtensionError>,
     },
     Event(ExtensionEvent),
     Ignored,
 }
 
-pub fn failure(error: &ErrorReply) -> Failure {
-    match error.class.as_deref() {
-        Some("no_tab") => Failure::TabNotFound,
-        Some("timeout") => Failure::DeadlineExpired,
-        Some(_) | None => Failure::EngineFailed,
+pub fn failure(error: &ExtensionError) -> Failure {
+    match error {
+        ExtensionError::NoTab => Failure::TabNotFound,
+        ExtensionError::Timeout => Failure::DeadlineExpired,
+        ExtensionError::NavigationFailed(_)
+        | ExtensionError::InvalidUrl
+        | ExtensionError::Stale
+        | ExtensionError::TargetMoved
+        | ExtensionError::FocusChanged { .. }
+        | ExtensionError::FocusMoved
+        | ExtensionError::DropdownClosed
+        | ExtensionError::TargetCovered { .. }
+        | ExtensionError::ContentUnavailable
+        | ExtensionError::Viewer
+        | ExtensionError::UnsupportedCodec
+        | ExtensionError::Unsupported
+        | ExtensionError::Other(_) => Failure::Extension(error.clone()),
     }
+}
+
+fn extension_error(body: &[u8]) -> ExtensionError {
+    let message = std::str::from_utf8(body)
+        .ok()
+        .and_then(|text| Json::parse(text).ok());
+    message
+        .as_ref()
+        .and_then(Json::as_object)
+        .and_then(|message| message.get("error"))
+        .map_or_else(
+            || ExtensionError::Other(String::new()),
+            ExtensionError::decode,
+        )
 }
 
 pub fn decode_message(body: &[u8]) -> Result<FromExtension, WireError> {
@@ -244,14 +266,7 @@ pub fn decode_message(body: &[u8]) -> Result<FromExtension, WireError> {
             Some(id) => FromExtension::Response {
                 id,
                 outcome: match message.get("error") {
-                    Some(Value::Object(fields)) => Err(ErrorReply {
-                        class: field_text(fields, "class"),
-                        fields: fields.clone(),
-                    }),
-                    Some(_) => Err(ErrorReply {
-                        class: None,
-                        fields: Object::new(),
-                    }),
+                    Some(_) => Err(extension_error(body)),
                     None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 },
             },

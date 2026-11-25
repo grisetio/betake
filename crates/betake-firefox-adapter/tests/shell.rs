@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, Capabilities, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed,
-    LaunchFailureCause, LoadState, PageOpened, PlainFailure, SanitizedCause, Tab, UploadFile,
+    LaunchFailureCause, LoadState, NavigationFailed, NavigationFailureReason, PageOpened,
+    PlainFailure, SanitizedCause, Tab, UploadFile,
 };
 use betake_adapter_protocol::{
     BrokerSession, Bytes, Call, DeadlineMs, ElementTarget, Event, FromAdapter, MAX_FRAME_BYTES,
@@ -990,4 +991,51 @@ fn a_tab_that_opens_after_its_create_was_cancelled_is_closed() {
     let requests = scene.requests();
     assert_eq!(scene.methods(), ["open_tab", "ping", "close_tab", "quit"]);
     assert_eq!(requests[2].1, json!({"tab": "late"}));
+}
+
+#[test]
+fn a_failed_load_and_a_refused_url_fail_as_the_python_driver_does() {
+    let scene = Scene::new("navigation-errors");
+    let script = json!({
+        "replies": [
+            open_tab_reply("only"),
+            {"method": "navigate", "params": {"url": "https://nowhere.invalid/"},
+             "error": {"class": "navigation_failed", "status": "NS_ERROR_UNKNOWN_HOST"}},
+            {"method": "navigate", "params": {"url": "bogus:url"},
+             "error": {"class": "invalid_url"}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let tab_id = adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: None,
+            jar: None,
+        })
+        .unwrap()
+        .tab_id;
+    let mut navigate = |url: &str| {
+        adapter.call(ops::Navigate {
+            tab_id: tab_id.clone(),
+            url: url.into(),
+            wait_until: LoadState::Domcontentloaded,
+        })
+    };
+    assert_eq!(
+        navigate("https://nowhere.invalid/"),
+        Err(AdapterError::NavigationFailed(NavigationFailed {
+            reason: NavigationFailureReason::NameNotResolved,
+        }))
+    );
+    assert_eq!(
+        navigate("bogus:url"),
+        Err(AdapterError::DriverFailure(DriverFailure {
+            stage: DiagnosticStage::TargetValidation,
+            cause: SanitizedCause::InvalidTarget,
+            code: ErrorCode::InvalidTarget,
+            detail: "the browser cannot load this URL".into(),
+        }))
+    );
+    assert!(adapter.close().0.success());
 }

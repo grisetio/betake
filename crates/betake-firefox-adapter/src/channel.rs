@@ -6,6 +6,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use betake_firefox::wire::error::ExtensionError;
 use betake_protocol::{Object, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -13,8 +14,8 @@ use tokio::net::{UnixListener, UnixSocket, UnixStream};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::extension_wire::{
-    CHANNEL_NAME, ErrorReply, ExtensionEvent, Frame, FrameDecoder, FromExtension, HelloRefusal,
-    WireError, decode_message, decode_object, encode_request, negotiate_version, refused, welcome,
+    CHANNEL_NAME, ExtensionEvent, Frame, FrameDecoder, FromExtension, HelloRefusal, WireError,
+    decode_message, decode_object, encode_request, negotiate_version, refused, welcome,
 };
 
 const UNIX_PATH_LIMIT: usize = 104;
@@ -125,7 +126,7 @@ pub async fn handshake(stream: &mut UnixStream) -> Result<FrameDecoder, Handshak
     outcome
 }
 
-pub type Reply = Result<Value, ErrorReply>;
+pub type Reply = Result<Value, ExtensionError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {

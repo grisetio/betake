@@ -34,6 +34,7 @@ name = "betake-firefox-adapter"
 version = "0.1.0"
 dependencies = [
  "betake-adapter-protocol",
+ "betake-firefox",
  "betake-protocol",
  "serde_json",
  "thiserror",

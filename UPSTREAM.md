@@ -437,17 +437,18 @@ with its license, source repository, pinned version, and local changes.
 - Pinned version: 2.5.3, the release `pyproject.toml` pins
 - Adapted into `crates/betake-image/src/python.rs`: `numpy_argsort` from
   `aquicksort_` in `numpy/_core/src/npysort/quicksort.hpp` and `aheapsort_` in
-  `numpy/_core/src/npysort/npysort_heapsort.h`, the introsort `np.argsort`
-  runs for `float64` on aarch64, so keys at equal distance keep NumPy's order
-  there.
-- Platform scope: the port matches NumPy on aarch64 only. NumPy builds
-  x86-simd-sort into its x86 and x86-64 wheels alone (`use_intel_sort` in
-  `numpy/_core/meson.build`), and on a CPU with AVX2 or AVX-512
-  `aquicksort_dispatch` hands every ascending 32- and 64-bit argsort to it,
-  which leaves equal keys in another order. Every betake host and CI runner is
-  aarch64: oracle on Linux and the Apple Silicon Mac. On an x86-64 host, the
-  Python `ink_weight` can seed other clusters than the Rust port, and the
-  tied-colour vector in `tests/test_image_vectors.py` differs.
+  `numpy/_core/src/npysort/npysort_heapsort.h`, the scalar introsort
+  `np.argsort` runs for `float64` wherever NumPy does not dispatch to
+  x86-simd-sort, so keys at equal distance keep NumPy's order there.
+- Platform scope: NumPy builds x86-simd-sort into its x86 and x86-64 wheels
+  alone (`use_intel_sort` in `numpy/_core/meson.build`). On a CPU with AVX2 or
+  AVX-512, `aquicksort_dispatch` hands every ascending 32- and 64-bit argsort
+  to it, and equal keys can then land in another order. aarch64, and an
+  x86-64 build or CPU that falls back to the scalar introsort, match the port.
+  Every betake host and CI runner is aarch64: oracle on Linux and the Apple
+  Silicon Mac. On an x86-64 host that dispatches to x86-simd-sort, the Python
+  `ink_weight` can seed other clusters than the Rust port, and the tied-colour
+  vector in `tests/test_image_vectors.py` can differ (#788).
 - Local changes: indices and the partition stack are Rust values instead of
   pointers.
 

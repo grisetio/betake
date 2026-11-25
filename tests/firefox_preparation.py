@@ -494,6 +494,10 @@ POLICY_ARGUMENTS: tuple[tuple[str, ...], ...] = (
     ("-A__0", "x", "-A__b", "y"),
     ("-A", "x", "-A__b", "y"),
     ("-A", "true", "-A__0", "y"),
+    ("-A__0", "x", "-A__1", "y", "-A__-1", "last"),
+    ("-A__0__b", "x", "-A__-1__c", "y", "-A__1", "z", "-A__-2__d", "w"),
+    ("-A__0", "x", "-A__-0", "first", "-B__-1", "named"),
+    ("-A__0", "x", "-A__-2", "y"),
 )
 
 PREFS: tuple[list[list[object]], ...] = (
@@ -753,7 +757,7 @@ def policy_vector(arguments: Sequence[str]) -> dict[str, object]:
     except ValueError as error:
         intended = "policy argument" in str(error)
         return {"arguments": list(arguments), "error": str(error) if intended else None}
-    except (AttributeError, TypeError):
+    except (AttributeError, IndexError, TypeError):
         return {"arguments": list(arguments), "error": None}
     payload = json.dumps(document, indent=2, sort_keys=True) + "\n"
     return {"arguments": list(arguments), "payload": payload}

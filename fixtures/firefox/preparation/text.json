@@ -286,6 +286,50 @@
     "y"
    ],
    "error": null
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__1",
+    "y",
+    "-A__-1",
+    "last"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      \"x\",\n      \"last\"\n    ]\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0__b",
+    "x",
+    "-A__-1__c",
+    "y",
+    "-A__1",
+    "z",
+    "-A__-2__d",
+    "w"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      {\n        \"b\": \"x\",\n        \"c\": \"y\",\n        \"d\": \"w\"\n      },\n      \"z\"\n    ]\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__-0",
+    "first",
+    "-B__-1",
+    "named"
+   ],
+   "payload": "{\n  \"policies\": {\n    \"A\": [\n      \"first\"\n    ],\n    \"B\": {\n      \"-1\": \"named\"\n    }\n  }\n}\n"
+  },
+  {
+   "arguments": [
+    "-A__0",
+    "x",
+    "-A__-2",
+    "y"
+   ],
+   "error": null
   }
  ],
  "user_js": [

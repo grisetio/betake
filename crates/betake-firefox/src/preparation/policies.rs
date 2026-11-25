@@ -76,6 +76,25 @@ fn is_index(key: &str) -> bool {
     !key.is_empty() && key.bytes().all(|digit| digit.is_ascii_digit())
 }
 
+fn list_slot<'a>(items: &'a mut Vec<Json>, key: &str) -> Option<&'a mut Json> {
+    let (from_end, digits) = match key.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, key),
+    };
+    let index: usize = digits.parse().ok().filter(|_| is_index(digits))?;
+    if from_end && index > 0 {
+        let at = items.len().checked_sub(index)?;
+        return items.get_mut(at);
+    }
+    if MAX_LIST_INDEX < index {
+        return None;
+    }
+    if items.len() <= index {
+        items.resize(index + 1, Json::Null);
+    }
+    items.get_mut(index)
+}
+
 fn place(node: &mut Json, keys: &[&str], value: Json) -> Option<()> {
     let (key, deeper) = keys.split_first()?;
     let slot = match node {
@@ -88,16 +107,7 @@ fn place(node: &mut Json, keys: &[&str], value: Json) -> Option<()> {
             });
             items.get_mut(at).map(|(_, slot)| slot)?
         }
-        Json::List(items) => {
-            let index = key
-                .parse()
-                .ok()
-                .filter(|index| is_index(key) && *index <= MAX_LIST_INDEX)?;
-            if items.len() <= index {
-                items.resize(index + 1, Json::Null);
-            }
-            items.get_mut(index)?
-        }
+        Json::List(items) => list_slot(items, key)?,
         Json::Null | Json::Bool(_) | Json::Integer(_) | Json::Float(_) | Json::Text(_) => {
             return None;
         }
@@ -125,9 +135,15 @@ mod tests {
     use super::{MAX_LIST_INDEX, PolicyError, policies_document};
 
     #[test]
-    fn a_list_index_is_ascii_digits_within_the_limit() {
+    fn a_list_index_is_ascii_digits_within_the_limit_or_counted_from_the_end() {
         let beyond = format!("-A__{}", MAX_LIST_INDEX + 1);
-        for index in ["-A__-1", "-A__ +1_0 ", "-A__ \u{662} ", beyond.as_str()] {
+        for index in [
+            "-A__-2",
+            "-A__--1",
+            "-A__ +1_0 ",
+            "-A__ \u{662} ",
+            beyond.as_str(),
+        ] {
             assert_eq!(
                 Err(PolicyError::Misplaced(index.to_owned())),
                 policies_document(&["-A__0", "x", index, "y"])
@@ -135,5 +151,9 @@ mod tests {
         }
         let within = format!("-A__{MAX_LIST_INDEX}");
         assert!(policies_document(&["-A__0", "x", within.as_str(), "y"]).is_ok());
+        assert_eq!(
+            policies_document(&["-A__0", "last"]),
+            policies_document(&["-A__0", "x", "-A__-1", "y", "-A__-0", "last"])
+        );
     }
 }

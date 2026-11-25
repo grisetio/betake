@@ -58,10 +58,6 @@ class PreparationVectorTests(unittest.TestCase):
 class UnportedBehaviourTests(unittest.TestCase):
     def test_a_list_index_is_whatever_int_reads(self) -> None:
         self.assertEqual(
-            {"policies": {"A": ["x", "last"]}},
-            policies_document(("-A__0", "x", "-A__1", "y", "-A__-1", "last")),
-        )
-        self.assertEqual(
             {"policies": {"A": ["x", None, "y"]}},
             policies_document(("-A__0", "x", "-A__ ٢ ", "y")),
         )

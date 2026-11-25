@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write};
 
 use betake_adapter_protocol::types::AdapterError;
 use betake_adapter_protocol::{Operation, SendError};
@@ -66,5 +66,5 @@ impl ConnectError {
 }
 
 pub(super) fn report_broken_protocol(detail: &str) {
-    eprintln!("betake: {BrokeProtocol}: {detail}");
+    let _ = writeln!(io::stderr(), "betake: {BrokeProtocol}: {detail}");
 }

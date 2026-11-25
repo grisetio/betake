@@ -825,3 +825,23 @@ fn standard_error_carries_the_violation_and_what_the_adapter_wrote() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_violation_ends_the_link_when_standard_error_cannot_be_written() {
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "a_close_left_unanswered_past_the_deadline_of_its_open_breaks_the_protocol",
+            "--nocapture",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}

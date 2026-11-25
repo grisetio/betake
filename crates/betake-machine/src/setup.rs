@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use betake_private_fs::PrivateDir;
+use betake_private_fs::{PrivateDir, PrivateFsError};
 
 use crate::error::{MachineMeasureError, MachineSetupError};
 use crate::identity::{
@@ -313,8 +315,22 @@ impl MachineSetup {
 
     pub fn stored(&self) -> Result<Option<MachineIdentity>, MachineSetupError> {
         let path = self.path();
-        if !path.exists() {
-            return Ok(None);
+        match fs::metadata(&path) {
+            Ok(_) => {}
+            Err(missing)
+                if matches!(missing.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                return Ok(None);
+            }
+            Err(source) => {
+                return Err(MachineSetupError::CannotStore {
+                    reason: PrivateFsError::Os {
+                        path: path.clone(),
+                        source,
+                    },
+                    path,
+                });
+            }
         }
         match load_machine_identity(&path) {
             Ok(identity) => Ok(Some(identity)),
@@ -404,10 +420,12 @@ impl MachineSetup {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     use super::MachineSetup;
     use crate::error::MachineSetupError;
+    use crate::identity::Graphics;
     use crate::measured::MeasuredMachine;
 
     fn machine() -> MeasuredMachine {
@@ -425,6 +443,32 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn an_identity_behind_a_directory_it_cannot_search_keeps_its_bytes() {
+        let root = scratch("unsearchable");
+        let repository = Some(root.join("repository"));
+        let mut first = MachineSetup::new(root.join("data"), repository.clone(), || Ok(machine()));
+        first.apply().unwrap();
+        first
+            .observe_graphics(Some(Graphics::new("Vendor", "Renderer").unwrap()))
+            .unwrap();
+        let path = first.path();
+        let profile = path.parent().unwrap().to_path_buf();
+        let written = fs::read(&path).unwrap();
+        fs::set_permissions(&profile, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let refused = MachineSetup::new(root.join("data"), repository, || Ok(machine())).apply();
+        fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
+        let kept = fs::read(&path).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+
+        assert!(
+            matches!(refused, Err(MachineSetupError::CannotStore { .. })),
+            "{refused:?}"
+        );
+        assert_eq!(written, kept);
     }
 
     #[test]

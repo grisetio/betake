@@ -240,6 +240,12 @@ def app_copy_home_for(
     return directory
 
 
+def shared_app_copy_for(browser_dir: Path) -> Path | None:
+    if app_copy_home_dir() is None:
+        return None
+    return app_copy_home_for(find_app(browser_dir))
+
+
 def live_engine(
     environ: Mapping[str, str] = os.environ,
     drivers: Mapping[Engine, EngineDriver] = ENGINE_DRIVERS,

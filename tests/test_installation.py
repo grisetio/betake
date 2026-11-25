@@ -839,6 +839,35 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             self.assertEqual(harness.data_dir, paths.data_dir)
             self.assertEqual(harness.socket_path, paths.socket_path)
 
+    def test_the_spawned_broker_keeps_the_live_gates_shared_app_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            browser_dir = make_patched_build(root)
+            (root / "copies").mkdir()
+
+            class SharedCopyHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_PATCHED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_PATCHED],
+                )
+
+            harness = SharedCopyHarness()
+            harness.setUp()
+            self.addCleanup(harness.doCleanups)
+            with mock.patch.dict(
+                os.environ, {live_engines.APP_COPY_HOME_ENV: str(root / "copies")}
+            ):
+                config = firefox_driver_config(
+                    InstallationPaths.from_environment(harness.launch_environment())
+                )
+                expected = live_engines.app_copy_home_for(
+                    live_engines.find_app(browser_dir)
+                )
+
+        self.assertIsNotNone(expected)
+        self.assertEqual(expected, config.app_copy_home)
+
     def test_the_broker_accepts_the_signed_builds_launch_settings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             browser_dir = make_signed_build(Path(directory))

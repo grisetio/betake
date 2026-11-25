@@ -44,6 +44,7 @@ from tests.live_engines import (
     kill_browsers_launched_under,
     launch_prefs,
     release_tree_acls,
+    shared_app_copy_for,
 )
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
@@ -1546,6 +1547,7 @@ class LiveHarness(LiveEngineCase):
         prefs = write_private_json(
             self.root / "launch" / "firefox-prefs.json", launch_prefs(settings)
         )
+        app_copy = shared_app_copy_for(self.engine.browser_dir)
         return {
             **isolated_environment(os.environ),
             ISOLATED_TEST_ROOT_ENV: str(self.root),
@@ -1573,6 +1575,11 @@ class LiveHarness(LiveEngineCase):
                 else {}
             ),
             "BETAKE_PRIVATE_IDLE_STOP_SECONDS": str(settings.idle_stop_seconds),
+            **(
+                {}
+                if app_copy is None
+                else {"BETAKE_FIREFOX_APP_COPY_DIR": str(app_copy)}
+            ),
             **(
                 {}
                 if settings.browser_output is None

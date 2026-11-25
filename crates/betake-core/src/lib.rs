@@ -30,6 +30,7 @@ pub mod site_refusal;
 pub mod supervision;
 pub mod tab;
 pub mod tab_slot;
+pub mod tabs;
 pub mod time;
 pub mod told_apart;
 

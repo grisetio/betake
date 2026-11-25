@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
+from tests.hang_guard import HANG_GUARD_SECONDS
+
 UBLOCK_PATH_ENV = "BETAKE_UBLOCK_ORIGIN_PATH"
 CONSENT_O_MATIC_PATH_ENV = "BETAKE_CONSENT_O_MATIC_PATH"
 
@@ -248,7 +250,7 @@ class RecordingServer:
     def close(self) -> None:
         self._server.shutdown()
         self._server.server_close()
-        self._thread.join(5)
+        self._thread.join(HANG_GUARD_SECONDS)
 
 
 def copy_addon(source: Path, destination: Path) -> Path:

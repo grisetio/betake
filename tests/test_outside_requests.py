@@ -11,6 +11,7 @@ from betake.firefox_driver import (
     FirefoxBuild,
 )
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.live_engines import (
     PROXY_PORT_PREFS,
     BrowsingSettings,
@@ -38,7 +39,9 @@ SERVICE_PREFS_OFF = {
 
 
 def exchange(port: int, payload: bytes) -> bytes:
-    with socket.create_connection((LOOPBACK, port), timeout=5) as connection:
+    with socket.create_connection(
+        (LOOPBACK, port), timeout=HANG_GUARD_SECONDS
+    ) as connection:
         connection.sendall(payload)
         received = b""
         while chunk := connection.recv(4096):

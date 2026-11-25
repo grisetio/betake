@@ -132,17 +132,21 @@ fn ublock_shipping_phishing_list<F: PrivateFiles>(
         (units("phishing_list"), Json::text(&digest)),
     ]));
     let destination = browser_home.join(ADDONS_IN_HOME).join(UBLOCK_ID);
-    let shipped = fs::read(destination.join(SHIPPED_STAMP))
+    let shipped = browser_home
+        .open_in(OsStr::new(ADDONS_IN_HOME))
+        .and_then(|addons| addons.open_in(OsStr::new(UBLOCK_ID)))
+        .and_then(|shipped| shipped.read_file(OsStr::new(SHIPPED_STAMP)))
         .ok()
+        .flatten()
         .and_then(read_text);
     if shipped.as_deref() == Some(stamp.as_str()) {
         return Ok(destination);
     }
     let directory = ensure_directory_in(files, browser_home, OsStr::new(ADDONS_IN_HOME))?;
     let staged = staged_name(OsStr::new(UBLOCK_ID));
-    remove_what_it_can(&directory.join(&staged));
+    directory.remove_what_it_can(&staged);
     if let Err(error) = ship(files, ublock, &content, &stamp, &directory, &staged) {
-        remove_what_it_can(&directory.join(&staged));
+        directory.remove_what_it_can(&staged);
         return Err(match error {
             PrepareError::Io { .. }
             | PrepareError::NotJson(_)
@@ -160,7 +164,7 @@ fn ublock_shipping_phishing_list<F: PrivateFiles>(
             | PrepareError::PrivateFiles(_) => error,
         });
     }
-    remove_what_it_can(&destination);
+    directory.remove_what_it_can(OsStr::new(UBLOCK_ID));
     directory
         .rename(&staged, OsStr::new(UBLOCK_ID))
         .at(&directory.join(&staged))?;
@@ -273,24 +277,4 @@ fn copy_contents<F: PrivateFiles>(
         }
     }
     Ok(made)
-}
-
-pub(crate) fn remove_what_it_can(path: &Path) {
-    if fs::symlink_metadata(path).is_ok_and(|found| found.is_dir()) {
-        remove_tree_keeping_what_resists(path);
-    }
-}
-
-fn remove_tree_keeping_what_resists(directory: &Path) {
-    if let Ok(entries) = fs::read_dir(directory) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                remove_tree_keeping_what_resists(&path);
-            } else {
-                let _ = fs::remove_file(&path);
-            }
-        }
-    }
-    let _ = fs::remove_dir(directory);
 }

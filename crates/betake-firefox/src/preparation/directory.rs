@@ -1,5 +1,5 @@
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read as _, Write as _};
 use std::ops::Deref;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -137,10 +137,19 @@ impl Directory {
     }
 
     pub(crate) fn remove(&self, name: &OsStr) -> io::Result<()> {
-        if self.kind_of(name)? == Some(FileType::Directory) {
-            fs::remove_dir_all(self.join(name))
-        } else {
-            self.remove_file(name)
+        if self.kind_of(name)? != Some(FileType::Directory) {
+            return self.remove_file(name);
+        }
+        let opened = self.open_in(name)?;
+        for entry in opened.names()? {
+            opened.remove(&entry)?;
+        }
+        self.remove_directory(name)
+    }
+
+    pub(crate) fn remove_what_it_can(&self, name: &OsStr) {
+        if self.kind_of(name).ok().flatten() == Some(FileType::Directory) {
+            self.remove_tree_keeping_what_resists(name);
         }
     }
 
@@ -182,6 +191,26 @@ impl Directory {
             write_copy(from, self, name)?;
         }
         Ok(())
+    }
+
+    fn remove_directory(&self, name: &OsStr) -> io::Result<()> {
+        match rustix::fs::unlinkat(&self.handle, name, AtFlags::REMOVEDIR) {
+            Ok(()) | Err(Errno::NOENT) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn remove_tree_keeping_what_resists(&self, name: &OsStr) {
+        if let Ok(opened) = self.open_in(name) {
+            for entry in opened.names().unwrap_or_default() {
+                if opened.kind_of(&entry).ok().flatten() == Some(FileType::Directory) {
+                    opened.remove_tree_keeping_what_resists(&entry);
+                } else {
+                    let _ = opened.remove_file(&entry);
+                }
+            }
+        }
+        let _ = self.remove_directory(name);
     }
 
     fn create_file(&self, name: &OsStr, mode: Mode) -> io::Result<OwnedFd> {
@@ -402,5 +431,32 @@ mod tests {
         assert!(directory.open_in(OsStr::new("real")).is_ok());
         assert!(directory.open_in(OsStr::new("linked")).is_err());
         assert!(directory.open_or_make_in(OsStr::new("linked")).is_err());
+    }
+
+    #[test]
+    fn a_tree_is_removed_from_the_directory_that_was_opened_not_its_former_path() {
+        let temporary = Temporary::new("moved").unwrap();
+        let (opened, moved) = (temporary.0.join("opened"), temporary.0.join("moved"));
+        for name in ["strict", "lenient"] {
+            fs::create_dir_all(opened.join(name).join("deeper")).unwrap();
+            fs::write(opened.join(name).join("deeper/file"), "opened").unwrap();
+        }
+        let directory = Directory::open(&opened).unwrap();
+        fs::rename(&opened, &moved).unwrap();
+        for name in ["strict", "lenient"] {
+            fs::create_dir_all(opened.join(name)).unwrap();
+            fs::write(opened.join(name).join("kept"), "unrelated").unwrap();
+        }
+
+        directory.remove(OsStr::new("strict")).unwrap();
+        directory.remove_what_it_can(OsStr::new("lenient"));
+
+        assert_eq!(0, fs::read_dir(&moved).unwrap().count());
+        for name in ["strict", "lenient"] {
+            assert_eq!(
+                "unrelated",
+                fs::read_to_string(opened.join(name).join("kept")).unwrap()
+            );
+        }
     }
 }

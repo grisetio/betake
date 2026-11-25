@@ -4,12 +4,11 @@ use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::addons::remove_what_it_can;
 use super::directory::Directory;
 use super::error::{At, PrepareError, create_directory_in, ensure_directory};
 use super::installation::PreparedInstallation;
 use super::media_plugins::carry_media_plugins;
-use super::paths::{absolute, resolved, sibling};
+use super::paths::{absolute, parent, resolved, sibling};
 use super::platform::Platform;
 use super::private_files::PrivateFiles;
 
@@ -108,7 +107,11 @@ impl Scratch {
     }
 
     pub fn remove(self) {
-        remove_what_it_can(&self.path);
+        if let (Some(name), Ok(parent)) =
+            (self.path.file_name(), Directory::open(parent(&self.path)))
+        {
+            parent.remove_what_it_can(name);
+        }
     }
 }
 

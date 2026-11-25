@@ -5,7 +5,6 @@ use std::path::Path;
 
 use rustix::fs::Mode;
 
-use super::addons::remove_what_it_can;
 use super::directory::{PrivateDirectory, read_without_following};
 use super::error::{At, PrepareError, create_directory_in};
 use super::install::is_file_itself;
@@ -134,7 +133,7 @@ fn copy_plugin<F: PrivateFiles>(
     };
     let carried = copy().is_ok();
     if !carried {
-        remove_what_it_can(&target.join(plugin_name));
+        target.remove_what_it_can(plugin_name);
     }
     carried
 }
@@ -177,7 +176,7 @@ pub fn carry_media_plugins<F: PrivateFiles>(
     {
         let _ = target.remove_file(prefs_file);
         for plugin_id in &carried {
-            remove_what_it_can(&target.join(plugin_id));
+            target.remove_what_it_can(OsStr::new(plugin_id));
         }
         carried.clear();
     }

@@ -12,9 +12,15 @@ const SOCKET_MODE: u32 = 0o600;
 
 #[derive(Debug, Error)]
 pub enum SocketError {
-    #[error("{} already exists; another broker serves it, or remove it", .0.display())]
+    #[error(
+        "BETAKE_SOCKET_PATH must hold a path where the broker can create its socket: {}",
+        .0.display()
+    )]
     InUse(PathBuf),
-    #[error("the socket at {} could not be opened: {source}", .path.display())]
+    #[error(
+        "BETAKE_SOCKET_PATH must hold a path where the broker can create its socket: {}",
+        .path.display()
+    )]
     Unavailable { path: PathBuf, source: io::Error },
 }
 

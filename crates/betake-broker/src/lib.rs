@@ -19,7 +19,7 @@ mod usage;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::rc::Rc;
 
@@ -43,8 +43,12 @@ const DIRECTORY_MODE: u32 = 0o700;
 pub enum ServeError {
     #[error(transparent)]
     Socket(#[from] SocketError),
-    #[error("data directory could not be created safely")]
-    DataDirectory(#[source] io::Error),
+    #[error("BETAKE_DATA_DIR must hold a directory the broker can write: {}", .path.display())]
+    DataDirectory {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error(transparent)]
     Journal(#[from] JournalError),
     #[error("the broker could not start: {0}")]
@@ -77,7 +81,10 @@ fn open_artifact_stores(data_dir: &Path, clock: &Clock) {
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
     let clock = Clock::system();
     socket::claim(&settings.socket_path)?;
-    private_directory(&settings.data_dir).map_err(ServeError::DataDirectory)?;
+    private_directory(&settings.data_dir).map_err(|source| ServeError::DataDirectory {
+        path: settings.data_dir.clone(),
+        source,
+    })?;
     let mut recorder = Recorder::open(
         &settings.data_dir.join("journal"),
         identity::random_uuid().map_err(ServeError::Random)?,

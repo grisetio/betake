@@ -14,6 +14,10 @@ const CONTROLLABLE_CLOCK_FLAG: &str = "--controllable-clock";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettingsError {
+    #[error(
+        "the only argument is {CONTROLLABLE_CLOCK_FLAG}; every setting is read from the environment"
+    )]
+    Argument,
     #[error("{SOCKET_PATH} is not configured")]
     SocketPath,
     #[error("installation paths are not configured: {}", .0.join(", "))]
@@ -35,6 +39,13 @@ impl Settings {
         arguments: impl IntoIterator<Item = OsString>,
         variable: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Self, SettingsError> {
+        let arguments: Vec<OsString> = arguments.into_iter().collect();
+        if arguments
+            .iter()
+            .any(|argument| argument != CONTROLLABLE_CLOCK_FLAG)
+        {
+            return Err(SettingsError::Argument);
+        }
         let configured = |name: &str| variable(name).filter(|value| !value.is_empty());
         let socket_path = configured(SOCKET_PATH).ok_or(SettingsError::SocketPath)?;
         let missing: Vec<&'static str> = REQUIRED_PATHS
@@ -45,10 +56,7 @@ impl Settings {
             return Err(SettingsError::Paths(missing));
         }
         let data_dir = configured(DATA_DIR).ok_or(SettingsError::Paths(vec![DATA_DIR]))?;
-        if arguments
-            .into_iter()
-            .any(|argument| argument == CONTROLLABLE_CLOCK_FLAG)
-        {
+        if !arguments.is_empty() {
             return Err(SettingsError::ControllableClock);
         }
         Ok(Self {
@@ -90,6 +98,20 @@ mod tests {
             )
             .expect_err("no runtime directory")
             .to_string()
+        );
+    }
+
+    #[test]
+    fn any_other_argument_is_refused_before_the_environment_is_read() {
+        let refusal =
+            "the only argument is --controllable-clock; every setting is read from the environment";
+        assert_eq!(
+            refusal,
+            read(&[], &["--help"]).expect_err("an argument").to_string()
+        );
+        assert_eq!(
+            Err(SettingsError::Argument),
+            read(&[], &["--controllable-clock", "serve"])
         );
     }
 

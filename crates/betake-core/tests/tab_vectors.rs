@@ -8,31 +8,38 @@ use betake_core::tabs::{
     Assignment, Load, LocateError, Located, Opened, Reconciled, Role, ShownTab, Snapshots,
     TabClosed, Tabs,
 };
-use betake_core::{ErrorCode, SessionId, TabError, TabId, TabKind, TabLimit};
+use betake_core::{Coded, ErrorCode, SessionId, TabError, TabId, TabKind, TabLimit};
 use serde_json::{Value, json};
 
 const BLANK: &str = "about:blank";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{detail}")]
 struct Failure {
-    code: String,
+    code: ErrorCode,
     detail: String,
 }
 
 impl Failure {
     fn new(code: ErrorCode, detail: &str) -> Self {
         Self {
-            code: code.as_str().to_owned(),
+            code,
             detail: detail.to_owned(),
         }
     }
 
     fn shown(&self) -> Value {
-        json!({"code": self.code, "detail": self.detail})
+        json!({"code": self.code.as_str(), "detail": self.detail})
     }
 
     fn is_not_found(&self) -> bool {
-        self.code == ErrorCode::NotFound.as_str()
+        self.code == ErrorCode::NotFound
+    }
+}
+
+impl Coded for Failure {
+    fn code(&self) -> ErrorCode {
+        self.code
     }
 }
 
@@ -44,10 +51,7 @@ impl From<TabError> for Failure {
 
 impl From<LocateError<Self>> for Failure {
     fn from(error: LocateError<Self>) -> Self {
-        match error {
-            LocateError::Tab(error) => error.into(),
-            LocateError::Replacement(failure) => failure,
-        }
+        Self::new(error.code(), &error.to_string())
     }
 }
 
@@ -117,10 +121,10 @@ fn kind(private: &Value) -> Result<TabKind, Fault> {
 }
 
 fn unreplayed(tab: TabId) -> Failure {
-    Failure {
-        code: "unreplayed".to_owned(),
-        detail: format!("the replay never waits on the close of {tab}"),
-    }
+    Failure::new(
+        ErrorCode::UnsupportedOperation,
+        &format!("the replay never waits on the close of {tab}"),
+    )
 }
 
 fn restorable(url: &str) -> Option<String> {

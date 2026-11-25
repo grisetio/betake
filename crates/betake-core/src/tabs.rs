@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
+use thiserror::Error;
+
+use crate::error_code::{Coded, ErrorCode};
 use crate::ids::TabId;
 use crate::session::SessionId;
 use crate::tab::{TabError, TabKind, TabLimit};
@@ -61,10 +64,21 @@ pub enum Located {
     Create,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LocateError<E> {
+    #[error(transparent)]
     Tab(TabError),
+    #[error(transparent)]
     Replacement(E),
+}
+
+impl<E: Coded> LocateError<E> {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Tab(error) => error.code(),
+            Self::Replacement(error) => error.code(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -805,12 +819,23 @@ mod tests {
         Assignment, Load, LocateError, Located, Opened, PopupLimitWarning, Reconciled, ShownTab,
         Snapshots, Tabs,
     };
+    use crate::error_code::{Coded, ErrorCode};
     use crate::ids::TabId;
     use crate::session::{SessionId, SessionValue};
     use crate::tab::{TabError, TabKind, TabLimit};
     use crate::tab_slot::Page;
 
     const ONE: SessionId = SessionId::DEFAULT;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+    #[error("the replacement crashed")]
+    struct Crashed;
+
+    impl Coded for Crashed {
+        fn code(&self) -> ErrorCode {
+            ErrorCode::BrowserCrashed
+        }
+    }
 
     fn two() -> SessionId {
         SessionId::for_session(SessionValue::new("two").ok().as_ref())
@@ -1048,5 +1073,15 @@ mod tests {
         assert!(tabs.abandon(tab(1)));
         assert!(!tabs.abandon(tab(1)));
         assert_eq!(Vec::<TabId>::new(), tabs.reclaimable(ONE));
+    }
+
+    #[test]
+    fn a_locate_error_carries_the_code_and_text_of_its_cause() {
+        let missing = LocateError::<Crashed>::Tab(TabError::NotFound);
+        assert_eq!(ErrorCode::NotFound, missing.code());
+        assert_eq!("tab was not found", missing.to_string());
+        let unreplaced = LocateError::Replacement(Crashed);
+        assert_eq!(ErrorCode::BrowserCrashed, unreplaced.code());
+        assert_eq!("the replacement crashed", unreplaced.to_string());
     }
 }

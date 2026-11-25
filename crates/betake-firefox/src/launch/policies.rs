@@ -68,6 +68,9 @@ impl Node {
                     .ok_or(SlotError::NotAnIndex)?;
                 let length = index.checked_add(1).ok_or(SlotError::NotAnIndex)?;
                 if items.len() < length {
+                    items
+                        .try_reserve(length - items.len())
+                        .map_err(|_| SlotError::NotAnIndex)?;
                     items.resize_with(length, || None);
                 }
                 let item = items.get_mut(index).ok_or(SlotError::NotAnIndex)?;

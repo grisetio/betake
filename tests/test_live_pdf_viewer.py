@@ -11,7 +11,7 @@ from PIL import Image
 
 from betake.shown_documents import VIEWER_DETAIL
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral, parallel_live
+from tests.live_engines import engine_neutral, parallel_live, serial_live
 from tests.live_support import LiveHarness
 from tests.paper_site import PLATE_TEXTS, PLATES_PATH, PaperSite
 
@@ -25,9 +25,7 @@ def dark_pixels(path: Path) -> int:
     return sum(histogram[:DARK])
 
 
-@parallel_live
-@engine_neutral
-class LivePdfViewerTests(LiveHarness, unittest.TestCase):
+class PdfViewerHarness(LiveHarness):
     @contextmanager
     def showing_plates(self) -> Iterator[tuple[PaperSite, str]]:
         with PaperSite() as site, RunningBroker(self.broker(), start_browser=False):
@@ -37,6 +35,10 @@ class LivePdfViewerTests(LiveHarness, unittest.TestCase):
             yield site, session
             self.stop_browser()
 
+
+@parallel_live
+@engine_neutral
+class LivePdfViewerTests(PdfViewerHarness, unittest.TestCase):
     def test_read_and_wait_take_the_text_of_a_pdf_from_the_viewer(self) -> None:
         with self.showing_plates() as (site, session):
             read = self.session_result(session, "read")
@@ -44,16 +46,6 @@ class LivePdfViewerTests(LiveHarness, unittest.TestCase):
 
             self.assertEqual("\n\n".join(PLATE_TEXTS), read["content"])
             self.assertEqual(1, site.served[PLATES_PATH])
-
-    def test_a_private_tab_reads_the_pdf_it_shows(self) -> None:
-        with self.showing_plates() as (site, session):
-            self.session_result(
-                session, "tab", "new", "--private", site.url(PLATES_PATH)
-            )
-
-            read = self.session_result(session, "read")
-
-            self.assertEqual("\n\n".join(PLATE_TEXTS), read["content"])
 
     def test_fetch_finds_lines_in_a_pdf(self) -> None:
         with self.showing_plates() as (site, session):
@@ -96,6 +88,22 @@ class LivePdfViewerTests(LiveHarness, unittest.TestCase):
                     {key: error[key] for key in ("code", "detail")},
                     command,
                 )
+
+
+@serial_live(
+    reason="launches a private Firefox browser inside the 10 s tab.new timeout"
+)
+@engine_neutral
+class LivePrivatePdfViewerTests(PdfViewerHarness, unittest.TestCase):
+    def test_a_private_tab_reads_the_pdf_it_shows(self) -> None:
+        with self.showing_plates() as (site, session):
+            self.session_result(
+                session, "tab", "new", "--private", site.url(PLATES_PATH)
+            )
+
+            read = self.session_result(session, "read")
+
+            self.assertEqual("\n\n".join(PLATE_TEXTS), read["content"])
 
 
 if __name__ == "__main__":

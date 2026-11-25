@@ -79,6 +79,7 @@ class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
             running = self.hold.running
             newer = FirefoxVersion.parse(f"{running}.1")
             self.write_state(self.release(running, 3))
+            self.start_browser()
             opened = self.session_result(session, "tab", "new", self.pages.index_url)
             current = self.session_result(session, "security", "status")
 

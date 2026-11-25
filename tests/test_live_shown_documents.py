@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral, parallel_live
+from tests.live_engines import engine_neutral, parallel_live, serial_live
 from tests.live_support import LiveHarness
 from tests.paper_site import (
     ATLAS,
@@ -26,9 +26,7 @@ from tests.paper_site import (
 )
 
 
-@parallel_live
-@engine_neutral
-class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
+class ShownDocumentHarness(LiveHarness):
     @contextmanager
     def browsing(self) -> Iterator[tuple[PaperSite, str]]:
         with PaperSite() as site, RunningBroker(self.broker(), start_browser=False):
@@ -52,6 +50,10 @@ class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
         self.assertEqual(PAPER, path.read_bytes())
         self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
 
+
+@parallel_live
+@engine_neutral
+class LiveShownDocumentTests(ShownDocumentHarness, unittest.TestCase):
     def test_a_pdf_the_tab_shows_inline_is_saved_from_the_bytes_it_received(
         self,
     ) -> None:
@@ -106,17 +108,6 @@ class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
             self.assertIn("save @REF keeps an image", str(error["detail"]))
             self.assertEqual([], list((self.root / "downloads").iterdir()))
 
-    def test_a_private_tab_saves_the_pdf_it_shows_the_same_way(self) -> None:
-        with self.browsing() as (site, session):
-            self.session_result(
-                session, "tab", "new", "--private", site.url(PAPER_PATH)
-            )
-
-            saved = self.session_result(session, "save")
-
-            self.assert_paper_kept(saved, site.url(PAPER_PATH))
-            self.assertEqual(1, site.served[PAPER_PATH])
-
     def test_open_tab_new_and_tab_list_name_the_file_a_tab_shows(self) -> None:
         with self.browsing() as (site, session):
             created = self.session_result(session, "tab", "new", site.url(PAPER_PATH))
@@ -164,6 +155,23 @@ class LiveShownDocumentTests(LiveHarness, unittest.TestCase):
             )
             self.assertTrue(site.ranges, "the viewer asked for no byte range")
             self.assertEqual(1 + len(site.ranges), site.served[ATLAS_PATH])
+
+
+@serial_live(
+    reason="launches a private Firefox browser inside the 10 s tab.new timeout"
+)
+@engine_neutral
+class LivePrivateShownDocumentTests(ShownDocumentHarness, unittest.TestCase):
+    def test_a_private_tab_saves_the_pdf_it_shows_the_same_way(self) -> None:
+        with self.browsing() as (site, session):
+            self.session_result(
+                session, "tab", "new", "--private", site.url(PAPER_PATH)
+            )
+
+            saved = self.session_result(session, "save")
+
+            self.assert_paper_kept(saved, site.url(PAPER_PATH))
+            self.assertEqual(1, site.served[PAPER_PATH])
 
 
 if __name__ == "__main__":

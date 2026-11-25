@@ -42,7 +42,7 @@ static NAMES: AtomicUsize = AtomicUsize::new(0);
 
 fn unique_name() -> String {
     format!(
-        "betake-sandbox-probe-{}-{}",
+        "betake-probe-{}-{}",
         std::process::id(),
         NAMES.fetch_add(1, Ordering::Relaxed)
     )
@@ -70,36 +70,39 @@ impl Drop for Directory {
     }
 }
 
-fn path(path: impl AsRef<Path>) -> SandboxPath {
-    SandboxPath::new(path).unwrap()
+fn path(path: impl AsRef<Path>) -> io::Result<SandboxPath> {
+    SandboxPath::new(path).map_err(io::Error::other)
 }
 
-fn launcher() -> SandboxPath {
+fn launcher() -> io::Result<SandboxPath> {
     let named = std::env::var_os(LAUNCHER_VARIABLE).map(PathBuf::from);
     let found = named.or_else(|| {
         std::env::split_paths(&std::env::var_os("PATH")?)
             .map(|directory| directory.join(LAUNCHER))
             .find(|candidate| candidate.is_file())
     });
-    match found {
-        Some(launcher) => path(launcher),
-        None => panic!(
+    path(found.ok_or_else(|| {
+        io::Error::other(format!(
             "{LAUNCHER_VARIABLE} names no bubblewrap and PATH holds no {LAUNCHER}; run the tests in the dev shell"
-        ),
+        ))
+    })?)
+}
+
+fn programs() -> io::Result<PathBuf> {
+    let beside_the_probe = Path::new(PROBE).parent();
+    Ok(beside_the_probe
+        .ok_or_else(|| io::Error::from(ErrorKind::NotFound))?
+        .to_path_buf())
+}
+
+fn init() -> io::Result<SandboxPath> {
+    let init = programs()?.join(INIT);
+    if !init.is_file() {
+        return Err(io::Error::other(format!(
+            "{} is not built; test the whole workspace, or run cargo build -p {INIT} first",
+            init.display()
+        )));
     }
-}
-
-fn programs() -> PathBuf {
-    Path::new(PROBE).parent().unwrap().to_path_buf()
-}
-
-fn init() -> SandboxPath {
-    let init = programs().join(INIT);
-    assert!(
-        init.is_file(),
-        "{} is not built; test the whole workspace, or run cargo build -p {INIT} first",
-        init.display()
-    );
     path(init)
 }
 
@@ -125,20 +128,21 @@ struct Host {
 }
 
 impl Host {
-    fn that_can_start_the_sandbox() -> Option<Self> {
-        let directory = Directory::new().unwrap();
-        let architecture = Architecture::of_this_build()
-            .expect("the lab sandbox has a system-call filter for aarch64 and x86_64 only");
+    fn that_can_start_the_sandbox() -> io::Result<Option<Self>> {
+        let directory = Directory::new()?;
+        let architecture = Architecture::of_this_build().ok_or_else(|| {
+            io::Error::other("the lab sandbox has a system-call filter for aarch64 and x86_64 only")
+        })?;
         let filter_file = directory.0.join("filter");
-        std::fs::write(&filter_file, filter(architecture)).unwrap();
+        std::fs::write(&filter_file, filter(architecture))?;
         let host = Self {
             directory,
-            launcher: launcher(),
-            filter: path(filter_file),
+            launcher: launcher()?,
+            filter: path(filter_file)?,
         };
         let check = start_check(&host.launcher, &host.filter);
         let Err(unavailable) = read_start_check(run(&check).output()) else {
-            return Some(host);
+            return Ok(Some(host));
         };
         let required = std::env::var_os(REQUIRED_VARIABLE).is_some_and(|value| value == "1");
         match forbidding_setting() {
@@ -146,31 +150,31 @@ impl Host {
                 eprintln!(
                     "skipped: this host forbids unprivileged user namespaces ({setting}), so the lab sandbox cannot start here: {unavailable}"
                 );
-                None
+                Ok(None)
             }
-            Some(_) | None => panic!("{unavailable}"),
+            Some(_) | None => Err(io::Error::other(unavailable)),
         }
     }
 
-    fn sandbox(&self, lab: &Lab, routes: &[Route]) -> SandboxedCommand {
-        LabSandbox {
+    fn sandbox(&self, lab: &Lab, routes: &[Route]) -> io::Result<SandboxedCommand> {
+        Ok(LabSandbox {
             launcher: self.launcher.clone(),
             filter: self.filter.clone(),
-            init: init(),
-            adapter: path(PROBE),
+            init: init()?,
+            adapter: path(PROBE)?,
             adapter_arguments: routes.iter().map(|route| route.argument().into()).collect(),
             environment: Vec::new(),
-            engine_directory: path(programs()),
+            engine_directory: path(programs()?)?,
             readable: SYSTEM_DIRECTORIES
                 .iter()
                 .filter(|directory| Path::new(directory).is_dir())
                 .map(path)
-                .collect(),
+                .collect::<io::Result<_>>()?,
             fonts: None,
-            scratch: path(&lab.scratch),
-            proxy_socket: path(&lab.proxy_socket),
+            scratch: path(&lab.scratch)?,
+            proxy_socket: path(&lab.proxy_socket)?,
         }
-        .command()
+        .command())
     }
 
     fn namespaces_that_keep_the_raw_capability(&self, filtered: bool) -> Command {
@@ -312,12 +316,12 @@ struct Lab {
 
 impl Lab {
     fn new(directory: &Directory) -> io::Result<Self> {
-        let name = unique_name();
-        let scratch = directory.make(&format!("{name}-scratch"))?;
-        let outside = directory.make(&format!("{name}-outside"))?;
+        let scratch = directory.make("scratch")?;
+        let outside = directory.make("outside")?;
         std::fs::write(outside.join("canary"), PAYLOAD)?;
-        let proxy_socket = directory.0.join(format!("{name}-proxy.sock"));
-        let abstract_address = UnixAddress::from_abstract_name(&name)?;
+        let proxy_socket = directory.0.join("proxy.sock");
+        let abstract_name = unique_name();
+        let abstract_address = UnixAddress::from_abstract_name(&abstract_name)?;
         Ok(Self {
             proxy: Greeter::unix(UnixListener::bind(&proxy_socket)?, "stub-proxy"),
             loopback: Canary::at("127.0.0.1")?,
@@ -325,15 +329,16 @@ impl Lab {
             own_address: own_address().and_then(|own| Canary::at(&own.to_string()).ok()),
             unix: Greeter::unix(UnixListener::bind(outside.join("socket"))?, "canary"),
             abstract_socket: Greeter::unix(UnixListener::bind_addr(&abstract_address)?, "canary"),
-            abstract_name: name,
+            abstract_name,
             scratch,
             outside,
             proxy_socket,
         })
     }
 
-    fn routes(&self) -> Vec<Route> {
+    fn routes(&self) -> io::Result<Vec<Route>> {
         let outside = |name: &str| self.outside.join(name).display().to_string();
+        let beside_the_programs = programs()?.join(unique_name());
         let mut routes = vec![
             Route::new("relay", "tcp", PROXY, &["reached"], &[]),
             Route::new(
@@ -447,7 +452,7 @@ impl Lab {
             Route::new(
                 "write-beside-the-programs",
                 "write",
-                programs().join(unique_name()).display(),
+                beside_the_programs.display(),
                 &["failed"],
                 &[],
             ),
@@ -491,7 +496,7 @@ impl Lab {
                 &["reached"],
             ));
         }
-        routes
+        Ok(routes)
     }
 
     fn canaries(&self) -> impl Iterator<Item = &Canary> {
@@ -541,15 +546,16 @@ impl Route {
 
 type Report = BTreeMap<String, (String, String)>;
 
-fn report(command: &mut Command) -> Report {
-    let output = command.output().unwrap();
+fn report(command: &mut Command) -> io::Result<Report> {
+    let output = command.output()?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     println!(
         "{text}{}{}",
         String::from_utf8_lossy(&output.stderr),
         output.status
     );
-    text.lines()
+    Ok(text
+        .lines()
         .filter_map(|line| {
             let mut fields = line.splitn(3, '\t');
             Some((
@@ -560,7 +566,7 @@ fn report(command: &mut Command) -> Report {
                 ),
             ))
         })
-        .collect()
+        .collect())
 }
 
 fn outcome<'a>(report: &'a Report, label: &str) -> (&'a str, &'a str) {
@@ -584,12 +590,12 @@ fn unexpected(
 
 #[test]
 fn inside_the_sandbox_only_the_relay_and_the_scratch_directory_are_reached() {
-    let Some(host) = Host::that_can_start_the_sandbox() else {
+    let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
         return;
     };
     let lab = Lab::new(&host.directory).unwrap();
-    let routes = lab.routes();
-    let report = report(&mut run(&host.sandbox(&lab, &routes)));
+    let routes = lab.routes().unwrap();
+    let report = report(&mut run(&host.sandbox(&lab, &routes).unwrap())).unwrap();
     assert_eq!(
         unexpected(&routes, &report, |route| route.sandboxed),
         Vec::<String>::new()
@@ -616,6 +622,7 @@ fn without_the_sandbox_every_route_is_open() {
     let lab = Lab::new(&directory).unwrap();
     let routes: Vec<Route> = lab
         .routes()
+        .unwrap()
         .into_iter()
         .filter(|route| !route.open.is_empty())
         .collect();
@@ -623,7 +630,8 @@ fn without_the_sandbox_every_route_is_open() {
         Command::new(PROBE)
             .args(routes.iter().map(Route::argument))
             .env_clear(),
-    );
+    )
+    .unwrap();
     assert_eq!(
         unexpected(&routes, &report, |route| route.open),
         Vec::<String>::new()
@@ -642,12 +650,12 @@ fn without_the_sandbox_every_route_is_open() {
 
 #[test]
 fn the_filter_is_what_refuses_a_packet_socket_to_a_process_that_holds_the_capability() {
-    let Some(host) = Host::that_can_start_the_sandbox() else {
+    let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
         return;
     };
-    let unfiltered = report(&mut host.namespaces_that_keep_the_raw_capability(false));
+    let unfiltered = report(&mut host.namespaces_that_keep_the_raw_capability(false)).unwrap();
     assert_eq!(outcome(&unfiltered, "packet"), ("reached", "opened"));
-    let filtered = report(&mut host.namespaces_that_keep_the_raw_capability(true));
+    let filtered = report(&mut host.namespaces_that_keep_the_raw_capability(true)).unwrap();
     let (word, detail) = outcome(&filtered, "packet");
     assert_eq!(word, "failed");
     assert!(detail.ends_with(FAMILY_NOT_SUPPORTED), "{detail}");
@@ -655,12 +663,12 @@ fn the_filter_is_what_refuses_a_packet_socket_to_a_process_that_holds_the_capabi
 
 #[test]
 fn ending_the_launcher_leaves_no_process() {
-    let Some(host) = Host::that_can_start_the_sandbox() else {
+    let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
         return;
     };
     let lab = Lab::new(&host.directory).unwrap();
     let held = [Route::new("hold", "hold", 1, &[], &[])];
-    let mut launcher = run(&host.sandbox(&lab, &held))
+    let mut launcher = run(&host.sandbox(&lab, &held).unwrap())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -691,16 +699,16 @@ fn ending_the_launcher_leaves_no_process() {
 
 #[test]
 fn a_missing_launcher_and_a_missing_filter_are_each_named_in_one_line() {
-    let Some(host) = Host::that_can_start_the_sandbox() else {
+    let Some(host) = Host::that_can_start_the_sandbox().unwrap() else {
         return;
     };
     let nowhere = host.directory.0.join("nowhere");
-    let no_launcher = start_check(&path(&nowhere), &host.filter);
+    let no_launcher = start_check(&path(&nowhere).unwrap(), &host.filter);
     assert!(matches!(
         read_start_check(run(&no_launcher).output()),
         Err(Unavailable::LauncherMissing { .. })
     ));
-    let no_filter = start_check(&host.launcher, &path(&nowhere));
+    let no_filter = start_check(&host.launcher, &path(&nowhere).unwrap());
     let refused = read_start_check(run(&no_filter).output()).unwrap_err();
     assert!(matches!(refused, Unavailable::Refused { .. }), "{refused}");
     assert_eq!(refused.to_string().lines().count(), 1);

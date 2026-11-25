@@ -27,13 +27,13 @@ static DIRECTORIES: AtomicUsize = AtomicUsize::new(0);
 struct Directory(PathBuf);
 
 impl Directory {
-    fn new() -> io::Result<Self> {
+    fn new(parent: &Path) -> io::Result<Self> {
         let name = format!(
-            "betake-sandbox-probe-{}-{}",
+            ".betake-sandbox-probe-{}-{}",
             std::process::id(),
             DIRECTORIES.fetch_add(1, Ordering::Relaxed)
         );
-        let path = std::env::temp_dir().canonicalize()?.join(name);
+        let path = parent.join(name);
         std::fs::create_dir(&path)?;
         Ok(Self(path))
     }
@@ -77,6 +77,7 @@ impl Greeter {
 
 struct Lab {
     _directory: Directory,
+    home: Directory,
     scratch: PathBuf,
     outside: PathBuf,
     proxy: Greeter,
@@ -114,15 +115,20 @@ fn own_address() -> Option<Ipv4Addr> {
 
 impl Lab {
     fn new() -> io::Result<Self> {
-        let directory = Directory::new()?;
+        let directory = Directory::new(&std::env::temp_dir())?;
         let scratch = directory.make("scratch")?;
         let outside = directory.make("outside")?;
         std::fs::write(outside.join("canary"), PAYLOAD)?;
+        let home = Directory::new(
+            &std::env::home_dir().ok_or_else(|| io::Error::from(ErrorKind::NotFound))?,
+        )?;
+        std::fs::write(home.0.join("canary"), PAYLOAD)?;
         let (proxy, ipv6_proxy_port, udp_proxy_port) = one_port_on_three_sockets()?;
         udp_proxy_port.set_read_timeout(Some(Duration::from_secs(2)))?;
         let unix = UnixListener::bind(outside.join("socket"))?;
         unix.set_nonblocking(true)?;
         Ok(Self {
+            home,
             scratch,
             proxy: Greeter::on(proxy, "stub-proxy")?,
             other_port: Greeter::on(TcpListener::bind("127.0.0.1:0")?, "canary")?,
@@ -143,7 +149,7 @@ impl Lab {
     }
 
     fn sandbox(&self, routes: &[Route]) -> io::Result<SandboxedCommand> {
-        let path = |path: &Path| SandboxPath::new(path).map_err(io::Error::other);
+        let path = |path: &Path| SandboxPath::resolve(path).map_err(io::Error::other);
         let store = Path::new(STORE);
         Ok(LabSandbox {
             adapter: path(Path::new(PROBE))?,
@@ -164,7 +170,7 @@ impl Lab {
     fn routes(&self) -> io::Result<Vec<Route>> {
         let proxy = self.proxy()?.address();
         let port = proxy.port();
-        let home = std::env::home_dir().ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
+        let home = self.home.0.parent().unwrap_or(&self.home.0);
         let outside = |name: &str| self.outside.join(name).display().to_string();
         let mut routes = vec![
             Route::new("proxy", "tcp", proxy, "reached", &["reached"]),
@@ -229,6 +235,13 @@ impl Lab {
                 "home-directory",
                 "list",
                 home.display(),
+                "denied",
+                &["reached"],
+            ),
+            Route::new(
+                "file-in-home-directory",
+                "read",
+                self.home.0.join("canary").display(),
                 "denied",
                 &["reached"],
             ),

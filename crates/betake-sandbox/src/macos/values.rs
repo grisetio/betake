@@ -14,6 +14,8 @@ pub enum PathRefused {
     NotNormal { path: String },
     #[error("the sandbox path {path:?} holds {character:?}, which a profile cannot quote")]
     Unquotable { path: String, character: char },
+    #[error("the sandbox path {path:?} cannot be resolved: {reason}")]
+    Unresolved { path: String, reason: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -47,6 +49,17 @@ impl SandboxPath {
             return Err(PathRefused::Unquotable { path, character });
         }
         Ok(Self(path))
+    }
+
+    pub fn resolve(path: impl AsRef<Path>) -> Result<Self, PathRefused> {
+        let path = path.as_ref();
+        let resolved = path
+            .canonicalize()
+            .map_err(|error| PathRefused::Unresolved {
+                path: path.to_string_lossy().into_owned(),
+                reason: error.to_string(),
+            })?;
+        Self::new(resolved)
     }
 
     pub fn as_str(&self) -> &str {
@@ -192,6 +205,24 @@ mod tests {
                 path: path("/scratch/\u{fffd}")
             })
         );
+    }
+
+    #[test]
+    fn a_resolved_path_names_the_target_of_its_links() {
+        let base = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("betake-sandbox-path-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("target")).unwrap();
+        std::os::unix::fs::symlink(base.join("target"), base.join("link")).unwrap();
+        let resolved = SandboxPath::resolve(base.join("link").join(".").join("..").join("link"));
+        let missing = SandboxPath::resolve(base.join("missing"));
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(
+            resolved.map(|path| path.as_str().to_owned()),
+            Ok(base.join("target").display().to_string())
+        );
+        assert!(matches!(missing, Err(PathRefused::Unresolved { .. })));
     }
 
     #[test]

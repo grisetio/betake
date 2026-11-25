@@ -128,19 +128,31 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(transitions[0].replacement_error)
         self.assertEqual({}, driver.tabs)
 
-    async def test_resetting_during_an_abandoned_replacement_raises_key_error(
+    async def test_resetting_during_an_abandoned_replacement_leaks_its_tab(
         self,
     ) -> None:
         for reset in (TabState.suspend, TabState.clear):
             with self.subTest(reset=reset.__name__):
-                result = await self._reset_during_abandoned_replacement(reset)
+                driver = FakeDriver()
+                tabs, result = await self._reset_during_abandoned_replacement(
+                    driver, reset
+                )
 
                 self.assertIsInstance(result.replacement_error, KeyError)
+                self.assertIn("tab-2", driver.tabs)
+                self.assertIsNone(await tabs.owner("tab-2"))
+                self.assertNotIn(
+                    "tab-2",
+                    {
+                        tab_id
+                        for ids in (await tabs.remembered()).values()
+                        for tab_id in ids
+                    },
+                )
 
     async def _reset_during_abandoned_replacement(
-        self, reset: Callable[[TabState], Awaitable[object]]
-    ) -> TabCloseResult:
-        driver = FakeDriver()
+        self, driver: FakeDriver, reset: Callable[[TabState], Awaitable[object]]
+    ) -> tuple[TabState, TabCloseResult]:
         tabs = TabState(
             driver,
             workspace_limit=2,
@@ -174,7 +186,7 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
 
         await reset(tabs)
         replacement_gate.release()
-        return await replacing[0]
+        return tabs, await replacing[0]
 
     async def test_creation_retries_after_close_before_ownership_assignment(
         self,

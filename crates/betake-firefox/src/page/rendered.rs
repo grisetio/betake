@@ -1,6 +1,3 @@
-use std::future::Future;
-use std::pin::Pin;
-
 use betake_adapter_protocol::ElementTarget;
 use betake_adapter_protocol::types::{
     AdapterError, AttributeInspection, AttributeMissing, ChildFrame, ControlMark,
@@ -9,6 +6,7 @@ use betake_adapter_protocol::types::{
 };
 
 use super::fault::{Fault, Step, detached, observation, page_failure, refused};
+use super::frames::Frames;
 use super::reply::{field, int, list, mapping, optional_text, text};
 use super::run::Lists;
 use super::target::{TOP_FRAME, Target, scoped};
@@ -27,7 +25,16 @@ pub const VIEWER_LOADING_DETAIL: &str =
     "the PDF is still loading in the tab; run the command again once it has loaded";
 const INVALID_INSPECTION: &str = "the browser returned an invalid element inspection";
 
-type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+enum Piece {
+    Part(RenderedPart),
+    Frame(Option<i64>),
+}
+
+struct Read {
+    pieces: Vec<Piece>,
+    entered: usize,
+    documents: Vec<Option<usize>>,
+}
 
 pub(crate) fn scoped_all(tokens: &[ElementTarget]) -> Step<Vec<Target>> {
     tokens
@@ -84,108 +91,102 @@ impl<H: Host> Page<'_, H> {
         }))
     }
 
-    pub(crate) fn rendered<'a>(
-        &'a mut self,
+    async fn rendered_frame(
+        &mut self,
         frame: i64,
-        root: Option<&'a Target>,
-        controls: &'a [Target],
-        media: &'a [Target],
-    ) -> Boxed<'a, Step<Option<RenderedText>>> {
-        Box::pin(async move {
-            let mut scoped_controls: Vec<&Target> = controls
-                .iter()
-                .filter(|control| control.frame() == frame)
-                .collect();
-            let mut scoped_media: Vec<&Target> =
-                media.iter().filter(|item| item.frame() == frame).collect();
-            let source = if root.is_none() {
-                RENDERED_BODY_SOURCE
-            } else {
-                RENDERED_ELEMENT_SOURCE
-            };
-            let arg = |controls: &[&Target], media: &[&Target]| {
-                Lists {
-                    names: vec![("controls", controls.to_vec()), ("media", media.to_vec())],
-                    options: Vec::new(),
-                }
-                .whole()
-            };
-            let found = match self
-                .run(frame, source, arg(&scoped_controls, &scoped_media), root)
-                .await
-            {
-                Ok(found) => found,
-                Err(Fault::Stale) => {
-                    if let Some(root) = root
-                        && !self.connected(root).await?
-                    {
-                        return Err(Fault::Stale);
-                    }
-                    let alive_controls = self.live(frame, &scoped_controls).await?;
-                    let alive_media = self.live(frame, &scoped_media).await?;
-                    scoped_controls = kept(&scoped_controls, &alive_controls);
-                    scoped_media = kept(&scoped_media, &alive_media);
-                    self.run(frame, source, arg(&scoped_controls, &scoped_media), root)
-                        .await?
-                }
-                Err(other) => return Err(other),
-            };
-            if found == Json::Null {
-                return Ok(None);
+        root: Option<&Target>,
+        controls: &[Target],
+        media: &[Target],
+    ) -> Step<Option<Vec<Piece>>> {
+        let mut scoped_controls: Vec<&Target> = controls
+            .iter()
+            .filter(|control| control.frame() == frame)
+            .collect();
+        let mut scoped_media: Vec<&Target> =
+            media.iter().filter(|item| item.frame() == frame).collect();
+        let source = if root.is_none() {
+            RENDERED_BODY_SOURCE
+        } else {
+            RENDERED_ELEMENT_SOURCE
+        };
+        let arg = |controls: &[&Target], media: &[&Target]| {
+            Lists {
+                names: vec![("controls", controls.to_vec()), ("media", media.to_vec())],
+                options: Vec::new(),
             }
-            let payload = mapping(&found).ok_or(Fault::Malformed)?;
-            let (Some(frame_ids), Some(raw_parts)) = (
-                list(field(payload, "frames")),
-                list(field(payload, "parts")),
-            ) else {
-                return Err(Fault::Malformed);
-            };
-            let marked: Vec<&Target> = scoped_controls
-                .iter()
-                .chain(&scoped_media)
-                .copied()
-                .collect();
-            let mut parts = Vec::with_capacity(raw_parts.len());
-            for raw in raw_parts {
-                let part = mapping(raw).ok_or(Fault::Malformed)?;
-                if let Some(text) = text(field(part, "text")) {
-                    parts.push(RenderedPart::Text(TextChunk {
-                        text: text.to_owned(),
-                    }));
-                    continue;
+            .whole()
+        };
+        let found = match self
+            .run(frame, source, arg(&scoped_controls, &scoped_media), root)
+            .await
+        {
+            Ok(found) => found,
+            Err(Fault::Stale) => {
+                if let Some(root) = root
+                    && !self.connected(root).await?
+                {
+                    return Err(Fault::Stale);
                 }
-                let control = field(part, "control");
-                if *control != Json::Null {
-                    let target = int(control)
-                        .and_then(|index| usize::try_from(index).ok())
-                        .and_then(|index| marked.get(index))
-                        .ok_or(Fault::Malformed)?;
-                    let owned = |key: &str| {
-                        optional_text(field(part, key))
-                            .map(|found| found.map(str::to_owned))
-                            .map_err(|()| Fault::Malformed)
-                    };
-                    parts.push(RenderedPart::Control(ControlMark {
-                        target: target.token().ok_or(Fault::Malformed)?,
-                        value: owned("value")?,
-                        placeholder: owned("placeholder")?,
-                        shown_text: owned("shown")?,
-                    }));
-                    continue;
-                }
-                let index = int(field(part, "frame")).ok_or(Fault::Malformed)?;
-                let child = usize::try_from(index)
-                    .ok()
-                    .and_then(|index| frame_ids.get(index))
-                    .and_then(int);
-                let document = match child {
-                    Some(child) => self.rendered_child(child, controls, media).await?,
-                    None => None,
+                let alive_controls = self.live(frame, &scoped_controls).await?;
+                let alive_media = self.live(frame, &scoped_media).await?;
+                scoped_controls = kept(&scoped_controls, &alive_controls);
+                scoped_media = kept(&scoped_media, &alive_media);
+                self.run(frame, source, arg(&scoped_controls, &scoped_media), root)
+                    .await?
+            }
+            Err(other) => return Err(other),
+        };
+        if found == Json::Null {
+            return Ok(None);
+        }
+        let payload = mapping(&found).ok_or(Fault::Malformed)?;
+        let (Some(frame_ids), Some(raw_parts)) = (
+            list(field(payload, "frames")),
+            list(field(payload, "parts")),
+        ) else {
+            return Err(Fault::Malformed);
+        };
+        let marked: Vec<&Target> = scoped_controls
+            .iter()
+            .chain(&scoped_media)
+            .copied()
+            .collect();
+        let mut parts = Vec::with_capacity(raw_parts.len());
+        for raw in raw_parts {
+            let part = mapping(raw).ok_or(Fault::Malformed)?;
+            if let Some(text) = text(field(part, "text")) {
+                parts.push(Piece::Part(RenderedPart::Text(TextChunk {
+                    text: text.to_owned(),
+                })));
+                continue;
+            }
+            let control = field(part, "control");
+            if *control != Json::Null {
+                let target = int(control)
+                    .and_then(|index| usize::try_from(index).ok())
+                    .and_then(|index| marked.get(index))
+                    .ok_or(Fault::Malformed)?;
+                let owned = |key: &str| {
+                    optional_text(field(part, key))
+                        .map(|found| found.map(str::to_owned))
+                        .map_err(|()| Fault::Malformed)
                 };
-                parts.push(RenderedPart::Frame(ChildFrame { document }));
+                parts.push(Piece::Part(RenderedPart::Control(ControlMark {
+                    target: target.token().ok_or(Fault::Malformed)?,
+                    value: owned("value")?,
+                    placeholder: owned("placeholder")?,
+                    shown_text: owned("shown")?,
+                })));
+                continue;
             }
-            Ok(Some(RenderedText { parts }))
-        })
+            let index = int(field(part, "frame")).ok_or(Fault::Malformed)?;
+            let child = usize::try_from(index)
+                .ok()
+                .and_then(|index| frame_ids.get(index))
+                .and_then(int);
+            parts.push(Piece::Frame(child));
+        }
+        Ok(Some(parts))
     }
 
     async fn rendered_child(
@@ -193,13 +194,13 @@ impl<H: Host> Page<'_, H> {
         frame: i64,
         controls: &[Target],
         media: &[Target],
-    ) -> Step<Option<RenderedText>> {
+    ) -> Step<Option<Vec<Piece>>> {
         let deadline = self
             .host
             .now_ms()
             .saturating_add(super::snapshot::FRAME_READY_MS);
         loop {
-            let rendered = match self.rendered(frame, None, controls, media).await {
+            let rendered = match self.rendered_frame(frame, None, controls, media).await {
                 Ok(rendered) => rendered,
                 Err(fault) if fault.in_page() => return Ok(None),
                 Err(other) => return Err(other),
@@ -209,6 +210,87 @@ impl<H: Host> Page<'_, H> {
             }
             self.host.pause(WAIT_POLL_MS).await;
         }
+    }
+
+    pub(crate) async fn rendered(
+        &mut self,
+        frame: i64,
+        root: Option<&Target>,
+        controls: &[Target],
+        media: &[Target],
+    ) -> Step<Option<RenderedText>> {
+        let Some(pieces) = self.rendered_frame(frame, root, controls, media).await? else {
+            return Ok(None);
+        };
+        let mut frames = Frames::from(frame);
+        let mut read = vec![Read {
+            pieces,
+            entered: 0,
+            documents: Vec::new(),
+        }];
+        let mut pending = vec![(0, 0)];
+        while let Some((at, from)) = pending.pop() {
+            let Some(current) = read.get(at) else {
+                continue;
+            };
+            let Some((position, child)) =
+                current
+                    .pieces
+                    .iter()
+                    .enumerate()
+                    .skip(from)
+                    .find_map(|(position, piece)| match piece {
+                        Piece::Frame(child) => Some((position, *child)),
+                        Piece::Part(_) => None,
+                    })
+            else {
+                continue;
+            };
+            pending.push((at, position + 1));
+            let entered =
+                child.and_then(|child| Some((child, frames.enter(current.entered, child)?)));
+            let document = match entered {
+                Some((child, entered)) => self
+                    .rendered_child(child, controls, media)
+                    .await?
+                    .map(|pieces| (pieces, entered)),
+                None => None,
+            };
+            let document = document.map(|(pieces, entered)| {
+                read.push(Read {
+                    pieces,
+                    entered,
+                    documents: Vec::new(),
+                });
+                pending.push((read.len() - 1, 0));
+                read.len() - 1
+            });
+            if let Some(current) = read.get_mut(at) {
+                current.documents.push(document);
+            }
+        }
+        let mut written: Vec<Option<RenderedText>> = Vec::with_capacity(read.len());
+        written.resize_with(read.len(), || None);
+        for (at, current) in read.into_iter().enumerate().rev() {
+            let mut documents = current.documents.into_iter();
+            let parts = current
+                .pieces
+                .into_iter()
+                .map(|piece| match piece {
+                    Piece::Part(part) => part,
+                    Piece::Frame(_) => RenderedPart::Frame(ChildFrame {
+                        document: documents
+                            .next()
+                            .flatten()
+                            .and_then(|child| written.get_mut(child).and_then(Option::take)),
+                    }),
+                })
+                .collect();
+            if let Some(slot) = written.get_mut(at) {
+                *slot = Some(RenderedText { parts });
+            }
+        }
+        Ok(written.into_iter().next().flatten())
     }
 
     pub(crate) async fn rendered_root(

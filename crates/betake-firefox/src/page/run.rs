@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::area::{Area, Offset, PAGE_ORIGIN, element_box};
 use super::fault::{Fault, Step};
@@ -222,10 +222,14 @@ impl<H: Host> Page<'_, H> {
         let parents = self.frame_parents().await?;
         let mut offset = PAGE_ORIGIN;
         let mut current = frame;
+        let mut crossed = HashSet::new();
         while current != TOP_FRAME {
             let Some(Some(parent)) = parents.get(&current).copied() else {
                 return Ok(None);
             };
+            if !crossed.insert(current) {
+                return Ok(None);
+            }
             let origin = match self
                 .run(parent, FRAME_ORIGIN_SOURCE, Json::from(current), None)
                 .await

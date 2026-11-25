@@ -9,6 +9,7 @@ use betake_adapter_protocol::types::{
 use betake_observation::{AriaRole, Role};
 
 use super::fault::{Fault, Step, observation};
+use super::frames::Frames;
 use super::reply::{field, int, list, mapping, optional_text, text};
 use super::target::{TOP_FRAME, Target, Tokens, scoped};
 use super::{Host, Page};
@@ -421,19 +422,21 @@ impl<H: Host> Page<'_, H> {
             .observe_frame(&mut tree, TOP_FRAME, lookup, wait_ms)
             .await?;
         let mut urls: Option<Vec<(i64, String)>> = None;
-        let mut pending = vec![top.roots.clone()];
-        while let Some(roots) = pending.pop() {
-            let holders: Vec<(usize, i64)> = tree
+        let mut frames = Frames::from(TOP_FRAME);
+        let mut pending = vec![(top.roots.clone(), 0)];
+        while let Some((roots, parent)) = pending.pop() {
+            let holders: Vec<(usize, i64, usize)> = tree
                 .frame_holders(&roots)
                 .into_iter()
                 .filter_map(|index| {
                     let entry = tree.get(index)?;
                     entry.reference.as_ref()?;
-                    entry.frame.map(|frame| (index, frame))
+                    let frame = entry.frame?;
+                    Some((index, frame, frames.enter(parent, frame)?))
                 })
                 .collect();
             let mut children = Vec::with_capacity(holders.len());
-            for (_, frame) in &holders {
+            for (_, frame, _) in &holders {
                 children.push(
                     match self
                         .observe_frame(&mut tree, *frame, lookup, FRAME_READY_MS)
@@ -449,10 +452,10 @@ impl<H: Host> Page<'_, H> {
             for child in children {
                 attached.push(child?);
             }
-            for ((holder, frame), child) in holders.into_iter().zip(attached) {
+            for ((holder, frame, entered), child) in holders.into_iter().zip(attached) {
                 let child = match child {
                     Some(child) => {
-                        pending.push(child.roots.clone());
+                        pending.push((child.roots.clone(), entered));
                         child
                     }
                     None => {

@@ -154,3 +154,9 @@ Rejected:
 - A port of libjpeg-turbo's decoder, a large port for a format no capture produces.
 
 Accepted risk: if an engine ever captures JPEG, measurement fails where Python's succeeded. The decode vectors pin the refusal, so that change cannot pass unnoticed.
+
+## Image measurement breaks ink colour ties as NumPy does on aarch64 (2026-11-25, orchestrator under #639)
+
+`ink_weight` seeds its colour clusters from NumPy's default argsort of the distances, which is not stable, so equal distances fall in whatever order the sort leaves them. The Rust port reproduces the scalar introsort that NumPy 2.5.3 runs on aarch64. NumPy's x86-64 builds hand the same argsort to x86-simd-sort on CPUs with AVX2 or AVX-512, which orders ties differently.
+
+Accepted risk: every betake host and CI runner is aarch64, oracle on Linux and the Apple Silicon Mac, so the tied-colour vector in `tests/test_image_vectors.py` carries no platform guard. On an x86-64 host its Python check fails, and rewriting the vectors there would break the Rust check.

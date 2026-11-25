@@ -409,8 +409,10 @@ with its license, source repository, pinned version, and local changes.
   `ResampleFilter::Lanczos`) with 22-bit fixed-point coefficients from
   `src/libImaging/Resample.c`, and the box handling of `_resize` in
   `src/_imaging.c`: the box is converted to `float` before it is checked, a
-  whole-pixel box of the output's size is a plain crop, and a coefficient table
-  over `INT_MAX` bytes fails as Pillow's `MemoryError` does.
+  whole-pixel box of the output's size is a plain crop of the truncated box
+  that zero-fills pixels past the source, as `ImagingCrop` in
+  `src/libImaging/Crop.c` does, and a coefficient table over `INT_MAX` bytes
+  fails as Pillow's `MemoryError` does.
 - Adapted into `crates/betake-image/src/codec.rs`: `rgb_to_luma` uses Pillow's
   ITU-R 601-2 fixed-point weights `(19595 * R + 38470 * G + 7471 * B + 32768) >> 16`
   from `src/libImaging/Convert.c`; `MAX_IMAGE_PIXELS` and the
@@ -434,9 +436,18 @@ with its license, source repository, pinned version, and local changes.
   included in the wheel, because the adapted code is in the Rust crate only.
 - Pinned version: 2.5.3, the release `pyproject.toml` pins
 - Adapted into `crates/betake-image/src/python.rs`: `numpy_argsort` from
-  `aquicksort_` and `aheapsort_` in `numpy/_core/src/npysort/quicksort.cpp`
-  and `heapsort.cpp`, the introsort `np.argsort` runs for `float64` where no
-  SIMD sort is dispatched, so keys at equal distance keep NumPy's order.
+  `aquicksort_` in `numpy/_core/src/npysort/quicksort.hpp` and `aheapsort_` in
+  `numpy/_core/src/npysort/npysort_heapsort.h`, the introsort `np.argsort`
+  runs for `float64` on aarch64, so keys at equal distance keep NumPy's order
+  there.
+- Platform scope: the port matches NumPy on aarch64 only. NumPy builds
+  x86-simd-sort into its x86 and x86-64 wheels alone (`use_intel_sort` in
+  `numpy/_core/meson.build`), and on a CPU with AVX2 or AVX-512
+  `aquicksort_dispatch` hands every ascending 32- and 64-bit argsort to it,
+  which leaves equal keys in another order. Every betake host and CI runner is
+  aarch64: oracle on Linux and the Apple Silicon Mac. On an x86-64 host, the
+  Python `ink_weight` can seed other clusters than the Rust port, and the
+  tied-colour vector in `tests/test_image_vectors.py` differs.
 - Local changes: indices and the partition stack are Rust values instead of
   pointers.
 

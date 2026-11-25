@@ -6,6 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+betake-protocol = { path = "../betake-protocol" }
+rustix = { version = "1", default-features = false, features = ["std"] }
+sha2 = "0.10"
 thiserror.workspace = true
 
 [dev-dependencies]

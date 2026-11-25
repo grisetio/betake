@@ -1,0 +1,395 @@
+{
+  "identity_version": 4,
+  "cases": [
+    {
+      "name": "stopped",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": false,
+      "patches_json": "null",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "e3b0c44298fc1c14"
+      }
+    },
+    {
+      "name": "stopped-signed",
+      "build": "signed",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": false,
+      "patches_json": "null",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-signed-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "e3b0c44298fc1c14"
+      }
+    },
+    {
+      "name": "stopped-with-an-identity",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": {
+        "version": 4,
+        "screen": {
+          "width": 1440,
+          "height": 900
+        },
+        "available": {
+          "left": 0,
+          "top": 25,
+          "width": 1440,
+          "height": 824
+        },
+        "pixel_ratio": 2,
+        "colour_depth": 30,
+        "hdr": true,
+        "refresh_rate": 100,
+        "graphics": {
+          "vendor": "Synthetic Graphics Vendor",
+          "renderer": "Synthetic Renderer 0"
+        },
+        "fonts": [
+          "Synthetic Mono",
+          "Synthetic Sans"
+        ],
+        "logical_cores": 10,
+        "time_zone": "Pacific/Chatham",
+        "languages": [
+          "en-NZ",
+          "mi"
+        ]
+      },
+      "running": false,
+      "patches_json": "null",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "25f35e7363a9f6d2"
+      }
+    },
+    {
+      "name": "running-signed",
+      "build": "signed",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": true,
+      "patches_json": "null",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-signed-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "74234e98afe7498f"
+      }
+    },
+    {
+      "name": "running-patched",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": true,
+      "patches_json": "{\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": []}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "1c3d67f2ecccdd8a"
+      }
+    },
+    {
+      "name": "running-patched-serial",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": true,
+      "patches_json": "{\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "a0ba054e19b62286"
+      }
+    },
+    {
+      "name": "running-patched-with-an-identity",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": {
+        "version": 4,
+        "screen": {
+          "width": 1440,
+          "height": 900
+        },
+        "available": {
+          "left": 0,
+          "top": 25,
+          "width": 1440,
+          "height": 824
+        },
+        "pixel_ratio": 2,
+        "colour_depth": 30,
+        "hdr": true,
+        "refresh_rate": 100,
+        "graphics": {
+          "vendor": "Synthetic Graphics Vendor",
+          "renderer": "Synthetic Renderer 0"
+        },
+        "fonts": [
+          "Synthetic Mono",
+          "Synthetic Sans"
+        ],
+        "logical_cores": 10,
+        "time_zone": "Pacific/Chatham",
+        "languages": [
+          "en-NZ",
+          "mi"
+        ]
+      },
+      "running": true,
+      "patches_json": "{\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "40d3bd3d8386b7cf"
+      }
+    },
+    {
+      "name": "running-patched-on-a-machine-without-a-display",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": {
+        "version": 4,
+        "screen": {
+          "width": 1920,
+          "height": 1080
+        },
+        "available": {
+          "left": 0,
+          "top": 0,
+          "width": 1920,
+          "height": 1080
+        },
+        "pixel_ratio": 1,
+        "colour_depth": 24,
+        "hdr": false,
+        "refresh_rate": 60,
+        "graphics": null,
+        "fonts": [
+          "DejaVu Sans"
+        ],
+        "logical_cores": 4,
+        "time_zone": "Pacific/Chatham",
+        "languages": [
+          "en-NZ"
+        ]
+      },
+      "running": true,
+      "patches_json": "{\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "d6feeeb8ec886046"
+      }
+    },
+    {
+      "name": "running-patched-with-non-ascii-fonts-and-no-graphics",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": {
+        "version": 4,
+        "screen": {
+          "width": 1440,
+          "height": 900
+        },
+        "available": {
+          "left": 0,
+          "top": 25,
+          "width": 1440,
+          "height": 824
+        },
+        "pixel_ratio": 2,
+        "colour_depth": 30,
+        "hdr": true,
+        "refresh_rate": 100,
+        "graphics": null,
+        "fonts": [
+          "Emoji \ud83d\ude00",
+          "Noto Sans \u4e2d\u6587",
+          "Zapfino",
+          "\u00c9galit\u00e9"
+        ],
+        "logical_cores": 10,
+        "time_zone": "Pacific/Chatham",
+        "languages": [
+          "en-NZ",
+          "mi"
+        ]
+      },
+      "running": true,
+      "patches_json": "{\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "68de5775b1cac7e6"
+      }
+    },
+    {
+      "name": "keys-are-sorted",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": true,
+      "patches_json": "{\"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"], \"applied\": true}, {\"gates\": [], \"name\": \"0001\"}], \"format\": 1}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "8c6e883d00e12fdc"
+      }
+    },
+    {
+      "name": "text-is-escaped",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": true,
+      "patches_json": "{\"format\": 1, \"patches\": [], \"\\u00e9\": \"quote \\\" backslash \\\\ slash / tab \\t line \\n delete \\u007f nul \\u0000\", \"\\u4e2d\\u6587\": \"\\ud83d\\ude00 \\uffff \\ud7ff \\ue000\", \"\\ud83d\\ude00\": \"sorts after \\\\uffff by code point\", \"\\uffff\": null, \"\": [], \"Z\": {}, \"a\": [[], {}, [null, true, false]]}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "589ce02c88ba47a2"
+      }
+    },
+    {
+      "name": "numbers-print-as-python",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": true,
+      "patches_json": "{\"format\": 1, \"patches\": [], \"numbers\": [0, -1, 123456789012345678901234567890, 1.0, -0.0, 0.1, 1e+16, 1e-07, 123456789.125, 5e-324, 1.7976931348623157e+308, 0.30000000000000004]}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "5f952d1d8dd2f445"
+      }
+    },
+    {
+      "name": "addons-are-named-in-order",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [
+        "uBlock0@raymondhill.net",
+        "gdpr@cavi.au.dk"
+      ],
+      "identity": null,
+      "running": true,
+      "patches_json": "{\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [
+          "uBlock0@raymondhill.net",
+          "gdpr@cavi.au.dk"
+        ],
+        "identity_digest": "a0ba054e19b62286"
+      }
+    },
+    {
+      "name": "addons-disabled-are-not-named",
+      "build": "patched",
+      "release": {
+        "version": "153.6.0",
+        "build_id": "20261022211647"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": false,
+      "patches_json": "null",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-patched-153.6.0-20261022211647",
+        "addons": [],
+        "identity_digest": "e3b0c44298fc1c14"
+      }
+    },
+    {
+      "name": "another-release",
+      "build": "signed",
+      "release": {
+        "version": "160.0a1",
+        "build_id": "20270101000000"
+      },
+      "addon_ids": [],
+      "identity": null,
+      "running": true,
+      "patches_json": "null",
+      "configuration": {
+        "browser_mode": "headless",
+        "browser_build": "firefox-signed-160.0a1-20270101000000",
+        "addons": [],
+        "identity_digest": "74234e98afe7498f"
+      }
+    }
+  ]
+}

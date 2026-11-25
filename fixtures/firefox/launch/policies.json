@@ -1,0 +1,417 @@
+{
+  "cases": [
+    {
+      "name": "none",
+      "arguments": [],
+      "document": {
+        "policies": {}
+      }
+    },
+    {
+      "name": "flag",
+      "arguments": [
+        [
+          "DisableAppUpdate",
+          "true"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "DisableAppUpdate": true
+        }
+      }
+    },
+    {
+      "name": "false-flag",
+      "arguments": [
+        [
+          "DisableTelemetry",
+          "false"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "DisableTelemetry": false
+        }
+      }
+    },
+    {
+      "name": "text",
+      "arguments": [
+        [
+          "Homepage",
+          "about:blank"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "Homepage": "about:blank"
+        }
+      }
+    },
+    {
+      "name": "capitalised-true-is-text",
+      "arguments": [
+        [
+          "Flag",
+          "True"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "Flag": "True"
+        }
+      }
+    },
+    {
+      "name": "integer",
+      "arguments": [
+        [
+          "DefaultSerialGuardSetting",
+          "<integer>3</integer>"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "DefaultSerialGuardSetting": 3
+        }
+      }
+    },
+    {
+      "name": "negative-integer",
+      "arguments": [
+        [
+          "Level",
+          "<integer>-12</integer>"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "Level": -12
+        }
+      }
+    },
+    {
+      "name": "leading-zeros",
+      "arguments": [
+        [
+          "Level",
+          "<integer>007</integer>"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "Level": 7
+        }
+      }
+    },
+    {
+      "name": "integer-with-text-around-is-text",
+      "arguments": [
+        [
+          "Level",
+          "x<integer>3</integer>"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "Level": "x<integer>3</integer>"
+        }
+      }
+    },
+    {
+      "name": "empty-integer-is-text",
+      "arguments": [
+        [
+          "Level",
+          "<integer></integer>"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "Level": "<integer></integer>"
+        }
+      }
+    },
+    {
+      "name": "plus-sign-is-text",
+      "arguments": [
+        [
+          "Level",
+          "<integer>+3</integer>"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "Level": "<integer>+3</integer>"
+        }
+      }
+    },
+    {
+      "name": "nested",
+      "arguments": [
+        [
+          "A__b__c",
+          "true"
+        ],
+        [
+          "A__b__d",
+          "x"
+        ],
+        [
+          "A__e",
+          "false"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "A": {
+            "b": {
+              "c": true,
+              "d": "x"
+            },
+            "e": false
+          }
+        }
+      }
+    },
+    {
+      "name": "later-value-replaces",
+      "arguments": [
+        [
+          "A__b",
+          "1"
+        ],
+        [
+          "A__b",
+          "2"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "A": {
+            "b": "2"
+          }
+        }
+      }
+    },
+    {
+      "name": "list",
+      "arguments": [
+        [
+          "L__0",
+          "a"
+        ],
+        [
+          "L__1",
+          "b"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "L": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "name": "list-with-gaps",
+      "arguments": [
+        [
+          "L__2",
+          "c"
+        ],
+        [
+          "L__0",
+          "a"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "L": [
+            "a",
+            null,
+            "c"
+          ]
+        }
+      }
+    },
+    {
+      "name": "list-of-objects",
+      "arguments": [
+        [
+          "L__1__name",
+          "b"
+        ],
+        [
+          "L__0__name",
+          "a"
+        ],
+        [
+          "L__1__on",
+          "true"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "L": [
+            {
+              "name": "a"
+            },
+            {
+              "name": "b",
+              "on": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list-of-lists",
+      "arguments": [
+        [
+          "L__0__1",
+          "x"
+        ],
+        [
+          "L__0__0",
+          "y"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "L": [
+            [
+              "y",
+              "x"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "name": "index-into-an-object",
+      "arguments": [
+        [
+          "M__key",
+          "x"
+        ],
+        [
+          "M__0",
+          "y"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "M": {
+            "key": "x",
+            "0": "y"
+          }
+        }
+      }
+    },
+    {
+      "name": "empty-segments",
+      "arguments": [
+        [
+          "A____b",
+          "x"
+        ],
+        [
+          "__",
+          "y"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "A": {
+            "": {
+              "b": "x"
+            }
+          },
+          "": {
+            "": "y"
+          }
+        }
+      }
+    },
+    {
+      "name": "key-without-a-name",
+      "arguments": [
+        [
+          "",
+          "x"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "": "x"
+        }
+      }
+    },
+    {
+      "name": "index-with-leading-zeros",
+      "arguments": [
+        [
+          "L__00",
+          "a"
+        ],
+        [
+          "L__01",
+          "b"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "L": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "name": "add-on-settings",
+      "arguments": [
+        [
+          "ExtensionSettings__driver@betake.invalid__updates_disabled",
+          "true"
+        ],
+        [
+          "ExtensionSettings__uBlock0@raymondhill.net__updates_disabled",
+          "true"
+        ],
+        [
+          "ExtensionSettings__odd__name@example.invalid__updates_disabled",
+          "true"
+        ],
+        [
+          "ExtensionSettings__123__updates_disabled",
+          "true"
+        ]
+      ],
+      "document": {
+        "policies": {
+          "ExtensionSettings": {
+            "driver@betake.invalid": {
+              "updates_disabled": true
+            },
+            "uBlock0@raymondhill.net": {
+              "updates_disabled": true
+            },
+            "odd": {
+              "name@example.invalid": {
+                "updates_disabled": true
+              }
+            },
+            "123": {
+              "updates_disabled": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

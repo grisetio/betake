@@ -55,8 +55,12 @@ PACKAGE_PATHS = (
     "crates/*",
     "fixtures/firefox/scripts/*",
     "src/betake/firefox_experiment/*",
+    "tailnet/*",
 )
-UNPACKAGED_PATHS = ("src/betake/firefox_experiment/AGENTS.md",)
+UNPACKAGED_PATHS = (
+    "src/betake/firefox_experiment/AGENTS.md",
+    "tailnet/AGENTS.md",
+)
 LISTED_PATHS = 3
 
 Runner = Callable[[Sequence[str]], tuple[int, str]]

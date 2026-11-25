@@ -265,8 +265,22 @@ class CheckTests(unittest.TestCase):
             lines[1],
         )
 
+    def test_a_change_to_the_go_dependencies_names_the_package_step(self) -> None:
+        changed = frozenset({"tailnet/go.sum"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertEqual(
+            "package: tailnet/go.sum change the packaged binaries; "
+            "run devenv shell -- ci/tier1 package, which needs the network.",
+            lines[1],
+        )
+
     def test_the_experiment_instructions_do_not_name_the_package_step(self) -> None:
         changed = frozenset({"src/betake/firefox_experiment/AGENTS.md"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertFalse(any(line.startswith("package:") for line in lines))
+
+    def test_the_helper_instructions_do_not_name_the_package_step(self) -> None:
+        changed = frozenset({"tailnet/AGENTS.md"})
         _, lines = check(lambda: clean(changed), FakeRunner())
         self.assertFalse(any(line.startswith("package:") for line in lines))
 

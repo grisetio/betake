@@ -1,3 +1,6 @@
+mod install;
+mod media_plugins;
+mod profile;
 mod support;
 
 use std::collections::{BTreeMap, BTreeSet};

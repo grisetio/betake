@@ -118,12 +118,41 @@ tests.test_firefox_embedded	firefox-adapter	dropped	open	keeps fixtures/firefox/
 tests.test_firefox_eme	stays-python	stays	open	tests the EME comparison in tests.firefox_eme; needs the adapter's EME prefs from the Firefox adapter; loses betake.firefox_driver
 tests.test_firefox_handoff	firefox-adapter	rust-unit	open	
 tests.test_firefox_input	firefox-adapter	rust-unit	open	
-tests.test_firefox_install	firefox-adapter	rust-unit	open	
+tests.test_firefox_install	firefox-adapter	rust-unit	open	covered by crates/betake-firefox/tests/preparation/install.rs and the unit tests of crates/betake-firefox/src/preparation/platform.rs; the Rust copy goes through std::fs::copy, which clones on APFS and falls back to a plain copy by itself, so the two clone fallback cases become a_failed_copy_is_not_hidden
 tests.test_firefox_key_vectors	firefox-adapter	dropped	open	records what the Python key functions do in fixtures/firefox/input/keys, which the Rust key planning in crates/betake-firefox replays; goes with betake.firefox_input, betake.firefox_handoff and betake.date_keys, and the files stay as the record
-tests.test_firefox_launch	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.BrowserOutputTests	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.DrmContentPrefTests	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.FailedLaunchTests	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_a_launch_without_a_machine_identity_presents_none	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_a_machine_identity_adds_only_the_measured_identity_prefs	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_a_machine_identity_sets_the_display_zone_and_window_at_launch	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_both_builds_start_with_the_authentication_broker_already_refreshed	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_early_frames_need_a_share_and_a_positive_ordered_range	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_firefox_takes_in_a_changed_profile_addon_before_starting_it	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_neither_build_starts_in_safe_mode_when_a_key_is_held	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_only_a_launch_that_asks_refuses_nonlocal_connections	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_only_the_patched_build_presents_a_machine_identity	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_only_the_patched_build_receives_its_patch_gates	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_patch_gates_outside_the_headless_namespace_are_refused	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_production_prefs_are_the_ones_measured_against_stock_firefox	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_the_browser_directory_or_the_app_itself_names_the_build	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_the_browser_starts_headless_on_its_profile_with_no_remote	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_the_driver_keeps_firefoxs_network_stack_and_lets_no_page_dump	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_the_environment_carries_the_channel_and_a_scratch_home	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_the_launch_digest_changes_with_the_machine_identity	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_the_patched_build_fires_frames_early_like_the_measured_display	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LaunchPlanTests.test_the_policies_reach_firefox_through_the_copied_apps_distribution	firefox-adapter	rust-unit	open	covered by crates/betake-firefox/tests/preparation/profile.rs
+tests.test_firefox_launch.LaunchPlanTests.test_the_profile_sideloads_the_experiment_and_writes_its_prefs	firefox-adapter	rust-unit	open	covered by crates/betake-firefox/tests/preparation/profile.rs
+tests.test_firefox_launch.LaunchPlanTests.test_web_serial_is_switched_on_only_where_its_block_gate_applies	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_a_machine_identity_sets_the_headless_frame_rate_on_linux	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_a_machine_without_a_display_presents_the_built_in_display_and_nothing_else	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_the_browser_starts_from_a_private_install_carrying_the_policies	firefox-adapter	rust-unit	open	covered by crates/betake-firefox/tests/preparation/profile.rs
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_web_serial_is_guarded_by_policy_where_its_block_gate_applies	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.StartupReportTests	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.TermsOfUsePrefTests	firefox-adapter	rust-unit	open	
 tests.test_firefox_lines	stays-python	stays	open	tests the release line comparison in tests.firefox_lines; needs nothing from the binaries; loses betake.browser_processes
 tests.test_firefox_machine	firefox-adapter	rust-unit	open	
-tests.test_firefox_media_plugins	firefox-adapter	rust-unit	open	
+tests.test_firefox_media_plugins	firefox-adapter	rust-unit	open	covered by crates/betake-firefox/tests/preparation/media_plugins.rs
 tests.test_firefox_opened_tabs	firefox-adapter	rust-unit	open	
 tests.test_firefox_page	firefox-adapter	rust-unit	open	
 tests.test_firefox_patchset	stays-python	stays	open	tests the engine/ patch series and build scripts; needs the patch manifest name the Firefox adapter reads and the platform names; loses betake.firefox_driver, betake.firefox_install

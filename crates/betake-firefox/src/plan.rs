@@ -37,8 +37,8 @@ pub use pointer::{
 pub use steps::{Action, Button, Field, KeyEdge, PanPhase, Plan, Step, StepKind};
 pub use timing::{
     DOUBLE_CLICK_JITTER_SECONDS, DOUBLE_CLICK_RADIUS_PX, DOUBLE_CLICK_SECONDS, GraceFailure,
-    LastPress, PASTE_SETTLE_MS, PressSpacing, ReadyGrace, Stroke, TARGET_READY_GRACE_MS,
-    TYPED_BUDGET_SHARE, admitted_ms, paced_plans,
+    LastPress, PASTE_SETTLE_MS, PacedPlans, PressSpacing, ReadyGrace, Stroke,
+    TARGET_READY_GRACE_MS, TYPED_BUDGET_SHARE, admitted_ms,
 };
 pub use viewer::{PanTurn, PathSample, VIEWER_SETTLE_SECONDS};
 pub use wheel::{

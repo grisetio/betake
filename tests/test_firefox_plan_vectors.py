@@ -1601,7 +1601,10 @@ def paced() -> list[Json]:
         else:
             budget_ms = budget
         rng, _, plan = scripted(name, prefix)
-        typed_in = list(paced_plans([each.step for each in strokes], plan, budget_ms))
+        typed_in: list[Plan] = []
+        for typed in paced_plans([each.step for each in strokes], plan, budget_ms):
+            typed_in.append(typed)
+            rng.uniform(*SETTLE_DELAY_SECONDS)
         cases.append(
             {
                 "name": name,

@@ -3470,34 +3470,46 @@
      "value": 0.09555700498836665
     },
     {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.08871970409872351
+    },
+    {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.0608407956333789
+     "value": 0.10978141733973956
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.0498785911621228
+     "value": 0.08123976488694652
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.06716638059746556
+     "value": 0.07494335526818846
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.04528979751691587
+     "value": 0.05187269361724346
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.07902200447729939
+     "value": 0.1550063121129004
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.15824180243834413
     }
    ],
    "plans": [
@@ -3568,7 +3580,7 @@
       },
       {
        "kind": "keyup",
-       "at": 60.841,
+       "at": 109.781,
        "key": "d",
        "code": "KeyD",
        "keyCode": 68,
@@ -3576,7 +3588,7 @@
       },
       {
        "kind": "keydown",
-       "at": 110.719,
+       "at": 191.021,
        "key": "e",
        "code": "KeyE",
        "keyCode": 69,
@@ -3584,7 +3596,7 @@
       },
       {
        "kind": "keyup",
-       "at": 177.886,
+       "at": 265.965,
        "key": "e",
        "code": "KeyE",
        "keyCode": 69,
@@ -3592,7 +3604,7 @@
       },
       {
        "kind": "keydown",
-       "at": 223.176,
+       "at": 317.837,
        "key": "f",
        "code": "KeyF",
        "keyCode": 70,
@@ -3600,16 +3612,16 @@
       },
       {
        "kind": "keyup",
-       "at": 302.198,
+       "at": 472.844,
        "key": "f",
        "code": "KeyF",
        "keyCode": 70,
        "location": 0
       }
      ],
-     "elapsed_ms": 302.1975693871825,
+     "elapsed_ms": 472.8435432250184,
      "pointer": null,
-     "admitted_ms": 582.4173263259008
+     "admitted_ms": 770.1278975475202
     }
    ]
   },
@@ -3672,22 +3684,34 @@
      "value": 0.06837540333071172
     },
     {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.08089103902559933
+    },
+    {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.0958296196351421
+     "value": 0.13001583534257952
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.0641233134409309
+     "value": 0.038509145935912814
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.06425343267901622
+     "value": 0.07186962253680589
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.13135341276598808
     },
     {
      "kind": "log_normal",
@@ -3708,16 +3732,22 @@
      "value": 0.0971651895809737
     },
     {
-     "kind": "log_normal",
-     "median": 0.085,
-     "spread": 0.25,
-     "value": 0.09818485902787226
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.15719260087902082
     },
     {
      "kind": "log_normal",
-     "median": 0.07,
-     "spread": 0.5,
-     "value": 0.15398422056255767
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.17852896483792816
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.14029233737943028
     },
     {
      "kind": "log_normal",
@@ -3726,28 +3756,46 @@
      "value": 0.14174574571947632
     },
     {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.09767643836174111
+    },
+    {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.0569862331184028
+     "value": 0.10911238444552206
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.14076818448087042
+     "value": 0.09638314367011212
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.10101012231678734
+     "value": 0.09392765204198142
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.10009198104513074
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.06934604544115985
+     "value": 0.10281073807946374
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.13751505326791538
     }
    ],
    "plans": [
@@ -3802,7 +3850,7 @@
       },
       {
        "kind": "keyup",
-       "at": 95.83,
+       "at": 130.016,
        "key": "l",
        "code": "KeyL",
        "keyCode": 76,
@@ -3810,7 +3858,7 @@
       },
       {
        "kind": "keydown",
-       "at": 159.953,
+       "at": 168.525,
        "key": "l",
        "code": "KeyL",
        "keyCode": 76,
@@ -3818,16 +3866,16 @@
       },
       {
        "kind": "keyup",
-       "at": 224.206,
+       "at": 240.395,
        "key": "l",
        "code": "KeyL",
        "keyCode": 76,
        "location": 0
       }
      ],
-     "elapsed_ms": 224.20636575508922,
+     "elapsed_ms": 240.39460381529824,
      "pointer": null,
-     "admitted_ms": 496.6270023305982
+     "admitted_ms": 514.4340641968281
     },
     {
      "steps": [
@@ -3880,15 +3928,22 @@
       },
       {
        "kind": "keyup",
-       "at": 98.185,
+       "at": 160.0,
        "key": "w",
        "code": "KeyW",
        "keyCode": 87,
        "location": 0
-      },
+      }
+     ],
+     "elapsed_ms": 160.0,
+     "pointer": null,
+     "admitted_ms": 426.0
+    },
+    {
+     "steps": [
       {
        "kind": "keydown",
-       "at": 252.169,
+       "at": 0.0,
        "key": "o",
        "code": "KeyO",
        "keyCode": 79,
@@ -3896,16 +3951,16 @@
       },
       {
        "kind": "keyup",
-       "at": 393.915,
+       "at": 141.746,
        "key": "o",
        "code": "KeyO",
        "keyCode": 79,
        "location": 0
       }
      ],
-     "elapsed_ms": 393.9148253099063,
+     "elapsed_ms": 141.74574571947633,
      "pointer": null,
-     "admitted_ms": 683.306307840897
+     "admitted_ms": 405.920320291424
     },
     {
      "steps": [
@@ -3919,7 +3974,7 @@
       },
       {
        "kind": "keyup",
-       "at": 56.986,
+       "at": 109.112,
        "key": "r",
        "code": "KeyR",
        "keyCode": 82,
@@ -3927,7 +3982,7 @@
       },
       {
        "kind": "keydown",
-       "at": 197.754,
+       "at": 205.496,
        "key": "l",
        "code": "KeyL",
        "keyCode": 76,
@@ -3935,16 +3990,16 @@
       },
       {
        "kind": "keyup",
-       "at": 298.765,
+       "at": 299.423,
        "key": "l",
        "code": "KeyL",
        "keyCode": 76,
        "location": 0
       }
      ],
-     "elapsed_ms": 298.7645399160606,
+     "elapsed_ms": 299.42318015761555,
      "pointer": null,
-     "admitted_ms": 578.6409939076666
+     "admitted_ms": 579.3654981733771
     },
     {
      "steps": [
@@ -3958,16 +4013,16 @@
       },
       {
        "kind": "keyup",
-       "at": 69.346,
+       "at": 102.811,
        "key": "d",
        "code": "KeyD",
        "keyCode": 68,
        "location": 0
       }
      ],
-     "elapsed_ms": 69.34604544115986,
+     "elapsed_ms": 102.81073807946375,
      "pointer": null,
-     "admitted_ms": 326.2806499852759
+     "admitted_ms": 363.09181188741013
     }
    ]
   },
@@ -4202,6 +4257,12 @@
      "median": 0.05,
      "spread": 0.3,
      "value": 0.06462758865987235
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.19709853183555942
     }
    ],
    "plans": [
@@ -4496,28 +4557,52 @@
      "value": 0.10049444488912132
     },
     {
-     "kind": "log_normal",
-     "median": 0.05,
-     "spread": 0.3,
-     "value": 0.05622533385085551
-    },
-    {
-     "kind": "log_normal",
-     "median": 0.085,
-     "spread": 0.25,
-     "value": 0.07505533851377875
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.1636478216200868
     },
     {
      "kind": "log_normal",
      "median": 0.05,
      "spread": 0.3,
-     "value": 0.061580773376592964
+     "value": 0.038962006078983515
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.08702607529407505
+     "value": 0.061803050882933
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.05,
+     "spread": 0.3,
+     "value": 0.04599341147737841
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.15512286758050486
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.08544276388742847
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.09435407258893866
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.10746443642890899
     }
    ],
    "plans": [
@@ -4556,7 +4641,7 @@
       },
       {
        "kind": "keydown",
-       "at": 56.225,
+       "at": 38.962,
        "key": "B",
        "code": "KeyB",
        "keyCode": 66,
@@ -4564,7 +4649,7 @@
       },
       {
        "kind": "keyup",
-       "at": 131.281,
+       "at": 100.765,
        "key": "B",
        "code": "KeyB",
        "keyCode": 66,
@@ -4572,16 +4657,16 @@
       },
       {
        "kind": "keyup",
-       "at": 192.861,
+       "at": 146.758,
        "key": "Shift",
        "code": "ShiftLeft",
        "keyCode": 16,
        "location": 1
       }
      ],
-     "elapsed_ms": 192.86144574122721,
+     "elapsed_ms": 146.75846843929492,
      "pointer": null,
-     "admitted_ms": 462.14759031534993
+     "admitted_ms": 411.4343152832244
     },
     {
      "steps": [
@@ -4595,16 +4680,16 @@
       },
       {
        "kind": "keyup",
-       "at": 87.026,
+       "at": 85.443,
        "key": " ",
        "code": "Space",
        "keyCode": 32,
        "location": 0
       }
      ],
-     "elapsed_ms": 87.02607529407506,
+     "elapsed_ms": 85.44276388742847,
      "pointer": null,
-     "admitted_ms": 345.7286828234826
+     "admitted_ms": 343.98704027617134
     },
     {
      "steps": [
@@ -4716,46 +4801,58 @@
      "value": 0.07634203316127842
     },
     {
-     "kind": "log_normal",
-     "median": 0.085,
-     "spread": 0.25,
-     "value": 0.10563196435917889
-    },
-    {
-     "kind": "log_normal",
-     "median": 0.07,
-     "spread": 0.5,
-     "value": 0.0821435428383149
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.086508825086544
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.08363149616481032
+     "value": 0.06118363584833656
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.06588745552750282
+     "value": 0.06750298185304739
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.06875210057566393
+     "value": 0.09740685315941276
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.0918376662451021
+     "value": 0.05786583031375117
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.14158000156916195
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.1851861945979356
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
      "value": 0.06016593963972758
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.12803915038050753
     }
    ],
    "plans": [
@@ -4842,7 +4939,7 @@
       },
       {
        "kind": "keyup",
-       "at": 105.632,
+       "at": 61.184,
        "key": "t",
        "code": "KeyT",
        "keyCode": 84,
@@ -4850,7 +4947,7 @@
       },
       {
        "kind": "keydown",
-       "at": 187.776,
+       "at": 128.687,
        "key": "h",
        "code": "KeyH",
        "keyCode": 72,
@@ -4858,7 +4955,7 @@
       },
       {
        "kind": "keyup",
-       "at": 271.407,
+       "at": 226.093,
        "key": "h",
        "code": "KeyH",
        "keyCode": 72,
@@ -4866,7 +4963,7 @@
       },
       {
        "kind": "keydown",
-       "at": 337.294,
+       "at": 283.959,
        "key": "e",
        "code": "KeyE",
        "keyCode": 69,
@@ -4874,15 +4971,22 @@
       },
       {
        "kind": "keyup",
-       "at": 406.047,
+       "at": 425.539,
        "key": "e",
        "code": "KeyE",
        "keyCode": 69,
        "location": 0
-      },
+      }
+     ],
+     "elapsed_ms": 425.53930274370987,
+     "pointer": null,
+     "admitted_ms": 718.0932330180808
+    },
+    {
+     "steps": [
       {
        "kind": "keydown",
-       "at": 497.884,
+       "at": 0.0,
        "key": "n",
        "code": "KeyN",
        "keyCode": 78,
@@ -4890,16 +4994,16 @@
       },
       {
        "kind": "keyup",
-       "at": 558.05,
+       "at": 60.166,
        "key": "n",
        "code": "KeyN",
        "keyCode": 78,
        "location": 0
       }
      ],
-     "elapsed_ms": 558.0501653503005,
+     "elapsed_ms": 60.165939639727576,
      "pointer": null,
-     "admitted_ms": 863.8551818853306
+     "admitted_ms": 316.18253360370034
     }
    ]
   },
@@ -4920,7 +5024,14 @@
    ],
    "strokes": [],
    "budget_ms": 700.0,
-   "draws": [],
+   "draws": [
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.1757530297417027
+    }
+   ],
    "plans": [
     {
      "steps": [
@@ -5054,40 +5165,58 @@
      "value": 0.08823243691622489
     },
     {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.11194062651518205
+    },
+    {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.07470118492474352
+     "value": 0.06813507065133265
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.06323094815936928
+     "value": 0.10466172784533437
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.09055008340655976
+     "value": 0.08040971193197423
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.06880461791980612
+     "value": 0.030492543917068304
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.10405389882866285
+     "value": 0.08935958697544219
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.13841351830775228
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.06714176267424703
+     "value": 0.09573990550441024
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.18512702921306995
     }
    ],
    "plans": [
@@ -5158,7 +5287,7 @@
       },
       {
        "kind": "keyup",
-       "at": 74.701,
+       "at": 68.135,
        "key": "ArrowDown",
        "code": "ArrowDown",
        "keyCode": 40,
@@ -5166,7 +5295,7 @@
       },
       {
        "kind": "keydown",
-       "at": 137.932,
+       "at": 172.797,
        "key": "ArrowDown",
        "code": "ArrowDown",
        "keyCode": 40,
@@ -5174,7 +5303,7 @@
       },
       {
        "kind": "keyup",
-       "at": 228.482,
+       "at": 253.207,
        "key": "ArrowDown",
        "code": "ArrowDown",
        "keyCode": 40,
@@ -5182,7 +5311,7 @@
       },
       {
        "kind": "keydown",
-       "at": 297.287,
+       "at": 283.699,
        "key": "ArrowDown",
        "code": "ArrowDown",
        "keyCode": 40,
@@ -5190,16 +5319,16 @@
       },
       {
        "kind": "keyup",
-       "at": 401.341,
+       "at": 373.059,
        "key": "ArrowDown",
        "code": "ArrowDown",
        "keyCode": 40,
        "location": 0
       }
      ],
-     "elapsed_ms": 401.3407332391415,
+     "elapsed_ms": 373.05864132115175,
      "pointer": null,
-     "admitted_ms": 691.4748065630557
+     "admitted_ms": 660.3645054532669
     },
     {
      "steps": [
@@ -5213,16 +5342,16 @@
       },
       {
        "kind": "keyup",
-       "at": 67.142,
+       "at": 95.74,
        "key": "ArrowDown",
        "code": "ArrowDown",
        "keyCode": 40,
        "location": 0
       }
      ],
-     "elapsed_ms": 67.14176267424703,
+     "elapsed_ms": 95.73990550441023,
      "pointer": null,
-     "admitted_ms": 323.85593894167175
+     "admitted_ms": 355.3138960548513
     }
    ]
   },
@@ -5384,40 +5513,46 @@
      "value": 0.07787051810827754
     },
     {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.1321834397168657
+    },
+    {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.0812117989999515
+     "value": 0.07878281554028786
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.040292772671901886
+     "value": 0.22323314473282452
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.15439052090696326
+     "value": 0.1010545520661649
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.12950790935914383
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.07197683175810755
+     "value": 0.08643561648896064
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.07238451292012012
-    },
-    {
-     "kind": "log_normal",
-     "median": 0.085,
-     "spread": 0.25,
-     "value": 0.08413891235170745
+     "value": 0.068588921802212
     },
     {
      "kind": "log_normal",
@@ -5426,28 +5561,34 @@
      "value": 0.10502846384229082
     },
     {
-     "kind": "log_normal",
-     "median": 0.07,
-     "spread": 0.5,
-     "value": 0.039769970160386824
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.08973810149412018
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.09544711004205203
-    },
-    {
-     "kind": "log_normal",
-     "median": 0.085,
-     "spread": 0.25,
-     "value": 0.07973604342191479
+     "value": 0.06977137679644084
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.045244618405267376
+     "value": 0.046319512688152646
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.09461576051380569
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.11604686135243289
     },
     {
      "kind": "log_normal",
@@ -5457,21 +5598,45 @@
     },
     {
      "kind": "log_normal",
+     "median": 0.07,
+     "spread": 0.5,
+     "value": 0.10466351864718668
+    },
+    {
+     "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.1039363762958532
+     "value": 0.07092240990991336
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.10897135141455874
+    },
+    {
+     "kind": "log_normal",
+     "median": 0.085,
+     "spread": 0.25,
+     "value": 0.07892219978549546
     },
     {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.04873344995433695
+     "value": 0.04441998451627748
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.07190044325517712
+     "value": 0.0955169524380488
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.08891575002670395
     }
    ],
    "plans": [
@@ -5526,7 +5691,7 @@
       },
       {
        "kind": "keyup",
-       "at": 81.212,
+       "at": 78.783,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5534,7 +5699,7 @@
       },
       {
        "kind": "keydown",
-       "at": 121.505,
+       "at": 302.016,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5542,16 +5707,16 @@
       },
       {
        "kind": "keyup",
-       "at": 275.895,
+       "at": 403.071,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
        "location": 0
       }
      ],
-     "elapsed_ms": 275.8950925788166,
+     "elapsed_ms": 403.07051233927723,
      "pointer": null,
-     "admitted_ms": 553.4846018366983
+     "admitted_ms": 693.377563573205
     },
     {
      "steps": [
@@ -5565,7 +5730,7 @@
       },
       {
        "kind": "keyup",
-       "at": 71.977,
+       "at": 86.436,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5573,7 +5738,7 @@
       },
       {
        "kind": "keydown",
-       "at": 144.361,
+       "at": 155.025,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5581,16 +5746,16 @@
       },
       {
        "kind": "keyup",
-       "at": 228.5,
+       "at": 260.053,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
        "location": 0
       }
      ],
-     "elapsed_ms": 228.50025702993514,
+     "elapsed_ms": 260.05300213346345,
      "pointer": null,
-     "admitted_ms": 501.3502827329287
+     "admitted_ms": 536.0583023468098
     },
     {
      "steps": [
@@ -5604,7 +5769,7 @@
       },
       {
        "kind": "keyup",
-       "at": 105.028,
+       "at": 69.771,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5612,7 +5777,7 @@
       },
       {
        "kind": "keydown",
-       "at": 144.798,
+       "at": 116.091,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5620,16 +5785,16 @@
       },
       {
        "kind": "keyup",
-       "at": 240.246,
+       "at": 210.707,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
        "location": 0
       }
      ],
-     "elapsed_ms": 240.24554404472968,
+     "elapsed_ms": 210.70664999839914,
      "pointer": null,
-     "admitted_ms": 514.2700984492027
+     "admitted_ms": 481.77731499823904
     },
     {
      "steps": [
@@ -5643,7 +5808,7 @@
       },
       {
        "kind": "keyup",
-       "at": 79.736,
+       "at": 65.324,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5651,7 +5816,7 @@
       },
       {
        "kind": "keydown",
-       "at": 124.981,
+       "at": 169.987,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5659,16 +5824,16 @@
       },
       {
        "kind": "keyup",
-       "at": 190.304,
+       "at": 240.91,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
        "location": 0
       }
      ],
-     "elapsed_ms": 190.304395702646,
+     "elapsed_ms": 240.90966243256383,
      "pointer": null,
-     "admitted_ms": 459.3348352729106
+     "admitted_ms": 515.0006286758203
     },
     {
      "steps": [
@@ -5682,7 +5847,7 @@
       },
       {
        "kind": "keyup",
-       "at": 103.936,
+       "at": 78.922,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5690,7 +5855,7 @@
       },
       {
        "kind": "keydown",
-       "at": 152.67,
+       "at": 123.342,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
@@ -5698,16 +5863,16 @@
       },
       {
        "kind": "keyup",
-       "at": 224.57,
+       "at": 218.859,
        "key": "Backspace",
        "code": "Backspace",
        "keyCode": 8,
        "location": 0
       }
      ],
-     "elapsed_ms": 224.57026950536726,
+     "elapsed_ms": 218.85913673982174,
      "pointer": null,
-     "admitted_ms": 497.027296455904
+     "admitted_ms": 490.74505041380394
     }
    ]
   },
@@ -5737,16 +5902,28 @@
      "value": 0.08049473485952141
     },
     {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.12166352754077317
+    },
+    {
      "kind": "log_normal",
      "median": 0.07,
      "spread": 0.5,
-     "value": 0.0569450197306771
+     "value": 0.05995272174138159
     },
     {
      "kind": "log_normal",
      "median": 0.085,
      "spread": 0.25,
-     "value": 0.07397211993841829
+     "value": 0.0652800124148046
+    },
+    {
+     "kind": "uniform",
+     "low": 0.08,
+     "high": 0.2,
+     "value": 0.1018751049735277
     }
    ],
    "plans": [
@@ -5776,7 +5953,7 @@
       },
       {
        "kind": "keydown",
-       "at": 56.945,
+       "at": 59.953,
        "key": "a",
        "code": "KeyA",
        "keyCode": 65,
@@ -5784,16 +5961,16 @@
       },
       {
        "kind": "keyup",
-       "at": 130.917,
+       "at": 125.233,
        "key": "a",
        "code": "KeyA",
        "keyCode": 65,
        "location": 0
       }
      ],
-     "elapsed_ms": 130.91713966909538,
+     "elapsed_ms": 125.23273415618618,
      "pointer": null,
-     "admitted_ms": 394.0088536360049
+     "admitted_ms": 387.75600757180484
     }
    ]
   }

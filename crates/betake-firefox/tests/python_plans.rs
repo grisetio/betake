@@ -12,15 +12,15 @@ use betake_firefox::plan::{
     GLIDE_BASE_SECONDS, GLIDE_BEND, GLIDE_BEND_LIMIT_PX, GLIDE_LIMITS_SECONDS,
     GLIDE_SECONDS_PER_BIT, GLIDE_TEMPO, GraceFailure, KEY_GAP, KEY_HOLD, Key, KeyEdge, Keyboard,
     LeadingSegment, PASTE_SETTLE_MS, PAUSE_BEFORE_KEYS, PLAN_ADMIT_FACTOR, PLAN_ADMIT_MARGIN_MS,
-    POINTER_SPACING_MS, PRESS_DELAY_SECONDS, Pace, PanPhase, PanTurn, PathSample, Plan, Point,
-    PressSpacing, RandomDraws, ReadyGrace, Rect, SAME_POINT_PX, SCROLL_EVENT_GAP_SECONDS,
+    POINTER_SPACING_MS, PRESS_DELAY_SECONDS, Pace, PacedPlans, PanPhase, PanTurn, PathSample, Plan,
+    Point, PressSpacing, RandomDraws, ReadyGrace, Rect, SAME_POINT_PX, SCROLL_EVENT_GAP_SECONDS,
     SCROLL_EVENTS_PER_BURST, SCROLL_FLICK_EVENTS, SCROLL_FLICK_PAUSE_SECONDS, SCROLL_STEP_JITTER,
     SCROLL_STEP_PX, SCROLL_STEP_VIEW_SHARE, SETTLE_DELAY_SECONDS, Settling, Step, Stroke,
     TARGET_MARGIN, TARGET_READY_GRACE_MS, TYPED_BUDGET_SHARE, VIEWER_SETTLE_SECONDS, View,
     WHEEL_LEAD_SECONDS, WHEEL_TRANSACTION_SECONDS, WIDGET_CHECKBOX_INSET, WIDGET_CHECKBOX_SIDE,
     WIDGET_FRAME_URL, WIDGET_READY_DELAY_SECONDS, WheelSpot, admitted_ms, aim_clear, aim_inside,
-    approach_from, clear_areas, glide_path, glide_seconds, minimum_jerk, paced_plans, same_point,
-    wheel_aim, wheel_burst, wheel_lead, widget_checkbox,
+    approach_from, clear_areas, glide_path, glide_seconds, minimum_jerk, same_point, wheel_aim,
+    wheel_burst, wheel_lead, widget_checkbox,
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -832,13 +832,12 @@ fn typed_text_is_split_into_the_plans_python_splits_it_into() {
                 None => Stroke::Chord(keys(&stroke["chord"])),
             })
             .collect();
-        let plans = paced_plans(
-            &strokes,
-            first,
-            number(&case["budget_ms"]),
-            &keyboard,
-            &mut draws,
-        );
+        let mut paced = PacedPlans::new(&strokes, first, number(&case["budget_ms"]));
+        let mut plans = Vec::new();
+        while let Some(plan) = paced.next_plan(&keyboard, &mut draws) {
+            plans.push(plan);
+            draws.uniform(SETTLE_DELAY_SECONDS.0, SETTLE_DELAY_SECONDS.1);
+        }
         draws.finish();
         let expected = case["plans"].as_array().unwrap();
         assert_eq!(expected.len(), plans.len(), "{name}");

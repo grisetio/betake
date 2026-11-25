@@ -155,29 +155,38 @@ pub enum Stroke {
     Chord(Vec<Key>),
 }
 
-pub fn paced_plans<K: Keyboard + ?Sized, D: Draws + ?Sized>(
-    strokes: &[Stroke],
-    first: Plan,
+pub struct PacedPlans<'a> {
+    strokes: std::slice::Iter<'a, Stroke>,
+    plan: Plan,
     budget_ms: f64,
-    keyboard: &K,
-    draws: &mut D,
-) -> Vec<Plan> {
-    let mut plans = Vec::new();
-    let mut plan = first;
-    for stroke in strokes {
-        if !plan.is_empty() {
-            plan.wait(KEY_GAP.sample(draws));
-        }
-        match stroke {
-            Stroke::Character(character) => plan.character(*character, keyboard, draws),
-            Stroke::Chord(keys) => plan.chord(keys, draws),
-        }
-        if admitted_ms(&plan) >= budget_ms {
-            plans.push(std::mem::take(&mut plan));
+}
+
+impl<'a> PacedPlans<'a> {
+    pub fn new(strokes: &'a [Stroke], first: Plan, budget_ms: f64) -> Self {
+        Self {
+            strokes: strokes.iter(),
+            plan: first,
+            budget_ms,
         }
     }
-    if !plan.is_empty() {
-        plans.push(plan);
+
+    pub fn next_plan<K: Keyboard + ?Sized, D: Draws + ?Sized>(
+        &mut self,
+        keyboard: &K,
+        draws: &mut D,
+    ) -> Option<Plan> {
+        for stroke in self.strokes.by_ref() {
+            if !self.plan.is_empty() {
+                self.plan.wait(KEY_GAP.sample(draws));
+            }
+            match stroke {
+                Stroke::Character(character) => self.plan.character(*character, keyboard, draws),
+                Stroke::Chord(keys) => self.plan.chord(keys, draws),
+            }
+            if admitted_ms(&self.plan) >= self.budget_ms {
+                return Some(std::mem::take(&mut self.plan));
+            }
+        }
+        (!self.plan.is_empty()).then(|| std::mem::take(&mut self.plan))
     }
-    plans
 }

@@ -101,6 +101,7 @@ in
     typecheck
     ci/tier1 unit
     ci/tier1 boundary
+    ci/tier1 broker-boundary
     ci/tier1 go
     ci/tier1 rust-lint
     ci/tier1 rust-test

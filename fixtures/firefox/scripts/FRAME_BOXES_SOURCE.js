@@ -1,0 +1,1 @@
+() => betakePage.frameElements().map((holder) => { const box = holder.getBoundingClientRect(); return [betakePage.frameIdOf(holder), box.x, box.y, box.width, box.height]; })

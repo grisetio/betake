@@ -5,6 +5,7 @@ import dataclasses
 import json
 import os
 import random
+import threading
 import unittest
 from collections.abc import Callable
 from enum import StrEnum
@@ -103,8 +104,8 @@ KINDS: dict[type, str] = {
 LIMIT = POINTER_COORDINATE_LIMIT
 
 
-def nested(depth: int, *, closed: bool = True) -> str:
-    opened = NESTING_PREFIX + "[" * (depth - 1)
+def nested(depth: int, inner: str = "", *, closed: bool = True) -> str:
+    opened = NESTING_PREFIX + "[" * (depth - 1) + inner
     return opened + "]" * (depth - 1) + "}" if closed else opened
 
 
@@ -387,12 +388,26 @@ PARSED: tuple[tuple[str, str], ...] = (
     ("number-type", '{"type":1,"x":1,"y":2}'),
 )
 
-NESTED: tuple[tuple[str, int], ...] = (
-    ("nesting-in-extra-key", 8000),
-    ("nesting-python-always-reads", 9900),
-    ("nesting-python-never-reads", 10000),
+NESTED: tuple[tuple[str, int, str, bool], ...] = (
+    ("nesting-in-extra-key", 8000, "", True),
+    ("nesting-python-always-reads", 9900, "", True),
+    ("nesting-python-never-reads", 10000, "", True),
+    ("nesting-read-past-9900", 9902, "", True),
+    ("nesting-deepest-the-broker-reads", 9993, "", True),
+    ("nesting-shallowest-the-broker-refuses", 9994, "", True),
+    ("nesting-cut-off-past-9900", 9902, "", False),
+    ("nesting-cut-off-deepest-malformed", 9992, "", False),
+    ("nesting-cut-off-shallowest-refused", 9993, "", False),
+    ("nesting-cut-off-near-10000", 9997, "", False),
+    ("nesting-cut-off-after-value-deepest-malformed", 9989, "1", False),
+    ("nesting-cut-off-after-value-shallowest-refused", 9990, "1", False),
+    ("nesting-cut-off-after-brace-deepest-malformed", 9988, "{", False),
+    ("nesting-cut-off-after-brace-shallowest-refused", 9989, "{", False),
+    ("nesting-nan-deepest-read", 9992, "NaN", True),
+    ("nesting-nan-shallowest-refused", 9993, "NaN", True),
+    ("nesting-long-integer-deepest-malformed", 9992, "9" * 4301, True),
+    ("nesting-long-integer-shallowest-refused", 9993, "9" * 4301, True),
 )
-CUT_OFF: tuple[tuple[str, int], ...] = (("nesting-cut-off-past-reliable-depth", 9902),)
 
 
 def plain(value: object) -> object:
@@ -442,6 +457,29 @@ def outcome(read: Callable[[], object]) -> object:
         return read()
     except Exception as error:  # noqa: BLE001
         return {"raises": type(error).__name__}
+
+
+def read_as_the_broker_does[T](read: Callable[[], T]) -> T:
+    read_back: list[T] = []
+
+    async def serve() -> None:
+        async def read_input() -> None:
+            read_back.append(read())
+
+        await asyncio.ensure_future(read_input())
+
+    reader = threading.Thread(target=asyncio.run, args=(serve(),))
+    reader.start()
+    reader.join()
+    return read_back[0]
+
+
+def nesting_fields(depth: int, inner: str, closed: bool) -> dict[str, object]:
+    return {
+        "nested_depth": depth,
+        **({"inner": inner} if inner else {}),
+        **({} if closed else {"closed": False}),
+    }
 
 
 def parsed(
@@ -506,21 +544,19 @@ def messages() -> dict[str, object]:
             "min_viewer_side": MIN_VIEWER_SIDE,
             "max_viewer_side": MAX_VIEWER_SIDE,
         },
-        "parse": [
-            *(parsed(name, payload) for name, payload in PARSED),
-            *(
-                parsed(name, nested(depth), {"nested_depth": depth})
-                for name, depth in NESTED
-            ),
-            *(
-                parsed(
-                    name,
-                    nested(depth, closed=False),
-                    {"nested_depth": depth, "closed": False},
-                )
-                for name, depth in CUT_OFF
-            ),
-        ],
+        "parse": read_as_the_broker_does(
+            lambda: (
+                [parsed(name, payload) for name, payload in PARSED]
+                + [
+                    parsed(
+                        name,
+                        nested(depth, inner, closed=closed),
+                        nesting_fields(depth, inner, closed),
+                    )
+                    for name, depth, inner, closed in NESTED
+                ]
+            )
+        ),
         "field_messages": [
             {"field": plain(field), "message": field_message(field)} for field in FIELDS
         ],
@@ -856,7 +892,7 @@ class HandoffVectorTests(unittest.TestCase):
 
     def test_names_are_unique(self) -> None:
         for name, entries in (
-            ("parse", [*PARSED, *NESTED, *CUT_OFF]),
+            ("parse", [*PARSED, *NESTED]),
             ("merges", [*MERGED, *random_queues()]),
         ):
             with self.subTest(section=name):

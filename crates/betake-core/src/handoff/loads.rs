@@ -1,11 +1,43 @@
-const PYTHON_ALWAYS_READS_NESTING: usize = 9_900;
-const PYTHON_NEVER_READS_NESTING: usize = 10_000;
+const BROKER_READER_SCANNER_LEVELS: usize = 9_993;
+const PARSE_CONSTANT_LEVELS: usize = 1;
 const INTEGER_DIGIT_LIMIT: usize = 4_300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LoadError {
     Malformed,
     TooDeep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Raise {
+    StopIteration,
+    ValueError,
+    JsonDecodeError,
+}
+
+impl Raise {
+    fn levels(self) -> usize {
+        match self {
+            Self::StopIteration | Self::ValueError => 1,
+            Self::JsonDecodeError => 4,
+        }
+    }
+
+    fn at(self, nesting: usize) -> LoadError {
+        if nesting + self.levels() > BROKER_READER_SCANNER_LEVELS {
+            LoadError::TooDeep
+        } else {
+            LoadError::Malformed
+        }
+    }
+}
+
+fn enter(nesting: usize) -> Result<(), LoadError> {
+    if nesting + 1 > BROKER_READER_SCANNER_LEVELS {
+        Err(LoadError::TooDeep)
+    } else {
+        Ok(())
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -107,12 +139,12 @@ pub(crate) fn loads(text: &str) -> Result<Json, LoadError> {
         position: 0,
     };
     let mut open: Vec<Open> = Vec::new();
-    let mut past_reliable_nesting = false;
     reader.skip_whitespace();
     loop {
+        let nesting = open.len();
         let mut value = match reader.peek() {
             Some(b'[') => {
-                past_reliable_nesting |= reader.enter(open.len())?;
+                enter(nesting)?;
                 reader.position += 1;
                 reader.skip_whitespace();
                 if reader.peek() == Some(b']') {
@@ -124,30 +156,29 @@ pub(crate) fn loads(text: &str) -> Result<Json, LoadError> {
                 }
             }
             Some(b'{') => {
-                past_reliable_nesting |= reader.enter(open.len())?;
+                enter(nesting)?;
                 reader.position += 1;
                 reader.skip_whitespace();
                 if reader.peek() == Some(b'}') {
                     reader.position += 1;
                     Json::Object(Vec::new())
                 } else {
-                    let key = reader.key()?;
+                    let key = reader.key().map_err(|raised| raised.at(nesting + 1))?;
                     open.push(Open::Object(Vec::new(), key));
                     continue;
                 }
             }
-            Some(_) | None => reader.scalar()?,
+            Some(_) | None => reader.scalar(nesting)?,
         };
         loop {
             reader.skip_whitespace();
+            let nesting = open.len();
             match open.pop() {
                 None => {
-                    return if reader.position != reader.bytes.len() {
-                        Err(LoadError::Malformed)
-                    } else if past_reliable_nesting {
-                        Err(LoadError::TooDeep)
-                    } else {
+                    return if reader.position == reader.bytes.len() {
                         Ok(value)
+                    } else {
+                        Err(LoadError::Malformed)
                     };
                 }
                 Some(Open::Array(mut items)) => {
@@ -158,7 +189,7 @@ pub(crate) fn loads(text: &str) -> Result<Json, LoadError> {
                         break;
                     }
                     if !reader.take(b']') {
-                        return Err(LoadError::Malformed);
+                        return Err(Raise::JsonDecodeError.at(nesting));
                     }
                     value = Json::Array(items);
                 }
@@ -166,12 +197,12 @@ pub(crate) fn loads(text: &str) -> Result<Json, LoadError> {
                     pairs.push((key, value));
                     if reader.take(b',') {
                         reader.skip_whitespace();
-                        let key = reader.key()?;
+                        let key = reader.key().map_err(|raised| raised.at(nesting))?;
                         open.push(Open::Object(pairs, key));
                         break;
                     }
                     if !reader.take(b'}') {
-                        return Err(LoadError::Malformed);
+                        return Err(Raise::JsonDecodeError.at(nesting));
                     }
                     value = Json::Object(pairs);
                 }
@@ -208,58 +239,62 @@ impl Reader<'_> {
         }
     }
 
-    fn enter(&self, open: usize) -> Result<bool, LoadError> {
-        let nesting = open + 1;
-        if nesting >= PYTHON_NEVER_READS_NESTING {
-            return Err(LoadError::TooDeep);
-        }
-        Ok(nesting > PYTHON_ALWAYS_READS_NESTING)
-    }
-
-    fn key(&mut self) -> Result<Vec<u16>, LoadError> {
+    fn key(&mut self) -> Result<Vec<u16>, Raise> {
         if self.peek() != Some(b'"') {
-            return Err(LoadError::Malformed);
+            return Err(Raise::JsonDecodeError);
         }
         let key = self.string()?;
         self.skip_whitespace();
         if !self.take(b':') {
-            return Err(LoadError::Malformed);
+            return Err(Raise::JsonDecodeError);
         }
         self.skip_whitespace();
         Ok(key)
     }
 
-    fn scalar(&mut self) -> Result<Json, LoadError> {
-        let literals: [(&str, Json); 6] = [
+    fn scalar(&mut self, nesting: usize) -> Result<Json, LoadError> {
+        let keywords: [(&str, Json); 3] = [
             ("null", Json::Null),
             ("true", Json::Bool(true)),
             ("false", Json::Bool(false)),
-            ("NaN", Json::Float(f64::NAN)),
-            ("Infinity", Json::Float(f64::INFINITY)),
-            ("-Infinity", Json::Float(f64::NEG_INFINITY)),
         ];
-        for (word, value) in literals {
+        for (word, value) in keywords {
             if self.rest().starts_with(word.as_bytes()) {
                 self.position += word.len();
                 return Ok(value);
             }
         }
+        let constants: [(&str, f64); 3] = [
+            ("NaN", f64::NAN),
+            ("Infinity", f64::INFINITY),
+            ("-Infinity", f64::NEG_INFINITY),
+        ];
+        for (word, value) in constants {
+            if self.rest().starts_with(word.as_bytes()) {
+                self.position += word.len();
+                if nesting + PARSE_CONSTANT_LEVELS > BROKER_READER_SCANNER_LEVELS {
+                    return Err(LoadError::TooDeep);
+                }
+                return Ok(Json::Float(value));
+            }
+        }
         match self.peek() {
             Some(b'"') => self.string().map(Json::String),
             Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(_) | None => Err(LoadError::Malformed),
+            Some(_) | None => Err(Raise::StopIteration),
         }
+        .map_err(|raised| raised.at(nesting))
     }
 
-    fn string(&mut self) -> Result<Vec<u16>, LoadError> {
+    fn string(&mut self) -> Result<Vec<u16>, Raise> {
         self.position += 1;
         let mut units = Vec::new();
         let mut run_start = self.position;
         loop {
-            let byte = self.peek().ok_or(LoadError::Malformed)?;
+            let byte = self.peek().ok_or(Raise::JsonDecodeError)?;
             if byte == b'"' || byte == b'\\' || byte < 0x20 {
                 let run = self.bytes.get(run_start..self.position).unwrap_or_default();
-                let text = std::str::from_utf8(run).map_err(|_| LoadError::Malformed)?;
+                let text = std::str::from_utf8(run).map_err(|_| Raise::JsonDecodeError)?;
                 units.extend(text.encode_utf16());
             }
             match byte {
@@ -272,13 +307,13 @@ impl Reader<'_> {
                     units.push(self.escape()?);
                     run_start = self.position;
                 }
-                0x00..=0x1f => return Err(LoadError::Malformed),
+                0x00..=0x1f => return Err(Raise::JsonDecodeError),
                 _ => self.position += 1,
             }
         }
     }
 
-    fn escape(&mut self) -> Result<u16, LoadError> {
+    fn escape(&mut self) -> Result<u16, Raise> {
         let unit = match self.peek() {
             Some(b'"') => u16::from(b'"'),
             Some(b'\\') => u16::from(b'\\'),
@@ -292,19 +327,19 @@ impl Reader<'_> {
                 let digits = self
                     .bytes
                     .get(self.position + 1..self.position + 5)
-                    .ok_or(LoadError::Malformed)?;
+                    .ok_or(Raise::JsonDecodeError)?;
                 let mut unit: u16 = 0;
                 for digit in digits {
                     let nibble = char::from(*digit)
                         .to_digit(16)
                         .and_then(|nibble| u16::try_from(nibble).ok())
-                        .ok_or(LoadError::Malformed)?;
+                        .ok_or(Raise::JsonDecodeError)?;
                     unit = unit * 16 + nibble;
                 }
                 self.position += 5;
                 return Ok(unit);
             }
-            Some(_) | None => return Err(LoadError::Malformed),
+            Some(_) | None => return Err(Raise::JsonDecodeError),
         };
         self.position += 1;
         Ok(unit)
@@ -318,7 +353,7 @@ impl Reader<'_> {
         self.position - start
     }
 
-    fn number(&mut self) -> Result<Json, LoadError> {
+    fn number(&mut self) -> Result<Json, Raise> {
         let start = self.position;
         self.take(b'-');
         let integer_start = self.position;
@@ -327,7 +362,7 @@ impl Reader<'_> {
             Some(b'1'..=b'9') => {
                 self.digits();
             }
-            Some(_) | None => return Err(LoadError::Malformed),
+            Some(_) | None => return Err(Raise::StopIteration),
         }
         let integer_digits = self.position - integer_start;
         let mut is_float = false;
@@ -351,15 +386,15 @@ impl Reader<'_> {
             }
         }
         let literal = self.bytes.get(start..self.position).unwrap_or_default();
-        let literal = std::str::from_utf8(literal).map_err(|_| LoadError::Malformed)?;
+        let literal = std::str::from_utf8(literal).map_err(|_| Raise::ValueError)?;
         if is_float {
             return literal
                 .parse()
                 .map(Json::Float)
-                .map_err(|_| LoadError::Malformed);
+                .map_err(|_| Raise::ValueError);
         }
         if integer_digits > INTEGER_DIGIT_LIMIT {
-            return Err(LoadError::Malformed);
+            return Err(Raise::ValueError);
         }
         Ok(Json::Integer(literal.to_owned()))
     }

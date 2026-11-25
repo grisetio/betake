@@ -239,8 +239,14 @@ mod vectors {
             return text(field(entry, "payload"));
         }
         let arrays = usize::try_from(integer(depth)).unwrap() - 1;
+        let inner = field(entry, "inner");
+        let inner = if *inner == Value::Null {
+            String::new()
+        } else {
+            text(inner)
+        };
         let opened = format!(
-            "{{\"type\":\"move\",\"x\":1,\"y\":2,\"z\":{}",
+            "{{\"type\":\"move\",\"x\":1,\"y\":2,\"z\":{}{inner}",
             "[".repeat(arrays)
         );
         if *field(entry, "closed") == Value::Bool(false) {

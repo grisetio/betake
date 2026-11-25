@@ -1,6 +1,8 @@
 use std::future::Future;
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -57,26 +59,38 @@ impl Write for Shared {
 #[derive(Clone)]
 struct Names {
     looked_up: Shared,
-    answer: SocketAddr,
+    answers: Vec<(&'static str, SocketAddr)>,
+    otherwise: SocketAddr,
 }
 
 impl Names {
     fn answering(answer: SocketAddr) -> Self {
         Self {
             looked_up: Shared::default(),
-            answer,
+            answers: Vec::new(),
+            otherwise: answer,
         }
     }
 
     fn nowhere() -> Self {
         Self::answering(SocketAddr::from((Ipv4Addr::LOCALHOST, 1)))
     }
+
+    fn with(mut self, name: &'static str, answer: SocketAddr) -> Self {
+        self.answers.push((name, answer));
+        self
+    }
 }
 
 impl Resolve for Names {
     async fn lookup(&self, name: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         writeln!(self.looked_up.clone(), "{name}:{port}")?;
-        Ok(vec![self.answer])
+        let answer = self
+            .answers
+            .iter()
+            .find(|(listed, _)| *listed == name)
+            .map_or(self.otherwise, |(_, answer)| *answer);
+        Ok(vec![answer])
     }
 }
 
@@ -740,6 +754,275 @@ fn a_websocket_to_a_lab_target_switches_and_carries_frames_both_ways() {
         assert_eq!(RELAYED, exchange(proxy, &refused_upgrade).await.unwrap());
         assert_eq!(1, plain.connections.load(Ordering::SeqCst));
         assert_eq!("", records.text());
+    })
+    .unwrap();
+}
+
+fn vacant_port() -> io::Result<u16> {
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    Ok(listener.local_addr()?.port())
+}
+
+struct Curl {
+    code: Option<i32>,
+    output: String,
+    errors: String,
+}
+
+async fn curl(proxy: SocketAddr, arguments: &[&str]) -> io::Result<Curl> {
+    let mut command = Command::new("curl");
+    command
+        .args(["-q", "-sS", "--max-time", "15", "--noproxy", ""])
+        .args(["-x", &format!("http://{proxy}")])
+        .args(arguments);
+    let run = tokio::task::spawn_blocking(move || command.output())
+        .await
+        .map_err(io::Error::other)??;
+    Ok(Curl {
+        code: run.status.code(),
+        output: String::from_utf8_lossy(&run.stdout).into_owned(),
+        errors: String::from_utf8_lossy(&run.stderr).into_owned(),
+    })
+}
+
+struct TlsServer {
+    child: Child,
+    directory: PathBuf,
+    port: u16,
+}
+
+impl TlsServer {
+    fn start() -> io::Result<Self> {
+        let directory = std::env::temp_dir().join(format!(
+            "betake-lab-proxy-tls-{}-{}",
+            std::process::id(),
+            vacant_port()?
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let key = directory.join("key.pem");
+        let certificate = directory.join("certificate.pem");
+        let made = Command::new("openssl")
+            .args(["req", "-x509", "-newkey", "ec"])
+            .args(["-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"])
+            .args(["-subj", "/CN=localhost", "-days", "1", "-keyout"])
+            .arg(&key)
+            .arg("-out")
+            .arg(&certificate)
+            .stderr(Stdio::null())
+            .status()?;
+        if !made.success() {
+            return Err(io::Error::other("openssl cannot make a certificate"));
+        }
+        let port = vacant_port()?;
+        let mut child = Command::new("openssl")
+            .args(["s_server", "-www", "-accept", &format!("127.0.0.1:{port}")])
+            .arg("-cert")
+            .arg(&certificate)
+            .arg("-key")
+            .arg(&key)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let mut output = BufReader::new(output);
+        let mut line = String::new();
+        while line.trim_end() != "ACCEPT" {
+            line.clear();
+            if output.read_line(&mut line)? == 0 {
+                return Err(io::Error::other("s_server stopped"));
+            }
+        }
+        Ok(Self {
+            child,
+            directory,
+            port,
+        })
+    }
+}
+
+impl Drop for TlsServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+#[test]
+fn curl_reaches_a_lab_target_over_http_https_and_connect_and_reads_each_refusal() {
+    let server = TlsServer::start().unwrap();
+    within(async {
+        let (port, fixture) = fixture(REPLY).await.unwrap();
+        let closed = vacant_port().unwrap();
+        let (proxy, records) = proxy("loopback", Names::nowhere()).await.unwrap();
+        let status = ["-w", " %{http_code}"];
+
+        let plain = curl(
+            proxy,
+            &[&format!("http://localhost:{port}/"), status[0], status[1]],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (Some(0), "first 200"),
+            (plain.code, plain.output.as_str()),
+            "{}",
+            plain.errors
+        );
+        let tunnelled = curl(proxy, &["-p", &format!("http://localhost:{port}/")])
+            .await
+            .unwrap();
+        assert_eq!(
+            (Some(0), "first"),
+            (tunnelled.code, tunnelled.output.as_str()),
+            "{}",
+            tunnelled.errors
+        );
+        let secure = curl(
+            proxy,
+            &["-k", &format!("https://localhost:{}/", server.port)],
+        )
+        .await
+        .unwrap();
+        assert_eq!(Some(0), secure.code, "{}", secure.errors);
+        assert!(secure.output.contains("s_server -www"), "{}", secure.output);
+
+        let refused = curl(proxy, &["http://blocked.test/", status[0], status[1]])
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                Some(0),
+                "betake lab proxy: blocked.test:80 is not a lab target\n 403"
+            ),
+            (refused.code, refused.output.as_str())
+        );
+        let refused = curl(proxy, &["https://blocked.test/"]).await.unwrap();
+        assert_ne!(Some(0), refused.code);
+        assert!(
+            refused
+                .errors
+                .contains("CONNECT tunnel failed, response 403"),
+            "{}",
+            refused.errors
+        );
+        let unreachable = curl(
+            proxy,
+            &[&format!("http://localhost:{closed}/"), status[0], status[1]],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            format!("betake lab proxy: the lab target localhost:{closed} cannot be reached\n 502"),
+            unreachable.output
+        );
+        let unreachable = curl(proxy, &[&format!("https://localhost:{closed}/")])
+            .await
+            .unwrap();
+        assert_ne!(Some(0), unreachable.code);
+        assert!(
+            unreachable
+                .errors
+                .contains("CONNECT tunnel failed, response 502"),
+            "{}",
+            unreachable.errors
+        );
+
+        assert_eq!(2, fixture.connections.load(Ordering::SeqCst));
+        assert_eq!(
+            "{\"host\":\"blocked.test\",\"port\":80,\"time_ms\":7}\n\
+             {\"host\":\"blocked.test\",\"port\":443,\"time_ms\":7}\n",
+            records.lines(2).await
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn curl_following_a_redirect_out_of_the_lab_gets_403_and_the_host_is_never_looked_up_or_contacted()
+{
+    within(async {
+        let (blocked_port, blocked) = fixture(REPLY).await.unwrap();
+        let mut names = Names::nowhere();
+        let mut redirects = Vec::new();
+        for scheme in ["http", "https"] {
+            let moved = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {scheme}://blocked.test:{blocked_port}/\r\n\
+                 Content-Length: 0\r\n\r\n"
+            );
+            let (port, redirecting) = fixture(&moved).await.unwrap();
+            let name = if scheme == "http" {
+                "plain.test"
+            } else {
+                "secure.test"
+            };
+            names = names.with(
+                if scheme == "http" {
+                    "plain.test."
+                } else {
+                    "secure.test."
+                },
+                SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            );
+            redirects.push((format!("http://{name}:{port}/"), redirecting));
+        }
+        names = names.with(
+            "blocked.test.",
+            SocketAddr::from((Ipv4Addr::LOCALHOST, blocked_port)),
+        );
+        let (proxy, records) = proxy("http://plain.test:*,http://secure.test:*", names.clone())
+            .await
+            .unwrap();
+
+        let followed = curl(
+            proxy,
+            &[
+                "-L",
+                "-w",
+                " %{http_code} %{num_redirects}",
+                &redirects[0].0,
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (
+                Some(0),
+                format!(
+                    "betake lab proxy: blocked.test:{blocked_port} is not a lab target\n 403 1"
+                )
+            ),
+            (followed.code, followed.output),
+            "{}",
+            followed.errors
+        );
+        let followed = curl(proxy, &["-L", &redirects[1].0]).await.unwrap();
+        assert_ne!(Some(0), followed.code);
+        assert!(
+            followed
+                .errors
+                .contains("CONNECT tunnel failed, response 403"),
+            "{}",
+            followed.errors
+        );
+
+        for (_, redirecting) in &redirects {
+            assert_eq!(1, redirecting.connections.load(Ordering::SeqCst));
+        }
+        assert_eq!(0, blocked.connections.load(Ordering::SeqCst));
+        assert!(
+            !names.looked_up.text().contains("blocked"),
+            "{}",
+            names.looked_up.text()
+        );
+        assert_eq!(
+            format!(
+                "{{\"host\":\"blocked.test\",\"port\":{blocked_port},\"time_ms\":7}}\n\
+                 {{\"host\":\"blocked.test\",\"port\":{blocked_port},\"time_ms\":7}}\n"
+            ),
+            records.lines(2).await
+        );
     })
     .unwrap();
 }

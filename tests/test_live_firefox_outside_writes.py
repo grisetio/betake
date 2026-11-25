@@ -12,7 +12,7 @@ from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig
 from betake.firefox_install import launch_install
 from betake.protocol.errors import ProtocolError
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, quarantined, serial_live
 from tests.outside_state_support import (
     changes,
     outside_state,
@@ -41,6 +41,7 @@ def content_processes(browser_pid: int) -> frozenset[int]:
     return frozenset(found)
 
 
+@serial_live("snapshots host user home for outside writes")
 @engine_neutral
 class FirefoxOutsideWritesTests(FirefoxCase):
     async def crash_a_content_process(self, driver: FirefoxDriver, url: str) -> None:

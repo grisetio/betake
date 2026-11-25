@@ -9,7 +9,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
+from betake.controllable_clock import ControllableClock
 from betake.page_classifier import LOOPBACK_SITE, ChallengeOutcome, PageClass
+from betake.protocol.clock import AdvanceClock
 from betake.protocol.errors import ProtocolError
 from betake.registry import (
     ACCOUNT_SITE_PACING,
@@ -44,6 +46,7 @@ DAY: Final = 86_400 * SECOND
 EPOCH: Final = test_site_pacing.EPOCH
 EPOCH_US: Final = EPOCH * SECOND
 BEYOND_EXACT_FLOAT_US: Final = 11_091_891_810_000_001
+BEYOND_EXACT_MONOTONIC_US: Final = 2**53 + 1
 LAST_DAY_US: Final = 253_402_300_099 * SECOND
 SETTLE_PASSES: Final = 100
 
@@ -346,14 +349,19 @@ SCRIPTS: Final[tuple[Script, ...]] = (
         (challenged(LOOPBACK_SITE), navigate("local", LOOPBACK_SITE)),
     ),
     Script(
-        "boundary: a gap start the float sum puts past the microsecond",
+        "boundary: a gap start the float sum puts past the microsecond wakes "
+        "at its rounded microsecond",
         (),
         (
             navigate("n0"),
             advance(100_000),
             *burst("example.com", 3, 1),
+            advance(1_999_999),
             advance(2_000_000),
-            advance(2_000_001),
+            navigate("n4"),
+            advance(3_999_999),
+            advance(4_000_000),
+            advance(4_000_001),
         ),
     ),
     Script(
@@ -441,6 +449,131 @@ SCRIPTS: Final[tuple[Script, ...]] = (
             advance(SECOND),
             challenged(),
             advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: queued deadlines due with a breaker-stopped gap wait fire "
+        "between handoffs",
+        (),
+        (
+            *burst("example.com", 3),
+            navigate("spacing"),
+            navigate("first", timeout_ms=2_001),
+            navigate("second", timeout_ms=2_001),
+            navigate("third", timeout_ms=2_001),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: deadlines queued before a breaker-stopped gap wait began "
+        "fire a handoff sooner",
+        (),
+        (
+            *burst("example.com", 2),
+            navigate("holder", hold=True),
+            navigate("spacing"),
+            navigate("first", timeout_ms=2_001),
+            navigate("second", timeout_ms=2_001),
+            navigate("third", timeout_ms=2_001),
+            release("holder"),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: staggered waits stopped by a breaker as their deadlines fire "
+        "report in event-loop order",
+        (),
+        (
+            *burst("example.com", 3),
+            navigate("spacing"),
+            advance(125_000),
+            navigate("first", timeout_ms=1_876),
+            advance(250_000),
+            navigate("second", timeout_ms=1_751),
+            advance(500_000),
+            navigate("third", timeout_ms=1_501),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: staggered waits queued around the start of a breaker-stopped "
+        "gap wait report in event-loop order",
+        (),
+        (
+            *burst("example.com", 2),
+            navigate("holder", hold=True),
+            navigate("spacing"),
+            advance(125_000),
+            navigate("first", timeout_ms=1_876),
+            advance(250_000),
+            navigate("second", timeout_ms=1_751),
+            advance(500_000),
+            release("holder"),
+            advance(625_000),
+            navigate("third", timeout_ms=1_376),
+            advance(750_000),
+            navigate("fourth", timeout_ms=1_251),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: a handed gap wait whose own deadline fires as a breaker stops "
+        "it reports after only the second handoff's deadline",
+        (),
+        (
+            *burst("example.com", 2),
+            navigate("holder", hold=True),
+            navigate("spacing", timeout_ms=2_001),
+            advance(125_000),
+            navigate("first", timeout_ms=1_876),
+            advance(250_000),
+            navigate("second", timeout_ms=1_751),
+            advance(500_000),
+            release("holder"),
+            advance(625_000),
+            navigate("third", timeout_ms=1_376),
+            advance(750_000),
+            navigate("fourth", timeout_ms=1_251),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: a gap wait begun on arrival whose own deadline fires as a "
+        "breaker stops it reports after the gap handoff's deadline",
+        (),
+        (
+            *burst("example.com", 3),
+            navigate("spacing", timeout_ms=2_001),
+            advance(125_000),
+            navigate("first"),
+            advance(250_000),
+            navigate("second"),
+            advance(375_000),
+            navigate("third", timeout_ms=1_626),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: a monotonic clock past exact float microseconds wakes "
+        "at Python's microsecond",
+        (),
+        (
+            advance(BEYOND_EXACT_MONOTONIC_US),
+            *burst("example.com", 4),
+            advance(BEYOND_EXACT_MONOTONIC_US + 2 * SECOND),
+            advance(BEYOND_EXACT_MONOTONIC_US + 2 * SECOND + 1),
         ),
     ),
     Script(
@@ -535,34 +668,6 @@ class NavigationFailed(Exception):
     pass
 
 
-class MicrosecondClock:
-    def __init__(self, wall_epoch_us: int) -> None:
-        self.now_us = 0
-        self._wall_epoch_us = wall_epoch_us
-        self._waiters: list[tuple[float, asyncio.Event]] = []
-
-    def time(self) -> float:
-        return self.now_us / SECOND
-
-    def wall(self) -> datetime:
-        return UNIX_EPOCH + timedelta(microseconds=self._wall_epoch_us + self.now_us)
-
-    async def sleep_until(self, deadline: float) -> None:
-        if self.time() >= deadline:
-            return
-        waiter = asyncio.Event()
-        self._waiters.append((deadline, waiter))
-        await waiter.wait()
-
-    def advance_to(self, now_us: int) -> None:
-        self.now_us = now_us
-        now = self.time()
-        ready = [waiter for deadline, waiter in self._waiters if deadline <= now]
-        self._waiters = [item for item in self._waiters if item[0] > now]
-        for waiter in ready:
-            waiter.set()
-
-
 def pacing_object(pacing: SitePacing) -> dict[str, object]:
     return {"min_gap_seconds": pacing.min_gap_seconds, "burst": pacing.burst}
 
@@ -574,7 +679,10 @@ def refusal_object(error: ProtocolError) -> dict[str, object]:
 class ScriptRun:
     def __init__(self, script: Script) -> None:
         self._script = script
-        self._clock = MicrosecondClock(script.wall_epoch_us)
+        self._clock = ControllableClock(
+            UNIX_EPOCH + timedelta(microseconds=script.wall_epoch_us)
+        )
+        self._now_us = 0
         self._pacer = self._new_pacer()
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._releases: dict[str, asyncio.Future[bool]] = {}
@@ -587,7 +695,7 @@ class ScriptRun:
     def _new_pacer(self) -> SitePacer:
         return SitePacer(
             self._clock,
-            self._clock.wall,
+            self._clock.now,
             account_sites=self._script.account_sites,
             on_breaker=lambda site, breaker: self._persisted.append(
                 [site, breaker.level, breaker.reopens_at]
@@ -635,7 +743,7 @@ class ScriptRun:
         expect = {
             "result": result,
             "started": list(self._started),
-            "refused": list(self._refused),
+            "refused": sorted(self._refused, key=lambda refusal: str(refusal["nav"])),
             "waits": list(self._waits),
             "persisted": list(self._persisted),
             "waiting": waiting,
@@ -669,7 +777,8 @@ class ScriptRun:
         elif action == "advance":
             to_us = step["to_us"]
             assert isinstance(to_us, int)
-            self._clock.advance_to(to_us)
+            await self._clock.answer(AdvanceClock(us=to_us - self._now_us))
+            self._now_us = to_us
         elif action == "challenged":
             breaker = self._pacer.challenged(str(step["site"]))
             return [breaker.level, breaker.reopens_at]

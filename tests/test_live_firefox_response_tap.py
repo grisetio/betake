@@ -20,7 +20,7 @@ from tests.firefox_live_support import (
     REPORT_TIMEOUT_SECONDS,
     FirefoxCase,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 FIRST_BYTE_DELAY_SECONDS: Final = 0.4
 STREAM_PAUSE_SECONDS: Final = 0.6
@@ -405,6 +405,7 @@ def timing(report: dict[str, object], name: str) -> dict[str, float]:
     return cast("dict[str, float]", report.pop(name))
 
 
+@parallel_live
 @engine_neutral
 class FirefoxResponseTapLiveTests(FirefoxCase):
     async def measured(

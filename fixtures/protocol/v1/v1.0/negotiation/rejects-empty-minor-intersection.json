@@ -13,6 +13,7 @@
     ]
   },
   "expected": {
-    "error": "incompatible_protocol"
+    "error": "incompatible_protocol",
+    "detail": "no common protocol minor: client [5], broker [0]"
   }
 }

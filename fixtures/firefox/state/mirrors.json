@@ -1,0 +1,629 @@
+{
+ "reading": "The bounded queues the Python driver keeps for the broker to take. The adapter protocol sends each entry as an event, so these bounds belong to the broker's mirrors of those events.",
+ "limits": {
+  "pending_dialogs_per_tab": 8,
+  "external_app_schemes_per_tab": 8,
+  "pending_loads_per_tab": 16
+ },
+ "sequences": [
+  {
+   "name": "dialogs are taken once and the newest are kept",
+   "steps": [
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 0",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 1",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 2",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 3",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 4",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 5",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 6",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 7",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 8",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 9",
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "alert",
+     "message": "message 10",
+     "expect": {}
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [
+       {
+        "kind": "alert",
+        "message": "message 3",
+        "default_value": ""
+       },
+       {
+        "kind": "alert",
+        "message": "message 4",
+        "default_value": ""
+       },
+       {
+        "kind": "alert",
+        "message": "message 5",
+        "default_value": ""
+       },
+       {
+        "kind": "alert",
+        "message": "message 6",
+        "default_value": ""
+       },
+       {
+        "kind": "alert",
+        "message": "message 7",
+        "default_value": ""
+       },
+       {
+        "kind": "alert",
+        "message": "message 8",
+        "default_value": ""
+       },
+       {
+        "kind": "alert",
+        "message": "message 9",
+        "default_value": ""
+       },
+       {
+        "kind": "alert",
+        "message": "message 10",
+        "default_value": ""
+       }
+      ],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "external application schemes are taken once and the first are kept",
+   "steps": [
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "mailto",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "mailto",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app0",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app1",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app2",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app3",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app4",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app5",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app6",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app7",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "app8",
+     "expect": {}
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [
+       "mailto",
+       "app0",
+       "app1",
+       "app2",
+       "app3",
+       "app4",
+       "app5",
+       "app6"
+      ],
+      "print": false,
+      "page_loads": []
+     }
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "a file chooser and a print request are taken once",
+   "steps": [
+    {
+     "op": "file_chooser_opened",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "file_chooser_opened",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "print_requested",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "print_requested",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "take",
+     "tab": "tab-2",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": true,
+      "external_apps": [],
+      "print": true,
+      "page_loads": []
+     }
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "page loads are taken once and the newest are kept",
+   "steps": [
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/0",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/1",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/2",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/3",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/4",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/5",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/6",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/7",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/8",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/9",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/10",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/11",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/12",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/13",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/14",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/15",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/16",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/17",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": [
+       {
+        "url": "https://a.test/2",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/3",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/4",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/5",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/6",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/7",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/8",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/9",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/10",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/11",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/12",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/13",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/14",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/15",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/16",
+        "status": 200
+       },
+       {
+        "url": "https://a.test/17",
+        "status": 200
+       }
+      ]
+     }
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "closing a tab forgets its activity",
+   "steps": [
+    {
+     "op": "dialog_opened",
+     "tab": "tab-1",
+     "kind": "confirm",
+     "message": "Sure?",
+     "expect": {}
+    },
+    {
+     "op": "file_chooser_opened",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-1",
+     "scheme": "mailto",
+     "expect": {}
+    },
+    {
+     "op": "print_requested",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-1",
+     "url": "https://a.test/",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "dialog_opened",
+     "tab": "tab-2",
+     "kind": "confirm",
+     "message": "Sure?",
+     "expect": {}
+    },
+    {
+     "op": "file_chooser_opened",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "external_app_requested",
+     "tab": "tab-2",
+     "scheme": "mailto",
+     "expect": {}
+    },
+    {
+     "op": "print_requested",
+     "tab": "tab-2",
+     "expect": {}
+    },
+    {
+     "op": "page_loaded",
+     "tab": "tab-2",
+     "url": "https://a.test/",
+     "status": 200,
+     "expect": {}
+    },
+    {
+     "op": "forget",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "take",
+     "tab": "tab-1",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    },
+    {
+     "op": "reset",
+     "expect": {}
+    },
+    {
+     "op": "take",
+     "tab": "tab-2",
+     "expect": {
+      "dialogs": [],
+      "file_chooser": false,
+      "external_apps": [],
+      "print": false,
+      "page_loads": []
+     }
+    }
+   ]
+  }
+ ]
+}

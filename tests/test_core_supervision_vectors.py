@@ -66,14 +66,16 @@ def crashed_streak(
         _schedule_restart=lambda: None,
         _driver_possibly_open=False,
     )
-    if not Broker._mark_browser_unhealthy(fake, None, "browser_crashed", 4):
+    if not Broker._mark_browser_unhealthy(
+        cast("Broker", fake), None, "browser_crashed", 4
+    ):
         raise AssertionError("the fake browser was not marked unhealthy")
     return cast("int", fake._failure_streak)
 
 
 def restart_failed_streak(streak: int) -> int:
     fake = SimpleNamespace(_failure_streak=streak, _schedule_restart=lambda: None)
-    Broker._note_restart_failed(fake)
+    Broker._note_restart_failed(cast("Broker", fake))
     return cast("int", fake._failure_streak)
 
 

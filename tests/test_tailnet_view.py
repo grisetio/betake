@@ -55,13 +55,13 @@ from tests.broker_test_support import (
     result_of,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS, wait_until
 from tests.tailnet_helper_support import (
     HOST,
     FakeHelper,
     InProcessHelpers,
     RecordedSpawns,
     serving,
-    wait_until,
 )
 
 GOLDEN_FRAMES = (
@@ -129,7 +129,7 @@ class TailnetBrokerCase(unittest.TestCase):
             request_id=f"{operation}-{next(self.request_ids)}",
             operation=operation,
             arguments=arguments or {},
-            timeout=15,
+            timeout=HANG_GUARD_SECONDS,
         ) as connection:
             first = receive_message(connection)
             if first["type"] != "accepted":

@@ -1,0 +1,1 @@
+() => document.querySelector('.ConsentOMatic-Progress-Dialog-Modal:not(.ConsentOMatic-Progress-Complete), .ConsentOMatic-CMP-Hider, .ConsentOMatic-CMP-PIP') !== null

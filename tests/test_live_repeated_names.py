@@ -4,8 +4,7 @@ import re
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 ROWS = (
@@ -72,8 +71,11 @@ ADDED_BENEATH = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveRepeatedNameTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def open_page(self, name: str, html: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
@@ -86,7 +88,7 @@ class LiveRepeatedNameTests(LiveHarness, unittest.TestCase):
     def test_a_find_for_repeated_buttons_gives_each_line_its_row_text(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             session = self.open_page("rows.html", ROWS, "roles ready")
             edits = self.cli(session, "find", "role", "button", "--name", "Edit")
             unique = self.cli(session, "find", "role", "button", "--name", "Add role")
@@ -119,7 +121,7 @@ class LiveRepeatedNameTests(LiveHarness, unittest.TestCase):
     def test_repeated_buttons_without_row_text_are_told_apart_by_their_boxes(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             session = self.open_page("tiles.html", TILES, "tiles ready")
             bars = self.session_result(
                 session, "find", "role", "button", "--name", "Bar (4×1)"
@@ -146,7 +148,7 @@ class LiveRepeatedNameTests(LiveHarness, unittest.TestCase):
             )
 
     def check_nested_sheet(self, beneath: str) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             session = self.open_page(
                 "sheets.html",
                 SHEETS.replace("__BENEATH__", beneath),
@@ -183,7 +185,7 @@ class LiveRepeatedNameTests(LiveHarness, unittest.TestCase):
         self.check_nested_sheet(RERENDERED_BENEATH)
 
     def cancel_nested_sheet(self, beneath: str) -> dict[str, object]:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             session = self.open_page(
                 "sheets.html",
                 SHEETS.replace("__BENEATH__", CANCELLED_BENEATH + beneath),

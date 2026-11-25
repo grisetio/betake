@@ -1,0 +1,1116 @@
+{
+  "kind": "message-rejection",
+  "parser": "result",
+  "cases": [
+    {
+      "name": "debug-not-object",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": []
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug must be an object"
+      }
+    },
+    {
+      "name": "trace-id-not-string",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": 1,
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must be a string"
+      }
+    },
+    {
+      "name": "events-not-array",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": {}
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug events must be an array"
+      }
+    },
+    {
+      "name": "truncated-null",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [],
+          "truncated": null
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug truncation marker must be a boolean"
+      }
+    },
+    {
+      "name": "truncated-not-boolean",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [],
+          "truncated": 1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug truncation marker must be a boolean"
+      }
+    },
+    {
+      "name": "trace-id-checked-before-events",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": null,
+          "events": null
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must be a string"
+      }
+    },
+    {
+      "name": "event-not-object",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            "request"
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug event must be an object"
+      }
+    },
+    {
+      "name": "event-type-missing",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "phase": "accepted"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug event contains an undeclared value"
+      }
+    },
+    {
+      "name": "event-type-undeclared",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "progress",
+              "phase": "accepted"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug event contains an undeclared value"
+      }
+    },
+    {
+      "name": "event-phase-undeclared",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "running"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug event contains an undeclared value"
+      }
+    },
+    {
+      "name": "event-stage-not-string",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "diagnostic",
+              "stage": 1,
+              "cause": "invalid_target"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug event contains an undeclared value"
+      }
+    },
+    {
+      "name": "event-error-code-not-string",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "terminal",
+              "outcome": "failed",
+              "error_code": 1
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug error code must be a string"
+      }
+    },
+    {
+      "name": "request-event-without-phase",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: request debug event has invalid fields"
+      }
+    },
+    {
+      "name": "request-event-recovery-phase",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "started"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: request debug event has invalid fields"
+      }
+    },
+    {
+      "name": "request-event-with-stage",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "accepted",
+              "stage": "parsing"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: request debug event has invalid fields"
+      }
+    },
+    {
+      "name": "terminal-event-without-outcome",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "terminal"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: terminal debug event requires an outcome"
+      }
+    },
+    {
+      "name": "terminal-success-with-error",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "terminal",
+              "outcome": "succeeded",
+              "error_code": "not_found"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: successful debug event cannot carry an error"
+      }
+    },
+    {
+      "name": "queued-event-with-outcome",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "queued",
+              "outcome": "failed"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: only terminal debug events carry outcomes"
+      }
+    },
+    {
+      "name": "queued-event-with-error",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "queued",
+              "error_code": "not_found"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: only terminal debug events carry outcomes"
+      }
+    },
+    {
+      "name": "diagnostic-event-without-cause",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "diagnostic",
+              "stage": "parsing"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: diagnostic debug event has invalid fields"
+      }
+    },
+    {
+      "name": "diagnostic-event-with-phase",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "diagnostic",
+              "phase": "started",
+              "stage": "parsing",
+              "cause": "invalid_line_shape"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: diagnostic debug event has invalid fields"
+      }
+    },
+    {
+      "name": "recovery-event-request-phase",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "recovery",
+              "phase": "accepted"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: recovery debug event has invalid fields"
+      }
+    },
+    {
+      "name": "recovery-event-with-outcome",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "recovery",
+              "phase": "failed",
+              "outcome": "failed"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: recovery debug event has invalid fields"
+      }
+    },
+    {
+      "name": "error-code-unstable",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "terminal",
+              "outcome": "failed",
+              "error_code": "protocol_violation"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug error code must be stable"
+      }
+    },
+    {
+      "name": "error-code-checked-after-fields",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "diagnostic",
+              "stage": "parsing",
+              "cause": "invalid_line_shape",
+              "error_code": "raw"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: diagnostic debug event has invalid fields"
+      }
+    },
+    {
+      "name": "events-checked-before-trace-id",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "not-a-uuid",
+          "events": [
+            {
+              "type": "request"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: request debug event has invalid fields"
+      }
+    },
+    {
+      "name": "trace-id-not-uuid",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "not-a-uuid",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must be a UUID"
+      }
+    },
+    {
+      "name": "trace-id-uppercase",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "ABCDEF00-2222-4222-8222-222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-braces",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "{22222222-2222-4222-8222-222222222222}",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-urn",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "urn:uuid:22222222-2222-4222-8222-222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-without-hyphens",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222222242228222222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-sign-and-prefix",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "+0x22222222222222222222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-underscore",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "2222_222222222222222222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-double-underscore",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22__2222222222222222222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must be a UUID"
+      }
+    },
+    {
+      "name": "trace-id-arabic-indic-digit",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "\u06622222222-2222-4222-8222-222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-unicode-and-vertical-tab-space",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "\u3000222222222222222222222222222222\u000b",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must use canonical UUID syntax"
+      }
+    },
+    {
+      "name": "trace-id-file-separator",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "\u001c2222222222222222222222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must be a UUID"
+      }
+    },
+    {
+      "name": "trace-id-lone-surrogate",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "\ud8002222222222222222222222222222222",
+          "events": []
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace ID must be a UUID"
+      }
+    },
+    {
+      "name": "too-many-events",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "debug": {
+          "trace_id": "22222222-2222-4222-8222-222222222222",
+          "events": [
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            },
+            {
+              "type": "request",
+              "phase": "accepted"
+            }
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: debug trace exceeds 64 events"
+      }
+    }
+  ]
+}

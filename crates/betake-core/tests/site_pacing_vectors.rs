@@ -98,6 +98,25 @@ fn constants_match_the_python_registry() {
 }
 
 #[test]
+fn a_pacer_without_operator_sites_paces_python_account_sites_with_the_account_limits() {
+    let rules = vectors("rules.json").unwrap();
+    let pacer = SitePacer::new(Vec::<String>::new());
+    let account_sites = entries(&rules, "account_tier_sites");
+    assert!(!account_sites.is_empty());
+    for site in account_sites {
+        assert_eq!(
+            rules["pacing"]["account"],
+            pacing_object(pacer.pacing_for(text(site).unwrap())),
+            "{site}"
+        );
+    }
+    assert_eq!(
+        rules["pacing"]["default"],
+        pacing_object(pacer.pacing_for("example.com"))
+    );
+}
+
+#[test]
 fn cooldowns_double_to_the_ceiling_as_python_computes_them() {
     let rules = vectors("rules.json").unwrap();
     let cooldowns = entries(&rules, "cooldown_seconds");
@@ -411,20 +430,26 @@ impl Run {
         self.apply_all(decisions)
     }
 
-    fn advance(&mut self, to_us: u64) -> Option<()> {
-        self.now_us = to_us;
-        while let Some(index) = self
-            .timers
+    fn next_due(&self, to_us: u64) -> Option<usize> {
+        self.timers
             .iter()
-            .position(|(.., due)| due.as_micros() <= self.now_us)
-        {
-            let (ticket, timer, _) = self.timers.remove(index);
+            .enumerate()
+            .filter(|(_, (.., due))| due.as_micros() <= to_us)
+            .min_by_key(|(index, (.., due))| (*due, *index))
+            .map(|(index, _)| index)
+    }
+
+    fn advance(&mut self, to_us: u64) -> Option<()> {
+        while let Some(index) = self.next_due(to_us) {
+            let (ticket, timer, due) = self.timers.remove(index);
+            self.now_us = self.now_us.max(due.as_micros());
             let decisions = match timer {
                 Timer::Wake => self.pacer.wake(ticket, self.now()),
                 Timer::GiveUp => self.pacer.give_up(ticket, self.now()),
             };
             self.apply_all(decisions)?;
         }
+        self.now_us = to_us;
         Some(())
     }
 
@@ -482,7 +507,10 @@ impl Run {
             .into_iter()
             .map(|(site, breaker)| json!([site, breaker.level().get(), breaker.reopens_at().get()]))
             .collect();
-        let record = std::mem::take(&mut self.record);
+        let mut record = std::mem::take(&mut self.record);
+        record
+            .refused
+            .sort_by(|left, right| left["nav"].as_str().cmp(&right["nav"].as_str()));
         let expect = [
             ("result", record.result),
             ("started", json!(record.started)),

@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::python;
 
-const INTEGER_DIGIT_LIMIT: usize = 4300;
+const WIRE_INTEGER_LIMIT: u64 = (1 << 53) - 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyProblem {
@@ -39,10 +39,10 @@ pub enum DataPathError {
         column: usize,
         position: usize,
     },
-    #[error(
-        "Exceeds the limit (4300 digits) for integer string conversion: value has {digits} digits; use sys.set_int_max_str_digits() to increase the limit"
-    )]
-    LongIndex { digits: usize },
+    #[error("PATH index must be at most {WIRE_INTEGER_LIMIT}")]
+    IndexAboveMaximum,
+    #[error("PATH index [{digits}] has leading zeros; write [{value}]")]
+    IndexLeadingZeros { digits: String, value: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -63,22 +63,24 @@ pub struct PathIndex(String);
 
 impl PathIndex {
     fn from_digits(digits: &[char]) -> Result<Self, DataPathError> {
-        if digits.len() > INTEGER_DIGIT_LIMIT {
-            return Err(DataPathError::LongIndex {
-                digits: digits.len(),
+        let digits: String = digits.iter().collect();
+        let value = match digits.trim_start_matches('0') {
+            "" => "0",
+            value => value,
+        };
+        if !value
+            .parse::<u64>()
+            .is_ok_and(|number| number <= WIRE_INTEGER_LIMIT)
+        {
+            return Err(DataPathError::IndexAboveMaximum);
+        }
+        if value != digits {
+            return Err(DataPathError::IndexLeadingZeros {
+                value: value.to_owned(),
+                digits,
             });
         }
-        let decimal: String = digits
-            .iter()
-            .filter_map(|&digit| python::decimal_value(digit))
-            .filter_map(|value| char::from_digit(value, 10))
-            .skip_while(|&digit| digit == '0')
-            .collect();
-        Ok(Self(if decimal.is_empty() {
-            "0".to_owned()
-        } else {
-            decimal
-        }))
+        Ok(Self(value.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -159,7 +161,7 @@ fn step_at(rest: &[char], position: usize) -> Option<Result<(PathStep, usize), D
         '[' => {
             let digits = after
                 .iter()
-                .take_while(|&&character| python::decimal_value(character).is_some())
+                .take_while(|character| character.is_ascii_digit())
                 .count();
             if digits > 0 {
                 if after.get(digits) != Some(&']') {

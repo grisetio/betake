@@ -52,7 +52,13 @@ class CliCases(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.executable = binary()
         names = case_names()
-        with ThreadPoolExecutor(max_workers=min(16, os.cpu_count() or 4)) as pool:
+        configured = os.environ.get("BETAKE_BOUNDARY_WORKERS")
+        workers = (
+            max(1, int(configured))
+            if configured and configured.isdigit()
+            else min(16, os.cpu_count() or 4)
+        )
+        with ThreadPoolExecutor(max_workers=workers) as pool:
             cls.outcomes = dict(
                 zip(
                     names,

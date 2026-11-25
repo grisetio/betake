@@ -161,6 +161,25 @@ fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
         })
 }
 
+fn drain_error(error: &std::io::Error) -> FetchError {
+    let unreadable_chunk_length = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<ureq::Error>())
+        .is_some_and(|inner| {
+            matches!(
+                inner,
+                ureq::Error::Protocol(
+                    ureq_proto::Error::ChunkLenNotANumber | ureq_proto::Error::ChunkLenNotAscii
+                )
+            )
+        });
+    if unreadable_chunk_length || error.kind() == ErrorKind::UnexpectedEof {
+        FetchError::Crash(Crash::IncompleteRead)
+    } else {
+        FetchError::Refused { status: None }
+    }
+}
+
 fn request_target(selector: &str) -> Result<&str, FetchError> {
     let target = if selector.is_empty() { "/" } else { selector };
     if has_control_character(target) {
@@ -316,13 +335,7 @@ impl Fetch for PublicFetch {
                 &mut response.into_body().into_reader(),
                 &mut std::io::sink(),
             )
-            .map_err(|error| {
-                if error.kind() == ErrorKind::UnexpectedEof {
-                    FetchError::Crash(Crash::IncompleteRead)
-                } else {
-                    refused
-                }
-            })?;
+            .map_err(|error| drain_error(&error))?;
             request = next;
         };
         let status = response.status().as_u16();
@@ -589,6 +602,21 @@ mod tests {
         let chunked = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nab";
         let (result, _) = fetch_through(vec![chunked.to_vec()]);
         assert_eq!(Err(FetchError::Crash(Crash::IncompleteRead)), result);
+        for length in [&b"g"[..], b"\xff"] {
+            let unreadable = [
+                &b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"[..],
+                length,
+                b"\r\n",
+            ]
+            .concat();
+            let (result, paths) = fetch_through(vec![unreadable]);
+            assert_eq!(
+                Err(FetchError::Crash(Crash::IncompleteRead)),
+                result,
+                "{length:?}"
+            );
+            assert_eq!(vec!["/start"], paths);
+        }
         let until_close = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nConnection: close\r\n\r\nabc";
         let (result, paths) = fetch_through(vec![until_close.to_vec(), ok()]);
         assert_eq!(Ok(b"ok".to_vec()), result);

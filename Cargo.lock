@@ -23,6 +23,7 @@ dependencies = [
  "rustls",
  "thiserror",
  "ureq",
+ "ureq-proto",
 ]
 
 [[package]]

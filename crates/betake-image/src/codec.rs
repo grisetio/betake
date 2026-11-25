@@ -1,8 +1,93 @@
-use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-use image::{DynamicImage, ExtendedColorType, ImageEncoder};
+use std::io::Cursor;
 
+use image_webp::WebPDecoder;
+use png::{BitDepth, ColorType, Compression, Filter, Transformations};
+
+use crate::buffer::{filled, product, reserved};
 use crate::error::ImageError;
 use crate::types::{GrayBuffer, RgbBuffer};
+
+pub const MAX_IMAGE_PIXELS: u64 = 89_478_485;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const LARGEST_SAMPLE_BYTES: u64 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Channels {
+    Gray,
+    GrayAlpha,
+    Rgb,
+    Rgba,
+}
+
+impl Channels {
+    fn count(self) -> usize {
+        match self {
+            Self::Gray => 1,
+            Self::GrayAlpha => 2,
+            Self::Rgb => 3,
+            Self::Rgba => 4,
+        }
+    }
+
+    fn colour(self) -> bool {
+        matches!(self, Self::Rgb | Self::Rgba)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Samples {
+    Byte,
+    WideHighByte,
+    WideClamped,
+}
+
+struct Decoded {
+    width: u32,
+    height: u32,
+    channels: Channels,
+    samples: Samples,
+    data: Vec<u8>,
+}
+
+impl Decoded {
+    fn pixels(&self) -> Result<usize, ImageError> {
+        product(&[self.width as usize, self.height as usize])
+    }
+
+    fn sample(&self, index: usize) -> u8 {
+        match self.samples {
+            Samples::Byte => self.data[index],
+            Samples::WideHighByte => self.data[2 * index],
+            Samples::WideClamped => {
+                let wide = u16::from_be_bytes([self.data[2 * index], self.data[2 * index + 1]]);
+                u8::try_from(wide).unwrap_or(u8::MAX)
+            }
+        }
+    }
+
+    fn rgb_at(&self, pixel: usize) -> [u8; 3] {
+        let base = pixel * self.channels.count();
+        if self.channels.colour() {
+            [
+                self.sample(base),
+                self.sample(base + 1),
+                self.sample(base + 2),
+            ]
+        } else {
+            let gray = self.sample(base);
+            [gray, gray, gray]
+        }
+    }
+
+    fn gray_at(&self, pixel: usize) -> u8 {
+        if self.channels.colour() {
+            let [red, green, blue] = self.rgb_at(pixel);
+            rgb_to_luma(red, green, blue)
+        } else {
+            self.sample(pixel * self.channels.count())
+        }
+    }
+}
 
 pub(crate) fn rgb_to_luma(red: u8, green: u8, blue: u8) -> u8 {
     let weighted =
@@ -10,67 +95,131 @@ pub(crate) fn rgb_to_luma(red: u8, green: u8, blue: u8) -> u8 {
     ((weighted + 32_768) >> 16) as u8
 }
 
+fn checked_size(width: u32, height: u32) -> Result<(), ImageError> {
+    if width == 0 || height == 0 {
+        return Err(ImageError::Unidentified);
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > 2 * MAX_IMAGE_PIXELS {
+        return Err(ImageError::DecompressionBomb { pixels });
+    }
+    Ok(())
+}
+
+fn decode_png(bytes: &[u8]) -> Result<Decoded, ImageError> {
+    let largest_image = usize::try_from(2 * MAX_IMAGE_PIXELS * LARGEST_SAMPLE_BYTES)
+        .map_err(|_| ImageError::TooLarge)?;
+    let mut decoder = png::Decoder::new_with_limits(
+        Cursor::new(bytes),
+        png::Limits {
+            bytes: largest_image,
+        },
+    );
+    let header = decoder
+        .read_header_info()
+        .map_err(|_| ImageError::Unidentified)?;
+    let (width, height) = header.size();
+    let gray_wide =
+        header.color_type == ColorType::Grayscale && header.bit_depth == BitDepth::Sixteen;
+    checked_size(width, height)?;
+    decoder.set_transformations(Transformations::EXPAND);
+    let mut reader = decoder.read_info().map_err(|_| ImageError::Unidentified)?;
+    let (colour, depth) = reader.output_color_type();
+    let channels = match colour {
+        ColorType::Grayscale => Channels::Gray,
+        ColorType::GrayscaleAlpha => Channels::GrayAlpha,
+        ColorType::Rgb => Channels::Rgb,
+        ColorType::Rgba => Channels::Rgba,
+        ColorType::Indexed => return Err(ImageError::Unidentified),
+    };
+    let samples = match (depth, gray_wide) {
+        (BitDepth::Sixteen, true) => Samples::WideClamped,
+        (BitDepth::Sixteen, false) => Samples::WideHighByte,
+        (BitDepth::Eight, _) => Samples::Byte,
+        (BitDepth::One | BitDepth::Two | BitDepth::Four, _) => {
+            return Err(ImageError::Unidentified);
+        }
+    };
+    let length = reader.output_buffer_size().ok_or(ImageError::TooLarge)?;
+    let mut data = filled(length, 0_u8)?;
+    reader
+        .next_frame(&mut data)
+        .map_err(|error| ImageError::Decode(error.to_string()))?;
+    Ok(Decoded {
+        width,
+        height,
+        channels,
+        samples,
+        data,
+    })
+}
+
+fn decode_webp(bytes: &[u8]) -> Result<Decoded, ImageError> {
+    let mut decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(|_| ImageError::Unidentified)?;
+    let (width, height) = decoder.dimensions();
+    checked_size(width, height)?;
+    let channels = if decoder.has_alpha() {
+        Channels::Rgba
+    } else {
+        Channels::Rgb
+    };
+    let length = decoder.output_buffer_size().ok_or(ImageError::TooLarge)?;
+    let mut data = filled(length, 0_u8)?;
+    decoder
+        .read_image(&mut data)
+        .map_err(|error| ImageError::Decode(error.to_string()))?;
+    Ok(Decoded {
+        width,
+        height,
+        channels,
+        samples: Samples::Byte,
+        data,
+    })
+}
+
+fn decode(bytes: &[u8]) -> Result<Decoded, ImageError> {
+    if bytes.starts_with(PNG_SIGNATURE) {
+        decode_png(bytes)
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        decode_webp(bytes)
+    } else {
+        Err(ImageError::Unidentified)
+    }
+}
+
 pub fn decode_rgb(bytes: &[u8]) -> Result<RgbBuffer, ImageError> {
-    let dynamic =
-        image::load_from_memory(bytes).map_err(|error| ImageError::Decode(error.to_string()))?;
-    let rgb = dynamic.into_rgb8();
-    let (width, height) = rgb.dimensions();
-    RgbBuffer::from_raw(width, height, rgb.into_raw())
+    let decoded = decode(bytes)?;
+    let pixels = decoded.pixels()?;
+    let mut data = reserved(product(&[pixels, 3])?)?;
+    for pixel in 0..pixels {
+        data.extend_from_slice(&decoded.rgb_at(pixel));
+    }
+    RgbBuffer::from_raw(decoded.width, decoded.height, data)
 }
 
 pub fn decode_gray(bytes: &[u8]) -> Result<GrayBuffer, ImageError> {
-    let dynamic =
-        image::load_from_memory(bytes).map_err(|error| ImageError::Decode(error.to_string()))?;
-    match dynamic {
-        DynamicImage::ImageLuma8(luma) => {
-            let (width, height) = luma.dimensions();
-            GrayBuffer::from_raw(width, height, luma.into_raw())
-        }
-        DynamicImage::ImageLumaA8(luma_alpha) => {
-            let (width, height) = luma_alpha.dimensions();
-            let raw = luma_alpha.into_raw();
-            let data = raw.chunks_exact(2).map(|pixel| pixel[0]).collect();
-            GrayBuffer::from_raw(width, height, data)
-        }
-        DynamicImage::ImageLuma16(_) | DynamicImage::ImageLumaA16(_) => {
-            let luma = dynamic.into_luma8();
-            let (width, height) = luma.dimensions();
-            GrayBuffer::from_raw(width, height, luma.into_raw())
-        }
-        DynamicImage::ImageRgb8(_)
-        | DynamicImage::ImageRgba8(_)
-        | DynamicImage::ImageRgb16(_)
-        | DynamicImage::ImageRgba16(_)
-        | DynamicImage::ImageRgb32F(_)
-        | DynamicImage::ImageRgba32F(_) => {
-            let rgb = dynamic.into_rgb8();
-            let (width, height) = rgb.dimensions();
-            let raw = rgb.into_raw();
-            let data = raw
-                .chunks_exact(3)
-                .map(|pixel| rgb_to_luma(pixel[0], pixel[1], pixel[2]))
-                .collect();
-            GrayBuffer::from_raw(width, height, data)
-        }
-        _ => {
-            let rgb = dynamic.into_rgb8();
-            let (width, height) = rgb.dimensions();
-            let raw = rgb.into_raw();
-            let data = raw
-                .chunks_exact(3)
-                .map(|pixel| rgb_to_luma(pixel[0], pixel[1], pixel[2]))
-                .collect();
-            GrayBuffer::from_raw(width, height, data)
-        }
-    }
+    let decoded = decode(bytes)?;
+    let pixels = decoded.pixels()?;
+    let mut data = reserved(pixels)?;
+    data.extend((0..pixels).map(|pixel| decoded.gray_at(pixel)));
+    GrayBuffer::from_raw(decoded.width, decoded.height, data)
 }
 
 pub fn encode_png_rgb(rgb: &RgbBuffer) -> Result<Vec<u8>, ImageError> {
     let mut output = Vec::new();
-    let encoder =
-        PngEncoder::new_with_quality(&mut output, CompressionType::Default, FilterType::Adaptive);
-    encoder
-        .write_image(&rgb.data, rgb.width, rgb.height, ExtendedColorType::Rgb8)
+    let mut encoder = png::Encoder::new(&mut output, rgb.width, rgb.height);
+    encoder.set_color(ColorType::Rgb);
+    encoder.set_depth(BitDepth::Eight);
+    encoder.set_compression(Compression::Balanced);
+    encoder.set_filter(Filter::Adaptive);
+    let mut writer = encoder
+        .write_header()
+        .map_err(|error| ImageError::Encode(error.to_string()))?;
+    writer
+        .write_image_data(&rgb.data)
+        .map_err(|error| ImageError::Encode(error.to_string()))?;
+    writer
+        .finish()
         .map_err(|error| ImageError::Encode(error.to_string()))?;
     Ok(output)
 }

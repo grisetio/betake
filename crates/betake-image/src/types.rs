@@ -1,6 +1,7 @@
 use betake_observation::{ElementTarget, Ref, Role};
 use rustfft::num_complex::Complex;
 
+use crate::buffer::reserved;
 use crate::error::ImageError;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -227,12 +228,14 @@ impl RgbBuffer {
         })
     }
 
-    pub fn to_rgb_plane(&self) -> RgbPlane {
-        RgbPlane {
+    pub fn to_rgb_plane(&self) -> Result<RgbPlane, ImageError> {
+        let mut data = reserved(self.data.len())?;
+        data.extend(self.data.iter().map(|&v| f64::from(v)));
+        Ok(RgbPlane {
             height: self.height as usize,
             width: self.width as usize,
-            data: self.data.iter().map(|&v| f64::from(v)).collect(),
-        }
+            data,
+        })
     }
 }
 
@@ -261,12 +264,14 @@ impl GrayBuffer {
         })
     }
 
-    pub fn to_plane(&self) -> Plane {
-        Plane {
+    pub fn to_plane(&self) -> Result<Plane, ImageError> {
+        let mut data = reserved(self.data.len())?;
+        data.extend(self.data.iter().map(|&v| f64::from(v)));
+        Ok(Plane {
             height: self.height as usize,
             width: self.width as usize,
-            data: self.data.iter().map(|&v| f64::from(v)).collect(),
-        }
+            data,
+        })
     }
 }
 

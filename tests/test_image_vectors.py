@@ -6,7 +6,10 @@ import io
 import json
 import math
 import os
+import struct
 import unittest
+import warnings
+import zlib
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -132,7 +135,10 @@ def view_box_json(box: DriverBox | None) -> list[float] | None:
 
 
 def match_json(found: Match) -> Entry:
-    return {"box": box_json(found.box), "score": found.score}
+    return {
+        "box": box_json(found.box),
+        "score": found.score,
+    }
 
 
 def loose_match_json(found: LooseMatch) -> Entry:
@@ -229,7 +235,6 @@ def build_scale_view_vectors(assets: AssetStore) -> Entry:
         zoom_edge: int | None = None,
         origin: DriverPoint = PAGE_ORIGIN,
         scroll: DriverPoint = PAGE_ORIGIN,
-        pixel_tolerance: int = 0,
     ) -> None:
         assets.put(asset_name, raw)
         view = DriverView(
@@ -257,13 +262,8 @@ def build_scale_view_vectors(assets: AssetStore) -> Entry:
                 "page_pixels_per_pixel": result.page_pixels_per_pixel,
                 "boxes": [view_box_json(box) for box in result.boxes],
                 "rgb_sha256": rgb_sha256(result.png),
-                "pixel_tolerance": pixel_tolerance,
             },
         }
-        if pixel_tolerance > 0:
-            ref_name = f"scale-ref-{name}.png"
-            assets.put(ref_name, result.png)
-            cast("Entry", entry["expected"])["reference_png"] = ref_name
         cases.append(entry)
 
     add_case(
@@ -452,27 +452,6 @@ def build_scale_view_vectors(assets: AssetStore) -> Entry:
         (),
         max_edge=1280,
         max_zoom=2.0,
-    )
-    add_case(
-        "textured-jpeg-444",
-        "tex-60x40-444.jpg",
-        encode_jpeg(tex_60, quality=92, subsampling=0),
-        60,
-        40,
-        (),
-        max_edge=1280,
-        pixel_tolerance=3,
-    )
-    smooth_jpeg_src = tex_60.resize((120, 80), Image.Resampling.BICUBIC)
-    add_case(
-        "smooth-jpeg-420",
-        "smooth-120x80-420.jpg",
-        encode_jpeg(smooth_jpeg_src, quality=92, subsampling=2),
-        120,
-        80,
-        (),
-        max_edge=90,
-        pixel_tolerance=8,
     )
 
     return {"look_zoom": zoom_cases, "scale_view": cases}
@@ -1388,6 +1367,230 @@ def build_round_part_vectors(assets: AssetStore) -> Entry:
     }
 
 
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(kind + data)
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+
+def raw_png(
+    size: tuple[int, int],
+    depth: int,
+    colour: int,
+    rows: Sequence[bytes],
+    extra: bytes = b"",
+) -> bytes:
+    header = struct.pack(">IIBBBBB", size[0], size[1], depth, colour, 0, 0, 0)
+    pixels = zlib.compress(b"".join(b"\0" + row for row in rows))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", header)
+        + extra
+        + png_chunk(b"IDAT", pixels)
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def wide_row(*samples: int) -> bytes:
+    return b"".join(struct.pack(">H", sample) for sample in samples)
+
+
+def decoded_json(data: bytes) -> Entry:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            opened = Image.open(io.BytesIO(data))
+            image_format = opened.format
+            gray = opened.convert("L")
+            rgb = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception as error:  # noqa: BLE001
+        return {"error": type(error).__name__}
+    entry: Entry = {"format": image_format, "width": rgb.width, "height": rgb.height}
+    if rgb.width * rgb.height <= 8:
+        entry |= {"gray": list(gray.tobytes()), "rgb": list(rgb.tobytes())}
+    else:
+        entry |= {
+            "gray_sha256": hashlib.sha256(gray.tobytes()).hexdigest(),
+            "rgb_sha256": hashlib.sha256(rgb.tobytes()).hexdigest(),
+        }
+    return entry
+
+
+def build_decode_vectors(assets: AssetStore) -> Entry:
+    wide = (1, 128, 255, 256, 32768, 65535)
+    rng = np.random.default_rng(41)
+    frames = [textured_rgb(seed, 60, 40) for seed in (42, 43)]
+    clear_frames = [
+        Image.fromarray(rng.integers(0, 256, size=(40, 60, 4), dtype=np.uint8), "RGBA")
+        for _ in range(2)
+    ]
+
+    def encoded(image: Image.Image, image_format: str, **options: object) -> bytes:
+        output = io.BytesIO()
+        image.save(output, format=image_format, **options)
+        return output.getvalue()
+
+    clear = np.asarray(clear_frames[0]).copy()
+    clear[:5, :, 3] = 0
+    inputs: tuple[tuple[str, str, bytes], ...] = (
+        (
+            "gray-16-bit-clamps",
+            "decode-gray16.png",
+            raw_png((6, 1), 16, 0, [wide_row(*wide)]),
+        ),
+        (
+            "gray-16-bit-transparent-clamps",
+            "decode-gray16-trns.png",
+            raw_png(
+                (6, 1),
+                16,
+                0,
+                [wide_row(*wide)],
+                png_chunk(b"tRNS", struct.pack(">H", 128)),
+            ),
+        ),
+        (
+            "gray-alpha-16-bit-keeps-high-byte",
+            "decode-la16.png",
+            raw_png(
+                (6, 1),
+                16,
+                4,
+                [wide_row(*(part for v in wide for part in (v, 65535 - v)))],
+            ),
+        ),
+        (
+            "rgb-16-bit-keeps-high-byte",
+            "decode-rgb16.png",
+            raw_png(
+                (6, 1),
+                16,
+                2,
+                [wide_row(*(p for v in wide for p in (v, v ^ 0xFF, 65535 - v)))],
+            ),
+        ),
+        (
+            "rgb-16-bit-transparent-keeps-high-byte",
+            "decode-rgb16-trns.png",
+            raw_png(
+                (6, 1),
+                16,
+                2,
+                [wide_row(*(p for v in wide for p in (v, v ^ 0xFF, 65535 - v)))],
+                png_chunk(b"tRNS", struct.pack(">HHH", 1, 254, 65534)),
+            ),
+        ),
+        (
+            "rgba-16-bit-keeps-high-byte",
+            "decode-rgba16.png",
+            raw_png(
+                (6, 1),
+                16,
+                6,
+                [wide_row(*(p for v in wide for p in (v, v ^ 0xFF, 65535 - v, v)))],
+            ),
+        ),
+        *(
+            (
+                f"gray-{depth}-bit-scales",
+                f"decode-gray{depth}.png",
+                raw_png((8, 1), depth, 0, [bytes([0xB4, 0x69, 0x5A, 0xC3][:depth])]),
+            )
+            for depth in (1, 2, 4)
+        ),
+        ("webp-lossy", "decode-lossy.webp", encoded(frames[0], "WEBP", quality=80)),
+        (
+            "webp-lossy-alpha",
+            "decode-lossy-alpha.webp",
+            encoded(Image.fromarray(clear, "RGBA"), "WEBP", quality=80),
+        ),
+        (
+            "webp-animated-first-frame",
+            "decode-animated.webp",
+            encoded(
+                frames[0],
+                "WEBP",
+                save_all=True,
+                append_images=frames[1:],
+                lossless=True,
+            ),
+        ),
+        (
+            "webp-animated-alpha-first-frame",
+            "decode-animated-alpha.webp",
+            encoded(
+                clear_frames[0],
+                "WEBP",
+                save_all=True,
+                append_images=clear_frames[1:],
+                lossless=True,
+                background=(10, 200, 30, 255),
+            ),
+        ),
+        (
+            "png-animated-first-frame",
+            "decode-animated.png",
+            encoded(frames[0], "PNG", save_all=True, append_images=frames[1:]),
+        ),
+        (
+            "png-animated-default-image",
+            "decode-animated-default.png",
+            encoded(
+                frames[0],
+                "PNG",
+                save_all=True,
+                append_images=frames[1:],
+                default_image=True,
+            ),
+        ),
+        ("not-an-image", "decode-not-an-image.bin", b"not-an-image"),
+        (
+            "truncated-pixels",
+            "decode-truncated.png",
+            optimize_png(frames[0])[:-40],
+        ),
+        ("zero-width-header", "decode-zero-width.png", raw_png((0, 4), 8, 0, [])),
+        ("zero-height-header", "decode-zero-height.png", raw_png((4, 0), 8, 0, [])),
+        (
+            "at-pixel-limit",
+            "decode-at-limit.png",
+            raw_png((2 * Image.MAX_IMAGE_PIXELS, 1), 1, 0, []),
+        ),
+        (
+            "past-pixel-limit",
+            "decode-past-limit.png",
+            raw_png((2 * Image.MAX_IMAGE_PIXELS + 1, 1), 1, 0, []),
+        ),
+        (
+            "square-past-pixel-limit",
+            "decode-square-past-limit.png",
+            raw_png((13380, 13380), 8, 0, []),
+        ),
+        (
+            "jpeg-ycc-420",
+            "decode-ycc-420.jpg",
+            encode_jpeg(frames[0].resize((120, 80)), quality=92, subsampling=2),
+        ),
+        (
+            "jpeg-cmyk",
+            "decode-cmyk.jpg",
+            encoded(
+                Image.fromarray(
+                    rng.integers(0, 256, size=(16, 16, 4), dtype=np.uint8), "CMYK"
+                ),
+                "JPEG",
+                quality=95,
+            ),
+        ),
+    )
+    return {
+        "max_image_pixels": Image.MAX_IMAGE_PIXELS,
+        "cases": [
+            {"name": name, "input": assets.put(asset, data), **decoded_json(data)}
+            for name, asset, data in inputs
+        ],
+    }
+
+
 def rendered(data: Entry) -> str:
     return json.dumps(data, indent=1) + "\n"
 
@@ -1395,6 +1598,7 @@ def rendered(data: Entry) -> str:
 def build_all() -> tuple[dict[str, str], dict[str, bytes]]:
     assets = AssetStore()
     builders: tuple[tuple[str, Callable[[AssetStore], Entry]], ...] = (
+        ("decode.json", build_decode_vectors),
         ("scale-view.json", build_scale_view_vectors),
         ("look.json", build_look_vectors),
         ("match.json", build_match_vectors),

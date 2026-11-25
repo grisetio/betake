@@ -83,15 +83,15 @@ pub fn gray_crop(
             area.top + area.height,
         ]),
     )?;
-    Ok(cropped.to_plane())
+    cropped.to_plane()
 }
 
 pub fn gray_plane(image_bytes: &[u8]) -> Result<Plane, ImageError> {
-    Ok(decode_gray(image_bytes)?.to_plane())
+    decode_gray(image_bytes)?.to_plane()
 }
 
 pub fn colour_plane(image_bytes: &[u8]) -> Result<RgbPlane, ImageError> {
-    Ok(decode_rgb(image_bytes)?.to_rgb_plane())
+    decode_rgb(image_bytes)?.to_rgb_plane()
 }
 
 fn median_slice(values: &[f64]) -> f64 {

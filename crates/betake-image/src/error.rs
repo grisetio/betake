@@ -2,10 +2,19 @@ use betake_observation::ObservationError;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ImageError {
+    #[error("cannot identify the image as PNG or WebP")]
+    Unidentified,
+    #[error(
+        "image size ({pixels} pixels) exceeds limit of {} pixels, could be decompression bomb DOS attack",
+        2 * crate::codec::MAX_IMAGE_PIXELS
+    )]
+    DecompressionBomb { pixels: u64 },
     #[error("failed to decode image: {0}")]
     Decode(String),
     #[error("failed to encode PNG image: {0}")]
     Encode(String),
+    #[error("image buffer is too large to allocate")]
+    TooLarge,
     #[error("image dimensions must be positive")]
     InvalidDimensions,
     #[error("crop area lies outside the image")]

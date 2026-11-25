@@ -4,10 +4,10 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use betake_image::{
-    Change, Clickable, CropArea, LookPlan, LookScope, LooseMatch, Match, PixelBox, Point,
-    ROUND_CLEAR_LEAD, ScaleOptions, View, ViewBox, change_across, change_between, change_of_pixels,
-    colour_plane, decode_rgb, distinct_picks, gray_plane, ink_weight, look_zoom, loose_matches,
-    matches_in, round_part, scale_view,
+    Change, Clickable, CropArea, ImageError, LookPlan, LookScope, LooseMatch, MAX_IMAGE_PIXELS,
+    Match, PixelBox, Point, ROUND_CLEAR_LEAD, ScaleOptions, View, ViewBox, change_across,
+    change_between, change_of_pixels, colour_plane, decode_gray, decode_rgb, distinct_picks,
+    gray_plane, ink_weight, look_zoom, loose_matches, matches_in, round_part, scale_view,
 };
 use betake_observation::{
     DEFAULT_CONTENT_BYTES, ElementTarget, Extent, HeldRefs, Mode, ObservedPage, PageSnapshot, Ref,
@@ -175,14 +175,35 @@ fn assert_view_box_eq(actual: ViewBox, expected: ViewBox, label: &str) -> Result
     Ok(())
 }
 
-fn rgb_sha256_hex(png: &[u8]) -> Result<String, String> {
-    let rgb = decode_rgb(png).map_err(|e| format!("decode written png: {e}"))?;
-    let digest = Sha256::digest(&rgb.data);
+fn sha256_hex(bytes: &[u8]) -> String {
     let mut hex = String::with_capacity(64);
-    for byte in digest {
+    for byte in Sha256::digest(bytes) {
         hex.push_str(&format!("{byte:02x}"));
     }
-    Ok(hex)
+    hex
+}
+
+fn rgb_sha256_hex(png: &[u8]) -> Result<String, String> {
+    let rgb = decode_rgb(png).map_err(|e| format!("decode written png: {e}"))?;
+    Ok(sha256_hex(&rgb.data))
+}
+
+fn pillow_error(error: &ImageError) -> Option<&'static str> {
+    match error {
+        ImageError::Unidentified => Some("UnidentifiedImageError"),
+        ImageError::DecompressionBomb { .. } => Some("DecompressionBombError"),
+        ImageError::Decode(_) => Some("OSError"),
+        ImageError::Encode(_)
+        | ImageError::TooLarge
+        | ImageError::InvalidDimensions
+        | ImageError::InvalidCrop
+        | ImageError::InvalidBox
+        | ImageError::ShapeMismatch
+        | ImageError::MismatchedViewCounts
+        | ImageError::NonFinite
+        | ImageError::Fft(_)
+        | ImageError::Observation(_) => None,
+    }
 }
 
 fn parse_ref(text: &str) -> Result<Ref, String> {
@@ -532,6 +553,70 @@ fn check_round_tally(group_name: &str) -> Result<(), String> {
     Ok(())
 }
 
+const DECODED_FORMATS: [&str; 2] = ["PNG", "WEBP"];
+
+#[test]
+fn decode_vectors() -> Result<(), String> {
+    let data = read_json("decode.json")?;
+    if as_i64(field(&data, "max_image_pixels")?, "max_image_pixels")? != MAX_IMAGE_PIXELS as i64 {
+        return Err("MAX_IMAGE_PIXELS differs from Pillow's".to_owned());
+    }
+    for case in as_array(field(&data, "cases")?, "cases")? {
+        let name = as_str(field(case, "name")?, "decode.name")?;
+        let bytes = read_input(as_str(field(case, "input")?, name)?)?;
+        let gray = decode_gray(&bytes);
+        let rgb = decode_rgb(&bytes);
+        if let Some(error) = case.get("error") {
+            let expected = as_str(error, name)?;
+            for (label, outcome) in [
+                ("gray", gray.map(|_| ()).err()),
+                ("rgb", rgb.map(|_| ()).err()),
+            ] {
+                if outcome.as_ref().and_then(pillow_error) != Some(expected) {
+                    return Err(format!(
+                        "{name}.{label}: actual={outcome:?} expected={expected}"
+                    ));
+                }
+            }
+            continue;
+        }
+        let format = as_str(field(case, "format")?, name)?;
+        if !DECODED_FORMATS.contains(&format) {
+            if gray != Err(ImageError::Unidentified) || rgb != Err(ImageError::Unidentified) {
+                return Err(format!("{name}: {format} must be refused as unidentified"));
+            }
+            continue;
+        }
+        let gray = gray.map_err(|e| format!("{name}: {e}"))?;
+        let rgb = rgb.map_err(|e| format!("{name}: {e}"))?;
+        let size = (
+            as_u32(field(case, "width")?, name)?,
+            as_u32(field(case, "height")?, name)?,
+        );
+        if (gray.width, gray.height) != size || (rgb.width, rgb.height) != size {
+            return Err(format!("{name}: size differs from Pillow's {size:?}"));
+        }
+        for (label, actual) in [("gray", &gray.data), ("rgb", &rgb.data)] {
+            let same = match case.get(label) {
+                Some(listed) => {
+                    let listed: Vec<u64> = as_array(listed, name)?
+                        .iter()
+                        .filter_map(Value::as_u64)
+                        .collect();
+                    listed == actual.iter().map(|&p| u64::from(p)).collect::<Vec<_>>()
+                }
+                None => {
+                    sha256_hex(actual) == as_str(field(case, &format!("{label}_sha256"))?, name)?
+                }
+            };
+            if !same {
+                return Err(format!("{name}.{label}: pixels differ from Pillow's"));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn scale_view_vectors() -> Result<(), String> {
     let data = read_json("scale-view.json")?;
@@ -638,34 +723,12 @@ fn scale_view_vectors() -> Result<(), String> {
             }
         }
 
-        let pixel_tol = as_u32(field(expected, "pixel_tolerance")?, name)?;
-        if pixel_tol == 0 {
-            let actual_hash = rgb_sha256_hex(&actual.png)?;
-            let expected_hash = as_str(field(expected, "rgb_sha256")?, name)?;
-            if actual_hash != expected_hash {
-                return Err(format!(
-                    "{name}: decoded RGB sha256 mismatch: actual={actual_hash} expected={expected_hash}"
-                ));
-            }
-        } else {
-            let ref_png = read_input(as_str(field(expected, "reference_png")?, name)?)?;
-            let act_rgb = decode_rgb(&actual.png).map_err(|e| format!("{name}: {e}"))?;
-            let ref_rgb = decode_rgb(&ref_png).map_err(|e| format!("{name}: {e}"))?;
-            if act_rgb.width != ref_rgb.width || act_rgb.height != ref_rgb.height {
-                return Err(format!("{name}: decoded reference dimensions mismatch"));
-            }
-            let max_diff = act_rgb
-                .data
-                .iter()
-                .zip(&ref_rgb.data)
-                .map(|(&a, &b)| u32::from(a.abs_diff(b)))
-                .max()
-                .unwrap_or(0);
-            if max_diff > pixel_tol {
-                return Err(format!(
-                    "{name}: max channel diff {max_diff} > tolerance {pixel_tol}"
-                ));
-            }
+        let actual_hash = rgb_sha256_hex(&actual.png)?;
+        let expected_hash = as_str(field(expected, "rgb_sha256")?, name)?;
+        if actual_hash != expected_hash {
+            return Err(format!(
+                "{name}: decoded RGB sha256 mismatch: actual={actual_hash} expected={expected_hash}"
+            ));
         }
     }
     Ok(())
@@ -1020,6 +1083,7 @@ fn change_vectors() -> Result<(), String> {
             }
         }
     }
+
     Ok(())
 }
 

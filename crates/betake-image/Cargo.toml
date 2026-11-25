@@ -7,7 +7,8 @@ publish.workspace = true
 
 [dependencies]
 betake-observation = { path = "../betake-observation" }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+image-webp = "0.2"
+png = "0.18"
 realfft = "3"
 rustfft = "6"
 thiserror.workspace = true

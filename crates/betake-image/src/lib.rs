@@ -1,3 +1,4 @@
+mod buffer;
 mod codec;
 mod error;
 mod fft;
@@ -7,7 +8,7 @@ mod measure;
 mod resample;
 mod types;
 
-pub use codec::{decode_gray, decode_rgb, encode_png_rgb};
+pub use codec::{MAX_IMAGE_PIXELS, decode_gray, decode_rgb, encode_png_rgb};
 pub use error::ImageError;
 pub use look::{
     CapturedLook, LOOK_MAX_EDGE, LOOK_MAX_ZOOM, LOOK_ZOOM_EDGE, LookPlan, LookScope,
@@ -44,7 +45,7 @@ mod tests {
     fn decode_and_scale_reject_invalid_inputs() -> Result<(), ImageError> {
         assert!(matches!(
             decode_rgb(b"not-an-image"),
-            Err(ImageError::Decode(_))
+            Err(ImageError::Unidentified)
         ));
         let solid = RgbBuffer::from_raw(10, 10, vec![128; 300])?;
         let png = encode_png_rgb(&solid)?;

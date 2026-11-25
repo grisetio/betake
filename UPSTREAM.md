@@ -398,7 +398,7 @@ with its license, source repository, pinned version, and local changes.
   - The UUID and integer checks only answer whether CPython would parse the
     text; they build no value.
 
-## python-pillow/Pillow separable resampling and RGB-to-luma conversion
+## python-pillow/Pillow separable resampling, decoding limits and mode conversion
 
 - Source repository: https://github.com/python-pillow/Pillow
 - License: MIT-CMU, copied at `licenses/pillow-MIT-CMU.txt`. It is not included
@@ -411,9 +411,15 @@ with its license, source repository, pinned version, and local changes.
   `gray_crop`, and loose-match resampling decode to the same pixels as Pillow.
 - Adapted into `crates/betake-image/src/codec.rs`: `rgb_to_luma` uses Pillow's
   ITU-R 601-2 fixed-point weights `(19595 * R + 38470 * G + 7471 * B + 32768) >> 16`
-  from `src/libImaging/Convert.c`.
+  from `src/libImaging/Convert.c`; `MAX_IMAGE_PIXELS` and the
+  decompression-bomb check from `_decompression_bomb_check` in
+  `src/PIL/Image.py`; 16-bit grayscale PNG samples clamp to 255 as `I;16`
+  converts in `src/libImaging/Convert.c`, and other 16-bit PNG samples keep
+  their high byte as the `;16B` raw modes unpack in `src/libImaging/Unpack.c`.
 - Local changes:
   - Resampling operates only on 8-bit 1-channel (`L`) and 3-channel (`RGB`)
     buffers with no `reducing_gap` pre-reduction and no SIMD/unsafe paths.
   - Only the three filters used by `betake` (bilinear, bicubic with `a = -0.5`,
     Lanczos-3) are implemented.
+  - Decoded buffers fail as `ImageError::TooLarge` when they cannot be
+    allocated, where Python raises `MemoryError`.

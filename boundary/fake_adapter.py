@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import IO, Any, Final
 
 PROTOCOL: Final = "betake-adapter"
+MAJOR: Final = 2
 REQUEST_ID: Final = "$request_id"
 LENGTH: Final = struct.Struct(">I")
 
@@ -105,7 +106,7 @@ class FakeAdapter:
     def greet(self, hello: Mapping[str, Any]) -> bool:
         welcome = self.script.get("welcome", {})
         protocol = hello.get("protocol", {})
-        major = welcome.get("major", 1)
+        major = welcome.get("major", MAJOR)
         common = set(protocol.get("minors", [])) & set(welcome.get("minors", [0]))
         if hello.get("type") != "hello" or protocol.get("name") != PROTOCOL:
             self.send(

@@ -31,7 +31,7 @@ from betake.adapter.schema import (
 from betake.protocol import MAX_FRAME_BYTES
 
 FIXTURE_ROOT: Final = (
-    Path(__file__).resolve().parents[1] / "fixtures" / "adapter" / "v1"
+    Path(__file__).resolve().parents[1] / "fixtures" / "adapter" / "v2"
 )
 REGENERATE: Final = "devenv shell -- uv run python -m tests.adapter_vectors"
 MAX_DEPTH: Final = 3
@@ -252,7 +252,10 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
             _codec_vector(
                 codec,
                 "refused",
-                Refused("the adapter speaks major 1, the broker offered major 2"),
+                Refused(
+                    f"the adapter speaks major {schema.major},"
+                    f" the broker offered major {schema.major + 1}"
+                ),
             ),
         ]
     }

@@ -1,6 +1,6 @@
 {
   "name": "betake-adapter",
-  "version": {"major": 1, "minors": [0]},
+  "version": {"major": 2, "minors": [0]},
   "doc": "The seam between the broker core and one browser engine's adapter process. The broker starts the adapter as a child process and speaks this protocol over the child's standard input and output; standard error carries the adapter's own log. One adapter process serves one engine.",
 
   "frame": {

@@ -29,7 +29,7 @@ pub fn attachments(value: &Value) -> Vec<Bytes> {
 }
 
 fn root() -> PathBuf {
-    repository().join("fixtures/adapter/v1")
+    repository().join("fixtures/adapter/v2")
 }
 
 fn manifest() -> Object {

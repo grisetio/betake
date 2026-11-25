@@ -1,6 +1,6 @@
 {
   "protocol": "betake-adapter",
-  "major": 1,
+  "major": 2,
   "minors": [
     0
   ],

@@ -44,7 +44,7 @@ class EncodeError(ValueError):
 @dataclass(frozen=True)
 class Hello:
     minors: tuple[int, ...]
-    major: int = 1
+    major: int
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class Welcome:
     engine_name: str
     engine_version: str
     capabilities: tuple[str, ...]
-    major: int = 1
+    major: int
 
 
 @dataclass(frozen=True)

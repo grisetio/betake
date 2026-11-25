@@ -76,6 +76,6 @@ The adapter inherits the broker's stderr, so its log lands where the broker's do
 
 The controllable clock counts an adapter call as busy, but a call such as `settle` waits on time, so advance cannot wait for every call to finish. The broker is idle when nothing is runnable and each adapter has answered a `sync` sent after the broker's last write to it: an adapter answers `sync` only after it has written everything earlier requests caused, so at that point any further event waits on time.
 
-## An unavailable browser crosses version 1.0 as an unexpected failure (2026-11-25, #543)
+## An unavailable browser crosses the adapter protocol as an unexpected failure (2026-11-25, #543)
 
-Version 1.0 has no `browser_unavailable` error code, and adding one changes an existing type, which takes a new major and would make every 1.0 peer refuse the result. The adapter therefore sends it as `unexpected` with the code as its detail, and the Python broker reads that detail back as `browser_unavailable` with a fixed retry text. The accepted cost is the wait: the agent reads "retry shortly" rather than the seconds the private browser's backoff has left.
+The adapter protocol has no `browser_unavailable` error code. Version 1.0 left it out because adding one changes an existing type, and version 2.0, the major that the nullable `deadline_ms` and `machine_setup_failed` took, keeps the error codes of 1.0; adding the code is open for a later major. The adapter therefore sends it as `unexpected` with the code as its detail, and the Python broker reads that detail back as `browser_unavailable` with a fixed retry text. The accepted cost is the wait: the agent reads "retry shortly" rather than the seconds the private browser's backoff has left.

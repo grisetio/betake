@@ -2095,6 +2095,109 @@
    ]
   },
   {
+   "name": "measured-time-zone-counts-leap-seconds",
+   "steps": [
+    {
+     "do": "measure",
+     "machine": {
+      "display": null,
+      "fonts": [
+       "Noto Serif",
+       "DejaVu Sans"
+      ],
+      "logical_cores": 4,
+      "time_zone": "right/UTC",
+      "languages": [
+       "en-US"
+      ]
+     },
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "launch",
+     "repository": null,
+     "result": "done",
+     "stored": null,
+     "replaced": false
+    },
+    {
+     "do": "apply",
+     "result": {
+      "report": {
+       "previous": null,
+       "identity": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"right/UTC\",\n  \"version\": 4\n}\n",
+       "built_in_display": true,
+       "set_up": true,
+       "changes": [
+        {
+         "field": "screen",
+         "old": null,
+         "new": "1920x1080"
+        },
+        {
+         "field": "available",
+         "old": null,
+         "new": "0,0 1920x1080"
+        },
+        {
+         "field": "pixel_ratio",
+         "old": null,
+         "new": "1"
+        },
+        {
+         "field": "colour_depth",
+         "old": null,
+         "new": "24"
+        },
+        {
+         "field": "hdr",
+         "old": null,
+         "new": "off"
+        },
+        {
+         "field": "refresh_rate",
+         "old": null,
+         "new": "60"
+        },
+        {
+         "field": "graphics",
+         "old": null,
+         "new": "none"
+        },
+        {
+         "field": "fonts",
+         "old": null,
+         "new": "2 fonts"
+        },
+        {
+         "field": "logical_cores",
+         "old": null,
+         "new": "4"
+        },
+        {
+         "field": "time_zone",
+         "old": null,
+         "new": "right/UTC"
+        },
+        {
+         "field": "languages",
+         "old": null,
+         "new": "en-US"
+        }
+       ],
+       "notice": "betake set up this machine's identity: screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, right/UTC, en-US, 2 fonts, with betake's built-in display as this machine has none; betake machine identity shows it",
+       "text_applied": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, right/UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone right/UTC; languages en-US\napplied; the browser presents it from its next start",
+       "text_pending": "screen 1920x1080 at pixel ratio 1, colour depth 24, 60 Hz, 4 cores, right/UTC, en-US, 2 fonts, with betake's built-in display as this machine has none\ngraphics: measured when the browser starts\nchanged: screen 1920x1080; available 0,0 1920x1080; pixel ratio 1; colour depth 24; hdr off; refresh rate 60; graphics none; fonts 2 fonts; logical cores 4; time zone right/UTC; languages en-US\nthe browser is running, so this applies at its next start; running sessions keep the current identity"
+      }
+     },
+     "stored": "{\n  \"available\": {\n    \"height\": 1080,\n    \"left\": 0,\n    \"top\": 0,\n    \"width\": 1920\n  },\n  \"colour_depth\": 24,\n  \"fonts\": [\n    \"DejaVu Sans\",\n    \"Noto Serif\"\n  ],\n  \"graphics\": null,\n  \"hdr\": false,\n  \"languages\": [\n    \"en-US\"\n  ],\n  \"logical_cores\": 4,\n  \"pixel_ratio\": 1,\n  \"refresh_rate\": 60,\n  \"screen\": {\n    \"height\": 1080,\n    \"width\": 1920\n  },\n  \"time_zone\": \"right/UTC\",\n  \"version\": 4\n}\n",
+     "replaced": true
+    }
+   ]
+  },
+  {
    "name": "stored-fractions-show-in-a-change",
    "steps": [
     {

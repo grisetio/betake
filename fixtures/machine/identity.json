@@ -1140,6 +1140,34 @@
   {
    "name": "tzdata.zi",
    "known": false
+  },
+  {
+   "name": "right/UTC",
+   "known": true
+  },
+  {
+   "name": "right/Europe/Paris",
+   "known": true
+  },
+  {
+   "name": "posix/Europe/Paris",
+   "known": true
+  },
+  {
+   "name": "right/right/UTC",
+   "known": false
+  },
+  {
+   "name": "posix/right/UTC",
+   "known": false
+  },
+  {
+   "name": "right/Synthetic/Nowhere",
+   "known": false
+  },
+  {
+   "name": "right/",
+   "known": false
   }
  ]
 }

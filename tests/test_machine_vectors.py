@@ -169,6 +169,13 @@ ZONES: tuple[str, ...] = (
     "Zulu",
     "zone.tab",
     "tzdata.zi",
+    "right/UTC",
+    "right/Europe/Paris",
+    "posix/Europe/Paris",
+    "right/right/UTC",
+    "posix/right/UTC",
+    "right/Synthetic/Nowhere",
+    "right/",
 )
 
 
@@ -509,6 +516,10 @@ SCENARIOS: tuple[tuple[str, tuple[dict[str, object], ...]], ...] = (
     (
         "measured-time-zone-is-unknown",
         (measure(time_zone="Synthetic/Nowhere"), launch(), step("apply")),
+    ),
+    (
+        "measured-time-zone-counts-leap-seconds",
+        (measure(time_zone="right/UTC"), launch(), step("apply")),
     ),
     (
         "stored-fractions-show-in-a-change",

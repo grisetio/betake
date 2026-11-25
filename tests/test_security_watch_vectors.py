@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -54,6 +55,8 @@ NOW = datetime(2026, 10, 28, 12, tzinfo=UTC)
 LAST_CODE_POINT = 0x10FFFF
 CONSOLE_SCRIPT_MAIN_FRAME = 3
 UNCAUGHT_EXCEPTION_STATUS = 1
+PROCESS_CRASH_SCENARIO = "previous-state-huge-integer"
+UNREACHABLE_PROXY = "http://127.0.0.1:9"
 PARSE_ADVISORY_FRAME = 8
 PYTHON_CRASHES = (
     ArithmeticError,
@@ -2588,6 +2591,40 @@ class SecurityWatchVectorTests(unittest.TestCase):
             outcome = run_entry([], {"BETAKE_DATA_DIR": directory}, Recorder(responses))
         self.assertEqual(0, outcome.get("exit"), outcome)
         self.assertEqual([PARSE_ADVISORY_FRAME - CONSOLE_SCRIPT_MAIN_FRAME], depths)
+
+    def test_the_installed_watch_crashes_as_recorded(self) -> None:
+        recorded = json.loads(VECTORS_PATH.read_text(encoding="utf-8"))
+        [scenario] = [
+            watch
+            for watch in cast("list[dict[str, object]]", recorded["watches"])
+            if watch["name"] == PROCESS_CRASH_SCENARIO
+        ]
+        [current] = cast("list[dict[str, object]]", scenario["steps"])
+        [expected] = cast("list[dict[str, object]]", scenario["outcomes"])
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            data_dir.mkdir(mode=0o700)
+            watch_state_path(data_dir).write_bytes(
+                body_bytes(cast("Body", current["previous"]))
+            )
+            completed = subprocess.run(
+                [Path(sys.executable).with_name("betake-security-watch")],
+                env={
+                    "BETAKE_DATA_DIR": str(data_dir),
+                    "https_proxy": UNREACHABLE_PROXY,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+        self.assertEqual(expected["exit"], completed.returncode, completed.stderr)
+        self.assertEqual(expected["stdout"], completed.stdout)
+        self.assertEqual(
+            expected["crash"],
+            completed.stderr.splitlines()[-1].partition(":")[0],
+            completed.stderr,
+        )
 
     def test_every_outcome_kind_is_covered(self) -> None:
         recorded = vectors()

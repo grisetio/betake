@@ -3,6 +3,7 @@ mod python_watch {
     use std::ffi::OsString;
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     use betake_security_watch::advisory::{
         Advisory, AdvisoryProblem, advisory_file_url, entry_fixes, listing_url, parse_advisory,
@@ -19,6 +20,9 @@ mod python_watch {
         PRODUCT_DETAILS_URL, ReleaseDataProblem, UpstreamRelease, line_releases, running_branch,
     };
     use betake_security_watch::version::{FirefoxVersion, ReleaseLine};
+
+    const PROCESS_CRASH_SCENARIO: &str = "previous-state-huge-integer";
+    const UNREACHABLE_PROXY: &str = "http://127.0.0.1:9";
 
     fn repository() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -338,6 +342,42 @@ mod python_watch {
                 (PyStr::from("stderr"), str_value(stderr)),
             ],
         }
+    }
+
+    #[test]
+    fn the_built_watch_crashes_as_the_python_watch() {
+        let vectors = vectors();
+        let scenario = list(field(&vectors, "watches"))
+            .iter()
+            .find(|watch| text(field(watch, "name")) == PROCESS_CRASH_SCENARIO)
+            .unwrap();
+        let [step] = list(field(scenario, "steps")) else {
+            panic!("{PROCESS_CRASH_SCENARIO} has one step")
+        };
+        let [expected] = list(field(scenario, "outcomes")) else {
+            panic!("{PROCESS_CRASH_SCENARIO} has one outcome")
+        };
+        let scratch = Scratch::new("process-crash");
+        let data_dir = scratch.0.join("data");
+        fs::create_dir(&data_dir).unwrap();
+        fs::write(watch_state_path(&data_dir), bytes(field(step, "previous"))).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_betake-security-watch"))
+            .env_clear()
+            .env("BETAKE_DATA_DIR", &data_dir)
+            .env("https_proxy", UNREACHABLE_PROXY)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            Some(integer(field(expected, "exit"))),
+            output.status.code().map(i64::from),
+            "{stderr}"
+        );
+        assert_eq!(
+            text(field(expected, "stdout")),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(stderr.contains(&text(field(expected, "crash"))), "{stderr}");
     }
 
     #[test]

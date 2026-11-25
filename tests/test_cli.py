@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -368,6 +370,37 @@ class CliContractTests(unittest.TestCase):
             stderr=stderr,
         )
         return status, stdout.getvalue(), stderr.getvalue(), sent
+
+    def test_arguments_are_read_as_utf8_under_a_legacy_locale(self) -> None:
+        script = (
+            "import sys\n"
+            "from betake.cli import main\n"
+            "sys.exit(main(dispatch=lambda parsed: "
+            "print(ascii(parsed.arguments['text'])) or 0))\n"
+        )
+        legacy = {
+            **os.environ,
+            "LC_ALL": "C",
+            "PYTHONUTF8": "0",
+            "PYTHONCOERCECLOCALE": "0",
+        }
+
+        def run(text: bytes) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.run(
+                [sys.executable, "-c", script, b"type", b"@e1", text],
+                env=legacy,
+                capture_output=True,
+                check=False,
+            )
+
+        typed = run("café".encode())
+        self.assertEqual((0, b"'caf\\xe9'\n"), (typed.returncode, typed.stdout))
+        for latin1 in (b"caf\xe9", b"\xff"):
+            refused = run(latin1)
+            self.assertEqual(
+                (2, b"betake: error: argument 3 must be valid UTF-8\n"),
+                (refused.returncode, refused.stderr),
+            )
 
     def test_invalid_syntax_exits_2_before_dispatch(self) -> None:
         status, stdout, stderr, sent = self.run_cli(["click", "#submit"])

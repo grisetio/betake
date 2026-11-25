@@ -292,6 +292,26 @@ with its license, source repository, pinned version, and local changes.
   - `sum` takes only floats and drops the integer fast path and the fallback
     to generic addition for other objects.
 
+## Howard Hinnant's `civil_from_days` date algorithm
+
+- Source repository: https://github.com/HowardHinnant/howardhinnant.github.io,
+  `date_algorithms.html`, published at
+  https://howardhinnant.github.io/date_algorithms.html#civil_from_days
+- License: public domain; the page's Summary section says "Consider these
+  donated to the public domain." No license text is copied.
+- Pinned version: branch `master`, commit
+  `c4852d230081ba5504e60db12f5f55c57990ed0b`, the last change to the page
+- Adapted: `civil_from_days` as the `Display` implementation of `UnixSeconds`
+  in `crates/betake-core/src/site_pacing/time.rs`, so a breaker's reopen time
+  prints as Python's `format_reopen_time` prints it.
+- Local changes:
+  - Ported from C++ to Rust over `i64`; `div_euclid` and `rem_euclid` replace
+    the negative-era adjustment and the unsigned day-of-era cast.
+  - Unix seconds are first split into whole days and the second of the day,
+    and the result is written as `YYYY-MM-DDTHH:MM:SSZ` with the time of day.
+  - The constants 719468 and 146097 are named, and the variables take
+    descriptive names.
+
 ## python/cpython URL parsing, MIME types, base64 and str rules in result wording
 
 - Source repository: https://github.com/python/cpython

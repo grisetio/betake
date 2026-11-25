@@ -6,8 +6,10 @@ tests.browser_process_fakes	firefox-adapter	dropped	open	fakes the process table
 tests.firefox_build_support	stays-python	stays	open	serves the engine/ and live tests; needs the driver prefs and frame gates from the Firefox adapter; loses betake.firefox_driver, betake.firefox_identity
 tests.firefox_embedded	firefox-adapter	dropped	open	writes fixtures/firefox/scripts and fixtures/firefox/extension from the Python adapter and compares the Rust adapter's extension archive with Python's; the files stay as what the Rust adapter embeds and the generator goes with the Python adapter
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
+tests.firefox_launch_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/launch from the Python launch plan; the checked-in vectors stay as the Rust launch plan's contract and the generator goes with betake.firefox_driver
 tests.firefox_lines	stays-python	stays	open	serves the release line comparison; needs the patch gates from the Firefox adapter; loses betake.browser_processes, betake.firefox_driver
 tests.firefox_live_support	stays-python	stays	open	serves the adapter's live cases; needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.firefox_driver, betake.launch_failures
+tests.firefox_state_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/state from the Python driver; the checked-in vectors stay as the contract of the Rust per-tab bookkeeping and the generator goes with the Python driver
 tests.firefox_wire_vectors	firefox-adapter	dropped	open	writes fixtures/firefox/wire from the Python channel and stream checks; the checked-in vectors stay as the contract of the Rust wire and the generator goes with betake.firefox_channel
 tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases; needs BETAKE_BROKER_BIN (#614); loses betake.broker, betake.driver, betake.protocol.errors
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
@@ -97,7 +99,14 @@ tests.test_element_actions	broker-core	broker-boundary	open
 tests.test_encoded_stream.EncodedStreamTests	firefox-adapter	rust-unit	open	the stream bookkeeping of the handoff, which waits for the streams slice of #619; its stream_start and stream_control requests are in fixtures/firefox/wire/requests.json
 tests.test_encoded_stream.WireFormatTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/stream-headers.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v1
-tests.test_firefox_addons	firefox-adapter	rust-unit	open	
+tests.test_firefox_addons.FirefoxAddonTests.test_a_driver_left_under_a_former_name_is_removed	firefox-adapter	rust-unit	open	waits for profile preparation
+tests.test_firefox_addons.FirefoxAddonTests.test_a_given_phishing_list_points_uBO_at_a_copy_that_ships_it	firefox-adapter	rust-unit	open	waits for profile preparation
+tests.test_firefox_addons.FirefoxAddonTests.test_an_addon_without_a_gecko_id_or_with_a_shared_one_is_refused	firefox-adapter	dropped	open	duplicates the addons vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_addons.FirefoxAddonTests.test_an_unchanged_pointer_is_left_alone	firefox-adapter	rust-unit	open	waits for profile preparation
+tests.test_firefox_addons.FirefoxAddonTests.test_disabled_or_dropped_addons_leave_only_the_experiment	firefox-adapter	rust-unit	open	waits for profile preparation
+tests.test_firefox_addons.FirefoxAddonTests.test_each_addon_has_its_update_check_disabled_by_policy	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_addons.FirefoxAddonTests.test_each_addon_is_a_pointer_beside_the_experiment	firefox-adapter	rust-unit	open	waits for profile preparation
+tests.test_firefox_addons.FirefoxAddonTests.test_the_launch_names_only_enabled_addons	firefox-adapter	dropped	open	duplicates the launch-configurations vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_firefox_channel.ChannelListenerTests	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619
 tests.test_firefox_channel.DriverErrorMappingTests.test_a_page_closed_to_content_scripts_is_a_browser_page	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_firefox_channel.DriverErrorMappingTests.test_focus_that_moved_off_the_field_before_the_keys_is_an_invalid_target	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
@@ -114,24 +123,65 @@ tests.test_firefox_channel.FirefoxChannelTests.test_an_unanswered_request_expire
 tests.test_firefox_channel.FirefoxChannelTests.test_requests_resolve_by_id_and_events_reach_the_handler	firefox-adapter	rust-unit	open	fixtures/firefox/wire/requests.json and incoming.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_firefox_channel.FramingTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/frames.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_firefox_channel.VersionNegotiationTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/handshake.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
-tests.test_firefox_data	firefox-adapter	rust-unit	open	
-tests.test_firefox_downloads	firefox-adapter	rust-unit	open	
+tests.test_firefox_data	firefox-adapter	rust-unit	open	the response tap and the body decoding are fixtures/firefox/state/responses.json and bodies.json, replayed by crates/betake-firefox/tests/state_vectors.rs; the media replies (#688), the watch request (#675) and the media request flow (#694) are still to port
+tests.test_firefox_downloads.FirefoxDownloadTests.test_a_closed_tabs_download_waits_for_its_collector	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_a_download_cut_off_by_a_browser_reset_is_reported_failed	firefox-adapter	dropped	open	cancels the driver's own futures by hand, which no path of the driver does; fixtures/firefox/state/downloads.json records what a take does when the browser stops under it
+tests.test_firefox_downloads.FirefoxDownloadTests.test_a_start_is_announced_to_the_handler	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_an_unreadable_download_is_reported_failed_and_dropped	firefox-adapter	rust-unit	open	the discard of each download is fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs; reading the file is still to port (#697)
+tests.test_firefox_downloads.FirefoxDownloadTests.test_the_wait_asks_the_browser_only_when_nothing_has_started	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_the_wait_passes_on_a_page_load_still_pending_and_nothing_else	firefox-adapter	rust-unit	open	fixtures/firefox/state/downloads.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_firefox_downloads.FirefoxDownloadTests.test_without_a_collector_a_closed_tabs_download_is_discarded	firefox-adapter	dropped	open	the adapter reports every download as an event, so a download always has a collector
 tests.test_firefox_embedded	firefox-adapter	dropped	open	keeps fixtures/firefox/scripts and fixtures/firefox/extension equal to the Python adapter's constants while both adapters exist; goes with the Python adapter
 tests.test_firefox_eme	stays-python	stays	open	tests the EME comparison in tests.firefox_eme; needs the adapter's EME prefs from the Firefox adapter; loses betake.firefox_driver
 tests.test_firefox_handoff	firefox-adapter	rust-unit	open	
 tests.test_firefox_input	firefox-adapter	rust-unit	open	
 tests.test_firefox_install	firefox-adapter	rust-unit	open	
 tests.test_firefox_key_vectors	firefox-adapter	dropped	open	records what the Python key functions do in fixtures/firefox/input/keys, which the Rust key planning in crates/betake-firefox replays; goes with betake.firefox_input, betake.firefox_handoff and betake.date_keys, and the files stay as the record
-tests.test_firefox_launch	firefox-adapter	rust-unit	open	
+tests.test_firefox_launch.BrowserOutputTests	firefox-adapter	rust-unit	open	waits for the browser process
+tests.test_firefox_launch.DrmContentPrefTests	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.FailedLaunchTests	firefox-adapter	rust-unit	open	waits for the driver lifecycle
+tests.test_firefox_launch.LaunchPlanTests.test_a_launch_without_a_machine_identity_presents_none	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_a_machine_identity_adds_only_the_measured_identity_prefs	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_a_machine_identity_sets_the_display_zone_and_window_at_launch	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_both_builds_start_with_the_authentication_broker_already_refreshed	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_early_frames_need_a_share_and_a_positive_ordered_range	firefox-adapter	dropped	open	validates the early frame setting, which only one constant builds; Rust keeps that gate's text as a constant, which the default patch gates of the plans vectors under fixtures/firefox/launch pin
+tests.test_firefox_launch.LaunchPlanTests.test_firefox_takes_in_a_changed_profile_addon_before_starting_it	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_neither_build_starts_in_safe_mode_when_a_key_is_held	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_only_a_launch_that_asks_refuses_nonlocal_connections	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_only_the_patched_build_presents_a_machine_identity	firefox-adapter	dropped	open	refuses a machine identity on a signed build; in Rust only the patched build holds an identity, so the case cannot be written
+tests.test_firefox_launch.LaunchPlanTests.test_only_the_patched_build_receives_its_patch_gates	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_patch_gates_outside_the_headless_namespace_are_refused	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_production_prefs_are_the_ones_measured_against_stock_firefox	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_the_browser_directory_or_the_app_itself_names_the_build	firefox-adapter	dropped	open	duplicates the platforms vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_the_browser_starts_headless_on_its_profile_with_no_remote	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_the_driver_keeps_firefoxs_network_stack_and_lets_no_page_dump	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_the_environment_carries_the_channel_and_a_scratch_home	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_the_launch_digest_changes_with_the_machine_identity	firefox-adapter	dropped	open	duplicates the launch-configurations vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_the_patched_build_fires_frames_early_like_the_measured_display	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LaunchPlanTests.test_the_policies_reach_firefox_through_the_copied_apps_distribution	firefox-adapter	rust-unit	open	its plan duplicates the plans vectors under fixtures/firefox/launch; the private install and the files it carries wait for profile preparation
+tests.test_firefox_launch.LaunchPlanTests.test_the_profile_sideloads_the_experiment_and_writes_its_prefs	firefox-adapter	rust-unit	open	waits for profile preparation
+tests.test_firefox_launch.LaunchPlanTests.test_web_serial_is_switched_on_only_where_its_block_gate_applies	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_a_machine_identity_sets_the_headless_frame_rate_on_linux	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_a_machine_without_a_display_presents_the_built_in_display_and_nothing_else	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_the_browser_starts_from_a_private_install_carrying_the_policies	firefox-adapter	rust-unit	open	its plan duplicates the plans vectors under fixtures/firefox/launch; the private install and the files it carries wait for profile preparation
+tests.test_firefox_launch.LinuxLaunchPlanTests.test_web_serial_is_guarded_by_policy_where_its_block_gate_applies	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.StartupReportTests	firefox-adapter	dropped	open	duplicates the startup-reports vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch.TermsOfUsePrefTests	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_launch_vectors	firefox-adapter	dropped	open	records what the Python launch plan does in fixtures/firefox/launch, which the Rust launch plan replays; goes with betake.firefox_driver, and the files stay as the record
 tests.test_firefox_lines	stays-python	stays	open	tests the release line comparison in tests.firefox_lines; needs nothing from the binaries; loses betake.browser_processes
-tests.test_firefox_machine	firefox-adapter	rust-unit	open	
+tests.test_firefox_machine.MachineDriverTests.test_a_browser_that_cannot_answer_leaves_the_renderer_alone	firefox-adapter	rust-unit	open	waits for the driver lifecycle, which measures the machine before each launch and asks the browser for its renderer
+tests.test_firefox_machine.MachineDriverTests.test_each_launch_presents_the_machine_as_measured_then	firefox-adapter	rust-unit	open	waits for the driver lifecycle, which measures the machine before each launch and asks the browser for its renderer
+tests.test_firefox_machine.MachineDriverTests.test_only_plain_text_names_a_renderer	firefox-adapter	dropped	open	duplicates the graphics vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_firefox_machine.MachineDriverTests.test_the_main_browser_reports_its_renderer_and_the_private_one_does_not	firefox-adapter	rust-unit	open	waits for the driver lifecycle, which measures the machine before each launch and asks the browser for its renderer
 tests.test_firefox_media_plugins	firefox-adapter	rust-unit	open	
 tests.test_firefox_opened_tabs	firefox-adapter	rust-unit	open	
 tests.test_firefox_page	firefox-adapter	rust-unit	open	
 tests.test_firefox_patchset	stays-python	stays	open	tests the engine/ patch series and build scripts; needs the patch manifest name the Firefox adapter reads and the platform names; loses betake.firefox_driver, betake.firefox_install
+tests.test_firefox_plan_vectors	firefox-adapter	dropped	open	records what the Python input planner does in fixtures/firefox/input/plans, which the Rust plan module replays draw for draw; goes with betake.firefox_input, and the files stay as the record
 tests.test_firefox_release_lines	stays-python	stays	done	tests engine/firefox/release_lines.py, which reads releases and advisories through engine/firefox/release_data.py; needs nothing from the binaries
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals	firefox-adapter	rust-unit	open	
+tests.test_firefox_state_vectors	firefox-adapter	dropped	open	keeps fixtures/firefox/state current against the Python driver and pins a timing of the Python tap that the Rust tap does not have; goes with the Python driver
 tests.test_firefox_viewer	firefox-adapter	rust-unit	open	
 tests.test_firefox_wire_vectors	firefox-adapter	dropped	open	checks that fixtures/firefox/wire is what Python does and pins the Python behaviour the Rust wire does not copy; goes with betake.firefox_channel, and the files stay as the record
 tests.test_frame_codec_vectors	cli	dropped	open	records what the Python codec does in fixtures/protocol/frame-codec.json, which the Rust frame codec replays; goes with betake.protocol, and the file stays as the record
@@ -151,40 +201,41 @@ tests.test_handoff_vectors	broker-core	dropped	open	records what betake.handoff 
 tests.test_handoff_window.ViewerReportTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
 tests.test_handoff_window.WindowFitTests	broker-core	broker-boundary	open	
 tests.test_handoff_window.WindowSizeTests	broker-core	rust-unit	open	covered by crates/betake-core/tests/handoff_vectors.rs on the vectors tests.test_handoff_vectors records (#647)
-tests.test_held_dialogs	firefox-adapter	rust-unit	open	
+tests.test_held_dialogs	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	open	
 tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	open	
 tests.test_image_commands	broker-core	broker-boundary	open	
 tests.test_image_measure	broker-core	rust-unit	open	
-tests.test_installation.BrokerEngineEnvironmentTests	install-supervision	rust-unit	open	
+tests.test_installation.BrokerEngineEnvironmentTests	install-supervision	rust-unit	open	covered: the engine, browser directory and release line cases are in fixtures/installation/settings.json, which crates/betake-installation replays; the two cases that tie the engine names to tests/live_engines.py are not, and stay until the live suite stops importing betake.installation
 tests.test_installation.BrokerServeTests	install-supervision	broker-boundary	open	
 tests.test_installation.ClockRoleLaunchTests	install-supervision	broker-boundary	open	
 tests.test_installation.FirefoxInstallationTests	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests.test_from_environment_extends_the_account_tier_with_registrable_domains	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests.test_from_environment_orders_addon_paths_and_accepts_a_single_path	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests.test_from_environment_parses_addon_disable_setting	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests.test_from_environment_reads_an_optional_phishing_list	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests.test_from_environment_reads_an_optional_tailnet_helper	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests.test_from_environment_rejects_invalid_addon_path_lists	install-supervision	rust-unit	open	
-tests.test_installation.InstallationTests.test_from_environment_serves_the_view_on_loopback_only_when_set	install-supervision	rust-unit	open	
+tests.test_installation.InstallationTests.test_from_environment_extends_the_account_tier_with_registrable_domains	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
+tests.test_installation.InstallationTests.test_from_environment_orders_addon_paths_and_accepts_a_single_path	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
+tests.test_installation.InstallationTests.test_from_environment_parses_addon_disable_setting	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
+tests.test_installation.InstallationTests.test_from_environment_reads_an_optional_phishing_list	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
+tests.test_installation.InstallationTests.test_from_environment_reads_an_optional_tailnet_helper	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
+tests.test_installation.InstallationTests.test_from_environment_rejects_invalid_addon_path_lists	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
+tests.test_installation.InstallationTests.test_from_environment_serves_the_view_on_loopback_only_when_set	install-supervision	rust-unit	open	covered: every case is in fixtures/installation/settings.json, which crates/betake-installation replays; goes with betake.installation
 tests.test_installation.InstallationTests.test_production_broker_paces_configured_account_sites_strictly	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_production_broker_refuses_uploads_under_its_own_state	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_production_broker_serves_the_view_on_the_tailnet_after_setup	install-supervision	rust-unit	open	
 tests.test_installation.InstallationTests.test_the_retired_camoufox_variables_configure_nothing	install-supervision	dropped	open	pins that variables of the retired Camoufox engine are ignored; the Rust broker never read them
 tests.test_installation.LeftoverCredentialTests	install-supervision	broker-boundary	open	
+tests.test_installation_vectors	install-supervision	dropped	open	records what the Python installation reads from its environment in fixtures/installation, which crates/betake-installation replays; goes with betake.installation, and the files stay as the record
 tests.test_journal	journal	rust-unit	open	
 tests.test_journal_scripts	journal	dropped	open	records what the Python journal does in fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
 tests.test_launch_failure_reporting	install-supervision	broker-boundary	open	
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_cyclic_chain_terminates	firefox-adapter	dropped	open	guards against cycles in Python exception chains; a Rust error source chain cannot form one
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_specific_cause_deeper_in_the_chain_wins_over_a_generic_one	firefox-adapter	rust-unit	open	
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_wrapped_launch_failure_is_classified_by_its_cause	firefox-adapter	rust-unit	open	
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_builtin_deadline_and_engine_timeouts_map_to_timeout	firefox-adapter	rust-unit	open	
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_causes_are_fixed_identifiers	firefox-adapter	rust-unit	open	
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_errno_values_map_to_their_cause	firefox-adapter	rust-unit	open	
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_specific_cause_deeper_in_the_chain_wins_over_a_generic_one	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_a_wrapped_launch_failure_is_classified_by_its_cause	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_builtin_deadline_and_engine_timeouts_map_to_timeout	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_causes_are_fixed_identifiers	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_errno_values_map_to_their_cause	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_implicit_context_is_followed_unless_suppressed	firefox-adapter	dropped	open	follows Python's implicit exception context and its suppression; a Rust error names its source explicitly
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_os_error_subclasses_without_errno_map_by_type	firefox-adapter	dropped	open	maps Python OSError subclasses that carry no errno; Rust I/O errors carry their kind
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_profile_and_identity_protocol_errors_keep_their_cause	firefox-adapter	rust-unit	open	
-tests.test_launch_failures.ClassifyLaunchFailureTests.test_unknown_failures_are_unclassified	firefox-adapter	rust-unit	open	
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_os_error_subclasses_without_errno_map_by_type	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_profile_and_identity_protocol_errors_keep_their_cause	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_launch_failures.ClassifyLaunchFailureTests.test_unknown_failures_are_unclassified	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_launch_failures.LaunchFailureTests	firefox-adapter	rust-unit	open	
 tests.test_live_date_input	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.date_keys
 tests.test_live_downloads	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.downloads
@@ -288,7 +339,9 @@ tests.test_page_data	broker-core	rust-unit	open
 tests.test_page_data_vectors	broker-core	dropped	open	records what the Python page data modules produce in fixtures/page-data/, which the Rust crate replays; goes with betake.page_data, and the files stay as the record
 tests.test_page_loads	journal	broker-boundary	open	
 tests.test_page_media	broker-core	rust-unit	open	covered by fixtures/core/wording/page-media.json, which betake-core replays
-tests.test_page_settlement	firefox-adapter	rust-unit	open	
+tests.test_page_settlement.DialogTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/dialogs.json, replayed by crates/betake-firefox/tests/state_vectors.rs
+tests.test_page_settlement.PageActivityTrackerTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/mirrors.json, replayed by crates/betake-firefox/tests/state_vectors.rs against the mirrors of the adapter's events
+tests.test_page_settlement.RequestsInFlightTests	firefox-adapter	rust-unit	open	fixtures/firefox/state/responses.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_private_browsing.PrivateBrokerTests	broker-core	broker-boundary	open	
 tests.test_private_browsing.PrivateBrowsingRouterTests	firefox-adapter	rust-unit	open	
 tests.test_private_browsing.PrivateTabStateTests	firefox-adapter	rust-unit	open	
@@ -354,7 +407,7 @@ tests.test_registry	cli	rust-unit	open
 tests.test_registry_dump	cli	dropped	open	records what the Python registry declares in fixtures/registry/registry.json and what it refuses in fixtures/registry/checks.json, which the Rust registry replays; goes with betake.registry, and the files stay as the record
 tests.test_rendered_reads	broker-core	broker-boundary	open	
 tests.test_request_lifecycle	broker-core	broker-boundary	open	
-tests.test_response_bodies	firefox-adapter	rust-unit	open	
+tests.test_response_bodies	firefox-adapter	rust-unit	open	fixtures/firefox/state/responses.json, replayed by crates/betake-firefox/tests/state_vectors.rs
 tests.test_restart_warning	broker-core	broker-boundary	open	
 tests.test_round_part	broker-core	rust-unit	open	
 tests.test_save_broker	broker-core	broker-boundary	open	
@@ -374,8 +427,9 @@ tests.test_shown_documents.DocumentFileTests	broker-core	rust-unit	open	covered 
 tests.test_shown_documents.ShownDocumentReplyTests	firefox-adapter	rust-unit	open	
 tests.test_shown_documents.ShownFileTests	broker-core	rust-unit	open	covered by fixtures/core/wording/shown-documents.json, which betake-core replays
 tests.test_shown_file_broker	broker-core	broker-boundary	open	
-tests.test_site_pacing	broker-core	rust-unit	open	
+tests.test_site_pacing	broker-core	rust-unit	open	covered: every case is a script in fixtures/core/site-pacing that crates/betake-core replays; goes with betake.site_pacing
 tests.test_site_pacing_broker	broker-core	broker-boundary	open	
+tests.test_site_pacing_vectors	broker-core	dropped	open	records what the Python pacer does in fixtures/core/site-pacing, which the Rust site pacing replays; goes with betake.site_pacing, and the files stay as the record
 tests.test_skill.GeneratedSkillTests.test_actions_go_through_refs_and_points_only_from_a_fresh_look	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_downloads_are_taken_from_reports_not_from_a_folder	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_failure_guidance_keeps_the_whole_output	cli	rust-unit	open	
@@ -403,7 +457,9 @@ tests.test_tailnet_view.TailnetHandoffTests	broker-core	broker-boundary	open	nee
 tests.test_tailnet_view.TailnetViewTests	broker-core	rust-unit	open	
 tests.test_told_apart.FindLineTests	broker-core	rust-unit	open	the row texts, look boxes and line suffixes are covered by fixtures/core/wording/told-apart.json, which betake-core replays; the rest of each line is CLI rendering
 tests.test_told_apart.TellApartTests	broker-core	broker-boundary	open	
-tests.test_ublock_policy	firefox-adapter	rust-unit	open	
+tests.test_ublock_policy.FilterListPolicyTests	firefox-adapter	dropped	open	duplicates the addons vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_ublock_policy.FirefoxDriverPolicyTests	firefox-adapter	dropped	open	duplicates the plans vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
+tests.test_ublock_policy.ShippedPhishingListTests	firefox-adapter	rust-unit	open	waits for profile preparation
 tests.test_uploads.BrokerUploadTests	broker-core	broker-boundary	open	
 tests.test_uploads.ReadUploadTests	cli	cli-boundary	open	
 tests.test_usage_journal	journal	rust-unit	open	

@@ -1,262 +1,4 @@
 {
- "decimal": [
-  [
-   48,
-   57
-  ],
-  [
-   1632,
-   1641
-  ],
-  [
-   1776,
-   1785
-  ],
-  [
-   1984,
-   1993
-  ],
-  [
-   2406,
-   2415
-  ],
-  [
-   2534,
-   2543
-  ],
-  [
-   2662,
-   2671
-  ],
-  [
-   2790,
-   2799
-  ],
-  [
-   2918,
-   2927
-  ],
-  [
-   3046,
-   3055
-  ],
-  [
-   3174,
-   3183
-  ],
-  [
-   3302,
-   3311
-  ],
-  [
-   3430,
-   3439
-  ],
-  [
-   3558,
-   3567
-  ],
-  [
-   3664,
-   3673
-  ],
-  [
-   3792,
-   3801
-  ],
-  [
-   3872,
-   3881
-  ],
-  [
-   4160,
-   4169
-  ],
-  [
-   4240,
-   4249
-  ],
-  [
-   6112,
-   6121
-  ],
-  [
-   6160,
-   6169
-  ],
-  [
-   6470,
-   6479
-  ],
-  [
-   6608,
-   6617
-  ],
-  [
-   6784,
-   6793
-  ],
-  [
-   6800,
-   6809
-  ],
-  [
-   6992,
-   7001
-  ],
-  [
-   7088,
-   7097
-  ],
-  [
-   7232,
-   7241
-  ],
-  [
-   7248,
-   7257
-  ],
-  [
-   42528,
-   42537
-  ],
-  [
-   43216,
-   43225
-  ],
-  [
-   43264,
-   43273
-  ],
-  [
-   43472,
-   43481
-  ],
-  [
-   43504,
-   43513
-  ],
-  [
-   43600,
-   43609
-  ],
-  [
-   44016,
-   44025
-  ],
-  [
-   65296,
-   65305
-  ],
-  [
-   66720,
-   66729
-  ],
-  [
-   68912,
-   68921
-  ],
-  [
-   69734,
-   69743
-  ],
-  [
-   69872,
-   69881
-  ],
-  [
-   69942,
-   69951
-  ],
-  [
-   70096,
-   70105
-  ],
-  [
-   70384,
-   70393
-  ],
-  [
-   70736,
-   70745
-  ],
-  [
-   70864,
-   70873
-  ],
-  [
-   71248,
-   71257
-  ],
-  [
-   71360,
-   71369
-  ],
-  [
-   71472,
-   71481
-  ],
-  [
-   71904,
-   71913
-  ],
-  [
-   72016,
-   72025
-  ],
-  [
-   72784,
-   72793
-  ],
-  [
-   73040,
-   73049
-  ],
-  [
-   73120,
-   73129
-  ],
-  [
-   73552,
-   73561
-  ],
-  [
-   92768,
-   92777
-  ],
-  [
-   92864,
-   92873
-  ],
-  [
-   93008,
-   93017
-  ],
-  [
-   120782,
-   120831
-  ],
-  [
-   123200,
-   123209
-  ],
-  [
-   123632,
-   123641
-  ],
-  [
-   124144,
-   124153
-  ],
-  [
-   125264,
-   125273
-  ],
-  [
-   130032,
-   130041
-  ]
- ],
  "space": [
   [
    9,
@@ -434,7 +176,7 @@
    "arguments": {
     "reason": "\ud800"
    },
-   "refusal": null
+   "refusal": "reason must be valid UTF-8"
   },
   {
    "operation": "tab.handoff",
@@ -484,7 +226,7 @@
    "operation": "tab.handoff",
    "arguments": {
     "reason": "a",
-    "timeout_ms": 1000000000000000000000000000000
+    "timeout_ms": 2147483647
    },
    "refusal": "--timeout must not exceed 60 minutes for a handoff"
   },
@@ -544,42 +286,70 @@
    "arguments": {
     "key": "@e0"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e01"
+   },
+   "refusal": "@REF must be a broker ref such as @e1"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e9007199254740991"
+   },
+   "refusal": "KEY is missing after @REF"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e9007199254740992"
+   },
+   "refusal": "@REF must be a broker ref such as @e1"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e+1"
+   },
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1x"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1\u0663"
    },
-   "refusal": "KEY is missing after @REF"
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e\u0661"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1\ud835\udfce"
    },
-   "refusal": "KEY is missing after @REF"
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1\u00b2"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
@@ -587,6 +357,20 @@
     "key": "@E1"
    },
    "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e"
+   },
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",

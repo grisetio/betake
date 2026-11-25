@@ -1,8 +1,8 @@
-use crate::json::{DumpOptions, INTEGER_DIGIT_LIMIT, JsonError, JsonValue, dumps, loads_text};
+use crate::json::{DumpOptions, JsonError, JsonValue, dumps, loads_text};
 use crate::text::PyStr;
-use crate::unicode::{is_decimal, is_word, strip};
+use crate::unicode::{is_word, strip};
 
-const DECIMAL_RADIX: u32 = 10;
+pub const WIRE_INTEGER_LIMIT: u64 = (1 << 53) - 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Index(String);
@@ -12,22 +12,24 @@ impl Index {
         Self(position.to_string())
     }
 
-    fn from_decimal(points: &[u32]) -> Result<Self, JsonError> {
-        if points.len() > INTEGER_DIGIT_LIMIT {
-            return Err(JsonError::IntegerTooLong {
-                digits: points.len(),
+    fn from_digits(digits: &str) -> Result<Self, PathError> {
+        let value = match digits.trim_start_matches('0') {
+            "" => "0",
+            value => value,
+        };
+        if !value
+            .parse::<u64>()
+            .is_ok_and(|number| number <= WIRE_INTEGER_LIMIT)
+        {
+            return Err(PathError::IndexAboveMaximum);
+        }
+        if value != digits {
+            return Err(PathError::IndexLeadingZeros {
+                digits: digits.to_owned(),
+                value: value.to_owned(),
             });
         }
-        let digits: String = points
-            .iter()
-            .filter_map(|&point| char::from_digit(decimal_value(point), DECIMAL_RADIX))
-            .skip_while(|&digit| digit == '0')
-            .collect();
-        Ok(Self(if digits.is_empty() {
-            "0".to_owned()
-        } else {
-            digits
-        }))
+        Ok(Self(value.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -49,16 +51,12 @@ pub enum Step {
 pub enum PathError {
     #[error("PATH must look like $.items[0].name or $[\"a key\"], not {repr}")]
     Shape { repr: String },
+    #[error("PATH index must be at most {WIRE_INTEGER_LIMIT}")]
+    IndexAboveMaximum,
+    #[error("PATH index [{digits}] has leading zeros; write [{value}]")]
+    IndexLeadingZeros { digits: String, value: String },
     #[error(transparent)]
     Step(#[from] JsonError),
-}
-
-fn decimal_value(point: u32) -> u32 {
-    let mut zero = point;
-    while zero > 0 && is_decimal(zero - 1) {
-        zero -= 1;
-    }
-    (point - zero) % DECIMAL_RADIX
 }
 
 fn is_identifier_start(point: u32) -> bool {
@@ -119,10 +117,18 @@ fn parse_step(rest: &[u32], at: usize) -> Result<Option<(Step, usize)>, PathErro
         .get(at + 1..)
         .unwrap_or(&[])
         .iter()
-        .position(|&point| !is_decimal(point))
+        .position(|&point| !(u32::from(b'0')..=u32::from(b'9')).contains(&point))
         .unwrap_or(rest.len() - at - 1);
     if digits > 0 && is(rest, at + 1 + digits, b']') {
-        let index = Index::from_decimal(rest.get(at + 1..at + 1 + digits).unwrap_or(&[]))?;
+        let index = Index::from_digits(
+            &rest
+                .get(at + 1..at + 1 + digits)
+                .unwrap_or(&[])
+                .iter()
+                .copied()
+                .filter_map(char::from_u32)
+                .collect::<String>(),
+        )?;
         return Ok(Some((Step::Index(index), at + 2 + digits)));
     }
     let Some(end) = quoted_end(rest, at + 1).filter(|&end| is(rest, end, b']')) else {

@@ -21,6 +21,7 @@ pub const EXECUTABLE_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING";
 pub const LAUNCH_FLAGS: &[&str] = &[
     "--headless",
     "--remote-debugging-pipe",
+    #[cfg(target_os = "macos")]
     "--disable-frame-rate-limit",
     "--no-first-run",
     "--no-default-browser-check",
@@ -304,9 +305,16 @@ mod tests {
         assert_eq!(vec!["localhost", "127.0.0.1", "::1"], excluded);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
-    fn headless_launch_does_not_wait_on_display_vsync() {
+    fn macos_launch_flags_include_disable_frame_rate_limit() {
         assert!(LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn non_macos_launch_flags_omit_disable_frame_rate_limit() {
+        assert!(!LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
     }
 
     #[test]

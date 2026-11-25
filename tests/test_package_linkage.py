@@ -209,6 +209,21 @@ class CheckLinkageTests(unittest.TestCase):
             ),
         )
 
+    def test_a_macho_library_path_with_a_leading_space_is_not_trimmed(self) -> None:
+        self.macho(" /usr/lib/libSystem.B.dylib")
+        self.assertEqual(
+            (
+                1,
+                (
+                    "betake links  /usr/lib/libSystem.B.dylib, "
+                    "which nix/dynamic-libraries.nix does not allow\n"
+                ),
+            ),
+            self.run_check(
+                "macho", str(self.binary), allowed=("/usr/lib/libSystem.B.dylib",)
+            ),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

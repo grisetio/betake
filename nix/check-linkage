@@ -30,7 +30,7 @@ refuse() {
 linked() {
   case "$format" in
   elf) "${READELF:-readelf}" --wide --dynamic "$1" | sed -n 's/^.*(NEEDED)[^[]*\[\(.*\)\]$/\1/p' ;;
-  macho) "${OTOOL:-otool}" -L "$1" | sed -n 's/^[[:space:]]\{1,\}\(.*\) (compatibility version [^)]*)$/\1/p' ;;
+  macho) "${OTOOL:-otool}" -L "$1" | sed -n $'s/^\t\\(.*\\) (compatibility version [^)]*)$/\\1/p' ;;
   esac
 }
 

@@ -25,9 +25,11 @@ pub use debug::{
     DiagnosticStage, MAX_DEBUG_EVENTS, RecoveryPhase, RequestPhase, SanitizedCause,
     TerminalOutcome, TraceId,
 };
-pub use decode::{FrameProblem, MAX_NESTING, Violation};
+pub use decode::{DuplicateKeys, FrameProblem, MAX_NESTING, Violation};
 pub use encode::{EncodeError, float_repr};
-pub use framing::{FrameDecoder, MAX_FRAME_BYTES, decode_frame, decode_payload, encode_frame};
+pub use framing::{
+    FrameDecoder, MAX_FRAME_BYTES, decode_frame, decode_payload, decode_payload_with, encode_frame,
+};
 pub use handshake::{
     Admission, CommandHello, ConnectionRole, HandshakeError, Hello, HelloError, MAX_SESSION_BYTES,
     Session, SessionError, SkillHash, Welcome, admit,

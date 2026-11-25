@@ -1,0 +1,628 @@
+{
+  "release": {
+    "version": "153.6.0",
+    "build_id": "20261022211647"
+  },
+  "cases": [
+    {
+      "name": "signed-clean",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "patches": null
+    },
+    {
+      "name": "patched-returns-its-manifest",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": []}}",
+      "patches": {
+        "format": 1,
+        "tag": "FIREFOX_159_0",
+        "patches": []
+      }
+    },
+    {
+      "name": "patched-web-serial-blocked",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": true,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}, {\"name\": \"0007-serial\", \"gates\": [\"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}}",
+      "patches": {
+        "format": 1,
+        "tag": "FIREFOX_159_0",
+        "patches": [
+          {
+            "name": "0006-capture",
+            "gates": [
+              "MOZ_HEADLESS_FRAME_CAPTURE"
+            ]
+          },
+          {
+            "name": "0007-serial",
+            "gates": [
+              "MOZ_HEADLESS_SERIAL_BLOCKED"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "patched-web-serial-not-blocked",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": true,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}]}}",
+      "error": {
+        "detail": "Web Serial was enabled but the running build does not block port requests",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "patched-web-serial-off-needs-no-block",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": [{\"name\": \"0006-capture\", \"gates\": [\"MOZ_HEADLESS_FRAME_CAPTURE\"]}]}}",
+      "patches": {
+        "format": 1,
+        "tag": "FIREFOX_159_0",
+        "patches": [
+          {
+            "name": "0006-capture",
+            "gates": [
+              "MOZ_HEADLESS_FRAME_CAPTURE"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "patched-web-serial-gate-among-others",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": true,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1, \"patches\": [\"0001\", {\"name\": \"0002\"}, {\"name\": \"0003\", \"gates\": \"MOZ_HEADLESS_SERIAL_BLOCKED\"}, {\"name\": \"0004\", \"gates\": [\"A\", \"MOZ_HEADLESS_SERIAL_BLOCKED\"]}]}}",
+      "patches": {
+        "format": 1,
+        "patches": [
+          "0001",
+          {
+            "name": "0002"
+          },
+          {
+            "name": "0003",
+            "gates": "MOZ_HEADLESS_SERIAL_BLOCKED"
+          },
+          {
+            "name": "0004",
+            "gates": [
+              "A",
+              "MOZ_HEADLESS_SERIAL_BLOCKED"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "signed-web-serial-is-not-checked",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": true,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "patches": null
+    },
+    {
+      "name": "report-is-a-list",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "[\"not\", \"a\", \"report\"]",
+      "error": {
+        "detail": "the browser sent no startup report",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "report-is-null",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "null",
+      "error": {
+        "detail": "the browser sent no startup report",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "report-is-text",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "\"report\"",
+      "error": {
+        "detail": "the browser sent no startup report",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "report-is-empty",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{}",
+      "error": {
+        "detail": "the startup report came from another process",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "pid-of-another-process",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4243, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the startup report came from another process",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "pid-as-text",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": \"4242\", \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the startup report came from another process",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "pid-as-a-whole-float",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242.0, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "patches": null
+    },
+    {
+      "name": "pid-as-a-fraction",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242.5, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the startup report came from another process",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "pid-true-equals-one",
+      "build": "signed",
+      "expected_pid": 1,
+      "web_serial": false,
+      "report_json": "{\"pid\": true, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "patches": null
+    },
+    {
+      "name": "pid-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the startup report came from another process",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "experiments-disabled",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": false, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser has experiments disabled",
+        "cause": "experiments_disabled"
+      }
+    },
+    {
+      "name": "experiments-enabled-as-one",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": 1, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser has experiments disabled",
+        "cause": "experiments_disabled"
+      }
+    },
+    {
+      "name": "experiments-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser has experiments disabled",
+        "cause": "experiments_disabled"
+      }
+    },
+    {
+      "name": "updater-enabled",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": false, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser's updater is enabled",
+        "cause": "updater_enabled"
+      }
+    },
+    {
+      "name": "updater-disabled-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser's updater is enabled",
+        "cause": "updater_enabled"
+      }
+    },
+    {
+      "name": "updates-checkable",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": true, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser's updater is enabled",
+        "cause": "updater_enabled"
+      }
+    },
+    {
+      "name": "updates-checkable-null",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": null, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser's updater is enabled",
+        "cause": "updater_enabled"
+      }
+    },
+    {
+      "name": "updates-checkable-zero",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": 0, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser's updater is enabled",
+        "cause": "updater_enabled"
+      }
+    },
+    {
+      "name": "marionette-running",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": true, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser runs a remote protocol",
+        "cause": "remote_protocol_active"
+      }
+    },
+    {
+      "name": "marionette-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser runs a remote protocol",
+        "cause": "remote_protocol_active"
+      }
+    },
+    {
+      "name": "remote-agent-running",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": true, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser runs a remote protocol",
+        "cause": "remote_protocol_active"
+      }
+    },
+    {
+      "name": "remote-agent-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser runs a remote protocol",
+        "cause": "remote_protocol_active"
+      }
+    },
+    {
+      "name": "in-automation",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": true, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser reports that it is under automation",
+        "cause": "automation_flagged"
+      }
+    },
+    {
+      "name": "in-automation-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser reports that it is under automation",
+        "cause": "automation_flagged"
+      }
+    },
+    {
+      "name": "not-headless",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": false, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not headless",
+        "cause": "not_headless"
+      }
+    },
+    {
+      "name": "headless-as-text",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": \"true\", \"patches\": null}",
+      "error": {
+        "detail": "the browser is not headless",
+        "cause": "not_headless"
+      }
+    },
+    {
+      "name": "headless-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not headless",
+        "cause": "not_headless"
+      }
+    },
+    {
+      "name": "another-version",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"160.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not the expected release",
+        "cause": "browser_version_mismatch"
+      }
+    },
+    {
+      "name": "version-as-a-number",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": 153.6, \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not the expected release",
+        "cause": "browser_version_mismatch"
+      }
+    },
+    {
+      "name": "version-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not the expected release",
+        "cause": "browser_version_mismatch"
+      }
+    },
+    {
+      "name": "another-build-id",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"0\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not the expected release",
+        "cause": "browser_version_mismatch"
+      }
+    },
+    {
+      "name": "build-id-as-a-number",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": 20261022211647, \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not the expected release",
+        "cause": "browser_version_mismatch"
+      }
+    },
+    {
+      "name": "build-id-missing",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the browser is not the expected release",
+        "cause": "browser_version_mismatch"
+      }
+    },
+    {
+      "name": "signed-with-a-manifest",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": []}}",
+      "error": {
+        "detail": "a signed build carries a patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "signed-with-false-for-a-manifest",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": false}",
+      "error": {
+        "detail": "a signed build carries a patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "signed-without-the-patches-key",
+      "build": "signed",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true}",
+      "patches": null
+    },
+    {
+      "name": "patched-without-a-manifest",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": null}",
+      "error": {
+        "detail": "the patched build has no readable patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "patched-without-the-patches-key",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true}",
+      "error": {
+        "detail": "the patched build has no readable patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "patched-manifest-unreadable",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"unreadable\": true}}",
+      "error": {
+        "detail": "the patched build has no readable patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "patched-manifest-of-another-format",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 2, \"tag\": \"FIREFOX_159_0\", \"patches\": []}}",
+      "error": {
+        "detail": "the patched build has no readable patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "patched-manifest-format-as-text",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": \"1\", \"tag\": \"FIREFOX_159_0\", \"patches\": []}}",
+      "error": {
+        "detail": "the patched build has no readable patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "patched-manifest-format-as-a-whole-float",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1.0, \"tag\": \"FIREFOX_159_0\", \"patches\": []}}",
+      "patches": {
+        "format": 1.0,
+        "tag": "FIREFOX_159_0",
+        "patches": []
+      }
+    },
+    {
+      "name": "patched-manifest-format-true-equals-one",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": true, \"tag\": \"FIREFOX_159_0\", \"patches\": []}}",
+      "patches": {
+        "format": true,
+        "tag": "FIREFOX_159_0",
+        "patches": []
+      }
+    },
+    {
+      "name": "patched-manifest-patches-are-not-a-list",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": {\"format\": 1, \"tag\": \"FIREFOX_159_0\", \"patches\": \"all\"}}",
+      "error": {
+        "detail": "the patched build has no readable patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "patched-manifest-is-a-list",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"153.6.0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": true, \"patches\": [1]}",
+      "error": {
+        "detail": "the patched build has no readable patch manifest",
+        "cause": "patch_manifest_mismatch"
+      }
+    },
+    {
+      "name": "first-failed-check-wins",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4243, \"version\": \"0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": false, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": false, \"headless\": false, \"patches\": null}",
+      "error": {
+        "detail": "the startup report came from another process",
+        "cause": "channel_refused"
+      }
+    },
+    {
+      "name": "checks-run-in-order-after-the-pid",
+      "build": "patched",
+      "expected_pid": 4242,
+      "web_serial": false,
+      "report_json": "{\"pid\": 4242, \"version\": \"0\", \"buildId\": \"20261022211647\", \"experimentsEnabled\": true, \"updaterDisabled\": true, \"updatesCheckable\": false, \"marionetteRunning\": false, \"remoteAgentRunning\": false, \"inAutomation\": true, \"headless\": false, \"patches\": null}",
+      "error": {
+        "detail": "the browser reports that it is under automation",
+        "cause": "automation_flagged"
+      }
+    }
+  ]
+}

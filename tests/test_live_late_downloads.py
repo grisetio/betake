@@ -12,7 +12,6 @@ from urllib.parse import parse_qs, urlparse
 
 from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
-from tests.broker_test_support import RunningBroker
 from tests.handoff_viewer_support import wait_until
 from tests.live_engines import Platform, engine_neutral, quarantined, serial_live
 from tests.live_support import LiveHarness
@@ -94,16 +93,16 @@ class SlowDownloads:
 @serial_live(reason="asserts tight download-start and wait timing windows")
 @engine_neutral
 class DelayedDownloadTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     @contextmanager
     def exports(self) -> Iterator[str]:
         server = SlowDownloads()
         try:
-            with RunningBroker(self.broker(), start_browser=False):
-                self.start_browser()
+            with self.running_broker():
                 session = self.session_name()
                 self.session_result(session, "tab", "new", server.url)
                 yield session
-                self.stop_browser()
         finally:
             server.close()
 

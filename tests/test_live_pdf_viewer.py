@@ -10,7 +10,6 @@ from typing import cast
 from PIL import Image
 
 from betake.shown_documents import VIEWER_DETAIL
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live, serial_live
 from tests.live_support import LiveHarness
 from tests.paper_site import PLATE_TEXTS, PLATES_PATH, PaperSite
@@ -28,17 +27,17 @@ def dark_pixels(path: Path) -> int:
 class PdfViewerHarness(LiveHarness):
     @contextmanager
     def showing_plates(self) -> Iterator[tuple[PaperSite, str]]:
-        with PaperSite() as site, RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with PaperSite() as site, self.running_broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", site.url(PLATES_PATH))
             yield site, session
-            self.stop_browser()
 
 
 @parallel_live
 @engine_neutral
 class LivePdfViewerTests(PdfViewerHarness, unittest.TestCase):
+    shared_broker = True
+
     def test_read_and_wait_take_the_text_of_a_pdf_from_the_viewer(self) -> None:
         with self.showing_plates() as (site, session):
             read = self.session_result(session, "read")

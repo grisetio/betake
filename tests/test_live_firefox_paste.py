@@ -159,6 +159,8 @@ def command_v(text: str) -> list[tuple[object, ...]]:
 )
 @platform_specific(Platform.DARWIN, needs=PASTEBOARD_PROBE[0])
 class FirefoxPasteTests(FirefoxCase):
+    shared_driver = True
+
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(
             FixtureServer(pages={PASTE_PAGE: PAGE, OTHER_PAGE: PAGE})

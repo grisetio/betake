@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from dataclasses import asdict
 from pathlib import Path
-from typing import Final
+from typing import Any, Final, cast
 from unittest import mock
 
 from tests.live_engines import (
@@ -1242,6 +1242,25 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertTrue(any(plan.parallel for plan in discovered))
         self.assertTrue(any(not plan.parallel for plan in discovered))
         self.assertTrue(discovered[0].clipboard)
+        self.assertTrue(all(plan.weight > 0 for plan in discovered))
+
+        weighted = [
+            LiveClassPlan("m.SlowFew", ("a", "b"), True, False, weight=280.0),
+            LiveClassPlan(
+                "m.FastMany",
+                tuple(f"t{i}" for i in range(10)),
+                True,
+                False,
+                weight=60.0,
+            ),
+            LiveClassPlan("m.MedA", ("c", "d", "e"), True, False, weight=120.0),
+            LiveClassPlan("m.MedB", ("f", "g", "h"), True, False, weight=100.0),
+        ]
+        weighted_shards = pack_class_shards(weighted, workers=2)
+        self.assertEqual(
+            [{"m.SlowFew"}, {"m.MedA", "m.MedB", "m.FastMany"}],
+            [{plan.class_id for plan in shard} for shard in weighted_shards],
+        )
 
         with mock.patch.dict(LIVE_LANES):
 
@@ -1255,6 +1274,638 @@ class LaneDeclarationTests(unittest.TestCase):
 
             self.assertIsInstance(lane_of(P), ParallelLane)
             self.assertEqual(SerialLane("uses clipboard"), lane_of(S))
+
+    def test_shared_firefox_case_reuses_driver_and_discards_unhealthy(self) -> None:
+        import asyncio
+
+        from tests import firefox_live_support, live_engines
+
+        created: list[object] = []
+        closed_tabs: list[str] = []
+        stopped: list[object] = []
+        loops: list[int] = []
+        fail_health = {"next": False}
+
+        class FakeDriver:
+            def __init__(self, config: object) -> None:
+                self.config = config
+                self._tabs: dict[str, str] = {}
+                created.append(self)
+
+            async def start(self) -> None:
+                return None
+
+            async def close_tab(self, tab_id: str) -> None:
+                closed_tabs.append(tab_id)
+                self._tabs.pop(tab_id, None)
+
+            async def check_health(self) -> None:
+                if fail_health["next"]:
+                    fail_health["next"] = False
+                    raise RuntimeError("wedged")
+
+            async def stop(self) -> None:
+                stopped.append(self)
+
+        class FakeEngine:
+            name = Engine.FIREFOX_PATCHED
+            browser_dir = Path("/tmp")
+
+        class SharedCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_1_opens_tab(self) -> None:
+                loops.append(id(asyncio.get_running_loop()))
+                driver = await self.started()
+                driver._tabs["t1"] = "h1"
+
+            async def test_2_reuses_and_fails_health(self) -> None:
+                loops.append(id(asyncio.get_running_loop()))
+                driver = await self.started()
+                self.assertIs(created[0], driver)
+                driver._tabs["t2"] = "h2"
+                fail_health["next"] = True
+
+            async def test_3_restarts_after_discard(self) -> None:
+                loops.append(id(asyncio.get_running_loop()))
+                driver = await self.started()
+                self.assertEqual(2, len(created))
+                self.assertIs(created[1], driver)
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(SharedCase)
+        result = unittest.TestResult()
+        with (
+            mock.patch.object(firefox_live_support, "FirefoxDriver", FakeDriver),
+            mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
+            mock.patch.object(
+                firefox_live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            suite.run(result)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual(1, len(set(loops)))
+        self.assertEqual(["t1", "t2"], closed_tabs)
+        self.assertEqual(created, stopped)
+
+    def test_shared_live_harness_reuses_broker_resets_tabs_and_discards_on_error(
+        self,
+    ) -> None:
+        from typing import Self
+
+        from tests import live_engines, live_support
+        from tests.broker_test_support import workspace_id_for
+
+        brokers_started: list[object] = []
+        brokers_stopped: list[object] = []
+        ports: list[str] = []
+        sessions_seen: list[str] = []
+        forgotten: list[str] = []
+        health_fail = {"next": False}
+
+        class FakeRunningBroker:
+            def __init__(self, broker: object, *, start_browser: bool = True) -> None:
+                self.broker = broker
+                self.launched = False
+
+            def __enter__(self) -> Self:
+                brokers_started.append(self.broker)
+                return self
+
+            def launch_browser(self, timeout: float = 5) -> None:
+                self.launched = True
+
+            def stop_browser(self, timeout: float = 5) -> None:
+                self.launched = False
+
+            def forget_session(self, workspace_id: str, timeout: float = 10.0) -> None:
+                forgotten.append(workspace_id)
+
+            def check_health(self, timeout: float = 10.0) -> None:
+                if health_fail["next"]:
+                    health_fail["next"] = False
+                    raise RuntimeError("broker dead")
+
+            def __exit__(self, *args: object) -> None:
+                brokers_stopped.append(self.broker)
+
+        class SharedBrokerCase(live_support.LiveHarness, unittest.TestCase):
+            shared_broker = True
+
+            def broker(self) -> live_support.Broker:
+                self.current_broker = cast("live_support.Broker", object())
+                return self.current_broker
+
+            def test_1_starts_and_tracks_session(self) -> None:
+                with self.running_broker():
+                    ports.append(self.pages.index_url)
+                    sessions_seen.append(self.session_name())
+                    (self.root / "downloads").mkdir(exist_ok=True)
+                    (self.root / "downloads" / "leftover.txt").write_text("x")
+                    (self.root / "uploads").mkdir(exist_ok=True)
+                    (self.root / "uploads" / "upload.txt").write_text("u")
+
+            def test_2_reuses_broker_and_sees_clean_dirs(self) -> None:
+                with self.running_broker():
+                    self.assertEqual(1, len(brokers_started))
+                    self.assertEqual([], list((self.root / "downloads").iterdir()))
+                    self.assertFalse((self.root / "uploads").exists())
+                    ports.append(self.pages.index_url)
+                    sessions_seen.append(self.session_name())
+                    health_fail["next"] = True
+
+            def test_3_restarts_after_unhealthy_reset(self) -> None:
+                with self.running_broker():
+                    self.assertEqual(2, len(brokers_started))
+                    ports.append(self.pages.index_url)
+                    sessions_seen.append(self.session_name())
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(SharedBrokerCase)
+        result = unittest.TestResult()
+        with (
+            mock.patch.object(live_support, "RunningBroker", FakeRunningBroker),
+            mock.patch.object(live_engines, "live_engine", return_value=object()),
+            mock.patch.object(
+                live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            suite.run(result)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual(3, len(set(ports)))
+        self.assertEqual(3, len(set(sessions_seen)))
+        self.assertEqual([workspace_id_for(s) for s in sessions_seen], forgotten)
+        self.assertEqual(brokers_started, brokers_stopped)
+
+    def test_live_harness_restarts_explicit_browser_across_sequential_brokers(
+        self,
+    ) -> None:
+        from typing import ClassVar, Self
+
+        from tests import live_engines, live_support
+
+        launches: list[object] = []
+
+        class TrackingRunningBroker:
+            _entered: ClassVar[dict[int, TrackingRunningBroker]] = {}
+
+            @classmethod
+            def of(cls, broker: object) -> TrackingRunningBroker:
+                return cls._entered[id(broker)]
+
+            def __init__(self, broker: object, *, start_browser: bool = True) -> None:
+                self.broker = broker
+
+            def __enter__(self) -> Self:
+                self._entered[id(self.broker)] = self
+                return self
+
+            def launch_browser(self, timeout: float = 5) -> None:
+                launches.append(self.broker)
+
+            def stop_browser(self, timeout: float = 5) -> None:
+                return None
+
+            def __exit__(self, *args: object) -> None:
+                self._entered.pop(id(self.broker), None)
+
+        class TwoBrokerCase(live_support.LiveHarness, unittest.TestCase):
+            def broker(self) -> live_support.Broker:
+                self.current_broker = cast("live_support.Broker", object())
+                return self.current_broker
+
+            def test_two_direct_brokers_both_launch(self) -> None:
+                with TrackingRunningBroker(self.broker(), start_browser=False):
+                    self.start_browser()
+                with TrackingRunningBroker(self.broker(), start_browser=False):
+                    self.start_browser()
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(TwoBrokerCase)
+        result = unittest.TestResult()
+        with (
+            mock.patch.object(live_support, "RunningBroker", TrackingRunningBroker),
+            mock.patch.object(live_engines, "live_engine", return_value=object()),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            suite.run(result)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual(2, len(launches))
+        self.assertIsNot(launches[0], launches[1])
+
+    def test_shared_live_harness_forgets_sessions_without_leaking_blank_tabs(
+        self,
+    ) -> None:
+        from tests import live_engines, live_support
+        from tests.broker_test_support import FakeDriver
+
+        fake_driver = FakeDriver()
+        tabs_after_tests: list[int] = []
+
+        class RealBrokerSharedCase(live_support.LiveHarness, unittest.TestCase):
+            shared_broker = True
+
+            def broker(self) -> live_support.Broker:
+                self.current_broker = live_support.Broker(
+                    self.root / "broker.sock",
+                    driver=fake_driver,
+                    serve_view_on_loopback=True,
+                )
+                return self.current_broker
+
+            def tearDown(self) -> None:
+                super().tearDown()
+                tabs_after_tests.append(len(fake_driver.tabs))
+
+            def test_1_opens_tab(self) -> None:
+                with self.running_broker():
+                    session = self.session_name()
+                    self.session_result(session, "tab", "new", self.pages.index_url)
+                    self.assertGreaterEqual(len(fake_driver.tabs), 1)
+
+            def test_2_opens_tab_after_clean_reset(self) -> None:
+                with self.running_broker():
+                    self.assertEqual(0, len(fake_driver.tabs))
+                    session = self.session_name()
+                    self.session_result(session, "tab", "new", self.pages.index_url)
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(RealBrokerSharedCase)
+        result = unittest.TestResult()
+        with (
+            mock.patch.object(live_engines, "live_engine", return_value=object()),
+            mock.patch.object(
+                live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            suite.run(result)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual([0, 0], tabs_after_tests)
+
+    def test_failed_setup_cleans_up_fixture_pages_and_running_broker_threads(
+        self,
+    ) -> None:
+        import threading
+
+        from tests import live_engines, live_support
+        from tests.broker_test_support import RunningBroker
+
+        captured: dict[str, threading.Thread] = {}
+
+        class FailingBroker:
+            async def start(self) -> None:
+                raise RuntimeError("socket bind failed")
+
+            async def close(self) -> None:
+                return None
+
+        class FailingSetupCase(live_support.LiveHarness, unittest.TestCase):
+            def setUp(self) -> None:
+                super().setUp()
+                captured["pages_thread"] = self.pages._thread
+                running = RunningBroker(
+                    cast("live_support.Broker", FailingBroker()),
+                    start_browser=False,
+                )
+                captured["broker_thread"] = running.thread
+                running.__enter__()
+
+            def test_never_runs(self) -> None:
+                pass
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(FailingSetupCase)
+        result = unittest.TestResult()
+        with (
+            mock.patch.object(live_engines, "live_engine", return_value=object()),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            suite.run(result)
+
+        self.assertEqual(1, len(result.errors))
+        self.assertFalse(captured["pages_thread"].is_alive())
+        self.assertFalse(captured["broker_thread"].is_alive())
+
+    def test_shared_firefox_case_bounds_stuck_stop_and_cleans_up_after_debug(
+        self,
+    ) -> None:
+        import asyncio
+
+        from tests import firefox_live_support, live_engines
+
+        sweeps: list[Path] = []
+        stopped: list[object] = []
+
+        class StuckStopDriver:
+            def __init__(self, config: object) -> None:
+                self.config = config
+                self._tabs: dict[str, str] = {}
+
+            async def start(self) -> None:
+                return None
+
+            async def close_tab(self, tab_id: str) -> None:
+                self._tabs.pop(tab_id, None)
+
+            async def check_health(self) -> None:
+                raise RuntimeError("wedged")
+
+            async def stop(self) -> None:
+                await asyncio.Event().wait()
+
+        class CleanDriver:
+            def __init__(self, config: object) -> None:
+                self.config = config
+                self._tabs: dict[str, str] = {}
+
+            async def start(self) -> None:
+                return None
+
+            async def close_tab(self, tab_id: str) -> None:
+                self._tabs.pop(tab_id, None)
+
+            async def check_health(self) -> None:
+                return None
+
+            async def stop(self) -> None:
+                stopped.append(self)
+
+        class FakeEngine:
+            name = Engine.FIREFOX_PATCHED
+            browser_dir = Path("/tmp")
+
+        class StuckSharedCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_hits_stuck_stop(self) -> None:
+                await self.started()
+
+        def record_sweep(root: Path) -> list[object]:
+            sweeps.append(root)
+            return []
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(StuckSharedCase)
+        result = unittest.TestResult()
+        with (
+            mock.patch.object(
+                firefox_live_support, "SHARED_DRIVER_RESET_TIMEOUT_SECONDS", 0.05
+            ),
+            mock.patch.object(firefox_live_support, "FirefoxDriver", StuckStopDriver),
+            mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
+            mock.patch.object(
+                firefox_live_support,
+                "kill_browsers_launched_under",
+                side_effect=record_sweep,
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            suite.run(result)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertTrue(sweeps)
+
+        class DebugSharedCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+            engine = cast("Any", FakeEngine())
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_runs_under_debug(self) -> None:
+                await self.started()
+
+        with (
+            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(
+                firefox_live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+        ):
+            DebugSharedCase("test_runs_under_debug").debug()
+
+        self.assertEqual(1, len(stopped))
+        self.assertIsNone(DebugSharedCase.__dict__.get("_shared_driver"))
+        self.assertIsNone(DebugSharedCase.__dict__.get("_shared_runner"))
+
+        import time
+
+        delayed_sweeps: list[float] = []
+
+        class DelayCancelDriver:
+            def __init__(self, config: object) -> None:
+                self.config = config
+                self._tabs: dict[str, str] = {}
+
+            async def start(self) -> None:
+                return None
+
+            async def close_tab(self, tab_id: str) -> None:
+                self._tabs.pop(tab_id, None)
+
+            async def check_health(self) -> None:
+                raise RuntimeError("wedged")
+
+            async def stop(self) -> None:
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    await asyncio.sleep(0.25)
+
+        class DelayCancelCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_discard_and_teardown_bound_delay_cancel(self) -> None:
+                await self.started()
+
+        started_at = time.monotonic()
+
+        def record_timed_sweep(root: Path) -> list[object]:
+            delayed_sweeps.append(time.monotonic() - started_at)
+            return []
+
+        delay_suite = unittest.TestLoader().loadTestsFromTestCase(DelayCancelCase)
+        delay_result = unittest.TestResult()
+        with (
+            mock.patch.object(
+                firefox_live_support, "SHARED_DRIVER_RESET_TIMEOUT_SECONDS", 0.02
+            ),
+            mock.patch.object(firefox_live_support, "FirefoxDriver", DelayCancelDriver),
+            mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
+            mock.patch.object(
+                firefox_live_support,
+                "kill_browsers_launched_under",
+                side_effect=record_timed_sweep,
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            delay_suite.run(delay_result)
+        elapsed = time.monotonic() - started_at
+
+        self.assertTrue(
+            delay_result.wasSuccessful(), (delay_result.errors, delay_result.failures)
+        )
+        self.assertTrue(delayed_sweeps)
+        self.assertLess(delayed_sweeps[0], 0.15)
+        self.assertLess(elapsed, 0.2)
+
+        failing_roots: list[Path] = []
+        failing_cleanups: list[str] = []
+
+        class FailingDebugCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+            engine = cast("Any", FakeEngine())
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_fails_under_debug(self) -> None:
+                failing_roots.append(self.root)
+                self.addCleanup(failing_cleanups.append, "ran")
+                await self.started()
+                raise RuntimeError("boom")
+
+        with (
+            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(
+                firefox_live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            self.assertRaisesRegex(RuntimeError, "boom"),
+        ):
+            FailingDebugCase("test_fails_under_debug").debug()
+
+        self.assertEqual(["ran"], failing_cleanups)
+        self.assertFalse(failing_roots[0].exists())
+        self.assertIsNone(FailingDebugCase.__dict__.get("_shared_driver"))
+        self.assertIsNone(FailingDebugCase.__dict__.get("_shared_runner"))
+
+        suite_roots: list[Path] = []
+        suite_cleanups: list[str] = []
+
+        class SuiteDebugCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_fails_under_suite_debug(self) -> None:
+                suite_roots.append(self.root)
+                self.addCleanup(suite_cleanups.append, "ran")
+                await self.started()
+                raise RuntimeError("suite-boom")
+
+        with (
+            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
+            mock.patch.object(
+                firefox_live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+            self.assertRaisesRegex(RuntimeError, "suite-boom"),
+        ):
+            unittest.TestLoader().loadTestsFromTestCase(SuiteDebugCase).debug()
+
+        self.assertEqual(["ran"], suite_cleanups)
+        self.assertFalse(suite_roots[0].exists())
+        self.assertIsNone(SuiteDebugCase.__dict__.get("_shared_driver"))
+        self.assertIsNone(SuiteDebugCase.__dict__.get("_shared_runner"))
+
+        runner = firefox_live_support._SharedRunner()
+
+        async def slow_asyncgen():
+            try:
+                yield 1
+            finally:
+                try:
+                    await asyncio.sleep(0.25)
+                except asyncio.CancelledError:
+                    await asyncio.sleep(0.25)
+
+        async def prime_gen() -> object:
+            gen = slow_asyncgen()
+            await gen.__anext__()
+            return gen
+
+        kept = runner.run(prime_gen())
+        close_started = time.monotonic()
+        runner.close(drain_timeout=0.02)
+        close_elapsed = time.monotonic() - close_started
+        _ = kept
+        self.assertLess(close_elapsed, 0.15)
+
+    def test_running_broker_cleans_up_loop_and_thread_on_close_error(self) -> None:
+        from tests import live_support
+        from tests.broker_test_support import RunningBroker
+
+        class FailingCloseBroker:
+            async def start(self) -> None:
+                return None
+
+            async def close(self) -> None:
+                raise RuntimeError("close failed")
+
+        running = RunningBroker(
+            cast("live_support.Broker", FailingCloseBroker()),
+            start_browser=False,
+        )
+        with self.assertRaisesRegex(RuntimeError, "close failed"), running:
+            pass
+        self.assertFalse(running.thread.is_alive())
+        self.assertTrue(running.loop.is_closed())
 
 
 if __name__ == "__main__":

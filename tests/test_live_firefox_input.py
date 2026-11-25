@@ -522,14 +522,17 @@ class FirefoxInputFixture(_FixtureBase):
     async def opened(
         self, prefs: dict[str, object] | None = None, path: str = "/"
     ) -> tuple[FirefoxDriver, str]:
-        config = self.config()
-        driver = await self.started(
-            FirefoxDriver(
-                dataclasses.replace(
-                    config, extra_prefs={**config.extra_prefs, **(prefs or {})}
+        if prefs is None:
+            driver = await self.started()
+        else:
+            config = self.config()
+            driver = await self.started(
+                FirefoxDriver(
+                    dataclasses.replace(
+                        config, extra_prefs={**config.extra_prefs, **prefs}
+                    )
                 )
             )
-        )
         tab = await driver.create_tab(self.server.url + path.removeprefix("/"))
         await self.server.take()
         return driver, tab.tab_id
@@ -614,6 +617,8 @@ class FirefoxInputFixture(_FixtureBase):
 @parallel_live
 @engine_neutral
 class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
+    shared_driver = True
+
     async def test_presses_approach_aim_off_centre_hold_and_carry_buttons(
         self,
     ) -> None:
@@ -695,9 +700,11 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                         tab, "() => document.querySelector('#type').value"
                     ),
                 )
-                (paste,) = await self.pasted_into(driver, await self.elsewhere(driver))
+                other = await self.elsewhere(driver)
+                (paste,) = await self.pasted_into(driver, other)
                 self.assertEqual("", paste["clip"])
-                await driver.stop()
+                await driver.close_tab(other)
+                await driver.close_tab(tab)
 
     async def test_fill_and_type_reach_fields_inside_open_shadow_roots(
         self,
@@ -1003,6 +1010,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual(1, len(clicked(await self.server.take(), "click")))
         (paste,) = await self.pasted_into(driver, other)
         self.assertEqual("", paste["clip"])
+        await self.discard_shared_driver()
 
     async def test_a_click_that_opens_confirm_frees_input_for_the_next_session(
         self,

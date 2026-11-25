@@ -109,6 +109,8 @@ class MozillaBuildEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
 @serial_live("measures video encode cadence under load")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=STREAM_TESTS)
 class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
+    shared_driver = True
+
     @quarantined(575, Platform.LINUX)
     async def test_units_open_with_a_key_and_a_still_follows_the_last_composite(
         self,

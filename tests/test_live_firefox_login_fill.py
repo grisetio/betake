@@ -302,6 +302,8 @@ REFUSED: Final = (
     covered_by="tests.test_live_input_units.LiveForwardedTextTests",
 )
 class FirefoxLoginFillTests(FirefoxCase):
+    shared_driver = True
+
     async def asyncSetUp(self) -> None:
         self.server = self.enterContext(
             FixtureServer(pages={"/login": PAGE, "/frame": FRAME, "/outer": OUTER})

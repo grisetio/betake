@@ -156,6 +156,11 @@ class FakeBroker:
                 received.append(
                     "the binary kept the connection open past the time limit"
                 )
+            except ConnectionResetError as error:
+                if not hanging:
+                    received.append(
+                        f"connection failed: {error.strerror or type(error).__name__}"
+                    )
             except OSError as error:
                 received.append(
                     f"connection failed: {error.strerror or type(error).__name__}"

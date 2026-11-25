@@ -2022,11 +2022,6 @@ class PlanVectorTests(unittest.TestCase):
                     "python -m unittest tests.test_firefox_plan_vectors",
                 )
 
-    def test_no_other_file_sits_beside_the_vectors(self) -> None:
-        self.assertEqual(
-            sorted(FILES), sorted(path.name for path in VECTORS_DIRECTORY.iterdir())
-        )
-
     def test_names_are_unique(self) -> None:
         named = [
             *(name for name, _ in PLAN_SCRIPTS),

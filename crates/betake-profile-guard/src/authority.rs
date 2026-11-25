@@ -16,13 +16,13 @@ const CLAIM_ATTEMPTS: usize = 4;
 const AUTHORITY_FILE_MODE: u32 = 0o600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileIdentity {
+pub(crate) struct FileIdentity {
     device: u64,
     inode: u64,
 }
 
 impl FileIdentity {
-    fn of(metadata: &Metadata) -> Self {
+    pub(crate) fn of(metadata: &Metadata) -> Self {
         Self {
             device: metadata.dev(),
             inode: metadata.ino(),
@@ -262,12 +262,23 @@ fn remove_stale_authority(
     {
         return false;
     }
+    unlink_if_unchanged(authority_path, FileIdentity::of(&metadata), || {})
+}
+
+pub(crate) fn unlink_if_unchanged(
+    authority_path: &Path,
+    stale: FileIdentity,
+    before_unlink: impl FnOnce(),
+) -> bool {
     match fs::symlink_metadata(authority_path) {
-        Ok(current) if FileIdentity::of(&current) != FileIdentity::of(&metadata) => true,
-        Ok(_) => match fs::remove_file(authority_path) {
-            Ok(()) => true,
-            Err(error) => error.kind() == ErrorKind::NotFound,
-        },
+        Ok(current) if FileIdentity::of(&current) != stale => true,
+        Ok(_) => {
+            before_unlink();
+            match fs::remove_file(authority_path) {
+                Ok(()) => true,
+                Err(error) => error.kind() == ErrorKind::NotFound,
+            }
+        }
         Err(error) => error.kind() == ErrorKind::NotFound,
     }
 }

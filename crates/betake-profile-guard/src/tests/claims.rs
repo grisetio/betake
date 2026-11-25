@@ -10,7 +10,7 @@ use super::support::{
     FakeClock, FakeTable, Workspace, acquire, dead_pid, exit_proof, private_directory, probe,
     processes_of,
 };
-use crate::authority::{Authority, ProfileLease};
+use crate::authority::{Authority, FileIdentity, ProfileLease, unlink_if_unchanged};
 use crate::error::{ProfileGuardError, ReleaseError};
 use crate::host::hostname;
 use crate::probe::ProcessProbe;
@@ -356,5 +356,24 @@ fn a_release_that_cannot_remove_the_record_returns_the_lease_and_proof_for_a_ret
 
     assert_eq!(Some(ErrorKind::PermissionDenied), cause);
     assert!(held);
+    assert!(!space.authority_path.exists());
+}
+
+#[test]
+fn a_contender_past_the_identity_check_unlinks_a_claim_made_after_it_as_python_does() {
+    let space = Workspace::new();
+    let probe = probe();
+    fs::write(&space.authority_path, dead_owner(&space)).unwrap();
+    let stale = FileIdentity::of(&fs::symlink_metadata(&space.authority_path).unwrap());
+    let mut winner = None;
+
+    let removed = unlink_if_unchanged(&space.authority_path, stale, || {
+        fs::remove_file(&space.authority_path).unwrap();
+        winner = Some(Authority::claim(&space.profile_dir, &space.authority_path, &probe).unwrap());
+    });
+    let winner = winner.unwrap();
+
+    assert!(removed);
+    assert!(!winner.held());
     assert!(!space.authority_path.exists());
 }

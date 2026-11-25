@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
-from betake.data_paths import format_path, parse_path
+from betake.data_paths import WIRE_INTEGER_LIMIT, format_path, parse_path
 from betake.uploads import (
     UPLOAD_MAX_BYTES,
     UPLOAD_MAX_NAME_BYTES,
@@ -303,6 +303,13 @@ DATA_PATH_TEXTS: Final[tuple[str, ...]] = (
     "$..a",
     "$.a.",
     "$[01]",
+    "$[00]",
+    "$[0]",
+    f"$[{WIRE_INTEGER_LIMIT}]",
+    f"$[{WIRE_INTEGER_LIMIT + 1}]",
+    f"$[0{WIRE_INTEGER_LIMIT}]",
+    f"$[0{WIRE_INTEGER_LIMIT + 1}]",
+    "$[" + "9" * 20 + "]",
     "$[0][1]",
     "$[-1]",
     "$[ 1]",
@@ -544,7 +551,6 @@ UNICODE_TABLES: Final[tuple[tuple[str, Callable[[str], bool]], ...]] = (
     ),
     ("PRINTABLE", str.isprintable),
     ("WORD", lambda character: re.fullmatch(r"\w", character) is not None),
-    ("DECIMAL_DIGIT", lambda character: re.fullmatch(r"\d", character) is not None),
 )
 
 
@@ -647,19 +653,10 @@ def ranges(predicate: Callable[[str], bool]) -> Iterator[tuple[int, int]]:
             start = None
 
 
-def decimal_ranges() -> list[tuple[int, int]]:
-    found = list(ranges(UNICODE_TABLES[-1][1]))
-    for first, last in found:
-        values = [unicodedata.decimal(chr(point)) for point in range(first, last + 1)]
-        if values != [value % 10 for value in range(len(values))]:
-            raise AssertionError(f"decimal digits {first:x}..{last:x} skip a value")
-    return found
-
-
 def rust_tables() -> str:
     lines: list[str] = []
     for name, predicate in UNICODE_TABLES:
-        found = decimal_ranges() if name == "DECIMAL_DIGIT" else list(ranges(predicate))
+        found = list(ranges(predicate))
         lines.append(f"pub(crate) const {name}: &[(u32, u32)] = &[")
         lines.extend(f"    (0x{first:04x}, 0x{last:04x})," for first, last in found)
         lines.append("];")

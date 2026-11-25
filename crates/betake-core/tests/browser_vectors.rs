@@ -3,12 +3,12 @@ mod vectors;
 use std::num::NonZeroU32;
 
 use betake_core::browser::{
-    Browser, BrowserUse, Effect, Gate, Hold, IDLE_STOP, ImmediateRestart, LaunchError, Lifecycle,
-    MachineRefusal, Pause, ProbeOutcome, ProbeStep, StopReason, Supervise, Watch,
+    Browser, BrowserUse, Effect, Gate, IDLE_STOP, ImmediateRestart, LaunchError, Lifecycle,
+    MachineRefusal, ProbeOutcome, ProbeStep, StopReason, Supervise, Watch,
 };
 use betake_core::{
-    BackoffFactor, BrowserGeneration, ErrorCode, GateError, LaunchFailureCause, Monotonic,
-    PauseReason, Span, SupervisionPolicy,
+    BackoffFactor, BrowserGeneration, ErrorCode, GateError, LaunchFailureCause, Monotonic, Span,
+    SupervisionPolicy,
 };
 use serde_json::{Value, json};
 
@@ -53,18 +53,6 @@ fn error_code(value: &Value) -> Option<ErrorCode> {
     ErrorCode::ALL
         .into_iter()
         .find(|code| code.as_str() == text)
-}
-
-fn hold(call: &Value) -> Option<Hold> {
-    let paused = &call["hold"];
-    Some(if paused.is_null() {
-        Hold::Clear
-    } else {
-        Hold::Paused(Pause {
-            newest: paused["newest"].as_str()?.to_owned(),
-            reason: PauseReason::parse(paused["reason"].as_str()?)?,
-        })
-    })
 }
 
 fn shown_effects(effects: &[Effect<Link>]) -> Value {
@@ -183,7 +171,7 @@ impl Replay {
         let quiet = (Value::Null, json!([]));
         Some(match call["call"].as_str()? {
             "gate" => {
-                let gated = lifecycle.gate(at(call)?, &hold(call)?);
+                let gated = lifecycle.gate(at(call)?);
                 let verdict = match gated.gate {
                     Gate::Admit(used) => {
                         let verdict = json!({"admit": used.generation().get()});
@@ -241,7 +229,7 @@ impl Replay {
                     shown_effects(&marked.unwrap_or_default()),
                 )
             }
-            "restart_if_due" => match lifecycle.restart_if_due(at(call)?, &hold(call)?) {
+            "restart_if_due" => match lifecycle.restart_if_due(at(call)?) {
                 ImmediateRestart::NotDue => (json!("not_due"), json!([])),
                 ImmediateRestart::InFlight => (json!("in_flight"), json!([])),
                 ImmediateRestart::Begun(effects) => (json!("begun"), shown_effects(&effects)),
@@ -258,7 +246,6 @@ impl Replay {
                     self.watch,
                     call["timed_out"].as_bool()?,
                     at(call)?,
-                    &hold(call)?,
                     call["handoff_open"].as_bool()?,
                 );
                 (Value::Null, shown_effects(&effects))
@@ -370,7 +357,7 @@ fn probes_and_drains_wait_as_long_as_python_waits() {
 fn a_shut_down_browser_refuses_and_never_starts() {
     let mut lifecycle = Lifecycle::<Link>::new(SupervisionPolicy::default());
     assert_eq!(Ok(Vec::new()), lifecycle.shut_down());
-    let gated = lifecycle.gate(Monotonic::from_micros(0), &Hold::Clear);
+    let gated = lifecycle.gate(Monotonic::from_micros(0));
     assert_eq!(Gate::Refuse(GateError::NotRunning.into()), gated.gate);
     assert_eq!(Vec::<Effect<Link>>::new(), gated.effects);
 }
@@ -379,9 +366,9 @@ fn a_shut_down_browser_refuses_and_never_starts() {
 fn a_use_admitted_before_a_restart_is_told_the_browser_changed() {
     let mut lifecycle = Lifecycle::<Link>::new(SupervisionPolicy::default());
     let start = Monotonic::from_micros(0);
-    assert_eq!(Gate::Wait, lifecycle.gate(start, &Hold::Clear).gate);
+    assert_eq!(Gate::Wait, lifecycle.gate(start).gate);
     lifecycle.launched(Ok(1), start).unwrap();
-    let Gate::Admit(used) = lifecycle.gate(start, &Hold::Clear).gate else {
+    let Gate::Admit(used) = lifecycle.gate(start).gate else {
         panic!("a running browser admits");
     };
     assert_eq!(Ok(()), lifecycle.unchanged_since(&used));

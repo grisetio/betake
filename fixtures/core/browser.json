@@ -45,7 +45,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -96,7 +95,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -136,7 +134,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -194,7 +191,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -263,7 +259,6 @@
         {
           "call": "restart_if_due",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -290,7 +285,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -356,7 +350,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -411,7 +404,6 @@
         {
           "call": "gate",
           "now_us": 1000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -435,7 +427,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -513,7 +504,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -568,7 +558,6 @@
         {
           "call": "gate",
           "now_us": 5000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -592,7 +581,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 6000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -670,7 +658,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 6000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -725,7 +712,6 @@
         {
           "call": "gate",
           "now_us": 13000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -749,7 +735,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 14000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -827,7 +812,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 14000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -882,7 +866,6 @@
         {
           "call": "gate",
           "now_us": 21000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -906,7 +889,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 22000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -984,7 +966,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 22000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1039,7 +1020,6 @@
         {
           "call": "gate",
           "now_us": 29000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -1063,7 +1043,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 30000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -1141,7 +1120,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 30000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1181,7 +1159,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 38000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -1258,7 +1235,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 38000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1316,7 +1292,6 @@
         {
           "call": "gate",
           "now_us": 38000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 9
@@ -1356,7 +1331,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 38000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1463,7 +1437,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -1514,7 +1487,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -1554,7 +1526,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1612,7 +1583,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -1681,7 +1651,6 @@
         {
           "call": "restart_if_due",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -1708,7 +1677,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1772,7 +1740,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1830,7 +1797,6 @@
         {
           "call": "gate",
           "now_us": 50000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 3
@@ -1899,7 +1865,6 @@
         {
           "call": "restart_if_due",
           "now_us": 50000000,
-          "hold": null,
           "effects": [],
           "verdict": "not_due",
           "after": {
@@ -1918,7 +1883,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 50000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -1973,7 +1937,6 @@
         {
           "call": "gate",
           "now_us": 50000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -1997,7 +1960,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 52000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -2074,7 +2036,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 52000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -2132,7 +2093,6 @@
         {
           "call": "gate",
           "now_us": 152000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 5
@@ -2201,7 +2161,6 @@
         {
           "call": "restart_if_due",
           "now_us": 152000000,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -2228,7 +2187,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 152000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -2292,7 +2250,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 152000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -2350,7 +2307,6 @@
         {
           "call": "gate",
           "now_us": 152000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 7
@@ -2390,7 +2346,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 152000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -2497,7 +2452,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -2548,7 +2502,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -2588,7 +2541,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -2630,7 +2582,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 15000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -2694,7 +2645,6 @@
         {
           "call": "gate",
           "now_us": 20000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -2734,7 +2684,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 30000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -2811,7 +2760,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 30000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -2888,7 +2836,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 30000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -2946,7 +2893,6 @@
         {
           "call": "gate",
           "now_us": 30000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 3
@@ -2986,7 +2932,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 30000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -3087,7 +3032,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -3138,7 +3082,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -3178,7 +3121,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -3236,7 +3178,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -3305,7 +3246,6 @@
         {
           "call": "restart_if_due",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -3332,7 +3272,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -3381,7 +3320,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -3433,7 +3371,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -3488,7 +3425,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -3527,7 +3463,6 @@
         {
           "call": "gate",
           "now_us": 1800000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -3551,7 +3486,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -3657,7 +3591,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -3708,7 +3641,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -3748,7 +3680,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -3806,7 +3737,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -3862,7 +3792,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -3902,7 +3831,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -4009,7 +3937,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -4060,7 +3987,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -4100,7 +4026,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -4158,7 +4083,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -4214,7 +4138,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -4252,7 +4175,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -4339,7 +4261,6 @@
         {
           "call": "restart_if_due",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -4382,7 +4303,6 @@
         {
           "call": "restart_if_due",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": "in_flight",
           "after": {
@@ -4399,7 +4319,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -4463,7 +4382,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -4505,7 +4423,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -4562,2876 +4479,6 @@
           "after": {
             "state": "stopped",
             "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "exploited_flaw_refuses_without_a_launch",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": true
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "pause_stops_the_running_browser",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": true
-              }
-            }
-          ],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 40000000,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 40000000,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 3,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 40000000,
-          "result": null,
-          "effects": [
-            "announce_restart",
-            {
-              "record": {
-                "phase": "started",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 40000000,
-              "streak": 0,
-              "last_activity_us": 40000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 40000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 3
-          },
-          "after": {
-            "state": "running",
-            "generation": 3,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 40000000,
-              "streak": 0,
-              "last_activity_us": 40000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 3,
-          "now_us": 40000000,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 40000000,
-              "streak": 0,
-              "last_activity_us": 40000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 40000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 40000000,
-              "streak": 0,
-              "last_activity_us": 40000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 40000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1840000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 40000000,
-              "streak": 0,
-              "last_activity_us": 40000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 40000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 40000000,
-              "streak": 0,
-              "last_activity_us": 40000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 4,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": true
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 40000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 4,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "watchdog_stops_at_seven_days",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 15.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 15000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": true,
-          "now_us": 15000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [
-            {
-              "probe": {
-                "generation": 1
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 15000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 30000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": true,
-          "now_us": 30000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "tolerance_spent"
-          },
-          "handoff_open": false,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": true
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 30000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 30000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 30000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "tolerance_spent"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 30000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 30000000,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 30000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "tolerance_spent"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because the running build has been behind for 7 days; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 30000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "tolerance_spent"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "failed_browser_is_stopped_not_recovered",
-      "policy": {
-        "initial_delay": 10.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "unhealthy",
-          "generation": 1,
-          "error": "browser_crashed",
-          "now_us": 0,
-          "effects": [
-            "end_handoffs",
-            "abandon",
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 2,
-                "previous_state": "running",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "marked": true,
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 10000000
-            }
-          }
-        },
-        {
-          "call": "restart_if_due",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": "not_due",
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 10000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 10000000
-            }
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "restart",
-            "until_us": 10000000
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 10000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": true,
-          "now_us": 10000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 10000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 10000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 10000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 10000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 10000000,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 10000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 10000000,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 10000000,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 4,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 10000000,
-          "result": null,
-          "effects": [
-            "announce_restart",
-            {
-              "record": {
-                "phase": "started",
-                "generation": 4,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 10000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 4
-          },
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 4,
-          "now_us": 10000000,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 10000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 10000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1810000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 10000000,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 10000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 4
-          },
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 4,
-          "now_us": 10000000,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 10000000,
-              "streak": 0,
-              "last_activity_us": 10000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "unhealthy",
-          "generation": 4,
-          "error": "browser_crashed",
-          "now_us": 10000000,
-          "effects": [
-            "end_handoffs",
-            "abandon",
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 5,
-                "previous_state": "running",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "marked": true,
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 20000000
-            }
-          }
-        },
-        {
-          "call": "restart_if_due",
-          "now_us": 10000000,
-          "hold": null,
-          "effects": [],
-          "verdict": "not_due",
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 20000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 10000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 20000000
-            }
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 10000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "restart",
-            "until_us": 20000000
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 20000000
-            }
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 10000000,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 20000000
-            }
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 10000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "browser_unavailable",
-              "detail": "the browser is restarting; retry in about 15 seconds"
-            }
-          },
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 20000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 10000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 20000000
-            }
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 6,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 10000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 6,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "immediate_restart_meets_the_hold",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "unhealthy",
-          "generation": 1,
-          "error": "browser_crashed",
-          "now_us": 0,
-          "effects": [
-            "end_handoffs",
-            "abandon",
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 2,
-                "previous_state": "running",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "marked": true,
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 0
-            }
-          }
-        },
-        {
-          "call": "restart_if_due",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "verdict": "begun",
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "security_stop_that_fails",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": true
-              }
-            }
-          ],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 0,
-          "result": "browser_crashed",
-          "effects": [
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 2,
-                "previous_state": "stopping",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 3600000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "not_running",
-              "detail": "the browser is stopped; retry the request"
-            }
-          },
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 3600000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 3600000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
             "in_use": 0,
             "failed_launches": 0
           }
@@ -7482,7 +4529,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -7518,7 +4564,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": "wait",
           "after": {
@@ -7559,7 +4604,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -7598,7 +4642,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -7638,7 +4681,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -7680,7 +4722,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -7787,7 +4828,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -7841,7 +4881,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -7865,7 +4904,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -7920,7 +4958,6 @@
         {
           "call": "gate",
           "now_us": 1000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -7944,7 +4981,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -8021,7 +5057,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -8079,7 +5114,6 @@
         {
           "call": "gate",
           "now_us": 2000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 2
@@ -8119,7 +5153,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -8226,7 +5259,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -8277,7 +5309,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -8317,7 +5348,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -8359,7 +5389,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -8397,7 +5426,6 @@
         {
           "call": "gate",
           "now_us": 1800000000,
-          "hold": null,
           "effects": [],
           "verdict": "wait",
           "after": {
@@ -8447,7 +5475,6 @@
         {
           "call": "gate",
           "now_us": 1800000000,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -8472,7 +5499,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -8531,7 +5557,6 @@
         {
           "call": "gate",
           "now_us": 1800000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 3
@@ -8571,7 +5596,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -8613,7 +5637,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -8720,7 +5743,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -8771,7 +5793,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -8811,7 +5832,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -8869,7 +5889,6 @@
         {
           "call": "gate",
           "now_us": 1740000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -8909,7 +5928,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -8957,7 +5975,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 3540000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -9022,7 +6039,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 3540000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -9062,7 +6078,6 @@
         {
           "call": "gate",
           "now_us": 5400000000,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -9114,7 +6129,6 @@
         {
           "call": "gate",
           "now_us": 5400000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 3
@@ -9154,7 +6168,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 5400000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -9196,7 +6209,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 5400000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -9303,7 +6315,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -9354,7 +6365,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -9394,7 +6404,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -9452,7 +6461,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -9474,7 +6482,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -9522,7 +6529,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 5400000000,
-          "hold": null,
           "handoff_open": true,
           "effects": [
             {
@@ -9588,7 +6594,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 10800000000,
-          "hold": null,
           "handoff_open": true,
           "effects": [
             {
@@ -9636,7 +6641,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 16200000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -9701,7 +6705,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 16200000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -9731,7 +6734,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 16200000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -9797,7 +6799,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -9848,7 +6849,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -9888,7 +6888,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -9946,7 +6945,6 @@
         {
           "call": "gate",
           "now_us": 100000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -9986,7 +6984,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -10076,7 +7073,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1950000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -10106,7 +7102,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1950000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -10122,1864 +7117,6 @@
           "after": {
             "state": "stopped",
             "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "pause_seen_while_starting",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": false
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": false
-          }
-        },
-        {
-          "call": "unhealthy",
-          "generation": 1,
-          "error": "browser_crashed",
-          "now_us": 0,
-          "effects": [
-            "end_handoffs",
-            "abandon",
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 2,
-                "previous_state": "running",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "marked": true,
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "restart_if_due",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": "not_due",
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 3600000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "not_running",
-              "detail": "the browser is stopped; retry the request"
-            }
-          },
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 3600000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 3600000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 3600000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 3600000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 3600000000,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 4,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 3600000000,
-          "result": null,
-          "effects": [
-            "announce_restart",
-            {
-              "record": {
-                "phase": "started",
-                "generation": 4,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 3600000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 4
-          },
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 4,
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 3600000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 3600000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 5400000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 3600000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 4
-          },
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 4,
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 0,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "unhealthy",
-          "generation": 4,
-          "error": "browser_crashed",
-          "now_us": 3600000000,
-          "effects": [
-            "end_handoffs",
-            "abandon",
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 5,
-                "previous_state": "running",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "marked": true,
-          "after": {
-            "state": "failed",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 3600000000
-            }
-          }
-        },
-        {
-          "call": "restart_if_due",
-          "now_us": 3600000000,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "recovery_started",
-                "generation": 6,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            "recover"
-          ],
-          "verdict": "begun",
-          "after": {
-            "state": "recovering",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 3600000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "recovering",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 3600000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "recovering",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 3600000000,
-          "result": null,
-          "effects": [
-            "announce_restart",
-            {
-              "record": {
-                "phase": "recovered",
-                "generation": 6,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 1,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 3600000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 1,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 3600000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 5400000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 1,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 3600000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 6,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 3600000000,
-              "streak": 1,
-              "last_activity_us": 3600000000
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 7,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": true
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 7,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 3600000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 7,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 7,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        }
-      ]
-    },
-    {
-      "name": "pause_seen_while_recovering",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "unhealthy",
-          "generation": 1,
-          "error": "browser_crashed",
-          "now_us": 0,
-          "effects": [
-            "end_handoffs",
-            "abandon",
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 2,
-                "previous_state": "running",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "marked": true,
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": {
-              "streak": 1,
-              "at_us": 0
-            }
-          }
-        },
-        {
-          "call": "restart_if_due",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "recovery_started",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            "recover"
-          ],
-          "verdict": "begun",
-          "after": {
-            "state": "recovering",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "recovering",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "recovering",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "recovering",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "recovering",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": false,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "recovering",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": false,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "not_running",
-              "detail": "the browser is stopped; retry the request"
-            }
-          },
-          "after": {
-            "state": "recovering",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": false,
-            "launch_cause": null,
-            "streak": 1
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": {
-            "code": "browser_crashed",
-            "cause": "unclassified",
-            "machine": null
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 3,
-                "previous_state": "recovering",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "after": {
-            "state": "failed",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "unclassified",
-            "restart": null
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "unclassified",
-            "restart": null
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "unclassified",
-            "restart": null
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 3600000000,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "unclassified",
-            "restart": null
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 3600000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "not_running",
-              "detail": "the browser is stopped; retry the request"
-            }
-          },
-          "after": {
-            "state": "failed",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "unclassified",
-            "restart": null
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 3600000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "unclassified",
-            "restart": null
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 4,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 1
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 3600000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 4,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 1
-          }
-        }
-      ]
-    },
-    {
-      "name": "pause_seen_during_an_idle_stop",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "started",
-                "generation": 1,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "admit": 1
-          },
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 1,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "release",
-          "admitted": 1,
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "watchdog",
-            "until_us": 1800000000
-          },
-          "effects": [],
-          "after": {
-            "state": "running",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "running": {
-              "since_us": 0,
-              "streak": 0,
-              "last_activity_us": 0
-            },
-            "desired": true
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": true,
-          "now_us": 1800000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": true
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 1800000000,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 1800000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 1800000000,
-          "result": "browser_crashed",
-          "effects": [
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 2,
-                "previous_state": "stopping",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 1800000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 1800000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 1800000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 5400000000,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 5400000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "not_running",
-              "detail": "the browser is stopped; retry the request"
-            }
-          },
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 5400000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 0,
-            "launch_cause": null,
-            "restart": null
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 5400000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
             "in_use": 0,
             "failed_launches": 0
           }
@@ -12030,7 +7167,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -12081,7 +7217,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -12121,7 +7256,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -12163,7 +7297,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -12238,7 +7371,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1800000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -12293,7 +7425,6 @@
         {
           "call": "gate",
           "now_us": 1800000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -12317,7 +7448,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 1802000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -12394,7 +7524,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1802000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -12452,7 +7581,6 @@
         {
           "call": "gate",
           "now_us": 1802000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 3
@@ -12492,7 +7620,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 1802000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -12600,7 +7727,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -12654,7 +7780,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -12678,7 +7803,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -12718,7 +7842,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -12796,7 +7919,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -12851,7 +7973,6 @@
         {
           "call": "gate",
           "now_us": 2000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -12875,7 +7996,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 6000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -12953,7 +8073,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 6000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -13008,7 +8127,6 @@
         {
           "call": "gate",
           "now_us": 6000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -13032,7 +8150,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 14000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -13109,7 +8226,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 14000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -13167,7 +8283,6 @@
         {
           "call": "gate",
           "now_us": 14000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 4
@@ -13207,7 +8322,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 14000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -13271,582 +8385,6 @@
       ]
     },
     {
-      "name": "launch_count_survives_a_stop",
-      "policy": {
-        "initial_delay": 0.0,
-        "backoff_base": 2.0,
-        "backoff_factor": 2.0,
-        "backoff_cap": 8.0,
-        "stable_after": 100.0,
-        "watchdog_interval": 3600.0,
-        "restart_hint": 5.0,
-        "probe_timeout": 5.0,
-        "probe_attempts": 1,
-        "launch_failure_limit": 3
-      },
-      "calls": [
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 0,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 0,
-            "in_use": 0,
-            "failed_launches": 0
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 1,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 0,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 0,
-          "result": {
-            "code": "browser_crashed",
-            "cause": "read_only_filesystem",
-            "machine": null
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 1,
-                "previous_state": "starting",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "after": {
-            "state": "failed",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 2000000
-            }
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 0,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "browser_unavailable",
-              "detail": "the browser is restarting; retry in about 7 seconds"
-            }
-          },
-          "after": {
-            "state": "failed",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 2000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 0,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 2000000
-            }
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 0,
-          "handoff_open": false,
-          "plan": {
-            "watch": "restart",
-            "until_us": 2000000
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 1,
-            "in_use": 0,
-            "failed_launches": 1,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 2000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": true,
-          "now_us": 2000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [
-            {
-              "record": {
-                "phase": "recovery_started",
-                "generation": 2,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            "recover"
-          ],
-          "after": {
-            "state": "recovering",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 1,
-            "desired": true,
-            "launch_cause": "read_only_filesystem",
-            "streak": 2
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 2000000,
-          "result": {
-            "code": "browser_crashed",
-            "cause": "read_only_filesystem",
-            "machine": null
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 2,
-                "previous_state": "recovering",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 2,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 3,
-              "at_us": 6000000
-            }
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 2000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "restart",
-            "until_us": 6000000
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 2,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 3,
-              "at_us": 6000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 2000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 2,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 3,
-              "at_us": 6000000
-            }
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 2000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "restart",
-            "until_us": 6000000
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 2,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 3,
-              "at_us": 6000000
-            }
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 2000000,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 2,
-            "in_use": 0,
-            "failed_launches": 2,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 3,
-              "at_us": 6000000
-            }
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 2000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "verdict": {
-            "refuse": {
-              "code": "security_update_pending",
-              "detail": "the browser is waiting for a security update to Firefox 159.0.1 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-            }
-          },
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 2
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 2000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 3,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 2
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 2000000,
-          "hold": {
-            "newest": "159.0.1",
-            "reason": "exploited_in_the_wild"
-          },
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 2
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 2000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "change",
-            "until_us": null
-          },
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 2
-          }
-        },
-        {
-          "call": "activity",
-          "now_us": 2000000,
-          "effects": [],
-          "after": {
-            "state": "stopped",
-            "generation": 3,
-            "in_use": 0,
-            "failed_launches": 2
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 2000000,
-          "hold": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "starting",
-                "generation": 4,
-                "previous_state": "stopped",
-                "error_code": null
-              }
-            },
-            "launch"
-          ],
-          "verdict": "wait",
-          "after": {
-            "state": "starting",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 2,
-            "desired": true
-          }
-        },
-        {
-          "call": "launched",
-          "now_us": 2000000,
-          "result": {
-            "code": "browser_crashed",
-            "cause": "read_only_filesystem",
-            "machine": null
-          },
-          "effects": [
-            {
-              "record": {
-                "phase": "failed",
-                "generation": 4,
-                "previous_state": "starting",
-                "error_code": "browser_crashed"
-              }
-            }
-          ],
-          "after": {
-            "state": "failed",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 3,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 4000000
-            }
-          }
-        },
-        {
-          "call": "gate",
-          "now_us": 2000000,
-          "hold": null,
-          "effects": [],
-          "verdict": {
-            "refuse": {
-              "code": "browser_cannot_start",
-              "detail": "the browser cannot start (read_only_filesystem, 3 failed launches); the user must fix this computer before browsing works"
-            }
-          },
-          "after": {
-            "state": "failed",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 3,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 4000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 2000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 3,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 4000000
-            }
-          }
-        },
-        {
-          "call": "supervise",
-          "now_us": 2000000,
-          "handoff_open": false,
-          "plan": {
-            "watch": "restart",
-            "until_us": 4000000
-          },
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 3,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 4000000
-            }
-          }
-        },
-        {
-          "call": "woke",
-          "timed_out": false,
-          "now_us": 2000000,
-          "hold": null,
-          "handoff_open": false,
-          "effects": [],
-          "after": {
-            "state": "failed",
-            "generation": 4,
-            "in_use": 0,
-            "failed_launches": 3,
-            "launch_cause": "read_only_filesystem",
-            "restart": {
-              "streak": 2,
-              "at_us": 4000000
-            }
-          }
-        },
-        {
-          "call": "shut_down",
-          "effects": [
-            {
-              "record": {
-                "phase": "stopping",
-                "generation": 5,
-                "previous_state": null,
-                "error_code": null
-              }
-            },
-            {
-              "stop": {
-                "engine": false
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 3
-          }
-        },
-        {
-          "call": "stopped",
-          "now_us": 2000000,
-          "result": null,
-          "effects": [
-            {
-              "record": {
-                "phase": "stopped",
-                "generation": 5,
-                "previous_state": null,
-                "error_code": null
-              }
-            }
-          ],
-          "after": {
-            "state": "stopped",
-            "generation": 5,
-            "in_use": 0,
-            "failed_launches": 3
-          }
-        }
-      ]
-    },
-    {
       "name": "machine_setup_refusal",
       "policy": {
         "initial_delay": 0.0,
@@ -13890,7 +8428,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -13947,7 +8484,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "refuse": {
@@ -13971,7 +8507,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -14011,7 +8546,6 @@
           "call": "woke",
           "timed_out": true,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [
             {
@@ -14088,7 +8622,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -14146,7 +8679,6 @@
         {
           "call": "gate",
           "now_us": 2000000,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 2
@@ -14186,7 +8718,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 2000000,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -14293,7 +8824,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [
             {
               "record": {
@@ -14344,7 +8874,6 @@
         {
           "call": "gate",
           "now_us": 0,
-          "hold": null,
           "effects": [],
           "verdict": {
             "admit": 1
@@ -14384,7 +8913,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {
@@ -14426,7 +8954,6 @@
           "call": "woke",
           "timed_out": false,
           "now_us": 0,
-          "hold": null,
           "handoff_open": false,
           "effects": [],
           "after": {

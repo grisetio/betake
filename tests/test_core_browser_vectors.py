@@ -5,31 +5,21 @@ import errno
 import tempfile
 import unittest
 from collections.abc import Callable, Mapping
-from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 from betake.broker import Broker, BrowserState
-from betake.firefox_releases import ReleaseLine
 from betake.machine_setup import MachineSetupError
 from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 from betake.registry import BROWSER_IDLE_STOP_SECONDS
-from betake.security_hold import TOLERANCE, SecurityHold, watch_state_path
 from betake.supervision import SupervisionPolicy
 from betake.tab_state import WorkspaceTabKey
 from tests.broker_test_support import FakeDriver
 from tests.core_browser_recorder import MICROS, Recorder, Script, recorded
 from tests.core_vectors import assert_recorded
 from tests.test_browser_supervision import _ManualClock
-from tests.test_security_pause_broker import (
-    NEXT_AT,
-    RUNNING,
-    write_behind,
-    write_current,
-    write_exploited,
-)
 
 MODULE = "tests.test_core_browser_vectors"
 ONE = "core-browser-one"
@@ -46,7 +36,6 @@ BACKOFF: Mapping[str, float | int] = {
     "probe_attempts": 1,
 }
 QUIET: Mapping[str, float | int] = {**BACKOFF, "watchdog_interval": 3600.0}
-DELAYED: Mapping[str, float | int] = {**QUIET, "initial_delay": 10.0}
 FIRST_RESTART_ONLY: Mapping[str, float | int] = {
     "backoff_base": 3600.0,
     "backoff_cap": 3600.0,
@@ -219,75 +208,6 @@ async def started_tab(recorder: Recorder, session: str) -> None:
     expect(await recorder.answer(session), None)
 
 
-async def exploited_flaw_refuses_without_a_launch(recorder: Recorder) -> None:
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(ONE), "security_update_pending")
-    write_current(recorder.data_dir, NEXT_AT)
-    await started(recorder)
-
-
-async def pause_stops_the_running_browser(recorder: Recorder) -> None:
-    await started(recorder)
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(ONE), "security_update_pending")
-    expect(await recorder.answer(TWO), "security_update_pending")
-    await recorder.finish("stop")
-    expect(await recorder.answer(ONE), "security_update_pending")
-    write_current(recorder.data_dir, NEXT_AT)
-    await recorder.advance(40.0)
-    await started(recorder)
-
-
-async def watchdog_stops_at_seven_days(recorder: Recorder) -> None:
-    write_behind(recorder.data_dir, NEXT_AT)
-    await started(recorder)
-    recorder.wall.now = NEXT_AT + TOLERANCE - timedelta(seconds=1)
-    await recorder.advance(15.0)
-    recorder.wall.now = NEXT_AT + TOLERANCE
-    await recorder.advance(30.0)
-    await recorder.finish("stop")
-    expect(await recorder.answer(ONE), "security_update_pending")
-
-
-async def failed_browser_is_stopped_not_recovered(recorder: Recorder) -> None:
-    await started(recorder)
-    asked = await crash(recorder)
-    await recorder.settle(asked.done)
-    write_exploited(recorder.data_dir, NEXT_AT)
-    await recorder.advance(10.0)
-    await recorder.finish("stop")
-    expect(await recorder.answer(ONE), "security_update_pending")
-    write_current(recorder.data_dir, NEXT_AT)
-    await started(recorder)
-    asked = await crash(recorder)
-    await recorder.settle(asked.done)
-    expect(await recorder.answer(TWO), "browser_unavailable")
-
-
-async def immediate_restart_meets_the_hold(recorder: Recorder) -> None:
-    await started(recorder)
-    recorder.driver.title_failure = crashed()
-    recorder.driver.title_kills_browser = True
-    recorder.driver.title_gate = asyncio.Event()
-    asked = recorder.ask(ONE, "page.get_title")
-    await recorder.settle(lambda: recorder.broker._active_browser_requests == 1)
-    write_exploited(recorder.data_dir, NEXT_AT)
-    recorder.driver.title_gate.set()
-    await recorder.finish("stop")
-    await recorder.settle(asked.done)
-    expect(await recorder.answer(ONE), "security_update_pending")
-
-
-async def security_stop_that_fails(recorder: Recorder) -> None:
-    await started(recorder)
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(ONE), "security_update_pending")
-    await recorder.finish("stop", launch_refused())
-    write_current(recorder.data_dir, NEXT_AT)
-    await recorder.advance(3600.0)
-    expect(await recorder.answer(ONE), "not_running")
-
-
 async def concurrent_first_commands(recorder: Recorder) -> None:
     first = recorder.ask(ONE)
     await recorder.settle(lambda: "start" in recorder.driver.pending)
@@ -362,55 +282,6 @@ async def idle_reached_during_a_slow_probe(recorder: Recorder) -> None:
     await recorder.finish("stop")
 
 
-async def pause_seen_while_starting(recorder: Recorder) -> None:
-    asked = recorder.ask(ONE)
-    await recorder.settle(lambda: "start" in recorder.driver.pending)
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(TWO), "security_update_pending")
-    write_current(recorder.data_dir, NEXT_AT)
-    await recorder.finish("start")
-    await recorder.settle(asked.done)
-    expect(asked.result(), None)
-    asked = await crash(recorder)
-    await recorder.settle(asked.done)
-    await recorder.advance(3600.0)
-    expect(await recorder.answer(ONE), "not_running")
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(ONE), "security_update_pending")
-    await recorder.finish("stop")
-    write_current(recorder.data_dir, NEXT_AT)
-    await started(recorder)
-    asked = await crash(recorder)
-    await recorder.finish("recover")
-    await recorder.settle(asked.done)
-
-
-async def pause_seen_while_recovering(recorder: Recorder) -> None:
-    await started(recorder)
-    asked = await crash(recorder)
-    await recorder.settle(lambda: "recover" in recorder.driver.pending)
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(TWO), "security_update_pending")
-    write_current(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(TWO), "not_running")
-    await recorder.finish("recover", launch_refused())
-    await recorder.settle(asked.done)
-    await recorder.advance(3600.0)
-    expect(await recorder.answer(TWO), "not_running")
-
-
-async def pause_seen_during_an_idle_stop(recorder: Recorder) -> None:
-    await started(recorder)
-    await recorder.advance(IDLE)
-    await recorder.settle(lambda: "stop" in recorder.driver.pending)
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(ONE), "security_update_pending")
-    write_current(recorder.data_dir, NEXT_AT)
-    await recorder.finish("stop", launch_refused())
-    await recorder.advance(IDLE + 3600.0)
-    expect(await recorder.answer(ONE), "not_running")
-
-
 async def unconfirmed_idle_stop(recorder: Recorder) -> None:
     await started(recorder)
     await recorder.advance(IDLE)
@@ -437,22 +308,6 @@ async def launch_failures_reach_the_limit(recorder: Recorder) -> None:
     expect(await recorder.answer(ONE), None)
 
 
-async def launch_count_survives_a_stop(recorder: Recorder) -> None:
-    asked = recorder.ask(ONE)
-    await recorder.finish("start", read_only())
-    await recorder.settle(asked.done)
-    await recorder.advance(2.0)
-    await recorder.finish("recover", read_only())
-    write_exploited(recorder.data_dir, NEXT_AT)
-    expect(await recorder.answer(ONE), "security_update_pending")
-    await recorder.finish("stop")
-    write_current(recorder.data_dir, NEXT_AT)
-    asked = recorder.ask(ONE)
-    await recorder.finish("start", read_only())
-    await recorder.settle(asked.done)
-    expect(asked.result(), "browser_cannot_start")
-
-
 async def machine_setup_refusal(recorder: Recorder) -> None:
     asked = recorder.ask(ONE)
     await recorder.finish("start", machine_refused())
@@ -467,48 +322,31 @@ async def first_command_starts_the_browser(recorder: Recorder) -> None:
     await started(recorder)
 
 
-SCENARIOS: tuple[tuple[Script, Mapping[str, float | int], bool], ...] = (
-    (backoff_to_the_cap, QUIET, False),
-    (stability_window, QUIET, False),
-    (watchdog, BACKOFF, False),
-    (fail_fast_while_down, FIRST_RESTART_ONLY, False),
-    (engine_error_with_a_live_browser, QUIET, False),
-    (concurrent_failures, QUIET, False),
-    (exploited_flaw_refuses_without_a_launch, QUIET, True),
-    (pause_stops_the_running_browser, QUIET, True),
-    (watchdog_stops_at_seven_days, BACKOFF, True),
-    (failed_browser_is_stopped_not_recovered, DELAYED, True),
-    (immediate_restart_meets_the_hold, QUIET, True),
-    (security_stop_that_fails, QUIET, True),
-    (concurrent_first_commands, QUIET, False),
-    (failed_first_launch, QUIET, False),
-    (request_during_a_stop, QUIET, False),
-    (idle_stop_and_return, QUIET, False),
-    (idle_stop_waits_for_the_request_and_the_person, QUIET, False),
-    (idle_reached_during_a_slow_probe, SLOW_PROBE, False),
-    (pause_seen_while_starting, QUIET, True),
-    (pause_seen_while_recovering, QUIET, True),
-    (pause_seen_during_an_idle_stop, QUIET, True),
-    (unconfirmed_idle_stop, QUIET, False),
-    (launch_failures_reach_the_limit, THREE_LAUNCHES, False),
-    (launch_count_survives_a_stop, THREE_LAUNCHES, True),
-    (machine_setup_refusal, QUIET, False),
-    (first_command_starts_the_browser, QUIET, False),
+SCENARIOS: tuple[tuple[Script, Mapping[str, float | int]], ...] = (
+    (backoff_to_the_cap, QUIET),
+    (stability_window, QUIET),
+    (watchdog, BACKOFF),
+    (fail_fast_while_down, FIRST_RESTART_ONLY),
+    (engine_error_with_a_live_browser, QUIET),
+    (concurrent_failures, QUIET),
+    (concurrent_first_commands, QUIET),
+    (failed_first_launch, QUIET),
+    (request_during_a_stop, QUIET),
+    (idle_stop_and_return, QUIET),
+    (idle_stop_waits_for_the_request_and_the_person, QUIET),
+    (idle_reached_during_a_slow_probe, SLOW_PROBE),
+    (unconfirmed_idle_stop, QUIET),
+    (launch_failures_reach_the_limit, THREE_LAUNCHES),
+    (machine_setup_refusal, QUIET),
+    (first_command_starts_the_browser, QUIET),
 )
 
 
-def hold(data_dir: Path) -> SecurityHold:
-    write_current(data_dir, NEXT_AT)
-    return SecurityHold(watch_state_path(data_dir), RUNNING, ReleaseLine.RAPID)
-
-
-def scenario(
-    script: Script, overrides: Mapping[str, float | int], held: bool
-) -> dict[str, object]:
+def scenario(script: Script, overrides: Mapping[str, float | int]) -> dict[str, object]:
     return {
         "name": script.__name__,
         "policy": dict(overrides),
-        "calls": recorded(script, policy(overrides), hold if held else None),
+        "calls": recorded(script, policy(overrides)),
     }
 
 

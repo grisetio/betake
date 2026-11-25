@@ -2,7 +2,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use thiserror::Error;
 
-use crate::browser_gate::{GateError, PauseReason};
+use crate::browser_gate::GateError;
 use crate::error_code::ErrorCode;
 use crate::ids::BrowserGeneration;
 use crate::launch_failure::LaunchFailureCause;
@@ -11,22 +11,9 @@ use crate::time::{Monotonic, Span};
 
 pub const IDLE_STOP: Span = Span::from_secs(30 * 60);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pause {
-    pub newest: String,
-    pub reason: PauseReason,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Hold {
-    Clear,
-    Paused(Pause),
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StopCause {
     Idle,
-    SecurityHold,
     Shutdown,
 }
 
@@ -34,7 +21,6 @@ pub enum StopCause {
 pub enum StopReason {
     NeverStarted,
     Idle,
-    SecurityHold,
     Shutdown,
 }
 
@@ -42,7 +28,6 @@ impl From<StopCause> for StopReason {
     fn from(cause: StopCause) -> Self {
         match cause {
             StopCause::Idle => Self::Idle,
-            StopCause::SecurityHold => Self::SecurityHold,
             StopCause::Shutdown => Self::Shutdown,
         }
     }
@@ -392,16 +377,7 @@ impl<L> Lifecycle<L> {
         }
     }
 
-    pub fn gate(&mut self, now: Monotonic, hold: &Hold) -> Gated<L> {
-        if let Hold::Paused(pause) = hold {
-            return Gated {
-                gate: Gate::Refuse(Refusal::Gate(GateError::SecurityUpdatePending {
-                    newest: pause.newest.clone(),
-                    reason: pause.reason,
-                })),
-                effects: self.pause(),
-            };
-        }
+    pub fn gate(&mut self, now: Monotonic) -> Gated<L> {
         let refusal = match &self.browser {
             Browser::Running { .. } => {
                 self.in_use = self.in_use.saturating_add(1);
@@ -425,7 +401,7 @@ impl<L> Lifecycle<L> {
             | Browser::Recovering { desired: false, .. }
             | Browser::Failed { restart: None, .. } => Refusal::Gate(GateError::NotRunning),
             Browser::Stopped {
-                reason: StopReason::NeverStarted | StopReason::Idle | StopReason::SecurityHold,
+                reason: StopReason::NeverStarted | StopReason::Idle,
                 ..
             } => {
                 return Gated {
@@ -643,37 +619,32 @@ impl<L> Lifecycle<L> {
         watch: Watch,
         timed_out: bool,
         now: Monotonic,
-        hold: &Hold,
         handoff_open: bool,
     ) -> Vec<Effect<L>> {
         match watch {
-            Watch::Restart { .. } => match self.restart_if_due(now, hold) {
+            Watch::Restart { .. } => match self.restart_if_due(now) {
                 ImmediateRestart::Begun(effects) => effects,
                 ImmediateRestart::NotDue | ImmediateRestart::InFlight => Vec::new(),
             },
             Watch::Watchdog { .. } if !timed_out => Vec::new(),
-            Watch::Watchdog { .. } => match (&self.browser, hold) {
-                (_, Hold::Paused(_)) => self.stop_if_up(StopCause::SecurityHold),
-                (Browser::Running { .. }, Hold::Clear) if self.is_idle(now, handoff_open) => {
+            Watch::Watchdog { .. } => match &self.browser {
+                Browser::Running { .. } if self.is_idle(now, handoff_open) => {
                     self.stop_if_up(StopCause::Idle)
                 }
-                (Browser::Running { .. }, Hold::Clear) => vec![Effect::Probe {
+                Browser::Running { .. } => vec![Effect::Probe {
                     generation: self.generation,
                 }],
-                (
-                    Browser::Stopped { .. }
-                    | Browser::Starting { .. }
-                    | Browser::Recovering { .. }
-                    | Browser::Stopping { .. }
-                    | Browser::Failed { .. },
-                    Hold::Clear,
-                ) => Vec::new(),
+                Browser::Stopped { .. }
+                | Browser::Starting { .. }
+                | Browser::Recovering { .. }
+                | Browser::Stopping { .. }
+                | Browser::Failed { .. } => Vec::new(),
             },
             Watch::Change => Vec::new(),
         }
     }
 
-    pub fn restart_if_due(&mut self, now: Monotonic, hold: &Hold) -> ImmediateRestart<L> {
+    pub fn restart_if_due(&mut self, now: Monotonic) -> ImmediateRestart<L> {
         let (streak, cause) = match &self.browser {
             Browser::Recovering { desired: true, .. } => return ImmediateRestart::InFlight,
             Browser::Failed {
@@ -687,9 +658,6 @@ impl<L> Lifecycle<L> {
             | Browser::Stopping { .. }
             | Browser::Failed { .. } => return ImmediateRestart::NotDue,
         };
-        if let Hold::Paused(_) = hold {
-            return ImmediateRestart::Begun(self.stop_if_up(StopCause::SecurityHold));
-        }
         self.generation = self.generation.next();
         self.browser = Browser::Recovering {
             streak,
@@ -782,26 +750,6 @@ impl<L> Lifecycle<L> {
         };
         self.generation = self.generation.next();
         vec![self.record(Transition::Starting), Effect::Launch]
-    }
-
-    fn pause(&mut self) -> Vec<Effect<L>> {
-        match &mut self.browser {
-            Browser::Starting { desired, .. } | Browser::Recovering { desired, .. } => {
-                *desired = false;
-                Vec::new()
-            }
-            Browser::Stopping {
-                restart_if_unconfirmed,
-                ..
-            } => {
-                *restart_if_unconfirmed = None;
-                Vec::new()
-            }
-            Browser::Stopped { .. } => Vec::new(),
-            Browser::Running { .. } | Browser::Failed { .. } => {
-                self.stop_if_up(StopCause::SecurityHold)
-            }
-        }
     }
 
     fn stop_if_up(&mut self, cause: StopCause) -> Vec<Effect<L>> {

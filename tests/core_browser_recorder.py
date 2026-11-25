@@ -16,7 +16,6 @@ from betake.machine_setup import MachineSetupError
 from betake.protocol import ProtocolError, decode_payload, encode_frame
 from betake.protocol.errors import BROWSER_CRASHED
 from betake.registry import Command, Gate
-from betake.security_hold import SecurityHold
 from betake.supervision import SupervisionPolicy
 from tests.test_browser_supervision import _FailingDriver, _ManualClock
 
@@ -107,8 +106,6 @@ class Recorder:
         self,
         root: Path,
         policy: SupervisionPolicy,
-        *,
-        hold: SecurityHold | None = None,
     ) -> None:
         self.records: list[Record] = []
         self.clock = _ManualClock()
@@ -116,14 +113,12 @@ class Recorder:
         self.driver = ScriptedDriver(self._engine_effect)
         self._origin: Record | None = None
         self.socket_path = root / "broker.sock"
-        self.data_dir = root / "data"
         self.broker = Broker(
             self.socket_path,
             driver=self.driver,
             supervision=policy,
             clock=self.clock,
             wall_clock=self.wall,
-            security_hold=hold,
         )
         self._gates: dict[asyncio.Task[Any], Record] = {}
         self._start_gate: Record | None = None
@@ -139,15 +134,6 @@ class Recorder:
 
     def now_us(self) -> int:
         return micros(self.clock.time())
-
-    def hold(self) -> dict[str, str] | None:
-        hold = self.broker._security_hold
-        if hold is None:
-            return None
-        standing = hold.standing(self.wall())
-        if standing.pause is None:
-            return None
-        return {"newest": str(standing.newest), "reason": standing.pause.value}
 
     def snapshot(self) -> dict[str, object]:
         broker = self.broker
@@ -276,8 +262,6 @@ class Recorder:
 
         async def start_browser(event_context: object) -> None:
             if self._start_gate is not self.records[-1]:
-                if self.hold() is not None:
-                    raise AssertionError("the scenario races the hold against a start")
                 self._gate()["verdict"] = "wait"
             self._start_gate = None
             await originals["_start_browser"](event_context)
@@ -353,9 +337,7 @@ class Recorder:
         async def await_immediate_restart(
             event_context: object, operation: str
         ) -> None:
-            record = self.begin(
-                "restart_if_due", now_us=self.now_us(), hold=self.hold()
-            )
+            record = self.begin("restart_if_due", now_us=self.now_us())
             if self.broker._browser_state is BrowserState.RECOVERING:
                 record["verdict"] = "in_flight"
             else:
@@ -401,7 +383,6 @@ class Recorder:
                 "woke",
                 timed_out=timed_out,
                 now_us=self.now_us(),
-                hold=self.hold(),
                 handoff_open=bool(self.broker._handoffs),
             )
             self._watchdog_fired = timed_out and watch == "watchdog"
@@ -468,7 +449,7 @@ class Recorder:
         broker._reap_sessions = reap_sessions
 
     def _gate(self) -> Record:
-        return self.begin("gate", now_us=self.now_us(), hold=self.hold())
+        return self.begin("gate", now_us=self.now_us())
 
     def _finished(self, kind: str, error: Exception | None) -> None:
         if kind == "stop":
@@ -613,15 +594,9 @@ async def _read(reader: asyncio.StreamReader) -> dict[str, object]:
 type Script = Callable[[Recorder], Awaitable[None]]
 
 
-def recorded(
-    script: Script,
-    policy: SupervisionPolicy,
-    hold: Callable[[Path], SecurityHold] | None = None,
-) -> list[Record]:
+def recorded(script: Script, policy: SupervisionPolicy) -> list[Record]:
     async def run(root: Path) -> list[Record]:
-        recorder = Recorder(
-            root, policy, hold=None if hold is None else hold(root / "data")
-        )
+        recorder = Recorder(root, policy)
         await recorder.broker.start()
         try:
             await recorder.settle()

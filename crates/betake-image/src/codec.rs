@@ -3,7 +3,7 @@ use std::io::Cursor;
 use image_webp::WebPDecoder;
 use png::{BitDepth, ColorType, Compression, Filter, Transformations};
 
-use crate::buffer::{copied, filled, product, reserved};
+use crate::buffer::{copied, filled, product, reserved, room};
 use crate::error::ImageError;
 use crate::types::{GrayBuffer, RgbBuffer};
 
@@ -14,6 +14,9 @@ const RIFF_HEADER_BYTES: usize = 12;
 const CHUNK_HEADER_BYTES: usize = 8;
 const ANMF_FLAGS_OFFSET: usize = 15;
 const ANMF_NO_BLEND: u8 = 0b10;
+const WEBP_DECODE_BYTES_PER_PIXEL: usize = 14;
+const VP8_MACROBLOCK_SIDE: usize = 16;
+const VP8_MACROBLOCK_YUV_BYTES: usize = 384;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Channels {
@@ -201,9 +204,21 @@ fn decode_webp(bytes: &[u8]) -> Result<Decoded, ImageError> {
     }
 }
 
+fn webp_decode_bytes(width: u32, height: u32) -> Result<usize, ImageError> {
+    let (width, height) = (width as usize, height as usize);
+    let pixels = product(&[width, height, WEBP_DECODE_BYTES_PER_PIXEL])?;
+    let macroblocks = product(&[
+        width.div_ceil(VP8_MACROBLOCK_SIDE),
+        height.div_ceil(VP8_MACROBLOCK_SIDE),
+        VP8_MACROBLOCK_YUV_BYTES,
+    ])?;
+    pixels.checked_add(macroblocks).ok_or(ImageError::TooLarge)
+}
+
 fn decode_webp_with(mut decoder: WebPDecoder<Cursor<&[u8]>>) -> Result<Decoded, ImageError> {
     let (width, height) = decoder.dimensions();
     checked_size(width, height)?;
+    let decode_bytes = webp_decode_bytes(width, height)?;
     let channels = if decoder.has_alpha() {
         Channels::Rgba
     } else {
@@ -211,6 +226,7 @@ fn decode_webp_with(mut decoder: WebPDecoder<Cursor<&[u8]>>) -> Result<Decoded, 
     };
     let length = decoder.output_buffer_size().ok_or(ImageError::TooLarge)?;
     let mut data = filled(length, 0_u8)?;
+    room(decode_bytes)?;
     decoder
         .read_image(&mut data)
         .map_err(|error| ImageError::Decode(error.to_string()))?;
@@ -268,4 +284,46 @@ pub fn encode_png_rgb(rgb: &RgbBuffer) -> Result<Vec<u8>, ImageError> {
         .finish()
         .map_err(|error| ImageError::Encode(error.to_string()))?;
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_rgb, webp_decode_bytes};
+    use crate::buffer::room;
+    use crate::error::ImageError;
+
+    const LARGEST_SIDE: u32 = 1 << 30;
+
+    fn vp8x_header(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0".to_vec();
+        bytes.extend_from_slice(&(width - 1).to_le_bytes()[..3]);
+        bytes.extend_from_slice(&(height - 1).to_le_bytes()[..3]);
+        bytes.extend_from_slice(b"VP8L\x05\0\0\0\x2f\0\0\0\0\0");
+        let riff_size = u32::try_from(bytes.len() - 8).unwrap_or(u32::MAX);
+        bytes[4..8].copy_from_slice(&riff_size.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn webp_decode_past_addressable_memory_is_too_large() {
+        assert_eq!(
+            Err(ImageError::TooLarge),
+            webp_decode_bytes(u32::MAX, u32::MAX)
+        );
+        assert_eq!(
+            Err(ImageError::TooLarge),
+            webp_decode_bytes(LARGEST_SIDE, LARGEST_SIDE).and_then(room)
+        );
+    }
+
+    #[test]
+    fn oversized_webp_header_fails_before_decoding() {
+        let (width, height) = (1 << 15, 1 << 14);
+        assert_eq!(
+            Err(ImageError::DecompressionBomb {
+                pixels: u64::from(width) * u64::from(height)
+            }),
+            decode_rgb(&vp8x_header(width, height)).map(|_| ())
+        );
+    }
 }

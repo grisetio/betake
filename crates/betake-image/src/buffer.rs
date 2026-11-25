@@ -8,6 +8,10 @@ pub(crate) fn reserved<T>(len: usize) -> Result<Vec<T>, ImageError> {
     Ok(items)
 }
 
+pub(crate) fn room(bytes: usize) -> Result<(), ImageError> {
+    reserved::<u8>(bytes).map(drop)
+}
+
 pub(crate) fn filled<T: Clone>(len: usize, value: T) -> Result<Vec<T>, ImageError> {
     let mut items = reserved(len)?;
     items.resize(len, value);

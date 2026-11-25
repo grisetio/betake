@@ -4,13 +4,14 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use betake_adapter_protocol::types::EngineInfo;
 use betake_adapter_protocol::{
-    BrokerSession, Call, Completion, DeadlineMs, Encoded, Event, FromAdapter, RequestId, SendError,
-    StreamId, Ticket, Welcome,
+    BrokerSession, Call, Completion, DeadlineMs, Encoded, Event, FromAdapter, MonotonicMs,
+    RequestId, SendError, StreamId, Ticket, Welcome,
 };
-use betake_core::{Capability, CapabilitySet, Deadline, MonotonicSource};
+use betake_core::{Capability, CapabilitySet, Deadline, Monotonic, MonotonicSource};
 use tokio::sync::Notify;
 
 use super::error::{BrokeProtocol, EngineError, LinkEnd, report_broken_protocol};
@@ -43,6 +44,7 @@ pub(super) struct Shared {
     engine: EngineInfo,
     capabilities: CapabilitySet,
     outbox: Notify,
+    sent: Notify,
     control: Notify,
 }
 
@@ -71,11 +73,13 @@ impl Shared {
                 .collect(),
             engine: welcome.engine,
             outbox: Notify::new(),
+            sent: Notify::new(),
             control: Notify::new(),
         }
     }
 
     pub(super) fn apply_received(&self) -> Result<(), LinkEnd> {
+        let mut applied = false;
         loop {
             let polled = {
                 let mut state = self.state.borrow_mut();
@@ -84,8 +88,14 @@ impl Shared {
                 }
                 state.session.poll_message()
             };
+            applied |= matches!(polled, Ok(Some(_)));
             match polled {
-                Ok(None) => return Ok(()),
+                Ok(None) => {
+                    if applied {
+                        self.outbox.notify_one();
+                    }
+                    return Ok(());
+                }
                 Ok(Some(FromAdapter::Event(event))) => {
                     self.mirrors.borrow_mut().apply(&event, self.clock.now());
                     self.events.borrow_mut().event(event);
@@ -105,6 +115,29 @@ impl Shared {
                 }
             }
         }
+    }
+
+    pub(super) fn expire_cleanups(&self) -> Result<Option<Duration>, LinkEnd> {
+        let now = milliseconds(self.clock.now());
+        let mut state = self.state.borrow_mut();
+        if let Some(end) = state.end {
+            return Err(end);
+        }
+        if let Err(violation) = state.session.expire_due(now) {
+            report_broken_protocol(&format!("{}: {violation}", violation.reason()));
+            return Err(LinkEnd::BrokeProtocol);
+        }
+        Ok(state.session.poll_deadline(now).map(|due| {
+            Duration::from_millis(u64::try_from(due.0.saturating_sub(now.0)).unwrap_or(0))
+        }))
+    }
+
+    pub(super) fn wrote(&self) {
+        self.sent.notify_one();
+    }
+
+    pub(super) async fn armed(&self) {
+        self.sent.notified().await;
     }
 
     pub(super) fn extend(&self, data: &[u8]) {
@@ -202,6 +235,10 @@ impl Shared {
             self.outbox.notify_one();
         }
     }
+}
+
+fn milliseconds(now: Monotonic) -> MonotonicMs {
+    MonotonicMs(i64::try_from(now.as_micros() / 1_000).unwrap_or(i64::MAX))
 }
 
 #[derive(Clone)]

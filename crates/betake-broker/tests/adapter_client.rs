@@ -490,6 +490,112 @@ fn a_cancelled_request_gets_exactly_one_result() {
 }
 
 #[test]
+fn a_stream_opened_after_its_cancel_is_closed_without_reaching_the_caller() {
+    let fake = Fake::new(
+        "late-open",
+        &json!({
+            "welcome": {"capabilities": ["core", "frame_stream"]},
+            "replies": [
+                {"operation": "stream_frames_open", "result": null},
+                {
+                    "operation": "stream_close",
+                    "send": [{
+                        "event": "stream_frame",
+                        "data": {"stream": 1, "frame": {"jpeg": 0, "width": 2, "height": 1}},
+                        "attachments_hex": ["ffd8"],
+                    }],
+                    "result": null,
+                },
+                {"operation": "sync", "result": null, "repeat": true},
+            ],
+        }),
+    );
+
+    run(async {
+        let engine = Engine::start(&fake.command()).await;
+        let link = &engine.link;
+
+        drop(
+            link.send(ops::StreamFramesOpen { tab_id: tab() }, &deadline())
+                .unwrap(),
+        );
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+
+        assert_eq!(engine.seen(), []);
+        assert_eq!((link.unanswered(), link.ended()), (0, None));
+        assert_eq!(engine.close().await, LinkEnd::Closed);
+    });
+
+    assert_eq!(
+        names(&sent(&fake.received())),
+        [
+            ("hello", Value::Null),
+            ("request stream_frames_open", json!(1)),
+            ("cancel", json!(1)),
+            ("request sync", json!(2)),
+            ("request stream_close", json!(3)),
+            ("request sync", json!(4)),
+        ]
+    );
+}
+
+#[test]
+fn a_close_left_unanswered_past_the_deadline_of_its_open_breaks_the_protocol() {
+    let fake = Fake::new(
+        "unanswered-close",
+        &json!({
+            "welcome": {"capabilities": ["core", "frame_stream"]},
+            "replies": [
+                {"operation": "stream_frames_open", "result": null},
+                {"operation": "stream_close", "await_cancel": true},
+                {"operation": "sync", "result": null, "repeat": true},
+            ],
+        }),
+    );
+
+    run(async {
+        let engine = Engine::start(&fake.command()).await;
+        let link = &engine.link;
+        let opened_at = engine.clock.now();
+
+        drop(
+            link.send(
+                ops::StreamFramesOpen { tab_id: tab() },
+                &Deadline::new(opened_at, 100),
+            )
+            .unwrap(),
+        );
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+        assert_eq!(link.ended(), None);
+
+        engine
+            .clock
+            .0
+            .set(Monotonic::from_micros(opened_at.as_micros() + 1_000_000));
+
+        assert_eq!(engine.driver.await.unwrap(), LinkEnd::BrokeProtocol);
+        assert!(matches!(
+            link.send(ops::Sync {}, &deadline()).err(),
+            Some(EngineError::Violation(_))
+        ));
+    });
+
+    assert_eq!(
+        names(&sent(&fake.received())),
+        [
+            ("hello", Value::Null),
+            ("request stream_frames_open", json!(1)),
+            ("cancel", json!(1)),
+            ("request sync", json!(2)),
+            ("request stream_close", json!(3)),
+            ("request sync", json!(4)),
+        ]
+    );
+}
+
+#[test]
 fn a_lost_process_fails_every_request_in_flight_and_ends_every_stream() {
     let fake = Fake::new(
         "lost",

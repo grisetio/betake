@@ -142,6 +142,7 @@ impl EngineDriver {
             biased;
             end = read(&shared, &mut stdout, &mut chunk) => Wake::Ended(end),
             end = write(&shared, &mut stdin) => Wake::Ended(end),
+            end = expire(&shared) => Wake::Ended(end),
             _ = child.wait() => Wake::Exited,
             () = stopped(&shared) => Wake::Asked,
         };
@@ -194,8 +195,24 @@ async fn write(shared: &Shared, stdin: &mut ChildStdin) -> LinkEnd {
                     return LinkEnd::Lost;
                 }
             }
+            shared.wrote();
         }
         shared.written().await;
+    }
+}
+
+async fn expire(shared: &Shared) -> LinkEnd {
+    loop {
+        match shared.expire_cleanups() {
+            Err(end) => return end,
+            Ok(Some(wait)) => {
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = shared.armed() => {}
+                }
+            }
+            Ok(None) => shared.armed().await,
+        }
     }
 }
 

@@ -3,15 +3,23 @@ use betake_adapter_protocol::types::{
     PlainFailure, SanitizedCause, Unexpected,
 };
 use betake_observation::BROWSER_PAGE_DETAIL;
+use thiserror::Error;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Error)]
 pub(crate) enum Fault {
+    #[error("the element went stale")]
     Stale,
+    #[error("the page's document went away")]
     Gone,
+    #[error("the page script threw")]
     Thrown,
+    #[error("the browser returned a malformed reply")]
     Malformed,
+    #[error("{}", BROWSER_PAGE_DETAIL)]
     BrowserPage,
+    #[error("the tab shows the file viewer")]
     Viewer,
+    #[error("{0:?}")]
     Adapter(AdapterError),
 }
 
@@ -52,13 +60,12 @@ impl Fault {
 
     pub(crate) fn into_error(self) -> AdapterError {
         match self {
-            Self::BrowserPage => failed(ErrorCode::BrowserPage, BROWSER_PAGE_DETAIL),
+            Self::BrowserPage => failed(ErrorCode::BrowserPage, &self.to_string()),
             Self::Viewer => AdapterError::ViewerShown,
             Self::Adapter(error) => error,
-            Self::Stale => unexpected("the element went stale"),
-            Self::Gone => unexpected("the page's document went away"),
-            Self::Thrown => unexpected("the page script threw"),
-            Self::Malformed => unexpected("the browser returned a malformed reply"),
+            Self::Stale | Self::Gone | Self::Thrown | Self::Malformed => {
+                unexpected(&self.to_string())
+            }
         }
     }
 

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import http.client
 import io
 import json
+import socket
 import tempfile
 import unittest
 import urllib.request
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Self
+from typing import Self, cast
 from unittest import mock
 
 from betake import security_watch
@@ -330,7 +332,45 @@ class _Response(io.BytesIO):
         self.close()
 
 
+class _Wire:
+    def __init__(self, raw: bytes) -> None:
+        self.raw = raw
+
+    def makefile(self, mode: str) -> io.BytesIO:
+        return io.BytesIO(self.raw)
+
+
+def _answer(raw: bytes, opened: list[str]):
+    def open_(
+        handler: object, request: urllib.request.Request
+    ) -> http.client.HTTPResponse:
+        opened.append(request.full_url)
+        response = http.client.HTTPResponse(cast("socket.socket", _Wire(raw)))
+        response.begin()
+        return response
+
+    return open_
+
+
 class FetchTests(unittest.TestCase):
+    def test_a_redirect_to_plain_http_is_followed(self) -> None:
+        opened: list[str] = []
+        moved = b"HTTP/1.1 302 Found\r\nLocation: http://product-details.mozilla.org/plain\r\nContent-Length: 0\r\n\r\n"
+        plain = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nplain"
+        with (
+            mock.patch.object(
+                urllib.request.HTTPSHandler, "https_open", _answer(moved, opened)
+            ),
+            mock.patch.object(
+                urllib.request.HTTPHandler, "http_open", _answer(plain, opened)
+            ),
+        ):
+            self.assertEqual(b"plain", fetch_public(PRODUCT_DETAILS_URL))
+
+        self.assertEqual(
+            [PRODUCT_DETAILS_URL, "http://product-details.mozilla.org/plain"], opened
+        )
+
     def test_requests_carry_only_a_generic_user_agent(self) -> None:
         sent: list[urllib.request.Request] = []
 

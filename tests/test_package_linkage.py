@@ -10,7 +10,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 CHECK_LINKAGE = REPOSITORY_ROOT / "nix" / "check-linkage"
 STORE_LOADER = "/nix/store/f8q4w2hbjvwy7qqwpnvbf5f4qwyww6cp-glibc-2.42-67/lib/ld-linux-aarch64.so.1"
 ALLOWED_LINUX = ("libc.so.6", "libm.so.6", "libgcc_s.so.1", "ld-linux-aarch64.so.1")
-FAKE_TOOL = """#!/usr/bin/env bash
+FAKE_TOOL = """#!/bin/sh
 for binary; do :; done
 case "$*" in
 *--program-headers*) cat "$binary.headers" ;;

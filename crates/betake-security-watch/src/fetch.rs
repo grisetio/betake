@@ -7,9 +7,11 @@ use std::time::Duration;
 
 use ureq::config::AutoHeaderValue;
 use ureq::http::Uri;
-use ureq::http::header::{HOST, LOCATION};
-use ureq::http::uri::{Authority, PathAndQuery};
+use ureq::http::header::HOST;
+use ureq::http::uri::Authority;
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_pem};
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{Connector as _, DefaultConnector};
 use ureq::{Agent, Proxy};
 
 use crate::crash::Crash;
@@ -17,6 +19,7 @@ use crate::proxy::{ProxySettings, SystemProxies, environment_proxies};
 use crate::pyurl::{
     Endpoint, Port, Redirect, Request, connection_host, has_control_character, redirect_url,
 };
+use crate::wire::Wire;
 
 pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
@@ -26,6 +29,7 @@ const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REPEATS: u32 = 4;
 const MAX_REDIRECTIONS: usize = 10;
 const HTTPS_PORT: u16 = 443;
+const LOCATION: &str = "location";
 const URI: &str = "uri";
 #[cfg(target_os = "macos")]
 const DEFAULT_CERT_FILE: &str = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
@@ -157,7 +161,18 @@ fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
         })
 }
 
-fn request_uri(request: &Request, endpoint: Endpoint<'_>) -> Option<Uri> {
+fn request_target(selector: &str) -> Result<&str, FetchError> {
+    let target = if selector.is_empty() { "/" } else { selector };
+    if has_control_character(target) {
+        return Err(FetchError::Crash(Crash::InvalidURL));
+    }
+    if !target.is_ascii() {
+        return Err(FetchError::Refused { status: None });
+    }
+    Ok(target)
+}
+
+fn request_uri(endpoint: Endpoint<'_>) -> Option<Uri> {
     let port = match endpoint.port {
         Port::Default => HTTPS_PORT,
         Port::Number(port) => port,
@@ -171,14 +186,8 @@ fn request_uri(request: &Request, endpoint: Endpoint<'_>) -> Option<Uri> {
     } else {
         format!("{}:{port}", endpoint.name)
     };
-    let selector = if request.selector.is_empty() {
-        "/"
-    } else {
-        request.selector.as_str()
-    };
-    let uri: Uri = format!("https://{authority}{selector}").parse().ok()?;
-    let carried = uri.authority().map(Authority::as_str) == Some(authority.as_str())
-        && uri.path_and_query().map(PathAndQuery::as_str) == Some(selector);
+    let uri: Uri = format!("https://{authority}/").parse().ok()?;
+    let carried = uri.authority().map(Authority::as_str) == Some(authority.as_str());
     carried.then_some(uri)
 }
 
@@ -186,15 +195,16 @@ pub struct PublicFetch {
     agent: Option<Agent>,
     no_proxy_agent: Agent,
     proxies: ProxySettings,
+    wire: Wire,
 }
 
-fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
+fn agent(environment: &Environment, proxy: Option<Proxy>, wire: &Wire) -> Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .root_certs(RootCerts::new_with_certs(&root_certificates(environment)))
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
-    Agent::config_builder()
+    let config = Agent::config_builder()
         .tls_config(tls)
         .proxy(proxy)
         .https_only(true)
@@ -207,21 +217,27 @@ fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
         .timeout_connect(Some(FETCH_TIMEOUT))
         .timeout_per_read(Some(FETCH_TIMEOUT))
         .timeout_per_write(Some(FETCH_TIMEOUT))
-        .build()
-        .into()
+        .build();
+    Agent::with_parts(
+        config,
+        DefaultConnector::new().chain(wire.clone()),
+        DefaultResolver::default(),
+    )
 }
 
 impl PublicFetch {
     pub fn new(environment: &Environment) -> Self {
+        let wire = Wire::default();
         let agent_for_proxy = match environment.proxies.https().map(Proxy::new) {
-            None => Some(agent(environment, None)),
-            Some(Ok(proxy)) => Some(agent(environment, Some(proxy))),
+            None => Some(agent(environment, None, &wire)),
+            Some(Ok(proxy)) => Some(agent(environment, Some(proxy), &wire)),
             Some(Err(_)) => None,
         };
         Self {
             agent: agent_for_proxy,
-            no_proxy_agent: agent(environment, None),
+            no_proxy_agent: agent(environment, None, &wire),
             proxies: environment.proxies.clone(),
+            wire,
         }
     }
 }
@@ -262,7 +278,9 @@ impl Fetch for PublicFetch {
             if direct && has_control_character(endpoint.name) {
                 return Err(invalid_url);
             }
-            let uri = request_uri(&request, endpoint).ok_or(refused)?;
+            let target = request_target(&request.selector)?;
+            let uri = request_uri(endpoint).ok_or(refused)?;
+            self.wire.send_target(target);
             let response = agent
                 .get(&uri)
                 .header(HOST, &host)
@@ -275,14 +293,12 @@ impl Fetch for PublicFetch {
             let declined = FetchError::Refused {
                 status: Some(status),
             };
-            let headers = response.headers();
-            let location = headers
-                .get_all(LOCATION)
-                .iter()
-                .next()
-                .or_else(|| headers.get_all(URI).iter().next())
+            let location = self
+                .wire
+                .header(LOCATION)
+                .or_else(|| self.wire.header(URI))
                 .ok_or(declined)?;
-            let target = match redirect_url(&request.full_url, location.as_bytes()) {
+            let target = match redirect_url(&request.full_url, &location) {
                 Ok(Redirect::To(target)) => target,
                 Ok(Redirect::SchemeRefused) => return Err(declined),
                 Err(_) => return Err(refused),
@@ -539,6 +555,29 @@ mod tests {
         assert_eq!(Err(FetchError::Crash(Crash::InvalidURL)), result);
         let (result, _) = fetch_through(vec![redirect(302, "https://u@127.0.0.1/x")]);
         assert_eq!(Err(FetchError::Refused { status: None }), result);
+    }
+
+    #[test]
+    fn a_redirect_sends_the_request_target_urllib_sends() {
+        for (location, sent) in [
+            ("/ok#a#b", "/ok#a"),
+            ("/ok ", "/ok%20"),
+            ("/ok \t ", "/ok%20%20"),
+            ("/a<b>`c{d}|e", "/a<b>`c{d}|e"),
+            ("?q#f", "/start?q"),
+        ] {
+            let (result, paths) = fetch_through(vec![redirect(302, location), ok()]);
+            assert_eq!(Ok(b"ok".to_vec()), result, "{location:?}");
+            assert_eq!(vec!["/start", sent], paths, "{location:?}");
+        }
+        let empty = b"HTTP/1.1 302 Found\r\nLocation: \r\nURI: /uri\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (result, paths) = fetch_through(vec![empty.to_vec(), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/start"], paths);
+        assert_eq!(
+            Err(FetchError::Crash(Crash::InvalidURL)),
+            direct_fetch().fetch("https://127.0.0.1:1/a\x7fb")
+        );
     }
 
     #[test]

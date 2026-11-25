@@ -129,14 +129,15 @@ with its license, source repository, pinned version, and local changes.
   `HTTPRedirectHandler`, `Request.full_url` and `Request._parse` in
   `Lib/urllib/request.py`, `urlparse`, `urlunparse`, `urljoin`, `quote`
   and `unquote` in `Lib/urllib/parse.py`, and
-  `HTTPConnection._get_hostport` and `_validate_host` in
-  `Lib/http/client.py`.
+  `HTTPConnection._get_hostport`, `_validate_host`, `_validate_path` and
+  `putrequest` in `Lib/http/client.py`; `src/wire.rs` reads a response
+  header as `Compat32.header_source_parse` in `Lib/email/_policybase.py`
+  does.
 - Local changes: only the behaviour the security watch reaches is ported;
   macOS proxy settings come from `scutil --proxy` instead of the
-  SystemConfiguration framework; redirect headers arrive from ureq with
-  trailing whitespace already trimmed; a redirect away from HTTPS is refused
-  with its status, as `fetch_public` in `src/betake/security_watch.py`
-  refuses it.
+  SystemConfiguration framework; a redirect away from HTTPS is refused with
+  its status, as `fetch_public` in `src/betake/security_watch.py` refuses
+  it.
 
 ## HowardHinnant/HowardHinnant.github.io civil date algorithms
 

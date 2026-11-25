@@ -15,4 +15,5 @@ mod pyurl;
 pub mod releases;
 pub mod version;
 pub mod watch;
+mod wire;
 pub mod yaml;

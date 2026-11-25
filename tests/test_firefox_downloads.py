@@ -22,6 +22,7 @@ class Downloads(FirefoxDownloads):
         self._downloads = {}
         self._awaited = {}
         self._discards = set()
+        self._download_session = 0
         self._download_started_handler = None
         self.profile = profile
         self.calls: list[tuple[str, dict[str, object]]] = []

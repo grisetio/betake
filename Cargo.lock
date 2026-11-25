@@ -12,6 +12,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-adapter-protocol"
+version = "0.1.0"
+dependencies = [
+ "betake-protocol",
+ "bytes",
+ "thiserror",
+]
+
+[[package]]
 name = "betake-artifacts"
 version = "0.1.0"
 dependencies = [
@@ -114,6 +123,12 @@ checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
 dependencies = [
  "generic-array",
 ]
+
+[[package]]
+name = "bytes"
+version = "1.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"

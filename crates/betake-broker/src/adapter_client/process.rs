@@ -16,6 +16,7 @@ use super::error::{ConnectError, LinkEnd, report_broken_protocol};
 use super::link::{EngineEvents, EngineLink, Shared};
 
 const READ_BYTES: usize = 1 << 16;
+const LEFT_BYTES: usize = 16 * READ_BYTES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Waits {
@@ -205,11 +206,11 @@ impl EngineDriver {
         let mut chunk = vec![0; READ_BYTES];
         let wake = tokio::select! {
             biased;
+            _ = child.wait() => Wake::Exited,
+            () = stopped(&shared) => Wake::Asked,
             end = read(&shared, &mut stdout, &mut chunk) => Wake::Ended(end),
             end = write(&shared, &mut stdin) => Wake::Ended(end),
             end = expire(&shared) => Wake::Ended(end),
-            _ = child.wait() => Wake::Exited,
-            () = stopped(&shared) => Wake::Asked,
         };
         match wake {
             Wake::Ended(end) => shared.end(end),
@@ -240,12 +241,20 @@ fn read_what_is_left(shared: &Shared, stdout: &ChildStdout, chunk: &mut [u8]) ->
         return LinkEnd::Lost;
     };
     let mut pipe = File::from(pipe);
+    let mut left = LEFT_BYTES;
     loop {
         if let Err(end) = shared.apply_received() {
             return end;
         }
-        match pipe.read(chunk) {
-            Ok(read) if read > 0 => shared.extend(chunk.get(..read).unwrap_or_default()),
+        if left == 0 {
+            return LinkEnd::Lost;
+        }
+        let budget = chunk.len().min(left);
+        match pipe.read(chunk.get_mut(..budget).unwrap_or_default()) {
+            Ok(read) if read > 0 => {
+                left = left.saturating_sub(read);
+                shared.extend(chunk.get(..read).unwrap_or_default());
+            }
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
             Ok(_) | Err(_) => return LinkEnd::Lost,
         }

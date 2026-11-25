@@ -791,6 +791,51 @@ fn a_process_that_exits_is_lost_while_another_still_holds_its_output() {
     assert!(stopped.success());
 }
 
+const NOISE: &str = r#"
+import os, struct, sys, time
+record = sys.argv[1]
+while not os.path.exists(record) or b"check_health" not in open(record, "rb").read():
+    time.sleep(0.001)
+event = b'{"type":"event","event":"page_closed","data":{"tab_id":"tab-1"}}'
+noise = (struct.pack(">I", len(event)) + event) * 4096
+while True:
+    os.write(1, noise)
+"#;
+
+#[test]
+fn a_process_that_exits_is_lost_while_another_keeps_writing_to_its_output() {
+    let fake = Fake::new(
+        "noisy-output",
+        &json!({"replies": [{"operation": "check_health", "exit": 0}]}),
+    );
+    let noise = fake.directory.join("noise.py");
+    std::fs::write(&noise, NOISE).unwrap();
+    let holder = fake.directory.join("holder.pid");
+    let mut arguments = vec![
+        "-c".into(),
+        PathBuf::from(format!(
+            "{} {} {} 2>/dev/null & echo $! > \"$0\"; \"$@\"; sleep 0.5",
+            fake.arguments()[0].display(),
+            noise.display(),
+            fake.directory.join("record.jsonl").display()
+        )),
+        holder.clone(),
+    ];
+    arguments.extend(fake.arguments());
+    let command = AdapterCommand::new("sh", arguments);
+
+    let (failure, end) = run(async {
+        let engine = Engine::start(&command).await;
+        let checking = engine.link.send(ops::CheckHealth {}, &deadline()).unwrap();
+        (checking.await, engine.driver.await.unwrap())
+    });
+    let _ = std::process::Command::new("kill")
+        .arg(std::fs::read_to_string(&holder).unwrap().trim())
+        .status();
+
+    assert_eq!((failure, end), (Err(EngineError::Lost), LinkEnd::Lost));
+}
+
 #[test]
 fn an_adapter_that_outlives_its_closed_input_ends_when_killed() {
     let fake = Fake::new(

@@ -90,7 +90,7 @@ for package in json.load(sys.stdin)["packages"]:
       status=1
     fi
   done
-  extra=$(find "$skill" -mindepth 1 ! -path "$skill/SKILL.md")
+  extra=$(find -H "$skill" -mindepth 1 ! -path "$skill/SKILL.md")
   if [ -n "$extra" ]; then
     printf 'package: the skill output must hold only SKILL.md, and it also holds:\n%s\n' "$extra" >&2
     status=1

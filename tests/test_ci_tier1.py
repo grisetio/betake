@@ -68,6 +68,48 @@ class PackageStepTests(unittest.TestCase):
                 self.run_package(out, regular),
             )
 
+    def linked_outputs(self, directory: Path, *bin_names: str) -> tuple[Path, Path]:
+        out = directory / "out"
+        (out / "bin").mkdir(parents=True)
+        for name in bin_names:
+            (out / "bin" / name).symlink_to(binary())
+        skill = directory / "skill"
+        skill.mkdir()
+        (skill / "SKILL.md").write_bytes(SKILL_PATH.read_bytes())
+        out_link = directory / "result"
+        out_link.symlink_to(out)
+        skill_link = directory / "result-skill"
+        skill_link.symlink_to(skill)
+        return out_link, skill_link
+
+    def test_a_linked_skill_output_that_holds_only_skill_md_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            outputs = self.linked_outputs(Path(directory), "betake")
+            status, stderr = self.run_package(*outputs)
+            problems = [
+                line for line in stderr.splitlines() if line.startswith("package:")
+            ]
+            self.assertEqual((0, []), (status, problems))
+
+    def test_a_linked_skill_output_names_each_file_beside_skill_md(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out, skill = self.linked_outputs(Path(directory))
+            (skill / "notes").mkdir()
+            (skill / "notes" / "draft").write_bytes(b"")
+            self.assertEqual(
+                (
+                    1,
+                    (
+                        "package: the workspace has the binary target betake and "
+                        f"{out}/bin lacks it; make nix/package.nix build and "
+                        "install it\n"
+                        "package: the skill output must hold only SKILL.md, and it "
+                        f"also holds:\n{skill}/notes\n{skill}/notes/draft\n"
+                    ),
+                ),
+                self.run_package(out, skill),
+            )
+
 
 class SkillHashTests(unittest.TestCase):
     def test_the_hello_of_betake_carries_the_hash_of_its_skill(self) -> None:

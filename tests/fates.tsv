@@ -438,7 +438,7 @@ tests.test_skill.GeneratedSkillTests.test_handoff_guidance_asks_nothing_the_requ
 tests.test_skill.GeneratedSkillTests.test_precision_guidance_names_region_zoom_and_held_drags	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_the_description_says_the_user_can_take_over_a_tab	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_the_guidance_names_only_commands_and_options_the_model_help_has	cli	rust-unit	open	
-tests.test_skill.GeneratedSkillTests.test_the_module_prints_the_skill	cli	cli-boundary	open	needs the Rust CLI's way to print the skill (#616)
+tests.test_skill.GeneratedSkillTests.test_the_module_prints_the_skill	cli	rust-unit	open	crates/betake-cli/tests/boundary_cases.rs runs the betake-skill binary and compares its stdout with boundary/cli/skill.md byte for byte
 tests.test_skill.GeneratedSkillTests.test_the_skill_embeds_the_current_model_help	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_the_skill_never_mentions_workspaces_credentials_or_admin	cli	rust-unit	open	
 tests.test_skill.GeneratedSkillTests.test_the_skill_says_private_tabs_are_not_anonymous	cli	rust-unit	open	

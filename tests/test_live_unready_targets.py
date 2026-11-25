@@ -6,7 +6,7 @@ from typing import cast
 
 from betake.driver import UNREADY_DETAILS, UNREADY_GUIDANCE
 from betake.registry import TARGET_READY_GRACE_MS
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -31,6 +31,7 @@ FORM = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveUnreadyTargetTests(LiveHarness, unittest.TestCase):
     def test_a_disabled_control_is_read_as_disabled_and_fails_fast_when_clicked(

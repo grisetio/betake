@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     looked_refs,
@@ -155,8 +155,11 @@ EDGES = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveLookTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name

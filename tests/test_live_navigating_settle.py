@@ -5,7 +5,7 @@ import unittest
 from typing import Final, cast
 
 from betake.registry import CHANGE_REPORT_LIMITS
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -63,8 +63,13 @@ class NavigatingSettleCase(LiveHarness):
         return result, time.monotonic() - started
 
 
+@serial_live(
+    reason="asserts settle replies finish within CHANGE_REPORT_LIMITS.settle_ms"
+)
 @engine_neutral
 class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
+    shared_broker = True
+
     def test_a_link_to_the_same_url_reports_the_reload_before_the_settle_budget(
         self,
     ) -> None:
@@ -123,6 +128,9 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
             self.stop_broker()
 
 
+@serial_live(
+    reason="asserts settle replies finish within CHANGE_REPORT_LIMITS.settle_ms"
+)
 @engine_neutral
 class FirefoxCachedHistoryTests(NavigatingSettleCase, unittest.TestCase):
     def test_history_moves_into_cached_pages_keep_them_cacheable_and_reply_promptly(

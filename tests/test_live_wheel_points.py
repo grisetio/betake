@@ -11,7 +11,13 @@ from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from typing import cast
 
-from tests.live_engines import BrowsingSettings, Platform, engine_neutral, quarantined
+from tests.live_engines import (
+    BrowsingSettings,
+    Platform,
+    engine_neutral,
+    parallel_live,
+    quarantined,
+)
 from tests.live_support import (
     LiveHarness,
     QuietHandler,
@@ -177,6 +183,7 @@ def rests(wheels: Sequence[Wheel]) -> list[Position]:
     return rested
 
 
+@parallel_live
 @engine_neutral
 class LiveWheelPointTests(LiveHarness, unittest.TestCase):
     def setUp(self) -> None:

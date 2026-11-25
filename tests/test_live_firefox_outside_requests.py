@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Final, cast
 
 from betake.browser_processes import PsProcessTable
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -80,6 +80,7 @@ def application_processes() -> dict[int, str]:
     }
 
 
+@serial_live("diffs host on-screen windows")
 @engine_neutral
 class FirefoxOutsideRequestTests(LiveHarness, unittest.TestCase):
     @contextmanager

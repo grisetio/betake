@@ -8,12 +8,13 @@ from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.in_process_broker import InProcessLiveHarness
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live, serial_live
 from tests.live_support import (
     snapshot_ref,
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveDetectionTests(InProcessLiveHarness, unittest.TestCase):
     journaled = True
@@ -147,6 +148,7 @@ class LiveDetectionTests(InProcessLiveHarness, unittest.TestCase):
             self.stop_browser()
 
 
+@serial_live("launches a second private Firefox browser within request timeout")
 class LivePrivateDetectionTests(LiveDetectionTests):
     tab_flags = ("--private",)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     BROWSER_TIMEOUT,
     LiveHarness,
@@ -11,6 +11,7 @@ from tests.live_support import (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveSessionTests(LiveHarness, unittest.TestCase):
     def test_two_sessions_open_and_read_their_own_pages_and_cannot_see_each_other(

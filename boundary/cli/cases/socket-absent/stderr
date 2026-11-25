@@ -1,1 +1,1 @@
-betake: [Errno 2] No such file or directory
+betake: the broker is not running; tell the user, and run the command again once they say it is running

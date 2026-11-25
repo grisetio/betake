@@ -12,7 +12,7 @@ from tests.live_engines import (
     BROWSER_OUTPUT_ENV,
     DEFAULT_ENGINE,
 )
-from tests.live_gate import gate_parser
+from tests.live_gate import LIVE_WORKERS_ENV, gate_parser
 
 BETAKE_PREFIX = "BETAKE_"
 CALLER_VARIABLES = frozenset(
@@ -22,6 +22,7 @@ CALLER_VARIABLES = frozenset(
         CONSENT_O_MATIC_PATH_ENV,
         MOZILLA_APP_ENV,
         BROWSER_OUTPUT_ENV,
+        LIVE_WORKERS_ENV,
     }
 )
 

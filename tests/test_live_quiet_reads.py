@@ -5,7 +5,7 @@ import re
 import time
 import unittest
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -87,6 +87,9 @@ document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<but
 REPORT = re.compile(r"report (\{.*?\})(?:\n|$)")
 
 
+@serial_live(
+    reason="asserts page-load classification completes within the 250 ms budget"
+)
 @engine_neutral
 class LiveQuietReadTests(LiveHarness, unittest.TestCase):
     def report(self, session: str) -> dict[str, object]:

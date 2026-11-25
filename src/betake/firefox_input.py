@@ -779,13 +779,14 @@ class FirefoxInputOperations:
         return found
 
     async def _bring_forward(self, tab_id: str) -> None:
-        await self._call(
-            "input_activate",
-            {
-                "tab": self._handle(tab_id),
-                "deadline": time.time() * 1000 + engine_timeout_ms(),
-            },
-        )
+        async with self._exclusive():
+            await self._call(
+                "input_activate",
+                {
+                    "tab": self._handle(tab_id),
+                    "deadline": time.time() * 1000 + engine_timeout_ms(),
+                },
+            )
 
     async def _input_allowed(self, tab_id: str, frames: Sequence[int]) -> None:
         with contextlib.suppress(Exception):

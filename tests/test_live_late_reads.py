@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, cast
 
 from betake.registry import FETCH_LIMITS, MAIN_TEXT_IDLE_MS, MAIN_TEXT_WAIT_MS
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import LiveHarness
 
 LATE_SECONDS: Final = 0.8
@@ -162,19 +162,16 @@ class LatePages:
         self._thread.join(5)
 
 
+@parallel_live
 @engine_neutral
 class LiveLateReadTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def setUp(self) -> None:
         super().setUp()
         self.web = LatePages()
         self.addCleanup(self.web.close)
-        self.running = self.broker()
-        self.running.__enter__()
-        self.start_broker()
-
-    def tearDown(self) -> None:
-        self.running.__exit__(None, None, None)
-        super().tearDown()
+        self.enterContext(self.broker())
 
     def fetched(self, path: str) -> dict[str, object]:
         result = self.session_result(self.session_name(), "fetch", self.web.url(path))

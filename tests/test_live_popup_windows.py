@@ -4,7 +4,7 @@ import time
 import unittest
 from typing import TYPE_CHECKING, Final, cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -125,6 +125,7 @@ class SizedPopUpWorkflow(_WorkflowBase):
             self.stop_broker()
 
 
+@serial_live(reason="opens a sized windowed pop-up")
 @engine_neutral
 class ClickedSizedPopUpTests(SizedPopUpWorkflow, LiveHarness, unittest.TestCase):
     def open_sized_pop_up(self, session: str) -> str:

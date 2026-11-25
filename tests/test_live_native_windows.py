@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Final, cast
 
 from betake.browser_processes import PsProcessTable
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -68,6 +68,7 @@ def browser_processes() -> frozenset[int]:
     return frozenset(tree)
 
 
+@serial_live("diffs host on-screen windows")
 @engine_neutral
 class LiveNativeWindowTests(LiveHarness, unittest.TestCase):
     @contextmanager

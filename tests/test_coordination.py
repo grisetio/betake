@@ -27,6 +27,7 @@ from tests.broker_test_support import (
     receive_message,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 class _InputRecordingDriver(FakeDriver):
@@ -151,7 +152,7 @@ class CoordinationContractTests(unittest.TestCase):
     def wait_for_broker_turn(self, running: RunningBroker) -> None:
         completed = threading.Event()
         running.loop.call_soon_threadsafe(completed.set)
-        self.assertTrue(completed.wait(2))
+        self.assertTrue(completed.wait(HANG_GUARD_SECONDS))
 
     def test_workspace_requests_execute_in_broker_acceptance_order(self) -> None:
         request_gate = _DriverGate()
@@ -173,7 +174,7 @@ class CoordinationContractTests(unittest.TestCase):
                     "page.get_title",
                     {},
                 ) as first:
-                    self.assertTrue(request_gate.entered.wait(2))
+                    self.assertTrue(request_gate.entered.wait(HANG_GUARD_SECONDS))
                     with open_command_request(
                         root / "broker.sock",
                         session=self.first_session,
@@ -223,7 +224,7 @@ class CoordinationContractTests(unittest.TestCase):
                     ("click", "@e1", "--json"),
                     session=self.first_session,
                 )
-                self.assertTrue(first_gate.entered.wait(2))
+                self.assertTrue(first_gate.entered.wait(HANG_GUARD_SECONDS))
                 with open_command_request(
                     root / "broker.sock",
                     session=self.first_session,
@@ -239,7 +240,7 @@ class CoordinationContractTests(unittest.TestCase):
                     self.wait_for_broker_turn(running)
                     order_while_first_is_blocked = list(driver.input_order)
                     first_gate.release()
-                    first_result = first.result(5)
+                    first_result = first.result(HANG_GUARD_SECONDS)
                     self.assertEqual(
                         {"type": "accepted", "request_id": "first-follow-up"},
                         receive_message(follow_up),
@@ -289,7 +290,7 @@ class CoordinationContractTests(unittest.TestCase):
                     ("tab", "new", "--json"),
                     session=self.first_session,
                 )
-                self.assertTrue(creation_gate.entered.wait(2))
+                self.assertTrue(creation_gate.entered.wait(HANG_GUARD_SECONDS))
                 with self.open_request(
                     root,
                     self.second_session,
@@ -300,10 +301,12 @@ class CoordinationContractTests(unittest.TestCase):
                     self.wait_for_broker_turn(running)
                     order_while_first_is_blocked = list(driver.creation_order)
                     creation_gate.release()
-                    self.assertTrue(ownership_assignment_gate.entered.wait(2))
+                    self.assertTrue(
+                        ownership_assignment_gate.entered.wait(HANG_GUARD_SECONDS)
+                    )
                     order_while_ownership_is_pending = list(driver.creation_order)
                     ownership_assignment_gate.release()
-                    first_result = first_creation.result(5)
+                    first_result = first_creation.result(HANG_GUARD_SECONDS)
                     second_result = receive_message(second_creation)
 
                 with self.open_request(

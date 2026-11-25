@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -153,8 +153,11 @@ EXPERIENCE = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveActionChangeTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def open_fixture(self, name: str, source: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         self.start_broker()

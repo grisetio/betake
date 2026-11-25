@@ -21,7 +21,7 @@ from benchmark.studio_fixtures import (
     TARGET_PROJECT_TITLE,
 )
 from benchmark.tasks import KNOWN_TASKS
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -100,17 +100,15 @@ NEWSLETTER = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveDialogUploadTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
-        with (
-            FixtureServer() as server,
-            self.broker(),
-        ):
-            self.start_broker()
+        with FixtureServer() as server, self.broker():
             yield server, self.session_name()
-            self.stop_broker()
 
     def open_widgets(self, session: str, cover: str, ready: str) -> None:
         pages = self.root / "fixture-pages"

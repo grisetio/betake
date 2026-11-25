@@ -1,0 +1,6166 @@
+{
+  "scenarios": [
+    {
+      "name": "paused-wait-does-not-consume-the-budget",
+      "start_us": 0,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "observe",
+          "at_us": 5000,
+          "expired": false,
+          "remaining_ms": 5,
+          "wake_at_us": 10000
+        },
+        {
+          "op": "pause",
+          "at_us": 5000
+        },
+        {
+          "op": "observe",
+          "at_us": 10000000,
+          "expired": false,
+          "remaining_ms": 5,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 10000000
+        },
+        {
+          "op": "observe",
+          "at_us": 10004999,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": 10005000
+        },
+        {
+          "op": "observe",
+          "at_us": 10005000,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 10005000
+        },
+        {
+          "op": "observe",
+          "at_us": 10005001,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 10005000
+        }
+      ]
+    },
+    {
+      "name": "expiry-is-strictly-after-the-deadline",
+      "start_us": 0,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "observe",
+          "at_us": 0,
+          "expired": false,
+          "remaining_ms": 10,
+          "wake_at_us": 10000
+        },
+        {
+          "op": "observe",
+          "at_us": 9999,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": 10000
+        },
+        {
+          "op": "observe",
+          "at_us": 10000,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": 10000
+        },
+        {
+          "op": "observe",
+          "at_us": 10001,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 10000
+        }
+      ]
+    },
+    {
+      "name": "awkward-decimal-times",
+      "start_us": 100000,
+      "timeout_ms": 200,
+      "steps": [
+        {
+          "op": "observe",
+          "at_us": 299999,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": 300001
+        },
+        {
+          "op": "observe",
+          "at_us": 300000,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": 300001
+        },
+        {
+          "op": "observe",
+          "at_us": 300001,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 300001
+        },
+        {
+          "op": "pause",
+          "at_us": 200000
+        },
+        {
+          "op": "observe",
+          "at_us": 700000,
+          "expired": false,
+          "remaining_ms": 101,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 700000
+        },
+        {
+          "op": "observe",
+          "at_us": 800000,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": 800000
+        },
+        {
+          "op": "observe",
+          "at_us": 800001,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 800000
+        }
+      ]
+    },
+    {
+      "name": "two-pauses",
+      "start_us": 1234567,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 1500000
+        },
+        {
+          "op": "resume",
+          "at_us": 2600000
+        },
+        {
+          "op": "observe",
+          "at_us": 2600000,
+          "expired": false,
+          "remaining_ms": 735,
+          "wake_at_us": 3334568
+        },
+        {
+          "op": "pause",
+          "at_us": 2700000
+        },
+        {
+          "op": "observe",
+          "at_us": 9000000,
+          "expired": false,
+          "remaining_ms": 635,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 9100000
+        },
+        {
+          "op": "observe",
+          "at_us": 4334567,
+          "expired": false,
+          "remaining_ms": 5400,
+          "wake_at_us": 9734567
+        },
+        {
+          "op": "observe",
+          "at_us": 4334568,
+          "expired": false,
+          "remaining_ms": 5400,
+          "wake_at_us": 9734567
+        }
+      ]
+    },
+    {
+      "name": "a-day-into-the-clock",
+      "start_us": 86400000000123,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "observe",
+          "at_us": 86400007000122,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 86400000007123
+        },
+        {
+          "op": "observe",
+          "at_us": 86400007000123,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 86400000007123
+        },
+        {
+          "op": "observe",
+          "at_us": 86400007000124,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 86400000007123
+        }
+      ]
+    },
+    {
+      "name": "overdue-leaves-one-millisecond",
+      "start_us": 0,
+      "timeout_ms": 120000,
+      "steps": [
+        {
+          "op": "observe",
+          "at_us": 119999001,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": 120000000
+        },
+        {
+          "op": "observe",
+          "at_us": 500000000,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 120000000
+        }
+      ]
+    },
+    {
+      "name": "seeded-0",
+      "start_us": 641854408275,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 641854846053
+        },
+        {
+          "op": "observe",
+          "at_us": 641858418354,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 641858418354
+        },
+        {
+          "op": "pause",
+          "at_us": 641858604843
+        },
+        {
+          "op": "observe",
+          "at_us": 641860937981,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 641860937981
+        },
+        {
+          "op": "observe",
+          "at_us": 641860965803,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 641860563715
+        },
+        {
+          "op": "observe",
+          "at_us": 641861207958,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 641860563715
+        },
+        {
+          "op": "observe",
+          "at_us": 641861319208,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 641860563715
+        }
+      ]
+    },
+    {
+      "name": "seeded-1",
+      "start_us": 945467115623,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 945468009299
+        },
+        {
+          "op": "observe",
+          "at_us": 945474173287,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 945474173287
+        },
+        {
+          "op": "observe",
+          "at_us": 945474178704,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 945473289611
+        },
+        {
+          "op": "observe",
+          "at_us": 945474181271,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 945473289611
+        },
+        {
+          "op": "observe",
+          "at_us": 945474190821,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 945473289611
+        }
+      ]
+    },
+    {
+      "name": "seeded-2",
+      "start_us": 604117937793,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 604118542383
+        },
+        {
+          "op": "observe",
+          "at_us": 604120492125,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 604120492125
+        },
+        {
+          "op": "pause",
+          "at_us": 604120492857
+        },
+        {
+          "op": "observe",
+          "at_us": 604126296628,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 604126296628
+        },
+        {
+          "op": "observe",
+          "at_us": 604126297557,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 604125692306
+        },
+        {
+          "op": "observe",
+          "at_us": 604126298358,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 604125692306
+        },
+        {
+          "op": "observe",
+          "at_us": 604126298769,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 604125692306
+        }
+      ]
+    },
+    {
+      "name": "seeded-3",
+      "start_us": 345191901684,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 345192519468
+        },
+        {
+          "op": "observe",
+          "at_us": 345192779640,
+          "expired": false,
+          "remaining_ms": 29383,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 345192779640
+        },
+        {
+          "op": "pause",
+          "at_us": 345218818557
+        },
+        {
+          "op": "observe",
+          "at_us": 345228009857,
+          "expired": false,
+          "remaining_ms": 3344,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 345228009857
+        },
+        {
+          "op": "observe",
+          "at_us": 345236092210,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 345231353156
+        },
+        {
+          "op": "observe",
+          "at_us": 345247940954,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 345231353156
+        },
+        {
+          "op": "observe",
+          "at_us": 345255671104,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 345231353156
+        }
+      ]
+    },
+    {
+      "name": "seeded-4",
+      "start_us": 543037376538,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 543037926081
+        },
+        {
+          "op": "observe",
+          "at_us": 543038665155,
+          "expired": false,
+          "remaining_ms": 29451,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 543038665155
+        },
+        {
+          "op": "pause",
+          "at_us": 543059229463
+        },
+        {
+          "op": "observe",
+          "at_us": 543067952899,
+          "expired": false,
+          "remaining_ms": 8887,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 543067952899
+        },
+        {
+          "op": "observe",
+          "at_us": 543078545170,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 543076839048
+        },
+        {
+          "op": "observe",
+          "at_us": 543106361148,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 543076839048
+        },
+        {
+          "op": "observe",
+          "at_us": 543122452873,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 543076839048
+        }
+      ]
+    },
+    {
+      "name": "seeded-5",
+      "start_us": 525957442142,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 525957483093
+        },
+        {
+          "op": "observe",
+          "at_us": 525957541084,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 525957541084
+        },
+        {
+          "op": "pause",
+          "at_us": 525957550518
+        },
+        {
+          "op": "observe",
+          "at_us": 525965255790,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 525965255790
+        },
+        {
+          "op": "observe",
+          "at_us": 525965264251,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 525965215405
+        },
+        {
+          "op": "observe",
+          "at_us": 525965269286,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 525965215405
+        },
+        {
+          "op": "observe",
+          "at_us": 525965271023,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 525965215405
+        }
+      ]
+    },
+    {
+      "name": "seeded-6",
+      "start_us": 636570312095,
+      "timeout_ms": 178740,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 636570608636
+        },
+        {
+          "op": "observe",
+          "at_us": 636576128971,
+          "expired": false,
+          "remaining_ms": 178444,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 636576128971
+        },
+        {
+          "op": "observe",
+          "at_us": 636666528905,
+          "expired": false,
+          "remaining_ms": 88044,
+          "wake_at_us": 636754572430
+        },
+        {
+          "op": "observe",
+          "at_us": 636781367632,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 636754572430
+        },
+        {
+          "op": "observe",
+          "at_us": 636816237292,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 636754572430
+        }
+      ]
+    },
+    {
+      "name": "seeded-7",
+      "start_us": 47345906422,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 47346089931
+        },
+        {
+          "op": "observe",
+          "at_us": 47350723012,
+          "expired": false,
+          "remaining_ms": 67,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 47350723012
+        },
+        {
+          "op": "pause",
+          "at_us": 47350905195
+        },
+        {
+          "op": "observe",
+          "at_us": 47352149561,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 47352149561
+        },
+        {
+          "op": "observe",
+          "at_us": 47352339228,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 47352033869
+        },
+        {
+          "op": "observe",
+          "at_us": 47352342792,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 47352033869
+        },
+        {
+          "op": "observe",
+          "at_us": 47352584659,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 47352033869
+        }
+      ]
+    },
+    {
+      "name": "seeded-8",
+      "start_us": 64759794096,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 64760372401
+        },
+        {
+          "op": "observe",
+          "at_us": 64765597464,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 64765597464
+        },
+        {
+          "op": "pause",
+          "at_us": 64765598333
+        },
+        {
+          "op": "observe",
+          "at_us": 64771576723,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 64771576723
+        },
+        {
+          "op": "observe",
+          "at_us": 64771577578,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 64771007549
+        },
+        {
+          "op": "observe",
+          "at_us": 64771579796,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 64771007549
+        },
+        {
+          "op": "observe",
+          "at_us": 64771581773,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 64771007549
+        }
+      ]
+    },
+    {
+      "name": "seeded-9",
+      "start_us": 38351577975,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 38351591395
+        },
+        {
+          "op": "observe",
+          "at_us": 38360709581,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 38360709581
+        },
+        {
+          "op": "observe",
+          "at_us": 38360710072,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 38360697161
+        },
+        {
+          "op": "observe",
+          "at_us": 38360710625,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 38360697161
+        },
+        {
+          "op": "observe",
+          "at_us": 38360711399,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 38360697161
+        }
+      ]
+    },
+    {
+      "name": "seeded-10",
+      "start_us": 424656738032,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 424657223542
+        },
+        {
+          "op": "observe",
+          "at_us": 424664077618,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 424664077618
+        },
+        {
+          "op": "pause",
+          "at_us": 424664086776
+        },
+        {
+          "op": "observe",
+          "at_us": 424669551411,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 424669551411
+        },
+        {
+          "op": "pause",
+          "at_us": 424669556683
+        },
+        {
+          "op": "observe",
+          "at_us": 424679354641,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 424679354641
+        },
+        {
+          "op": "observe",
+          "at_us": 424679355255,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 424678864702
+        },
+        {
+          "op": "observe",
+          "at_us": 424679356962,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 424678864702
+        },
+        {
+          "op": "observe",
+          "at_us": 424679365794,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 424678864702
+        }
+      ]
+    },
+    {
+      "name": "seeded-11",
+      "start_us": 403995884078,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 403996052889
+        },
+        {
+          "op": "observe",
+          "at_us": 404001616893,
+          "expired": false,
+          "remaining_ms": 82,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 404001616893
+        },
+        {
+          "op": "observe",
+          "at_us": 404001820564,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 404001698082
+        },
+        {
+          "op": "observe",
+          "at_us": 404001835269,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 404001698082
+        },
+        {
+          "op": "observe",
+          "at_us": 404002055778,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 404001698082
+        }
+      ]
+    },
+    {
+      "name": "seeded-12",
+      "start_us": 969041566753,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 969041933165
+        },
+        {
+          "op": "observe",
+          "at_us": 969048982723,
+          "expired": false,
+          "remaining_ms": 29634,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 969048982723
+        },
+        {
+          "op": "pause",
+          "at_us": 969058587127
+        },
+        {
+          "op": "observe",
+          "at_us": 969067953467,
+          "expired": false,
+          "remaining_ms": 20030,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 969067953467
+        },
+        {
+          "op": "observe",
+          "at_us": 969077340379,
+          "expired": false,
+          "remaining_ms": 10643,
+          "wake_at_us": 969087982651
+        },
+        {
+          "op": "observe",
+          "at_us": 969092878761,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 969087982651
+        },
+        {
+          "op": "observe",
+          "at_us": 969094713175,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 969087982651
+        }
+      ]
+    },
+    {
+      "name": "seeded-13",
+      "start_us": 702422093098,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 702422420498
+        },
+        {
+          "op": "observe",
+          "at_us": 702429342712,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 702429342712
+        },
+        {
+          "op": "pause",
+          "at_us": 702429389419
+        },
+        {
+          "op": "observe",
+          "at_us": 702433380051,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 702433380051
+        },
+        {
+          "op": "observe",
+          "at_us": 702433563792,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 702433255945
+        },
+        {
+          "op": "observe",
+          "at_us": 702433572816,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 702433255945
+        },
+        {
+          "op": "observe",
+          "at_us": 702433784733,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 702433255945
+        }
+      ]
+    },
+    {
+      "name": "seeded-14",
+      "start_us": 380355337983,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 380355595233
+        },
+        {
+          "op": "observe",
+          "at_us": 380355898504,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 380355898504
+        },
+        {
+          "op": "pause",
+          "at_us": 380355898837
+        },
+        {
+          "op": "observe",
+          "at_us": 380364310248,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 380364310248
+        },
+        {
+          "op": "pause",
+          "at_us": 380364313714
+        },
+        {
+          "op": "observe",
+          "at_us": 380367939305,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 380367939305
+        },
+        {
+          "op": "observe",
+          "at_us": 380367943416,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 380367685256
+        },
+        {
+          "op": "observe",
+          "at_us": 380367945646,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 380367685256
+        },
+        {
+          "op": "observe",
+          "at_us": 380367947148,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 380367685256
+        }
+      ]
+    },
+    {
+      "name": "seeded-15",
+      "start_us": 674046308249,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 674046740898
+        },
+        {
+          "op": "observe",
+          "at_us": 674055042741,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 674055042741
+        },
+        {
+          "op": "pause",
+          "at_us": 674055043480
+        },
+        {
+          "op": "observe",
+          "at_us": 674058166841,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 674058166841
+        },
+        {
+          "op": "pause",
+          "at_us": 674058167518
+        },
+        {
+          "op": "observe",
+          "at_us": 674062059691,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 674062059691
+        },
+        {
+          "op": "observe",
+          "at_us": 674062060394,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 674061626626
+        },
+        {
+          "op": "observe",
+          "at_us": 674062060799,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 674061626626
+        },
+        {
+          "op": "observe",
+          "at_us": 674062060924,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 674061626626
+        }
+      ]
+    },
+    {
+      "name": "seeded-16",
+      "start_us": 601655337169,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 601655369390
+        },
+        {
+          "op": "observe",
+          "at_us": 601657426772,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 601657426772
+        },
+        {
+          "op": "pause",
+          "at_us": 601657431423
+        },
+        {
+          "op": "observe",
+          "at_us": 601667417380,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 601667417380
+        },
+        {
+          "op": "pause",
+          "at_us": 601667419011
+        },
+        {
+          "op": "observe",
+          "at_us": 601670474121,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 601670474121
+        },
+        {
+          "op": "observe",
+          "at_us": 601670477013,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 601670445619
+        },
+        {
+          "op": "observe",
+          "at_us": 601670481484,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 601670445619
+        },
+        {
+          "op": "observe",
+          "at_us": 601670486479,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 601670445619
+        }
+      ]
+    },
+    {
+      "name": "seeded-17",
+      "start_us": 543875534052,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 543875871228
+        },
+        {
+          "op": "observe",
+          "at_us": 543885538858,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 543885538858
+        },
+        {
+          "op": "observe",
+          "at_us": 543885708596,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 543885451682
+        },
+        {
+          "op": "observe",
+          "at_us": 543885880072,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 543885451682
+        },
+        {
+          "op": "observe",
+          "at_us": 543885979527,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 543885451682
+        }
+      ]
+    },
+    {
+      "name": "seeded-18",
+      "start_us": 921955264925,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 921956128900
+        },
+        {
+          "op": "observe",
+          "at_us": 921958746903,
+          "expired": false,
+          "remaining_ms": 137,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 921958746903
+        },
+        {
+          "op": "pause",
+          "at_us": 921959282954
+        },
+        {
+          "op": "observe",
+          "at_us": 921961741995,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 921961741995
+        },
+        {
+          "op": "pause",
+          "at_us": 921961922861
+        },
+        {
+          "op": "observe",
+          "at_us": 921963012714,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 921963012714
+        },
+        {
+          "op": "observe",
+          "at_us": 921963166010,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 921962431822
+        },
+        {
+          "op": "observe",
+          "at_us": 921963393416,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 921962431822
+        },
+        {
+          "op": "observe",
+          "at_us": 921964206205,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 921962431822
+        }
+      ]
+    },
+    {
+      "name": "seeded-19",
+      "start_us": 926864913242,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 926865592581
+        },
+        {
+          "op": "observe",
+          "at_us": 926873651994,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 926873651994
+        },
+        {
+          "op": "pause",
+          "at_us": 926873652056
+        },
+        {
+          "op": "observe",
+          "at_us": 926876428593,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 926876428593
+        },
+        {
+          "op": "observe",
+          "at_us": 926876429176,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 926875750193
+        },
+        {
+          "op": "observe",
+          "at_us": 926876429647,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 926875750193
+        },
+        {
+          "op": "observe",
+          "at_us": 926876429994,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 926875750193
+        }
+      ]
+    },
+    {
+      "name": "seeded-20",
+      "start_us": 491492451705,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 491492520593
+        },
+        {
+          "op": "observe",
+          "at_us": 491498219006,
+          "expired": false,
+          "remaining_ms": 29932,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 491498219006
+        },
+        {
+          "op": "observe",
+          "at_us": 491508236241,
+          "expired": false,
+          "remaining_ms": 19914,
+          "wake_at_us": 491528150119
+        },
+        {
+          "op": "observe",
+          "at_us": 491509457625,
+          "expired": false,
+          "remaining_ms": 18693,
+          "wake_at_us": 491528150119
+        },
+        {
+          "op": "observe",
+          "at_us": 491526650048,
+          "expired": false,
+          "remaining_ms": 1501,
+          "wake_at_us": 491528150119
+        }
+      ]
+    },
+    {
+      "name": "seeded-21",
+      "start_us": 218950454186,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 218951164336
+        },
+        {
+          "op": "observe",
+          "at_us": 218959380573,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 218959380573
+        },
+        {
+          "op": "pause",
+          "at_us": 218959463125
+        },
+        {
+          "op": "observe",
+          "at_us": 218968851824,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 218968851824
+        },
+        {
+          "op": "pause",
+          "at_us": 218969081532
+        },
+        {
+          "op": "observe",
+          "at_us": 218974474746,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 218974474746
+        },
+        {
+          "op": "observe",
+          "at_us": 218974479286,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 218973702336
+        },
+        {
+          "op": "observe",
+          "at_us": 218974589046,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 218973702336
+        },
+        {
+          "op": "observe",
+          "at_us": 218974707393,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 218973702336
+        }
+      ]
+    },
+    {
+      "name": "seeded-22",
+      "start_us": 493546815504,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 493547061173
+        },
+        {
+          "op": "observe",
+          "at_us": 493553306499,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 493553306499
+        },
+        {
+          "op": "observe",
+          "at_us": 493553311008,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 493553067830
+        },
+        {
+          "op": "observe",
+          "at_us": 493553316986,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 493553067830
+        },
+        {
+          "op": "observe",
+          "at_us": 493553323693,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 493553067830
+        }
+      ]
+    },
+    {
+      "name": "seeded-23",
+      "start_us": 811888489910,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 811888523355
+        },
+        {
+          "op": "observe",
+          "at_us": 811894107785,
+          "expired": false,
+          "remaining_ms": 29967,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 811894107785
+        },
+        {
+          "op": "pause",
+          "at_us": 811911822576
+        },
+        {
+          "op": "observe",
+          "at_us": 811920064414,
+          "expired": false,
+          "remaining_ms": 12252,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 811920064414
+        },
+        {
+          "op": "pause",
+          "at_us": 811932886769
+        },
+        {
+          "op": "observe",
+          "at_us": 811933269101,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 811933269101
+        },
+        {
+          "op": "observe",
+          "at_us": 811959587692,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 811932698511
+        },
+        {
+          "op": "observe",
+          "at_us": 811969811097,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 811932698511
+        },
+        {
+          "op": "observe",
+          "at_us": 811989749152,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 811932698511
+        }
+      ]
+    },
+    {
+      "name": "seeded-24",
+      "start_us": 175164943619,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 175165636830
+        },
+        {
+          "op": "observe",
+          "at_us": 175167777542,
+          "expired": false,
+          "remaining_ms": 307,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 175167777542
+        },
+        {
+          "op": "pause",
+          "at_us": 175168747801
+        },
+        {
+          "op": "observe",
+          "at_us": 175173656746,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 175173656746
+        },
+        {
+          "op": "observe",
+          "at_us": 175173801227,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 175172993276
+        },
+        {
+          "op": "observe",
+          "at_us": 175174413810,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 175172993276
+        },
+        {
+          "op": "observe",
+          "at_us": 175175390702,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 175172993276
+        }
+      ]
+    },
+    {
+      "name": "seeded-25",
+      "start_us": 180164608922,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 180165283066
+        },
+        {
+          "op": "observe",
+          "at_us": 180173389982,
+          "expired": false,
+          "remaining_ms": 326,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 180173389982
+        },
+        {
+          "op": "pause",
+          "at_us": 180173901439
+        },
+        {
+          "op": "observe",
+          "at_us": 180176888941,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 180176888941
+        },
+        {
+          "op": "pause",
+          "at_us": 180177627256
+        },
+        {
+          "op": "observe",
+          "at_us": 180186690614,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 180186690614
+        },
+        {
+          "op": "observe",
+          "at_us": 180187198797,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 180185766698
+        },
+        {
+          "op": "observe",
+          "at_us": 180187296243,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 180185766698
+        },
+        {
+          "op": "observe",
+          "at_us": 180188027590,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 180185766698
+        }
+      ]
+    },
+    {
+      "name": "seeded-26",
+      "start_us": 307937729964,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 307938253544
+        },
+        {
+          "op": "observe",
+          "at_us": 307945859623,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 307945859623
+        },
+        {
+          "op": "pause",
+          "at_us": 307945860499
+        },
+        {
+          "op": "observe",
+          "at_us": 307952897109,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 307952897109
+        },
+        {
+          "op": "observe",
+          "at_us": 307952898106,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 307952373654
+        },
+        {
+          "op": "observe",
+          "at_us": 307952898155,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 307952373654
+        },
+        {
+          "op": "observe",
+          "at_us": 307952898506,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 307952373654
+        }
+      ]
+    },
+    {
+      "name": "seeded-27",
+      "start_us": 299178695326,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 299178735173
+        },
+        {
+          "op": "observe",
+          "at_us": 299184905353,
+          "expired": false,
+          "remaining_ms": 211,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 299184905353
+        },
+        {
+          "op": "pause",
+          "at_us": 299184994676
+        },
+        {
+          "op": "observe",
+          "at_us": 299194455013,
+          "expired": false,
+          "remaining_ms": 121,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 299194455013
+        },
+        {
+          "op": "observe",
+          "at_us": 299194640550,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 299194575843
+        },
+        {
+          "op": "observe",
+          "at_us": 299194711420,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 299194575843
+        },
+        {
+          "op": "observe",
+          "at_us": 299194808844,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 299194575843
+        }
+      ]
+    },
+    {
+      "name": "seeded-28",
+      "start_us": 758087436407,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 758087661248
+        },
+        {
+          "op": "observe",
+          "at_us": 758092282545,
+          "expired": false,
+          "remaining_ms": 26,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 758092282545
+        },
+        {
+          "op": "pause",
+          "at_us": 758092391243
+        },
+        {
+          "op": "observe",
+          "at_us": 758097974074,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 758097974074
+        },
+        {
+          "op": "pause",
+          "at_us": 758098062241
+        },
+        {
+          "op": "observe",
+          "at_us": 758104597732,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 758104597732
+        },
+        {
+          "op": "observe",
+          "at_us": 758104799982,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 758104426026
+        },
+        {
+          "op": "observe",
+          "at_us": 758105009397,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 758104426026
+        },
+        {
+          "op": "observe",
+          "at_us": 758105091517,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 758104426026
+        }
+      ]
+    },
+    {
+      "name": "seeded-29",
+      "start_us": 257971709582,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 257972599534
+        },
+        {
+          "op": "observe",
+          "at_us": 257979538881,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 257979538881
+        },
+        {
+          "op": "observe",
+          "at_us": 257979539207,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 257978649929
+        },
+        {
+          "op": "observe",
+          "at_us": 257979539633,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 257978649929
+        },
+        {
+          "op": "observe",
+          "at_us": 257979539957,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 257978649929
+        }
+      ]
+    },
+    {
+      "name": "seeded-30",
+      "start_us": 780375942405,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 780376550719
+        },
+        {
+          "op": "observe",
+          "at_us": 780383255586,
+          "expired": false,
+          "remaining_ms": 29392,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 780383255586
+        },
+        {
+          "op": "pause",
+          "at_us": 780386555571
+        },
+        {
+          "op": "observe",
+          "at_us": 780391918312,
+          "expired": false,
+          "remaining_ms": 26092,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 780391918312
+        },
+        {
+          "op": "pause",
+          "at_us": 780406145592
+        },
+        {
+          "op": "observe",
+          "at_us": 780410200249,
+          "expired": false,
+          "remaining_ms": 11865,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 780410200249
+        },
+        {
+          "op": "observe",
+          "at_us": 780435898401,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 780422064670
+        },
+        {
+          "op": "observe",
+          "at_us": 780465879761,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 780422064670
+        },
+        {
+          "op": "observe",
+          "at_us": 780491739813,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 780422064670
+        }
+      ]
+    },
+    {
+      "name": "seeded-31",
+      "start_us": 430854372823,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 430855356605
+        },
+        {
+          "op": "observe",
+          "at_us": 430857657503,
+          "expired": false,
+          "remaining_ms": 29017,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 430857657503
+        },
+        {
+          "op": "pause",
+          "at_us": 430884694138
+        },
+        {
+          "op": "observe",
+          "at_us": 430889937144,
+          "expired": false,
+          "remaining_ms": 1980,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 430889937144
+        },
+        {
+          "op": "observe",
+          "at_us": 430915502698,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 430891916728
+        },
+        {
+          "op": "observe",
+          "at_us": 430923719724,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 430891916728
+        },
+        {
+          "op": "observe",
+          "at_us": 430946907350,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 430891916728
+        }
+      ]
+    },
+    {
+      "name": "seeded-32",
+      "start_us": 908476135499,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 908476798956
+        },
+        {
+          "op": "observe",
+          "at_us": 908480943907,
+          "expired": false,
+          "remaining_ms": 29337,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 908480943907
+        },
+        {
+          "op": "pause",
+          "at_us": 908482331815
+        },
+        {
+          "op": "observe",
+          "at_us": 908486192363,
+          "expired": false,
+          "remaining_ms": 27949,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 908486192363
+        },
+        {
+          "op": "observe",
+          "at_us": 908494565799,
+          "expired": false,
+          "remaining_ms": 19576,
+          "wake_at_us": 908514140998
+        },
+        {
+          "op": "observe",
+          "at_us": 908499377399,
+          "expired": false,
+          "remaining_ms": 14764,
+          "wake_at_us": 908514140998
+        },
+        {
+          "op": "observe",
+          "at_us": 908502063521,
+          "expired": false,
+          "remaining_ms": 12078,
+          "wake_at_us": 908514140998
+        }
+      ]
+    },
+    {
+      "name": "seeded-33",
+      "start_us": 92683074201,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 92683523647
+        },
+        {
+          "op": "observe",
+          "at_us": 92688036520,
+          "expired": false,
+          "remaining_ms": 29551,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 92688036520
+        },
+        {
+          "op": "pause",
+          "at_us": 92692521314
+        },
+        {
+          "op": "observe",
+          "at_us": 92697985965,
+          "expired": false,
+          "remaining_ms": 25066,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 92697985965
+        },
+        {
+          "op": "observe",
+          "at_us": 92710644939,
+          "expired": false,
+          "remaining_ms": 12407,
+          "wake_at_us": 92723051725
+        },
+        {
+          "op": "observe",
+          "at_us": 92721260220,
+          "expired": false,
+          "remaining_ms": 1792,
+          "wake_at_us": 92723051725
+        },
+        {
+          "op": "observe",
+          "at_us": 92734844660,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 92723051725
+        }
+      ]
+    },
+    {
+      "name": "seeded-34",
+      "start_us": 182191914811,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 182192169430
+        },
+        {
+          "op": "observe",
+          "at_us": 182199146890,
+          "expired": false,
+          "remaining_ms": 29746,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 182199146890
+        },
+        {
+          "op": "pause",
+          "at_us": 182205073891
+        },
+        {
+          "op": "observe",
+          "at_us": 182208028929,
+          "expired": false,
+          "remaining_ms": 23819,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 182208028929
+        },
+        {
+          "op": "pause",
+          "at_us": 182234662608
+        },
+        {
+          "op": "observe",
+          "at_us": 182243595058,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 182243595058
+        },
+        {
+          "op": "observe",
+          "at_us": 182262513803,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 182240779759
+        },
+        {
+          "op": "observe",
+          "at_us": 182285646970,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 182240779759
+        },
+        {
+          "op": "observe",
+          "at_us": 182298264667,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 182240779759
+        }
+      ]
+    },
+    {
+      "name": "seeded-35",
+      "start_us": 17596472669,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 17597376626
+        },
+        {
+          "op": "observe",
+          "at_us": 17600859313,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 17600859313
+        },
+        {
+          "op": "observe",
+          "at_us": 17600859681,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 17599956356
+        },
+        {
+          "op": "observe",
+          "at_us": 17600860023,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 17599956356
+        },
+        {
+          "op": "observe",
+          "at_us": 17600860881,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 17599956356
+        }
+      ]
+    },
+    {
+      "name": "seeded-36",
+      "start_us": 30108354155,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 30109137452
+        },
+        {
+          "op": "observe",
+          "at_us": 30110919175,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 30110919175
+        },
+        {
+          "op": "observe",
+          "at_us": 30110919459,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 30110136878
+        },
+        {
+          "op": "observe",
+          "at_us": 30110920112,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 30110136878
+        },
+        {
+          "op": "observe",
+          "at_us": 30110920230,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 30110136878
+        }
+      ]
+    },
+    {
+      "name": "seeded-37",
+      "start_us": 630967328522,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 630967954691
+        },
+        {
+          "op": "observe",
+          "at_us": 630971246110,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 630971246110
+        },
+        {
+          "op": "pause",
+          "at_us": 630971251766
+        },
+        {
+          "op": "observe",
+          "at_us": 630973897736,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 630973897736
+        },
+        {
+          "op": "observe",
+          "at_us": 630973903157,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 630973272911
+        },
+        {
+          "op": "observe",
+          "at_us": 630973906269,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 630973272911
+        },
+        {
+          "op": "observe",
+          "at_us": 630973908064,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 630973272911
+        }
+      ]
+    },
+    {
+      "name": "seeded-38",
+      "start_us": 717396113178,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 717396280512
+        },
+        {
+          "op": "observe",
+          "at_us": 717400403353,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 717400403353
+        },
+        {
+          "op": "observe",
+          "at_us": 717400404284,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 717400237019
+        },
+        {
+          "op": "observe",
+          "at_us": 717400404796,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 717400237019
+        },
+        {
+          "op": "observe",
+          "at_us": 717400405448,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 717400237019
+        }
+      ]
+    },
+    {
+      "name": "seeded-39",
+      "start_us": 896352085251,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 896352789553
+        },
+        {
+          "op": "observe",
+          "at_us": 896362582589,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 896362582589
+        },
+        {
+          "op": "pause",
+          "at_us": 896362585244
+        },
+        {
+          "op": "observe",
+          "at_us": 896366064975,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 896366064975
+        },
+        {
+          "op": "observe",
+          "at_us": 896366066479,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 896365368018
+        },
+        {
+          "op": "observe",
+          "at_us": 896366066839,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 896365368018
+        },
+        {
+          "op": "observe",
+          "at_us": 896366075357,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 896365368018
+        }
+      ]
+    },
+    {
+      "name": "seeded-40",
+      "start_us": 109549832618,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 109550351376
+        },
+        {
+          "op": "observe",
+          "at_us": 109559115910,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 109559115910
+        },
+        {
+          "op": "pause",
+          "at_us": 109559116043
+        },
+        {
+          "op": "observe",
+          "at_us": 109560187426,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 109560187426
+        },
+        {
+          "op": "observe",
+          "at_us": 109560187688,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 109559669535
+        },
+        {
+          "op": "observe",
+          "at_us": 109560188651,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 109559669535
+        },
+        {
+          "op": "observe",
+          "at_us": 109560189641,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 109559669535
+        }
+      ]
+    },
+    {
+      "name": "seeded-41",
+      "start_us": 189209542353,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 189209944314
+        },
+        {
+          "op": "observe",
+          "at_us": 189213540287,
+          "expired": false,
+          "remaining_ms": 29599,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 189213540287
+        },
+        {
+          "op": "pause",
+          "at_us": 189240581109
+        },
+        {
+          "op": "observe",
+          "at_us": 189244431826,
+          "expired": false,
+          "remaining_ms": 2558,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 189244431826
+        },
+        {
+          "op": "pause",
+          "at_us": 189256936726
+        },
+        {
+          "op": "observe",
+          "at_us": 189266367153,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 189266367153
+        },
+        {
+          "op": "observe",
+          "at_us": 189281983999,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 189256419470
+        },
+        {
+          "op": "observe",
+          "at_us": 189289862029,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 189256419470
+        },
+        {
+          "op": "observe",
+          "at_us": 189290734729,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 189256419470
+        }
+      ]
+    },
+    {
+      "name": "seeded-42",
+      "start_us": 314266684190,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 314267543035
+        },
+        {
+          "op": "observe",
+          "at_us": 314271437269,
+          "expired": false,
+          "remaining_ms": 142,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 314271437269
+        },
+        {
+          "op": "pause",
+          "at_us": 314271782687
+        },
+        {
+          "op": "observe",
+          "at_us": 314272582580,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 314272582580
+        },
+        {
+          "op": "observe",
+          "at_us": 314273293469,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 314272378317
+        },
+        {
+          "op": "observe",
+          "at_us": 314273936486,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 314272378317
+        },
+        {
+          "op": "observe",
+          "at_us": 314274125843,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 314272378317
+        }
+      ]
+    },
+    {
+      "name": "seeded-43",
+      "start_us": 495370112175,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 495370557255
+        },
+        {
+          "op": "observe",
+          "at_us": 495374081652,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 495374081652
+        },
+        {
+          "op": "pause",
+          "at_us": 495374084964
+        },
+        {
+          "op": "observe",
+          "at_us": 495378475256,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 495378475256
+        },
+        {
+          "op": "observe",
+          "at_us": 495378476033,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 495378036865
+        },
+        {
+          "op": "observe",
+          "at_us": 495378478914,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 495378036865
+        },
+        {
+          "op": "observe",
+          "at_us": 495378482410,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 495378036865
+        }
+      ]
+    },
+    {
+      "name": "seeded-44",
+      "start_us": 147949630514,
+      "timeout_ms": 345919,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 147950447428
+        },
+        {
+          "op": "observe",
+          "at_us": 147956502364,
+          "expired": false,
+          "remaining_ms": 345103,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 147956502364
+        },
+        {
+          "op": "pause",
+          "at_us": 148131869939
+        },
+        {
+          "op": "observe",
+          "at_us": 148134672754,
+          "expired": false,
+          "remaining_ms": 169735,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 148134672754
+        },
+        {
+          "op": "pause",
+          "at_us": 148367409225
+        },
+        {
+          "op": "observe",
+          "at_us": 148371998251,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 148371998251
+        },
+        {
+          "op": "observe",
+          "at_us": 148678253852,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 148308996291
+        },
+        {
+          "op": "observe",
+          "at_us": 148682249038,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 148308996291
+        },
+        {
+          "op": "observe",
+          "at_us": 148809055799,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 148308996291
+        }
+      ]
+    },
+    {
+      "name": "seeded-45",
+      "start_us": 106571825920,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 106571936920
+        },
+        {
+          "op": "observe",
+          "at_us": 106578845512,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 106578845512
+        },
+        {
+          "op": "pause",
+          "at_us": 106578848286
+        },
+        {
+          "op": "observe",
+          "at_us": 106588337586,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 106588337586
+        },
+        {
+          "op": "pause",
+          "at_us": 106588341268
+        },
+        {
+          "op": "observe",
+          "at_us": 106591005214,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 106591005214
+        },
+        {
+          "op": "observe",
+          "at_us": 106591007238,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 106590897758
+        },
+        {
+          "op": "observe",
+          "at_us": 106591011791,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 106590897758
+        },
+        {
+          "op": "observe",
+          "at_us": 106591015695,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 106590897758
+        }
+      ]
+    },
+    {
+      "name": "seeded-46",
+      "start_us": 107428813612,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 107429194857
+        },
+        {
+          "op": "observe",
+          "at_us": 107438314273,
+          "expired": false,
+          "remaining_ms": 619,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 107438314273
+        },
+        {
+          "op": "pause",
+          "at_us": 107439155081
+        },
+        {
+          "op": "observe",
+          "at_us": 107444320929,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 107444320929
+        },
+        {
+          "op": "pause",
+          "at_us": 107445050769
+        },
+        {
+          "op": "observe",
+          "at_us": 107447331941,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 107447331941
+        },
+        {
+          "op": "observe",
+          "at_us": 107448253814,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 107446380048
+        },
+        {
+          "op": "observe",
+          "at_us": 107449015066,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 107446380048
+        },
+        {
+          "op": "observe",
+          "at_us": 107449865760,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 107446380048
+        }
+      ]
+    },
+    {
+      "name": "seeded-47",
+      "start_us": 27620860245,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 27620923799
+        },
+        {
+          "op": "observe",
+          "at_us": 27625873955,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 27625873955
+        },
+        {
+          "op": "pause",
+          "at_us": 27625874929
+        },
+        {
+          "op": "observe",
+          "at_us": 27629766940,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 27629766940
+        },
+        {
+          "op": "observe",
+          "at_us": 27629767334,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 27629703412
+        },
+        {
+          "op": "observe",
+          "at_us": 27629767435,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 27629703412
+        },
+        {
+          "op": "observe",
+          "at_us": 27629768416,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 27629703412
+        }
+      ]
+    },
+    {
+      "name": "seeded-48",
+      "start_us": 933654771698,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 933655032270
+        },
+        {
+          "op": "observe",
+          "at_us": 933658517583,
+          "expired": false,
+          "remaining_ms": 29740,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 933658517583
+        },
+        {
+          "op": "pause",
+          "at_us": 933683791019
+        },
+        {
+          "op": "observe",
+          "at_us": 933689474400,
+          "expired": false,
+          "remaining_ms": 4466,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 933689474400
+        },
+        {
+          "op": "pause",
+          "at_us": 933704541034
+        },
+        {
+          "op": "observe",
+          "at_us": 933710297889,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 933710297889
+        },
+        {
+          "op": "observe",
+          "at_us": 933719054875,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 933699697248
+        },
+        {
+          "op": "observe",
+          "at_us": 933747711626,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 933699697248
+        },
+        {
+          "op": "observe",
+          "at_us": 933767503946,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 933699697248
+        }
+      ]
+    },
+    {
+      "name": "seeded-49",
+      "start_us": 750312017273,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 750312320680
+        },
+        {
+          "op": "observe",
+          "at_us": 750320446687,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 750320446687
+        },
+        {
+          "op": "pause",
+          "at_us": 750320515104
+        },
+        {
+          "op": "observe",
+          "at_us": 750321309788,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 750321309788
+        },
+        {
+          "op": "observe",
+          "at_us": 750321551738,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 750321187964
+        },
+        {
+          "op": "observe",
+          "at_us": 750321646491,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 750321187964
+        },
+        {
+          "op": "observe",
+          "at_us": 750321731218,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 750321187964
+        }
+      ]
+    },
+    {
+      "name": "seeded-50",
+      "start_us": 455835440398,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 455835560291
+        },
+        {
+          "op": "observe",
+          "at_us": 455836861803,
+          "expired": false,
+          "remaining_ms": 29881,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 455836861803
+        },
+        {
+          "op": "pause",
+          "at_us": 455866576442
+        },
+        {
+          "op": "observe",
+          "at_us": 455869408874,
+          "expired": false,
+          "remaining_ms": 166,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 455869408874
+        },
+        {
+          "op": "observe",
+          "at_us": 455881448235,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 455869574342
+        },
+        {
+          "op": "observe",
+          "at_us": 455888825588,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 455869574342
+        },
+        {
+          "op": "observe",
+          "at_us": 455911986050,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 455869574342
+        }
+      ]
+    },
+    {
+      "name": "seeded-51",
+      "start_us": 373128972353,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 373129584095
+        },
+        {
+          "op": "observe",
+          "at_us": 373132214345,
+          "expired": false,
+          "remaining_ms": 29389,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 373132214345
+        },
+        {
+          "op": "pause",
+          "at_us": 373135387347
+        },
+        {
+          "op": "observe",
+          "at_us": 373139776248,
+          "expired": false,
+          "remaining_ms": 26216,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 373139776248
+        },
+        {
+          "op": "observe",
+          "at_us": 373151492568,
+          "expired": false,
+          "remaining_ms": 14499,
+          "wake_at_us": 373165991504
+        },
+        {
+          "op": "observe",
+          "at_us": 373165559946,
+          "expired": false,
+          "remaining_ms": 432,
+          "wake_at_us": 373165991504
+        },
+        {
+          "op": "observe",
+          "at_us": 373176254333,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 373165991504
+        }
+      ]
+    },
+    {
+      "name": "seeded-52",
+      "start_us": 82594780007,
+      "timeout_ms": 61610,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 82594885808
+        },
+        {
+          "op": "observe",
+          "at_us": 82599629762,
+          "expired": false,
+          "remaining_ms": 61505,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 82599629762
+        },
+        {
+          "op": "pause",
+          "at_us": 82656844623
+        },
+        {
+          "op": "observe",
+          "at_us": 82657116772,
+          "expired": false,
+          "remaining_ms": 4290,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 82657116772
+        },
+        {
+          "op": "pause",
+          "at_us": 82672298738
+        },
+        {
+          "op": "observe",
+          "at_us": 82677151184,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 82677151184
+        },
+        {
+          "op": "observe",
+          "at_us": 82710211724,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 82666258556
+        },
+        {
+          "op": "observe",
+          "at_us": 82737631721,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 82666258556
+        },
+        {
+          "op": "observe",
+          "at_us": 82771371138,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 82666258556
+        }
+      ]
+    },
+    {
+      "name": "seeded-53",
+      "start_us": 608642645823,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 608642855940
+        },
+        {
+          "op": "observe",
+          "at_us": 608645578430,
+          "expired": false,
+          "remaining_ms": 29790,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 608645578430
+        },
+        {
+          "op": "pause",
+          "at_us": 608672156158
+        },
+        {
+          "op": "observe",
+          "at_us": 608682053011,
+          "expired": false,
+          "remaining_ms": 3213,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 608682053011
+        },
+        {
+          "op": "observe",
+          "at_us": 608690581283,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 608685265166
+        },
+        {
+          "op": "observe",
+          "at_us": 608716140272,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 608685265166
+        },
+        {
+          "op": "observe",
+          "at_us": 608737919937,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 608685265166
+        }
+      ]
+    },
+    {
+      "name": "seeded-54",
+      "start_us": 146142928219,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 146143315305
+        },
+        {
+          "op": "observe",
+          "at_us": 146145762922,
+          "expired": false,
+          "remaining_ms": 29613,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 146145762922
+        },
+        {
+          "op": "observe",
+          "at_us": 146153812852,
+          "expired": false,
+          "remaining_ms": 21563,
+          "wake_at_us": 146175375836
+        },
+        {
+          "op": "observe",
+          "at_us": 146179077054,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 146175375836
+        },
+        {
+          "op": "observe",
+          "at_us": 146205521945,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 146175375836
+        }
+      ]
+    },
+    {
+      "name": "seeded-55",
+      "start_us": 491619894154,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 491620208170
+        },
+        {
+          "op": "observe",
+          "at_us": 491627061818,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 491627061818
+        },
+        {
+          "op": "observe",
+          "at_us": 491627064901,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 491626757802
+        },
+        {
+          "op": "observe",
+          "at_us": 491627071538,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 491626757802
+        },
+        {
+          "op": "observe",
+          "at_us": 491627076587,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 491626757802
+        }
+      ]
+    },
+    {
+      "name": "seeded-56",
+      "start_us": 300804446589,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 300805376487
+        },
+        {
+          "op": "observe",
+          "at_us": 300811464021,
+          "expired": false,
+          "remaining_ms": 71,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 300811464021
+        },
+        {
+          "op": "pause",
+          "at_us": 300812400430
+        },
+        {
+          "op": "observe",
+          "at_us": 300819093220,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 300819093220
+        },
+        {
+          "op": "pause",
+          "at_us": 300819560983
+        },
+        {
+          "op": "observe",
+          "at_us": 300828487474,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 300828487474
+        },
+        {
+          "op": "observe",
+          "at_us": 300828526014,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 300827153405
+        },
+        {
+          "op": "observe",
+          "at_us": 300829079302,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 300827153405
+        },
+        {
+          "op": "observe",
+          "at_us": 300829249594,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 300827153405
+        }
+      ]
+    },
+    {
+      "name": "seeded-57",
+      "start_us": 70696458372,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 70696836032
+        },
+        {
+          "op": "observe",
+          "at_us": 70700122742,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 70700122742
+        },
+        {
+          "op": "pause",
+          "at_us": 70700127871
+        },
+        {
+          "op": "observe",
+          "at_us": 70701185789,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 70701185789
+        },
+        {
+          "op": "pause",
+          "at_us": 70701189041
+        },
+        {
+          "op": "observe",
+          "at_us": 70705087677,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 70705087677
+        },
+        {
+          "op": "observe",
+          "at_us": 70705088715,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 70704711636
+        },
+        {
+          "op": "observe",
+          "at_us": 70705098477,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 70704711636
+        },
+        {
+          "op": "observe",
+          "at_us": 70705106283,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 70704711636
+        }
+      ]
+    },
+    {
+      "name": "seeded-58",
+      "start_us": 34309890423,
+      "timeout_ms": 391686,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 34310822670
+        },
+        {
+          "op": "observe",
+          "at_us": 34319457726,
+          "expired": false,
+          "remaining_ms": 390754,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 34319457726
+        },
+        {
+          "op": "observe",
+          "at_us": 34669179409,
+          "expired": false,
+          "remaining_ms": 41033,
+          "wake_at_us": 34710211479
+        },
+        {
+          "op": "observe",
+          "at_us": 34950684520,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 34710211479
+        },
+        {
+          "op": "observe",
+          "at_us": 35186257130,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 34710211479
+        }
+      ]
+    },
+    {
+      "name": "seeded-59",
+      "start_us": 210609665556,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 210610507734
+        },
+        {
+          "op": "observe",
+          "at_us": 210619407158,
+          "expired": false,
+          "remaining_ms": 29158,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 210619407158
+        },
+        {
+          "op": "pause",
+          "at_us": 210633715774
+        },
+        {
+          "op": "observe",
+          "at_us": 210639900191,
+          "expired": false,
+          "remaining_ms": 14850,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 210639900191
+        },
+        {
+          "op": "pause",
+          "at_us": 210645404935
+        },
+        {
+          "op": "observe",
+          "at_us": 210647135842,
+          "expired": false,
+          "remaining_ms": 9345,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 210647135842
+        },
+        {
+          "op": "observe",
+          "at_us": 210669964439,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 210656480304
+        },
+        {
+          "op": "observe",
+          "at_us": 210685450080,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 210656480304
+        },
+        {
+          "op": "observe",
+          "at_us": 210709197490,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 210656480304
+        }
+      ]
+    },
+    {
+      "name": "seeded-60",
+      "start_us": 598350743131,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 598351477070
+        },
+        {
+          "op": "observe",
+          "at_us": 598353592029,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 598353592029
+        },
+        {
+          "op": "pause",
+          "at_us": 598353740324
+        },
+        {
+          "op": "observe",
+          "at_us": 598359721218,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 598359721218
+        },
+        {
+          "op": "observe",
+          "at_us": 598359831428,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 598359088984
+        },
+        {
+          "op": "observe",
+          "at_us": 598360071464,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 598359088984
+        },
+        {
+          "op": "observe",
+          "at_us": 598360210253,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 598359088984
+        }
+      ]
+    },
+    {
+      "name": "seeded-61",
+      "start_us": 380405282372,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 380405427603
+        },
+        {
+          "op": "observe",
+          "at_us": 380415204147,
+          "expired": false,
+          "remaining_ms": 855,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 380415204147
+        },
+        {
+          "op": "pause",
+          "at_us": 380416114679
+        },
+        {
+          "op": "observe",
+          "at_us": 380418203186,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 380418203186
+        },
+        {
+          "op": "observe",
+          "at_us": 380418969676,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 380418147423
+        },
+        {
+          "op": "observe",
+          "at_us": 380419801761,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 380418147423
+        },
+        {
+          "op": "observe",
+          "at_us": 380420394209,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 380418147423
+        }
+      ]
+    },
+    {
+      "name": "seeded-62",
+      "start_us": 978153883457,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 978154423796
+        },
+        {
+          "op": "observe",
+          "at_us": 978159770456,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 978159770456
+        },
+        {
+          "op": "pause",
+          "at_us": 978159773916
+        },
+        {
+          "op": "observe",
+          "at_us": 978164751674,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 978164751674
+        },
+        {
+          "op": "observe",
+          "at_us": 978164754686,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 978164214876
+        },
+        {
+          "op": "observe",
+          "at_us": 978164759293,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 978164214876
+        },
+        {
+          "op": "observe",
+          "at_us": 978164763332,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 978164214876
+        }
+      ]
+    },
+    {
+      "name": "seeded-63",
+      "start_us": 795718326702,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 795719053518
+        },
+        {
+          "op": "observe",
+          "at_us": 795728143989,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 795728143989
+        },
+        {
+          "op": "pause",
+          "at_us": 795728149772
+        },
+        {
+          "op": "observe",
+          "at_us": 795731720261,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 795731720261
+        },
+        {
+          "op": "pause",
+          "at_us": 795731725427
+        },
+        {
+          "op": "observe",
+          "at_us": 795741555782,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 795741555782
+        },
+        {
+          "op": "observe",
+          "at_us": 795741563200,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 795740828017
+        },
+        {
+          "op": "observe",
+          "at_us": 795741572293,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 795740828017
+        },
+        {
+          "op": "observe",
+          "at_us": 795741576987,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 795740828017
+        }
+      ]
+    },
+    {
+      "name": "seeded-64",
+      "start_us": 605712493703,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 605713023095
+        },
+        {
+          "op": "observe",
+          "at_us": 605719706023,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 605719706023
+        },
+        {
+          "op": "pause",
+          "at_us": 605719731054
+        },
+        {
+          "op": "observe",
+          "at_us": 605727400058,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 605727400058
+        },
+        {
+          "op": "observe",
+          "at_us": 605727522255,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 605727095635
+        },
+        {
+          "op": "observe",
+          "at_us": 605727644252,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 605727095635
+        },
+        {
+          "op": "observe",
+          "at_us": 605727658644,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 605727095635
+        }
+      ]
+    },
+    {
+      "name": "seeded-65",
+      "start_us": 238099758865,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 238099982436
+        },
+        {
+          "op": "observe",
+          "at_us": 238104663322,
+          "expired": false,
+          "remaining_ms": 777,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 238104663322
+        },
+        {
+          "op": "pause",
+          "at_us": 238105653030
+        },
+        {
+          "op": "observe",
+          "at_us": 238110629307,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 238110629307
+        },
+        {
+          "op": "pause",
+          "at_us": 238111277442
+        },
+        {
+          "op": "observe",
+          "at_us": 238117079195,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 238117079195
+        },
+        {
+          "op": "observe",
+          "at_us": 238117310325,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 238116217782
+        },
+        {
+          "op": "observe",
+          "at_us": 238117465057,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 238116217782
+        },
+        {
+          "op": "observe",
+          "at_us": 238118006143,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 238116217782
+        }
+      ]
+    },
+    {
+      "name": "seeded-66",
+      "start_us": 159862116573,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 159862554239
+        },
+        {
+          "op": "observe",
+          "at_us": 159862614597,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 159862614597
+        },
+        {
+          "op": "pause",
+          "at_us": 159862619520
+        },
+        {
+          "op": "observe",
+          "at_us": 159871830887,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 159871830887
+        },
+        {
+          "op": "observe",
+          "at_us": 159871834928,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 159871395299
+        },
+        {
+          "op": "observe",
+          "at_us": 159871837510,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 159871395299
+        },
+        {
+          "op": "observe",
+          "at_us": 159871842269,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 159871395299
+        }
+      ]
+    },
+    {
+      "name": "seeded-67",
+      "start_us": 715854057925,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 715854067271
+        },
+        {
+          "op": "observe",
+          "at_us": 715862857976,
+          "expired": false,
+          "remaining_ms": 241,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 715862857976
+        },
+        {
+          "op": "observe",
+          "at_us": 715862880697,
+          "expired": false,
+          "remaining_ms": 218,
+          "wake_at_us": 715863098630
+        },
+        {
+          "op": "observe",
+          "at_us": 715863039885,
+          "expired": false,
+          "remaining_ms": 59,
+          "wake_at_us": 715863098630
+        },
+        {
+          "op": "observe",
+          "at_us": 715863176883,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 715863098630
+        }
+      ]
+    },
+    {
+      "name": "seeded-68",
+      "start_us": 376164496533,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 376164901089
+        },
+        {
+          "op": "observe",
+          "at_us": 376166673628,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 376166673628
+        },
+        {
+          "op": "pause",
+          "at_us": 376166673987
+        },
+        {
+          "op": "observe",
+          "at_us": 376171777562,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 376171777562
+        },
+        {
+          "op": "pause",
+          "at_us": 376171778507
+        },
+        {
+          "op": "observe",
+          "at_us": 376176691475,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 376176691475
+        },
+        {
+          "op": "observe",
+          "at_us": 376176692073,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 376176286615
+        },
+        {
+          "op": "observe",
+          "at_us": 376176692815,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 376176286615
+        },
+        {
+          "op": "observe",
+          "at_us": 376176693140,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 376176286615
+        }
+      ]
+    },
+    {
+      "name": "seeded-69",
+      "start_us": 736131554327,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 736132297109
+        },
+        {
+          "op": "observe",
+          "at_us": 736139925250,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 736139925250
+        },
+        {
+          "op": "observe",
+          "at_us": 736139926211,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 736139183468
+        },
+        {
+          "op": "observe",
+          "at_us": 736139926353,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 736139183468
+        },
+        {
+          "op": "observe",
+          "at_us": 736139927167,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 736139183468
+        }
+      ]
+    },
+    {
+      "name": "seeded-70",
+      "start_us": 331344268185,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 331344827871
+        },
+        {
+          "op": "observe",
+          "at_us": 331352411181,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 331352411181
+        },
+        {
+          "op": "pause",
+          "at_us": 331352411966
+        },
+        {
+          "op": "observe",
+          "at_us": 331360708559,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 331360708559
+        },
+        {
+          "op": "pause",
+          "at_us": 331360709275
+        },
+        {
+          "op": "observe",
+          "at_us": 331367814594,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 331367814594
+        },
+        {
+          "op": "observe",
+          "at_us": 331367815388,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 331367254408
+        },
+        {
+          "op": "observe",
+          "at_us": 331367815621,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 331367254408
+        },
+        {
+          "op": "observe",
+          "at_us": 331367815750,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 331367254408
+        }
+      ]
+    },
+    {
+      "name": "seeded-71",
+      "start_us": 67370517296,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 67371126513
+        },
+        {
+          "op": "observe",
+          "at_us": 67377248545,
+          "expired": false,
+          "remaining_ms": 391,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 67377248545
+        },
+        {
+          "op": "pause",
+          "at_us": 67377531582
+        },
+        {
+          "op": "observe",
+          "at_us": 67382736441,
+          "expired": false,
+          "remaining_ms": 108,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 67382736441
+        },
+        {
+          "op": "observe",
+          "at_us": 67383244460,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 67382844188
+        },
+        {
+          "op": "observe",
+          "at_us": 67384026475,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 67382844188
+        },
+        {
+          "op": "observe",
+          "at_us": 67384689902,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 67382844188
+        }
+      ]
+    },
+    {
+      "name": "seeded-72",
+      "start_us": 725206653196,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 725207224314
+        },
+        {
+          "op": "observe",
+          "at_us": 725208227639,
+          "expired": false,
+          "remaining_ms": 429,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 725208227639
+        },
+        {
+          "op": "observe",
+          "at_us": 725208856983,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 725208656522
+        },
+        {
+          "op": "observe",
+          "at_us": 725209333818,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 725208656522
+        },
+        {
+          "op": "observe",
+          "at_us": 725209354012,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 725208656522
+        }
+      ]
+    },
+    {
+      "name": "seeded-73",
+      "start_us": 680332555058,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 680332660071
+        },
+        {
+          "op": "observe",
+          "at_us": 680333978506,
+          "expired": false,
+          "remaining_ms": 29895,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 680333978506
+        },
+        {
+          "op": "pause",
+          "at_us": 680334674007
+        },
+        {
+          "op": "observe",
+          "at_us": 680342891625,
+          "expired": false,
+          "remaining_ms": 29200,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 680342891625
+        },
+        {
+          "op": "observe",
+          "at_us": 680345920810,
+          "expired": false,
+          "remaining_ms": 26171,
+          "wake_at_us": 680372091111
+        },
+        {
+          "op": "observe",
+          "at_us": 680358231575,
+          "expired": false,
+          "remaining_ms": 13860,
+          "wake_at_us": 680372091111
+        },
+        {
+          "op": "observe",
+          "at_us": 680364105160,
+          "expired": false,
+          "remaining_ms": 7986,
+          "wake_at_us": 680372091111
+        }
+      ]
+    },
+    {
+      "name": "seeded-74",
+      "start_us": 737859123288,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 737859843102
+        },
+        {
+          "op": "observe",
+          "at_us": 737863867417,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 737863867417
+        },
+        {
+          "op": "pause",
+          "at_us": 737863867720
+        },
+        {
+          "op": "observe",
+          "at_us": 737868700306,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 737868700306
+        },
+        {
+          "op": "pause",
+          "at_us": 737868700401
+        },
+        {
+          "op": "observe",
+          "at_us": 737874357401,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 737874357401
+        },
+        {
+          "op": "observe",
+          "at_us": 737874358271,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 737873638190
+        },
+        {
+          "op": "observe",
+          "at_us": 737874358544,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 737873638190
+        },
+        {
+          "op": "observe",
+          "at_us": 737874359460,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 737873638190
+        }
+      ]
+    },
+    {
+      "name": "seeded-75",
+      "start_us": 30332683757,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 30333582483
+        },
+        {
+          "op": "observe",
+          "at_us": 30333683592,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 30333683592
+        },
+        {
+          "op": "observe",
+          "at_us": 30333684486,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 30332785867
+        },
+        {
+          "op": "observe",
+          "at_us": 30333684667,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 30332785867
+        },
+        {
+          "op": "observe",
+          "at_us": 30333685222,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 30332785867
+        }
+      ]
+    },
+    {
+      "name": "seeded-76",
+      "start_us": 998562788855,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 998562962558
+        },
+        {
+          "op": "observe",
+          "at_us": 998569566333,
+          "expired": false,
+          "remaining_ms": 29827,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 998569566333
+        },
+        {
+          "op": "pause",
+          "at_us": 998570430894
+        },
+        {
+          "op": "observe",
+          "at_us": 998572127479,
+          "expired": false,
+          "remaining_ms": 28962,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 998572127479
+        },
+        {
+          "op": "pause",
+          "at_us": 998587141323
+        },
+        {
+          "op": "observe",
+          "at_us": 998592511378,
+          "expired": false,
+          "remaining_ms": 13948,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 998592511378
+        },
+        {
+          "op": "observe",
+          "at_us": 998602605879,
+          "expired": false,
+          "remaining_ms": 3854,
+          "wake_at_us": 998606459271
+        },
+        {
+          "op": "observe",
+          "at_us": 998632561612,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 998606459271
+        },
+        {
+          "op": "observe",
+          "at_us": 998642812630,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 998606459271
+        }
+      ]
+    },
+    {
+      "name": "seeded-77",
+      "start_us": 779846707897,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 779846770827
+        },
+        {
+          "op": "observe",
+          "at_us": 779848647029,
+          "expired": false,
+          "remaining_ms": 938,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 779848647029
+        },
+        {
+          "op": "observe",
+          "at_us": 779849379397,
+          "expired": false,
+          "remaining_ms": 205,
+          "wake_at_us": 779849584099
+        },
+        {
+          "op": "observe",
+          "at_us": 779850130203,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 779849584099
+        },
+        {
+          "op": "observe",
+          "at_us": 779850513749,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 779849584099
+        }
+      ]
+    },
+    {
+      "name": "seeded-78",
+      "start_us": 137645977596,
+      "timeout_ms": 402905,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 137646775704
+        },
+        {
+          "op": "observe",
+          "at_us": 137653119407,
+          "expired": false,
+          "remaining_ms": 402107,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 137653119407
+        },
+        {
+          "op": "pause",
+          "at_us": 137681531593
+        },
+        {
+          "op": "observe",
+          "at_us": 137691039062,
+          "expired": false,
+          "remaining_ms": 373695,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 137691039062
+        },
+        {
+          "op": "observe",
+          "at_us": 137799700825,
+          "expired": false,
+          "remaining_ms": 265033,
+          "wake_at_us": 138064733768
+        },
+        {
+          "op": "observe",
+          "at_us": 138193082815,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 138064733768
+        },
+        {
+          "op": "observe",
+          "at_us": 138478568309,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 138064733768
+        }
+      ]
+    },
+    {
+      "name": "seeded-79",
+      "start_us": 513497185183,
+      "timeout_ms": 259065,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 513497459375
+        },
+        {
+          "op": "observe",
+          "at_us": 513504418862,
+          "expired": false,
+          "remaining_ms": 258791,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 513504418862
+        },
+        {
+          "op": "pause",
+          "at_us": 513541549508
+        },
+        {
+          "op": "observe",
+          "at_us": 513542007326,
+          "expired": false,
+          "remaining_ms": 221661,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 513542007326
+        },
+        {
+          "op": "observe",
+          "at_us": 513793803732,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 513763667488
+        },
+        {
+          "op": "observe",
+          "at_us": 514046707940,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 513763667488
+        },
+        {
+          "op": "observe",
+          "at_us": 514083175717,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 513763667488
+        }
+      ]
+    },
+    {
+      "name": "seeded-80",
+      "start_us": 925990139513,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 925990587814
+        },
+        {
+          "op": "observe",
+          "at_us": 925995674755,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 925995674755
+        },
+        {
+          "op": "observe",
+          "at_us": 925995681853,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 925995236455
+        },
+        {
+          "op": "observe",
+          "at_us": 925995685560,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 925995236455
+        },
+        {
+          "op": "observe",
+          "at_us": 925995687534,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 925995236455
+        }
+      ]
+    },
+    {
+      "name": "seeded-81",
+      "start_us": 383474415455,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 383474962745
+        },
+        {
+          "op": "observe",
+          "at_us": 383478313347,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 383478313347
+        },
+        {
+          "op": "observe",
+          "at_us": 383478313722,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 383477767057
+        },
+        {
+          "op": "observe",
+          "at_us": 383478314223,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 383477767057
+        },
+        {
+          "op": "observe",
+          "at_us": 383478314574,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 383477767057
+        }
+      ]
+    },
+    {
+      "name": "seeded-82",
+      "start_us": 638486360212,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 638486515449
+        },
+        {
+          "op": "observe",
+          "at_us": 638491522357,
+          "expired": false,
+          "remaining_ms": 95,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 638491522357
+        },
+        {
+          "op": "pause",
+          "at_us": 638491563786
+        },
+        {
+          "op": "observe",
+          "at_us": 638496319330,
+          "expired": false,
+          "remaining_ms": 54,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 638496319330
+        },
+        {
+          "op": "observe",
+          "at_us": 638496325489,
+          "expired": false,
+          "remaining_ms": 48,
+          "wake_at_us": 638496372664
+        },
+        {
+          "op": "observe",
+          "at_us": 638496343727,
+          "expired": false,
+          "remaining_ms": 29,
+          "wake_at_us": 638496372664
+        },
+        {
+          "op": "observe",
+          "at_us": 638496418317,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 638496372664
+        }
+      ]
+    },
+    {
+      "name": "seeded-83",
+      "start_us": 191180027954,
+      "timeout_ms": 100928,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 191180730049
+        },
+        {
+          "op": "observe",
+          "at_us": 191190002646,
+          "expired": false,
+          "remaining_ms": 100226,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 191190002646
+        },
+        {
+          "op": "pause",
+          "at_us": 191266477157
+        },
+        {
+          "op": "observe",
+          "at_us": 191266928306,
+          "expired": false,
+          "remaining_ms": 23752,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 191266928306
+        },
+        {
+          "op": "observe",
+          "at_us": 191301740027,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 191290679700
+        },
+        {
+          "op": "observe",
+          "at_us": 191342766185,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 191290679700
+        },
+        {
+          "op": "observe",
+          "at_us": 191360997042,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 191290679700
+        }
+      ]
+    },
+    {
+      "name": "seeded-84",
+      "start_us": 809590316950,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 809590550100
+        },
+        {
+          "op": "observe",
+          "at_us": 809598399848,
+          "expired": false,
+          "remaining_ms": 767,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 809598399848
+        },
+        {
+          "op": "observe",
+          "at_us": 809598768731,
+          "expired": false,
+          "remaining_ms": 398,
+          "wake_at_us": 809599166698
+        },
+        {
+          "op": "observe",
+          "at_us": 809599086519,
+          "expired": false,
+          "remaining_ms": 81,
+          "wake_at_us": 809599166698
+        },
+        {
+          "op": "observe",
+          "at_us": 809599612053,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 809599166698
+        }
+      ]
+    },
+    {
+      "name": "seeded-85",
+      "start_us": 102324578442,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 102324689033
+        },
+        {
+          "op": "observe",
+          "at_us": 102334667498,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 102334667498
+        },
+        {
+          "op": "observe",
+          "at_us": 102334671046,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 102334563907
+        },
+        {
+          "op": "observe",
+          "at_us": 102334673831,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 102334563907
+        },
+        {
+          "op": "observe",
+          "at_us": 102334674025,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 102334563907
+        }
+      ]
+    },
+    {
+      "name": "seeded-86",
+      "start_us": 204220343279,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 204220738400
+        },
+        {
+          "op": "observe",
+          "at_us": 204229037733,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 204229037733
+        },
+        {
+          "op": "pause",
+          "at_us": 204229043863
+        },
+        {
+          "op": "observe",
+          "at_us": 204235905051,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 204235905051
+        },
+        {
+          "op": "pause",
+          "at_us": 204235910879
+        },
+        {
+          "op": "observe",
+          "at_us": 204236086044,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 204236086044
+        },
+        {
+          "op": "observe",
+          "at_us": 204236088330,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 204235685965
+        },
+        {
+          "op": "observe",
+          "at_us": 204236094311,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 204235685965
+        },
+        {
+          "op": "observe",
+          "at_us": 204236099047,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 204235685965
+        }
+      ]
+    },
+    {
+      "name": "seeded-87",
+      "start_us": 679746289440,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 679746781284
+        },
+        {
+          "op": "observe",
+          "at_us": 679755482111,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 679755482111
+        },
+        {
+          "op": "pause",
+          "at_us": 679755482425
+        },
+        {
+          "op": "observe",
+          "at_us": 679760129916,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 679760129916
+        },
+        {
+          "op": "pause",
+          "at_us": 679760134299
+        },
+        {
+          "op": "observe",
+          "at_us": 679761705991,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 679761705991
+        },
+        {
+          "op": "observe",
+          "at_us": 679761708923,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 679761219450
+        },
+        {
+          "op": "observe",
+          "at_us": 679761713260,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 679761219450
+        },
+        {
+          "op": "observe",
+          "at_us": 679761714830,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 679761219450
+        }
+      ]
+    },
+    {
+      "name": "seeded-88",
+      "start_us": 621607784594,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 621608690488
+        },
+        {
+          "op": "observe",
+          "at_us": 621617498008,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 621617498008
+        },
+        {
+          "op": "observe",
+          "at_us": 621617498139,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 621616593114
+        },
+        {
+          "op": "observe",
+          "at_us": 621617498604,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 621616593114
+        },
+        {
+          "op": "observe",
+          "at_us": 621617499574,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 621616593114
+        }
+      ]
+    },
+    {
+      "name": "seeded-89",
+      "start_us": 846909506612,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 846910039110
+        },
+        {
+          "op": "observe",
+          "at_us": 846911674187,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 846911674187
+        },
+        {
+          "op": "observe",
+          "at_us": 846911674773,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 846911142690
+        },
+        {
+          "op": "observe",
+          "at_us": 846911675539,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 846911142690
+        },
+        {
+          "op": "observe",
+          "at_us": 846911675798,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 846911142690
+        }
+      ]
+    },
+    {
+      "name": "seeded-90",
+      "start_us": 684061337466,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 684061814450
+        },
+        {
+          "op": "observe",
+          "at_us": 684066766842,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 684066766842
+        },
+        {
+          "op": "pause",
+          "at_us": 684066767627
+        },
+        {
+          "op": "observe",
+          "at_us": 684076259810,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 684076259810
+        },
+        {
+          "op": "observe",
+          "at_us": 684076260247,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 684075783041
+        },
+        {
+          "op": "observe",
+          "at_us": 684076260985,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 684075783041
+        },
+        {
+          "op": "observe",
+          "at_us": 684076261948,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 684075783041
+        }
+      ]
+    },
+    {
+      "name": "seeded-91",
+      "start_us": 953964021596,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 953964219215
+        },
+        {
+          "op": "observe",
+          "at_us": 953970486283,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 953970486283
+        },
+        {
+          "op": "pause",
+          "at_us": 953970487143
+        },
+        {
+          "op": "observe",
+          "at_us": 953979501498,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 953979501498
+        },
+        {
+          "op": "pause",
+          "at_us": 953979501629
+        },
+        {
+          "op": "observe",
+          "at_us": 953984767137,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 953984767137
+        },
+        {
+          "op": "observe",
+          "at_us": 953984767739,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 953984569527
+        },
+        {
+          "op": "observe",
+          "at_us": 953984768420,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 953984569527
+        },
+        {
+          "op": "observe",
+          "at_us": 953984768823,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 953984569527
+        }
+      ]
+    },
+    {
+      "name": "seeded-92",
+      "start_us": 235063303595,
+      "timeout_ms": 1000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 235063572640
+        },
+        {
+          "op": "observe",
+          "at_us": 235067655995,
+          "expired": false,
+          "remaining_ms": 731,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 235067655995
+        },
+        {
+          "op": "observe",
+          "at_us": 235068654701,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 235068386951
+        },
+        {
+          "op": "observe",
+          "at_us": 235069113368,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 235068386951
+        },
+        {
+          "op": "observe",
+          "at_us": 235069364459,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 235068386951
+        }
+      ]
+    },
+    {
+      "name": "seeded-93",
+      "start_us": 222255659325,
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 222255919029
+        },
+        {
+          "op": "observe",
+          "at_us": 222264965879,
+          "expired": false,
+          "remaining_ms": 29741,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 222264965879
+        },
+        {
+          "op": "pause",
+          "at_us": 222276017115
+        },
+        {
+          "op": "observe",
+          "at_us": 222281217652,
+          "expired": false,
+          "remaining_ms": 18690,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 222281217652
+        },
+        {
+          "op": "observe",
+          "at_us": 222291773530,
+          "expired": false,
+          "remaining_ms": 8134,
+          "wake_at_us": 222299906712
+        },
+        {
+          "op": "observe",
+          "at_us": 222309669979,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 222299906712
+        },
+        {
+          "op": "observe",
+          "at_us": 222319322127,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 222299906712
+        }
+      ]
+    },
+    {
+      "name": "seeded-94",
+      "start_us": 950876383800,
+      "timeout_ms": 163586,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 950876867737
+        },
+        {
+          "op": "observe",
+          "at_us": 950880537874,
+          "expired": false,
+          "remaining_ms": 163103,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 950880537874
+        },
+        {
+          "op": "pause",
+          "at_us": 950973381361
+        },
+        {
+          "op": "observe",
+          "at_us": 950981003993,
+          "expired": false,
+          "remaining_ms": 70259,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 950981003993
+        },
+        {
+          "op": "observe",
+          "at_us": 951130936146,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 951051262569
+        },
+        {
+          "op": "observe",
+          "at_us": 951193307107,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 951051262569
+        },
+        {
+          "op": "observe",
+          "at_us": 951337262490,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 951051262569
+        }
+      ]
+    },
+    {
+      "name": "seeded-95",
+      "start_us": 930384969643,
+      "timeout_ms": 10,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 930385043077
+        },
+        {
+          "op": "observe",
+          "at_us": 930394040368,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 930394040368
+        },
+        {
+          "op": "pause",
+          "at_us": 930394041121
+        },
+        {
+          "op": "observe",
+          "at_us": 930394229884,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 930394229884
+        },
+        {
+          "op": "pause",
+          "at_us": 930394236105
+        },
+        {
+          "op": "observe",
+          "at_us": 930396063751,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 930396063751
+        },
+        {
+          "op": "observe",
+          "at_us": 930396070303,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 930395993344
+        },
+        {
+          "op": "observe",
+          "at_us": 930396073673,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 930395993344
+        },
+        {
+          "op": "observe",
+          "at_us": 930396080775,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 930395993344
+        }
+      ]
+    },
+    {
+      "name": "seeded-96",
+      "start_us": 884523310736,
+      "timeout_ms": 1,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 884523691135
+        },
+        {
+          "op": "observe",
+          "at_us": 884532962129,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 884532962129
+        },
+        {
+          "op": "pause",
+          "at_us": 884532962456
+        },
+        {
+          "op": "observe",
+          "at_us": 884537947760,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 884537947760
+        },
+        {
+          "op": "pause",
+          "at_us": 884537948541
+        },
+        {
+          "op": "observe",
+          "at_us": 884545868430,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 884545868430
+        },
+        {
+          "op": "observe",
+          "at_us": 884545869127,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 884545487923
+        },
+        {
+          "op": "observe",
+          "at_us": 884545869156,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 884545487923
+        },
+        {
+          "op": "observe",
+          "at_us": 884545869242,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 884545487923
+        }
+      ]
+    },
+    {
+      "name": "seeded-97",
+      "start_us": 153903453006,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 153904406316
+        },
+        {
+          "op": "observe",
+          "at_us": 153905424769,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 153905424769
+        },
+        {
+          "op": "pause",
+          "at_us": 153905428954
+        },
+        {
+          "op": "observe",
+          "at_us": 153908863742,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 153908863742
+        },
+        {
+          "op": "pause",
+          "at_us": 153908902921
+        },
+        {
+          "op": "observe",
+          "at_us": 153912954463,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 153912954463
+        },
+        {
+          "op": "observe",
+          "at_us": 153913087824,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 153912207789
+        },
+        {
+          "op": "observe",
+          "at_us": 153913166822,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 153912207789
+        },
+        {
+          "op": "observe",
+          "at_us": 153913406656,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 153912207789
+        }
+      ]
+    },
+    {
+      "name": "seeded-98",
+      "start_us": 190774429237,
+      "timeout_ms": 7,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 190775390386
+        },
+        {
+          "op": "observe",
+          "at_us": 190776279000,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 190776279000
+        },
+        {
+          "op": "pause",
+          "at_us": 190776279391
+        },
+        {
+          "op": "observe",
+          "at_us": 190782048741,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 190782048741
+        },
+        {
+          "op": "pause",
+          "at_us": 190782053180
+        },
+        {
+          "op": "observe",
+          "at_us": 190788069354,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 190788069354
+        },
+        {
+          "op": "observe",
+          "at_us": 190788071416,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 190787110376
+        },
+        {
+          "op": "observe",
+          "at_us": 190788073053,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 190787110376
+        },
+        {
+          "op": "observe",
+          "at_us": 190788073153,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 190787110376
+        }
+      ]
+    },
+    {
+      "name": "seeded-99",
+      "start_us": 938876745735,
+      "timeout_ms": 250,
+      "steps": [
+        {
+          "op": "pause",
+          "at_us": 938877716791
+        },
+        {
+          "op": "observe",
+          "at_us": 938882239489,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 938882239489
+        },
+        {
+          "op": "pause",
+          "at_us": 938882433309
+        },
+        {
+          "op": "observe",
+          "at_us": 938889981925,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 938889981925
+        },
+        {
+          "op": "pause",
+          "at_us": 938890219510
+        },
+        {
+          "op": "observe",
+          "at_us": 938895910306,
+          "expired": false,
+          "remaining_ms": 1,
+          "wake_at_us": null
+        },
+        {
+          "op": "resume",
+          "at_us": 938895910306
+        },
+        {
+          "op": "observe",
+          "at_us": 938895951491,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 938894757846
+        },
+        {
+          "op": "observe",
+          "at_us": 938896093844,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 938894757846
+        },
+        {
+          "op": "observe",
+          "at_us": 938896306279,
+          "expired": true,
+          "remaining_ms": 1,
+          "wake_at_us": 938894757846
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import io
 import json
 import os
 import pwd
@@ -640,11 +642,14 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                     clear=True,
                 ),
                 mock.patch("betake.installation.create_production_broker") as create,
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
             ):
-                with self.assertRaisesRegex(
-                    RuntimeError, "holds .* and BETAKE_SOCKET_PATH without .. or links$"
-                ):
-                    serve_installation_from_environment()
+                self.assertEqual(1, serve_installation_from_environment([]))
+                self.assertRegex(
+                    stderr.getvalue(),
+                    "^betake-broker: .* holds .* and BETAKE_SOCKET_PATH "
+                    "without .. or links\n$",
+                )
                 create.assert_not_called()
 
     def test_a_socket_path_must_not_leave_the_test_root_on_its_way(self) -> None:
@@ -664,9 +669,12 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                     clear=True,
                 ),
                 mock.patch("betake.installation.create_production_broker") as create,
-                self.assertRaisesRegex(RuntimeError, "without .. or links$"),
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
             ):
-                serve_installation_from_environment()
+                self.assertEqual(1, serve_installation_from_environment([]))
+            self.assertRegex(
+                stderr.getvalue(), "^betake-broker: .* without .. or links\n$"
+            )
             create.assert_not_called()
         self.assertFalse(missing.exists())
         self.assertTrue(link.is_symlink())
@@ -695,6 +703,7 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 clear=True,
             ),
             mock.patch("betake.installation.create_production_broker") as create,
+            mock.patch("betake.installation.firefox_driver_config"),
             mock.patch(
                 "betake.installation._serve_broker", mock.AsyncMock(return_value=0)
             ),
@@ -779,7 +788,7 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             sandbox = Path(directory).resolve()
             browser_dir = make_signed_build(sandbox)
 
-            class SignedHarness(LiveHarness):
+            class SignedHarness(LiveHarness, unittest.TestCase):
                 engine = LiveEngine(
                     live_engines.Engine.FIREFOX_SIGNED,
                     browser_dir,
@@ -795,8 +804,7 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             ):
                 harness = SignedHarness()
                 harness.setUp()
-                self.addCleanup(harness._temporary.cleanup)
-                self.addCleanup(harness.pages.close)
+                self.addCleanup(harness.doCleanups)
                 paths = InstallationPaths.from_environment(harness.launch_environment())
 
             self.assertEqual(Path("/tmp").resolve(), harness.root.parent)
@@ -808,7 +816,7 @@ class LiveHarnessLaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             browser_dir = make_signed_build(Path(directory))
 
-            class SignedHarness(LiveHarness):
+            class SignedHarness(LiveHarness, unittest.TestCase):
                 engine = LiveEngine(
                     live_engines.Engine.FIREFOX_SIGNED,
                     browser_dir,
@@ -817,8 +825,7 @@ class LiveHarnessLaunchTests(unittest.TestCase):
 
             harness = SignedHarness()
             harness.setUp()
-            self.addCleanup(harness._temporary.cleanup)
-            self.addCleanup(harness.pages.close)
+            self.addCleanup(harness.doCleanups)
 
             environment = harness.launch_environment()
             paths = InstallationPaths.from_environment(environment)
@@ -1136,7 +1143,7 @@ class LeftoverCredentialTests(unittest.TestCase):
                 mock.patch.dict(os.environ, environment, clear=True),
                 mock.patch("betake.installation._serve_broker", side_effect=serve),
             ):
-                self.assertEqual(0, serve_installation_from_environment())
+                self.assertEqual(0, serve_installation_from_environment(()))
 
             self.assertEqual(
                 ("admin.credential", "administrator-authority.json"),
@@ -1162,7 +1169,34 @@ class LeftoverCredentialTests(unittest.TestCase):
                 mock.patch.dict(os.environ, environment, clear=True),
                 mock.patch("betake.installation._serve_broker", side_effect=serve),
             ):
-                self.assertEqual(0, serve_installation_from_environment())
+                self.assertEqual(0, serve_installation_from_environment(()))
+
+    def test_a_data_directory_that_is_a_file_is_refused_in_one_line(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_file = root / "data"
+            data_file.write_text("", encoding="utf-8")
+            environment = {
+                "BETAKE_DATA_DIR": str(data_file),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker") as serve,
+                contextlib.redirect_stderr(stderr),
+            ):
+                status = serve_installation_from_environment(())
+
+            self.assertEqual(1, status)
+            self.assertEqual(
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker "
+                f"can write: {data_file}\n",
+                stderr.getvalue(),
+            )
+            serve.assert_not_called()
 
 
 class ClockRoleLaunchTests(unittest.TestCase):

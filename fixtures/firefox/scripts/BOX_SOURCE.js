@@ -1,0 +1,1 @@
+(element) => element.getClientRects().length === 0 ? null : ((box) => [box.x, box.y, box.width, box.height])(element.getBoundingClientRect())

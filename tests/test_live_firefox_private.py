@@ -16,7 +16,7 @@ from betake.protocol import ProtocolError
 from betake.protocol.errors import BROWSER_CRASHED, BROWSER_UNAVAILABLE
 from tests.addon_support import FIXTURE_PATH
 from tests.firefox_live_support import FirefoxAddonCase
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 CONSENT_TIMEOUT = 90.0
 RECOVERY_SECONDS = 60.0
@@ -36,6 +36,7 @@ def stable_prefs(profile: Path) -> list[str]:
     ]
 
 
+@parallel_live
 @engine_neutral
 class FirefoxPrivateBrowserTests(FirefoxAddonCase):
     async def browsing(

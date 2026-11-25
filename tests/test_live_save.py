@@ -21,7 +21,7 @@ from benchmark.media_fixtures import (
 from benchmark.server import FixtureServer
 from benchmark.studio_fixtures import png_image
 from benchmark.tasks import KNOWN_TASKS
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -229,17 +229,15 @@ def portfolio_sites(
         yield site, storage
 
 
+@parallel_live
 @engine_neutral
 class LiveSaveTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:
-        with (
-            FixtureServer() as server,
-            self.broker(),
-        ):
-            self.start_broker()
+        with FixtureServer() as server, self.broker():
             yield server, self.session_name()
-            self.stop_broker()
 
     def ref(self, session: str, name: str) -> str:
         content = str(self.session_result(session, "snapshot")["content"])

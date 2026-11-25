@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 from betake.browser_processes import PsProcessTable
 from betake.registry import SEARCH_ENGINES
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import LiveHarness
 
 ENGINE_FIXTURES: Final = (
@@ -176,6 +176,7 @@ def open_paths(pids: set[int]) -> list[str]:
     return [line[1:] for line in completed.stdout.splitlines() if line.startswith("n")]
 
 
+@serial_live("launches a second private Firefox browser within request timeout")
 @engine_neutral
 class LivePrivateTabTests(LiveHarness, unittest.TestCase):
     private_idle_seconds = IDLE_SECONDS

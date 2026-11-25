@@ -3,14 +3,17 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 TEXT = "Psychiatre"
 
 
+@parallel_live
 @engine_neutral
 class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def opened(self) -> str:
         session = self.session_name()
         self.session_result(session, "tab", "new", self.pages.swapped_input_url)
@@ -65,8 +68,11 @@ class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
                 self.assertEqual("", self.value(session, self.ref(session, name)))
 
 
+@parallel_live
 @engine_neutral
 class FirefoxSwappedInputRefusalTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def opened(self) -> str:
         session = self.session_name()
         self.session_result(session, "tab", "new", self.pages.swapped_refusals_url)

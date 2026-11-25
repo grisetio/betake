@@ -6,7 +6,7 @@ import unittest
 from collections import Counter
 from typing import cast
 
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -166,8 +166,11 @@ BOOKING = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveChoiceTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def fixture_url(self, name: str, html: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name

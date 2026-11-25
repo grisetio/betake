@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use betake_adapter_protocol::ElementTarget;
 use betake_adapter_protocol::types::{RenderedPart, RenderedText, SnapshotEntry};
-use betake_firefox::page::{FRAME_READ_LIMIT, Page};
+use betake_firefox::page::{FRAME_READ_LIMIT, FRAME_READY_MS, Host, Page};
 use betake_firefox::wire::ids::TabHandle;
 use serde_json::{Value, json};
 
@@ -179,4 +179,34 @@ fn geometry_in_a_frame_whose_parents_loop_has_no_placement() {
     let geometry = block_on(page.geometry(&[target], false)).unwrap();
     assert_eq!(vec![None], geometry.placements);
     assert_eq!(2, origins.get());
+}
+
+#[test]
+fn sibling_frames_are_read_together_and_wait_for_readiness_side_by_side() {
+    const SIBLINGS: i64 = 3;
+    const READY_AT_MS: u64 = FRAME_READY_MS * 4 / 5;
+    let reads = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&reads);
+    let mut host = Replay::answering(move |key, now_ms| match key["method"].as_str().unwrap() {
+        "describe_tab" => json!({"url": URL, "title": "siblings"}),
+        _ => {
+            let frame = frame_of(key);
+            recorded.borrow_mut().push((frame, now_ms));
+            match frame {
+                0 => holding(&(1..=SIBLINGS).collect::<Vec<_>>()),
+                _ if now_ms < READY_AT_MS => json!({"value": {"ready": false}}),
+                _ => holding(&[]),
+            }
+        }
+    });
+    assert_eq!(
+        (usize::try_from(SIBLINGS).unwrap(), 0),
+        loaded_frames(&mut host)
+    );
+    let reads = reads.borrow();
+    let first_reads: Vec<(i64, u64)> = (1..=SIBLINGS)
+        .map(|frame| *reads.iter().find(|(read, _)| *read == frame).unwrap())
+        .collect();
+    assert_eq!(vec![(1, 0), (2, 0), (3, 0)], first_reads);
+    assert!(host.now_ms() < FRAME_READY_MS, "{}", host.now_ms());
 }

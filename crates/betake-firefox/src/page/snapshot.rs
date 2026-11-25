@@ -373,54 +373,81 @@ fn whole_document(parts: Vec<SnapshotEntry>) -> Step<SnapshotDocument> {
 }
 
 impl<H: Host> Page<'_, H> {
-    async fn observe_frame(
+    async fn observe_once(
         &mut self,
         tree: &mut Tree,
         frame: i64,
         lookup: &Lookup<'_>,
-        wait_ms: u64,
-    ) -> Step<FrameSnapshot> {
-        let deadline = self.host.now_ms().saturating_add(wait_ms);
-        loop {
-            let found = self.run(frame, OBSERVE_SOURCE, lookup.spec(), None).await?;
-            let observed = mapping(&found).ok_or(Fault::Malformed)?;
-            match field(observed, "ready") {
-                Json::Bool(true) => {
-                    let (Some(document), Some(url)) = (
-                        text(field(observed, "document")),
-                        text(field(observed, "url")),
-                    ) else {
-                        return Err(Fault::Malformed);
-                    };
-                    let document: Arc<str> = Arc::from(document);
-                    let roots = tree.add(field(observed, "entries"), frame, &document)?;
-                    return Ok(FrameSnapshot {
-                        url: url.to_owned(),
-                        roots,
-                    });
-                }
-                Json::Bool(false) => {}
-                Json::Null
-                | Json::Number(_)
-                | Json::String(_)
-                | Json::Array(_)
-                | Json::Object(_) => {
+    ) -> Step<Option<FrameSnapshot>> {
+        let found = self.run(frame, OBSERVE_SOURCE, lookup.spec(), None).await?;
+        let observed = mapping(&found).ok_or(Fault::Malformed)?;
+        match field(observed, "ready") {
+            Json::Bool(true) => {
+                let (Some(document), Some(url)) = (
+                    text(field(observed, "document")),
+                    text(field(observed, "url")),
+                ) else {
                     return Err(Fault::Malformed);
+                };
+                let document: Arc<str> = Arc::from(document);
+                let roots = tree.add(field(observed, "entries"), frame, &document)?;
+                Ok(Some(FrameSnapshot {
+                    url: url.to_owned(),
+                    roots,
+                }))
+            }
+            Json::Bool(false) => Ok(None),
+            Json::Null | Json::Number(_) | Json::String(_) | Json::Array(_) | Json::Object(_) => {
+                Err(Fault::Malformed)
+            }
+        }
+    }
+
+    async fn observe_frames(
+        &mut self,
+        tree: &mut Tree,
+        frames: &[i64],
+        lookup: &Lookup<'_>,
+        wait_ms: u64,
+    ) -> Step<Vec<Step<FrameSnapshot>>> {
+        let deadline = self.host.now_ms().saturating_add(wait_ms);
+        let mut observed: Vec<Option<Step<FrameSnapshot>>> = Vec::with_capacity(frames.len());
+        observed.resize_with(frames.len(), || None);
+        loop {
+            for (slot, frame) in observed.iter_mut().zip(frames) {
+                if slot.is_some() {
+                    continue;
+                }
+                match self.observe_once(tree, *frame, lookup).await {
+                    Ok(Some(snapshot)) => *slot = Some(Ok(snapshot)),
+                    Ok(None) => {}
+                    Err(fault) if fault.in_page() => *slot = Some(Err(fault)),
+                    Err(other) => return Err(other),
                 }
             }
+            if observed.iter().all(Option::is_some) {
+                break;
+            }
             if self.host.now_ms() >= deadline {
-                return Err(Fault::Gone);
+                break;
             }
             self.host.pause(POLL_MS).await;
         }
+        Ok(observed
+            .into_iter()
+            .map(|slot| slot.unwrap_or(Err(Fault::Gone)))
+            .collect())
     }
 
     pub(crate) async fn observe(&mut self, lookup: &Lookup<'_>) -> Step<(Tree, FrameSnapshot)> {
         let mut tree = Tree::default();
         let wait_ms = self.host.engine_timeout_ms();
         let top = self
-            .observe_frame(&mut tree, TOP_FRAME, lookup, wait_ms)
-            .await?;
+            .observe_frames(&mut tree, &[TOP_FRAME], lookup, wait_ms)
+            .await?
+            .into_iter()
+            .next()
+            .unwrap_or(Err(Fault::Gone))?;
         let mut urls: Option<Vec<(i64, String)>> = None;
         let mut frames = Frames::from(TOP_FRAME);
         let mut pending = vec![(top.roots.clone(), 0)];
@@ -435,23 +462,12 @@ impl<H: Host> Page<'_, H> {
                     Some((index, frame, frames.enter(parent, frame)?))
                 })
                 .collect();
-            let mut children = Vec::with_capacity(holders.len());
-            for (_, frame, _) in &holders {
-                children.push(
-                    match self
-                        .observe_frame(&mut tree, *frame, lookup, FRAME_READY_MS)
-                        .await
-                    {
-                        Ok(child) => Ok(Some(child)),
-                        Err(fault) if fault.in_page() => Ok(None),
-                        Err(other) => Err(other),
-                    },
-                );
-            }
-            let mut attached = Vec::with_capacity(children.len());
-            for child in children {
-                attached.push(child?);
-            }
+            let wanted: Vec<i64> = holders.iter().map(|(_, frame, _)| *frame).collect();
+            let attached = self
+                .observe_frames(&mut tree, &wanted, lookup, FRAME_READY_MS)
+                .await?
+                .into_iter()
+                .map(Result::ok);
             for ((holder, frame, entered), child) in holders.into_iter().zip(attached) {
                 let child = match child {
                     Some(child) => {

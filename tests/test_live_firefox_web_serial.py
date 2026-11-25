@@ -18,7 +18,7 @@ from tests.firefox_build_support import (
     run_browser,
 )
 from tests.firefox_live_support import FirefoxCase, mozilla_app, needs_mozilla_build
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, engine_specific, serial_live
 
 PATCHED_FIREFOX_ISSUE: Final = "#289"
 WEB_SERIAL_PAGE: Final = "web-serial.html"
@@ -42,6 +42,7 @@ ABSENT: Final = {
 }
 
 
+@serial_live("compares Web Serial parity against Mozilla build")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
 @needs_mozilla_build
 class WebSerialParityTests(FirefoxCase):

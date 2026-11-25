@@ -1,0 +1,1 @@
+({ target, marks }) => marks.flatMap((mark, index) => mark === target ? [index] : [])

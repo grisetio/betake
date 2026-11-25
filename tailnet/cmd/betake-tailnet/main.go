@@ -111,7 +111,7 @@ func main() {
 		state := flags.String("state", "", "owner-only directory for the node's tsnet state")
 		hostname := flags.String("hostname", "", "the node's tailnet name; setup's choice when empty")
 		udpPort := flags.Int("udp-port", defaultUDPPort, "UDP port for WebRTC on the node's tailnet address")
-		pipeFD := flags.Int("pipe-fd", defaultPipeFD, "inherited descriptor carrying the broker's framed messages")
+		pipeFD := flags.Int("pipe-fd", defaultPipeFD, "descriptor carrying the broker's framed messages: 0 for standard input, or an inherited one above standard error")
 		flags.Parse(os.Args[2:])
 		err = runServe(*state, *hostname, uint16(*udpPort), *pipeFD)
 	case "setup":
@@ -136,13 +136,24 @@ func usage() {
 }
 
 func runServe(state, hostname string, udpPort uint16, pipeFD int) error {
+	return serveOnPipe(state, pipeFD, func(dir string) *tsnet.Server {
+		return quietNode(dir, nodeName(dir, hostname))
+	}, servePolicy{UDPPort: udpPort, Logf: log.Printf})
+}
+
+func serveOnPipe(state string, pipeFD int, nodeIn func(dir string) *tsnet.Server, policy servePolicy) error {
 	if state == "" {
 		return errors.New("-state is required")
 	}
-	if pipeFD < 3 {
-		return errors.New("-pipe-fd must name an inherited descriptor above standard error")
+	if pipeFD != 0 && pipeFD < 3 {
+		return errors.New("-pipe-fd must be 0 for standard input or an inherited descriptor above standard error")
 	}
-	broker := os.NewFile(uintptr(pipeFD), "broker")
+	var broker *os.File
+	if pipeFD == 0 {
+		broker = os.Stdin
+	} else {
+		broker = os.NewFile(uintptr(pipeFD), "broker")
+	}
 	if broker == nil {
 		return errors.New("-pipe-fd is not an open descriptor")
 	}
@@ -161,9 +172,9 @@ func runServe(state, hostname string, udpPort uint16, pipeFD int) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	node := quietNode(dir, nodeName(dir, hostname))
+	node := nodeIn(dir)
 	defer node.Close()
-	return serveNode(ctx, node, pipe.New(broker), servePolicy{UDPPort: udpPort, Logf: log.Printf})
+	return serveNode(ctx, node, pipe.New(broker), policy)
 }
 
 type servePolicy struct {

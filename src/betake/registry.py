@@ -1750,8 +1750,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ("security", "status"),
         "security.status",
         "Show the patched Firefox version, the newest Firefox release on its "
-        "line, how long it has been behind, and whether browsing is paused "
-        "for a security update.",
+        "line, how long it has been behind, and whether browsing warns about "
+        "a security update.",
         OBS,
         plain_result=PlainResult.SECURITY_STATUS,
     ),

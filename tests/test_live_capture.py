@@ -4,10 +4,11 @@ import json
 import unittest
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 
+@parallel_live
 @engine_neutral
 class LiveCaptureTests(LiveHarness, unittest.TestCase):
     def test_failed_read_persists_real_accessibility_artifact(self) -> None:

@@ -20,7 +20,13 @@ from betake.driver import (
 from betake.firefox_driver import FirefoxDriver
 from betake.handoff_window import ViewerArea, window_size
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, Platform, engine_specific, quarantined
+from tests.live_engines import (
+    Engine,
+    Platform,
+    engine_specific,
+    quarantined,
+    serial_live,
+)
 
 WINDOW_TESTS: Final = "tests.test_firefox_handoff.WindowTests"
 FOLDED: Final = ViewerArea(475, 605)
@@ -128,6 +134,7 @@ def corner_center(reading: Reading) -> DriverPoint:
     return DriverPoint(left + width / 2, top + height / 2)
 
 
+@serial_live("sensitive to compositor window sizing under load")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=WINDOW_TESTS)
 class FirefoxWindowFitTests(FirefoxCase):
     async def asyncSetUp(self) -> None:

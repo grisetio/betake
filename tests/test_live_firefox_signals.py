@@ -10,7 +10,7 @@ from betake.driver import DriverPageLoad, LoadState
 from betake.firefox_signals import cookie_request
 from betake.page_classifier import AbckState
 from tests.firefox_live_support import FirefoxCase
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 SECRET: Final = "secret-value"
 SET_COOKIES: Final = (
@@ -65,6 +65,7 @@ class SignalServer:
         self._thread.join(5)
 
 
+@parallel_live
 @engine_neutral
 class FirefoxSignalLiveTests(FirefoxCase):
     async def test_only_protection_cookie_names_and_the_abck_state_leave_the_parent(

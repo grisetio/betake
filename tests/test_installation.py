@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 import json
 import os
+import pwd
 import stat
 import sys
 import tempfile
@@ -28,6 +29,7 @@ from betake.installation import (
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
     DISABLE_ADDONS_ENV,
+    FIREFOX_PROFILE_NAME,
     ISOLATED_TEST_ROOT_ENV,
     LEFTOVER_CREDENTIAL_FILES,
     PHISHING_LIST_ENV,
@@ -544,6 +546,63 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                     change(environment)
                     with self.assertRaisesRegex(RuntimeError, refused):
                         InstallationPaths.from_environment(environment)
+
+    def test_a_test_root_inside_the_account_home_is_refused(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve() / "home"
+        root = home / ".local" / "share"
+        data_dir = root / "betake"
+        (data_dir / FIREFOX_PROFILE_NAME).mkdir(parents=True)
+        root.chmod(0o700)
+        account = pwd.getpwuid(os.getuid())
+        for name, home_value, account_home in (
+            ("home", str(home), account.pw_dir),
+            ("unset home", None, str(home)),
+            ("faked home", "/home/elsewhere", str(home)),
+        ):
+            with self.subTest(name):
+                environment = self.isolated_environment(
+                    TMPDIR=str(home / ".local"),
+                    **{
+                        ISOLATED_TEST_ROOT_ENV: str(root),
+                        "BETAKE_DATA_DIR": str(data_dir),
+                        "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                    },
+                )
+                if home_value is None:
+                    del environment["HOME"]
+                else:
+                    environment["HOME"] = home_value
+                with (
+                    mock.patch(
+                        "betake.installation.pwd.getpwuid",
+                        return_value=mock.Mock(pw_dir=account_home),
+                    ),
+                    self.assertRaisesRegex(RuntimeError, "apart from HOME"),
+                ):
+                    InstallationPaths.from_environment(environment)
+
+    def test_the_signed_broker_keeps_its_socket_inside_the_test_root(self) -> None:
+        environment = self.isolated_environment()
+        root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+        link = root / "link"
+        link.symlink_to(root.parent)
+        for socket_path in (root.parent / "broker.sock", link / "broker.sock"):
+            with (
+                self.subTest(socket=str(socket_path)),
+                mock.patch.dict(
+                    os.environ,
+                    {**environment, "BETAKE_SOCKET_PATH": str(socket_path)},
+                    clear=True,
+                ),
+                mock.patch("betake.installation.create_production_broker") as create,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "holds .* and BETAKE_SOCKET_PATH$"
+                ):
+                    serve_installation_from_environment()
+                create.assert_not_called()
 
     def test_only_the_patched_build_presents_a_machine_identity(self) -> None:
         environment = self.isolated_environment(

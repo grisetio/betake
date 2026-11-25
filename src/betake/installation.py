@@ -4,6 +4,7 @@ import asyncio
 import functools
 import json
 import os
+import pwd
 import re
 import signal
 import sys
@@ -78,6 +79,7 @@ _REQUIRED_ENVIRONMENT = (
     "BETAKE_DATA_DIR",
     "BETAKE_RUNTIME_DIR",
 )
+_ISOLATED_PATHS = (*_REQUIRED_ENVIRONMENT, "BETAKE_SOCKET_PATH")
 FIREFOX_PROFILE_NAME: Final = "firefox-profile"
 FIREFOX_PROFILE_AUTHORITY_NAME: Final = "firefox-profile-authority.json"
 RELEASE_TAG: Final = re.compile(
@@ -206,6 +208,20 @@ def _parse_engine(value: str | None, *, isolated: bool) -> BrokerEngine:
     return BrokerEngine(value)
 
 
+def _account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
+    homes = [environ.get("HOME") or ""]
+    try:
+        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        pass
+    return tuple(
+        form
+        for home in homes
+        if home
+        for form in (Path(home).absolute(), Path(home).resolve())
+    )
+
+
 def _check_isolated_test_root(environ: Mapping[str, str]) -> None:
     root = Path(environ[ISOLATED_TEST_ROOT_ENV])
     temporary = Path(environ.get("TMPDIR") or "/tmp").resolve()
@@ -216,19 +232,25 @@ def _check_isolated_test_root(environ: Mapping[str, str]) -> None:
     else:
         private = root.is_absolute()
     resolved = root.resolve()
-    home = environ.get("HOME")
-    held = [Path(environ[name]).resolve() for name in _REQUIRED_ENVIRONMENT]
+    held = [
+        Path(environ[name]).resolve() for name in _ISOLATED_PATHS if environ.get(name)
+    ]
     if not (
         private
         and resolved != temporary
         and resolved.is_relative_to(temporary)
-        and not (home and Path(home).resolve().is_relative_to(resolved))
+        and not any(
+            form.is_relative_to(home) or home.is_relative_to(form)
+            for home in _account_homes(environ)
+            for form in (root, resolved)
+        )
         and all(path != resolved and path.is_relative_to(resolved) for path in held)
     ):
         raise RuntimeError(
             f"{ISOLATED_TEST_ROOT_ENV} must name an owner-only directory inside "
             f"{temporary}, apart from HOME, that holds "
-            + " and ".join(_REQUIRED_ENVIRONMENT)
+            + ", ".join(_ISOLATED_PATHS[:-1])
+            + f" and {_ISOLATED_PATHS[-1]}"
         )
 
 

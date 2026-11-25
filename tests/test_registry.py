@@ -478,7 +478,9 @@ class RegistryContractTests(unittest.TestCase):
         timeout = registry.COMMON_ARGUMENTS[registry.CommonOption.TIMEOUT]
         self.assertEqual(1_500, timeout.parse_cli_value("1.50s"))
         self.assertEqual(9, timeout.parse_cli_value("0.0000025h"))
-        for text in ("1.0000001s", "0.5ms", ".5s", "5.s", "05s", "1s "):
+        self.assertEqual(500, timeout.parse_cli_value(".5s"))
+        self.assertEqual(5_000, timeout.parse_cli_value("5.s"))
+        for text in ("1.0000001s", "0.5ms", ".s", "s", ".٥s", "05s", "1s "):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 timeout.parse_cli_value(text)
 

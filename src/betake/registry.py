@@ -14,7 +14,7 @@ from .web_addresses import UnsafeUrl, canonical_url
 
 _NATURAL = re.compile(r"0|[1-9][0-9]*")
 _DURATION = re.compile(
-    r"(?P<whole>0|[1-9][0-9]*)(?:\.(?P<fraction>[0-9]+))?(?P<unit>ms|s|m|h)"
+    r"(?P<whole>0|[1-9][0-9]*)?(?:\.(?P<fraction>[0-9]*))?(?P<unit>ms|s|m|h)"
 )
 _DURATION_UNIT_MS: Final = {"ms": 1, "s": 1_000, "m": 60_000, "h": 3_600_000}
 _WHOLE_FRACTION_DIGITS: Final = len(str(max(_DURATION_UNIT_MS.values())))
@@ -66,9 +66,9 @@ def is_ref(value: str) -> bool:
 
 def duration_ms(text: str, maximum: int) -> int:
     match = _DURATION.fullmatch(text)
-    if match is None:
+    if match is None or not (match["whole"] or match["fraction"]):
         raise ValueError(text)
-    whole = match["whole"]
+    whole = match["whole"] or "0"
     fraction = (match["fraction"] or "").rstrip("0")
     if len(whole) > len(str(maximum)):
         raise AboveMaximum(text)

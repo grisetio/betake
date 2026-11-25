@@ -3,7 +3,7 @@
     "click",
     "@e1",
     "--timeout",
-    ".5s"
+    ".s"
   ],
   "exit": 2
 }

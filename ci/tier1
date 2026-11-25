@@ -51,6 +51,10 @@ package)
   else
     out=$(nix --extra-experimental-features 'nix-command flakes' build --option allow-import-from-derivation false --no-link --print-out-paths .#default)
   fi
+  if [ ! -d "$out" ]; then
+    echo "package: $out is not a directory; pass the package output, or no argument to build it" >&2
+    exit 2
+  fi
   binaries=$(
     cargo metadata --locked --no-deps --format-version 1 |
       python -c 'import json, sys

@@ -196,11 +196,11 @@ async fn discard(adapter: &Adapter, request: &Request, tab_id: &TabId) {
 
 async fn open(adapter: &Adapter, request: &Request) -> Result<Value, Failure> {
     let mut pending = adapter.send(request, "open_tab", budgeted(request, Object::new()))?;
-    let opened = adapter.answer(request, &mut pending).await;
-    if matches!(opened, Err(Failure::Cancelled | Failure::DeadlineExpired)) {
+    let opened = adapter.awaited(request, &mut pending).await;
+    if opened.is_err() {
         tokio::task::spawn_local(close_when_opened(pending));
     }
-    opened
+    opened?
 }
 
 pub async fn create_tab(

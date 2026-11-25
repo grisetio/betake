@@ -147,7 +147,11 @@ struct Driven {
 
 impl Driven {
     fn start(scene: &Scene, script: Option<&Value>) -> Self {
-        let mut child = scene.command(script).spawn().unwrap();
+        Self::spawn(&mut scene.command(script))
+    }
+
+    fn spawn(command: &mut Command) -> Self {
+        let mut child = command.spawn().unwrap();
         let mut driven = Self {
             input: child.stdin.take(),
             output: child.stdout.take(),
@@ -1139,4 +1143,30 @@ fn a_failed_load_and_a_refused_url_fail_as_the_python_driver_does() {
         }))
     );
     assert!(adapter.close().0.success());
+}
+
+#[test]
+fn a_browser_timeout_on_open_tab_fails_the_create_and_leaves_nothing_to_clean_up() {
+    let scene = Scene::new("open-timeout");
+    let script = json!({
+        "replies": [
+            {"method": "open_tab", "error": {"class": "timeout"}},
+            {"method": "ping", "repeat": true, "result": {}},
+        ],
+    });
+    let mut command = scene.command(Some(&script));
+    command.stderr(std::fs::File::create(scene.path("stderr")).unwrap());
+    let mut adapter = Driven::spawn(&mut command);
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let created = adapter.call(ops::CreateTab {
+        url: None,
+        tab_id: None,
+        jar: None,
+    });
+    assert_eq!(created, Err(AdapterError::DeadlineExpired));
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert!(adapter.close().0.success());
+    let stderr = std::fs::read_to_string(scene.path("stderr")).unwrap();
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert_eq!(scene.methods(), ["open_tab", "ping", "quit"]);
 }

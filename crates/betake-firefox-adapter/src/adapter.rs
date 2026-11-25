@@ -229,19 +229,27 @@ impl Adapter {
         self.post(method, params)
     }
 
+    pub(crate) async fn awaited(
+        &self,
+        request: &Request,
+        pending: &mut Pending,
+    ) -> Result<Result<Value, Failure>, Failure> {
+        self.bounded(request, async {
+            Ok(match pending.reply().await {
+                Ok(Ok(value)) => Ok(value),
+                Ok(Err(error)) => Err(failure(&error)),
+                Err(_) => Err(Failure::ChannelLost),
+            })
+        })
+        .await
+    }
+
     pub(crate) async fn answer(
         &self,
         request: &Request,
         pending: &mut Pending,
     ) -> Result<Value, Failure> {
-        self.bounded(request, async {
-            match pending.reply().await {
-                Ok(Ok(value)) => Ok(value),
-                Ok(Err(error)) => Err(failure(&error)),
-                Err(_) => Err(Failure::ChannelLost),
-            }
-        })
-        .await
+        self.awaited(request, pending).await?
     }
 
     pub(crate) async fn exchange(

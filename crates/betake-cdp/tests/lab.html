@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lab fixture</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<h1>Lab fixture</h1>
+<button id="count">Count 0</button>
+<label for="note">Note</label> <input id="note">
+<img src="http://192.0.2.1/pixel.png" alt="">
+<img src="http://blocked.example/pixel.png" alt="">
+<script>
+let clicks = 0;
+const button = document.getElementById("count");
+button.addEventListener("click", async () => {
+  clicks += 1;
+  button.textContent = "Count " + clicks;
+  console.log("clicked", clicks);
+  await fetch("/count.json?n=" + clicks);
+  setTimeout(() => { throw new Error("after click"); });
+});
+</script>
+</body>
+</html>

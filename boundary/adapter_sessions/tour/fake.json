@@ -1,0 +1,61 @@
+{
+  "welcome": {
+    "engine": {"name": "fake", "version": "1"},
+    "capabilities": ["core", "observe", "view", "uploads", "frame_stream"]
+  },
+  "after_welcome": [
+    {"event": "launch_configuration", "data": {"configuration": null}}
+  ],
+  "replies": [
+    {
+      "operation": "create_tab",
+      "arguments": {"url": "https://example.test/"},
+      "send": [
+        {
+          "event": "page_loaded",
+          "data": {"tab_id": "tab-1", "load": {"url": "https://example.test/", "status": 200}}
+        }
+      ],
+      "result": {"tab_id": "tab-1", "url": "https://example.test/", "title": "Example"}
+    },
+    {
+      "operation": "capture_view",
+      "arguments": {"tab_id": "tab-1"},
+      "result": {
+        "png": 0,
+        "width": 1,
+        "height": 1,
+        "marks": [],
+        "clickables": [],
+        "origin": {"x": 0.0, "y": 0.0},
+        "scroll": {"x": 0.0, "y": 0.0},
+        "media": []
+      },
+      "attachments_hex": ["89504e470d0a1a0a"]
+    },
+    {
+      "operation": "upload",
+      "send": [{"event": "input_visible", "data": {"request_id": "$request_id"}}],
+      "result": null
+    },
+    {"operation": "wait_for_text", "await_cancel": true},
+    {"operation": "stream_frames_open", "result": null},
+    {
+      "operation": "sync",
+      "send": [
+        {
+          "event": "stream_frame",
+          "data": {"stream": 5, "frame": {"jpeg": 0, "width": 2, "height": 1}},
+          "attachments_hex": ["ffd8ffd9"]
+        },
+        {
+          "event": "stream_frame",
+          "data": {"stream": 5, "frame": {"jpeg": 0, "width": 2, "height": 1}},
+          "attachments_hex": ["ffd800ffd9"]
+        }
+      ],
+      "result": null
+    },
+    {"operation": "stream_close", "arguments": {"stream": 5}, "result": null}
+  ]
+}

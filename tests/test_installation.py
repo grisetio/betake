@@ -23,6 +23,7 @@ from betake.firefox_driver import (
     PATCH_MANIFEST_IN_APP,
     FirefoxBuild,
     FirefoxDriverConfig,
+    FirefoxRelease,
 )
 from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
 from betake.handoff import HandoffServer
@@ -80,7 +81,10 @@ PATCHED_BUILD_ID = "20261101031749"
 
 
 def make_patched_build(
-    root: Path, version: str = PATCHED_VERSION, tag: str = PATCHED_TAG
+    root: Path,
+    version: str = PATCHED_VERSION,
+    tag: str = PATCHED_TAG,
+    build_id: str = PATCHED_BUILD_ID,
 ) -> Path:
     browser_dir = root / "firefox-patched"
     app = browser_dir / "Nightly.app"
@@ -88,7 +92,7 @@ def make_patched_build(
         (app / relative).parent.mkdir(parents=True, exist_ok=True)
     (app / EXECUTABLE_IN_APP).write_bytes(b"")
     (app / APPLICATION_INI_IN_APP).write_text(
-        f"[App]\nVersion={version}\nBuildID={PATCHED_BUILD_ID}\n", encoding="utf-8"
+        f"[App]\nVersion={version}\nBuildID={build_id}\n", encoding="utf-8"
     )
     write_patch_manifest(browser_dir, {"format": 1, "tag": tag, "patches": []})
     return browser_dir
@@ -552,9 +556,49 @@ class FirefoxInstallationTests(unittest.TestCase):
         written = cast("ProcessLauncher", launcher)._write_config()
         started = paths_from_adapter_config(written.read_text(encoding="utf-8"))
 
-        self.assertEqual(PATCHED_VERSION, started.expected_release)
+        self.assertEqual(
+            FirefoxRelease(PATCHED_VERSION, PATCHED_BUILD_ID), started.expected_release
+        )
         self.assert_refused(LaunchFailureCause.BROWSER_VERSION_MISMATCH, started)
         self.assertFalse(self.paths.machine_identity_path.exists())
+
+    def test_a_new_adapter_refuses_a_rebuild_of_the_same_version(self) -> None:
+        broker = self.broker()
+        launcher = cast("AdapterProxy", broker._driver)._launcher
+        make_patched_build(self.root, build_id="20261201000000")
+
+        written = cast("ProcessLauncher", launcher)._write_config()
+        started = paths_from_adapter_config(written.read_text(encoding="utf-8"))
+
+        self.assert_refused(LaunchFailureCause.BROWSER_VERSION_MISMATCH, started)
+        self.assertFalse(self.paths.machine_identity_path.exists())
+
+    def test_a_running_adapter_reads_the_build_again_before_each_launch(
+        self,
+    ) -> None:
+        broker = self.broker()
+        launcher = cast("AdapterProxy", broker._driver)._launcher
+        written = cast("ProcessLauncher", launcher)._write_config()
+        adapter = firefox_adapter(
+            paths_from_adapter_config(written.read_text(encoding="utf-8")),
+            self.machine,
+        )
+        launch = adapter.launch
+        assert launch is not None
+
+        for version, build_id in (
+            ("160.0", PATCHED_BUILD_ID),
+            (PATCHED_VERSION, "20261201000000"),
+        ):
+            with self.subTest(version=version, build_id=build_id):
+                make_patched_build(self.root, version, build_id=build_id)
+                with self.assertRaises(LaunchCheckError) as refused:
+                    launch.prepare()
+                self.assertIs(
+                    LaunchFailureCause.BROWSER_VERSION_MISMATCH,
+                    refused.exception.cause,
+                )
+                self.assertFalse(self.paths.machine_identity_path.exists())
 
     def test_the_broker_starts_before_any_identity_exists(self) -> None:
         self.broker()

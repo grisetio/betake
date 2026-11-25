@@ -29,6 +29,7 @@ from .firefox_driver import (
     PATCH_MANIFEST_IN_APP,
     FirefoxBuild,
     FirefoxDriverConfig,
+    FirefoxRelease,
     find_app,
     read_release,
 )
@@ -147,7 +148,7 @@ class InstallationPaths:
     release_line: ReleaseLine = DEFAULT_RELEASE_LINE
     tailnet_helper: Path | None = None
     serve_view_on_loopback: bool = False
-    expected_release: str | None = None
+    expected_release: FirefoxRelease | None = None
 
     @classmethod
     def from_environment(
@@ -324,11 +325,21 @@ def check_expected_release(
     paths: InstallationPaths, config: FirefoxDriverConfig
 ) -> None:
     expected = paths.expected_release
-    if expected is not None and config.release.version != expected:
+    if expected is None:
+        return
+    try:
+        found = read_release(config.app, config.platform)
+    except ProtocolError as error:
+        raise LaunchCheckError(
+            LaunchFailureCause.FILE_MISSING,
+            f"the patched build at {config.browser_dir} is missing",
+        ) from error
+    if found != expected:
         raise LaunchCheckError(
             LaunchFailureCause.BROWSER_VERSION_MISMATCH,
-            f"the browser on disk is Firefox {config.release.version}, not the "
-            f"{expected} the broker started with; restart the broker",
+            f"the browser on disk is Firefox {found.version} build {found.build_id},"
+            f" not the {expected.version} build {expected.build_id} the broker"
+            " started with; restart the broker",
         )
 
 
@@ -379,7 +390,9 @@ def adapter_config(paths: InstallationPaths) -> bytes:
                 else str(paths.phishing_list),
                 "engine": paths.engine.value,
                 "release_line": paths.release_line.value,
-                "expected_release": paths.expected_release,
+                "expected_release": None
+                if paths.expected_release is None
+                else dataclasses.asdict(paths.expected_release),
             },
             indent=2,
         )
@@ -391,6 +404,7 @@ def paths_from_adapter_config(text: str) -> InstallationPaths:
     fields = json.loads(text)
     phishing_list = fields["phishing_list"]
     browser_dir = fields["browser_dir"]
+    expected_release = fields["expected_release"]
     return InstallationPaths(
         data_dir=Path(fields["data_dir"]),
         runtime_dir=Path(fields["runtime_dir"]),
@@ -400,7 +414,9 @@ def paths_from_adapter_config(text: str) -> InstallationPaths:
         phishing_list=None if phishing_list is None else Path(phishing_list),
         engine=BrokerEngine(fields["engine"]),
         release_line=ReleaseLine(fields["release_line"]),
-        expected_release=fields["expected_release"],
+        expected_release=None
+        if expected_release is None
+        else FirefoxRelease(**expected_release),
     )
 
 
@@ -421,7 +437,7 @@ def pin_release(paths: InstallationPaths, command: Sequence[str]) -> Installatio
     ):
         return paths
     return dataclasses.replace(
-        paths, expected_release=firefox_driver_config(paths).release.version
+        paths, expected_release=firefox_driver_config(paths).release
     )
 
 
@@ -511,7 +527,9 @@ def create_production_broker(
         None
         if paths.expected_release is None
         else SecurityHold(
-            watch_state_path(paths.data_dir), paths.expected_release, paths.release_line
+            watch_state_path(paths.data_dir),
+            paths.expected_release.version,
+            paths.release_line,
         )
     )
     if clock_control is not None:

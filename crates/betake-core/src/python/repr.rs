@@ -4,7 +4,7 @@ use super::text::{is_printable, is_space, json_string};
 
 const FLOAT_FRAME_START: &str = "{\"a\":";
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct PythonText(Vec<u32>);
 
 fn is_space_point(point: u32) -> bool {

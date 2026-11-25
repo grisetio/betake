@@ -31,7 +31,6 @@ from betake.protocol.errors import (
 )
 from betake.protocol.requests import Request
 from betake.protocol.version import ProtocolRange, negotiate
-from betake.security_hold import PauseReason, SecurityStanding
 from betake.session import session_identity
 from betake.site_pacing import PacingTimeout, SiteBlocked, SiteCoolingDown
 from betake.supervision import SupervisionPolicy
@@ -49,6 +48,15 @@ IMPORT_RECOVERY_FIXTURE = (
     / "v1.0"
     / "errors"
     / "import_recovery_required.json"
+)
+SECURITY_UPDATE_FIXTURE = (
+    ROOT
+    / "fixtures"
+    / "protocol"
+    / "v1"
+    / "v1.0"
+    / "errors"
+    / "security_update_pending.json"
 )
 SITES = ("example.com", "bücher.example")
 REOPENS = (0, 951_782_400, 1_800_000_000, 253_402_300_799)
@@ -223,8 +231,8 @@ def gate_error(**state: object) -> ProtocolError:
     )
     for name, value in state.items():
         setattr(fake, name, value)
-    fake._restart_guidance = lambda: Broker._restart_guidance(fake)
-    return Broker._browser_gate_error(fake)
+    fake._restart_guidance = lambda: Broker._restart_guidance(cast("Broker", fake))
+    return Broker._browser_gate_error(cast("Broker", fake))
 
 
 def gate() -> list[dict[str, object]]:
@@ -260,19 +268,12 @@ def gate() -> list[dict[str, object]]:
                 (LaunchFailureCause.UNCLASSIFIED, 12),
             )
         ),
-        *(
-            returned(
-                "GateError::SecurityUpdatePending",
-                SecurityStanding.error(
-                    cast(
-                        "SecurityStanding",
-                        SimpleNamespace(pause=reason, newest="146.0.2"),
-                    )
-                ),
-                newest="146.0.2",
-                reason=reason.value,
-            )
-            for reason in PauseReason
+        entry(
+            "GateError::SecurityUpdatePending",
+            "security_update_pending",
+            json.loads(SECURITY_UPDATE_FIXTURE.read_text(encoding="utf-8"))["detail"],
+            newest="159.0",
+            reason="exploited_in_the_wild",
         ),
         entry(
             "GateError::TransitionConflict",
@@ -310,10 +311,12 @@ def tab_limit(limit: int) -> dict[str, object]:
         _reserved_creations={},
         _workspace_limit=limit,
     )
-    fake._owned_count = lambda workspace: TabState._owned_count(fake, workspace)
+    fake._owned_count = lambda workspace: TabState._owned_count(
+        cast("TabState", fake), workspace
+    )
     return raised(
         "TabError::LimitReached",
-        lambda: TabState._require_capacity(fake, WORKSPACE),
+        lambda: TabState._require_capacity(cast("TabState", fake), WORKSPACE),
         limit=limit,
     )
 
@@ -337,7 +340,10 @@ def tabs() -> list[dict[str, object]]:
 
 def outcomes() -> list[dict[str, object]]:
     return [
-        returned("OutcomeError::TimedOut", Broker._deadline_error(None, None)),
+        returned(
+            "OutcomeError::TimedOut",
+            Broker._deadline_error(None, broker._VisibleInputState()),
+        ),
         entry(
             "OutcomeError::TimedOutAfterInput",
             UNKNOWN_OUTCOME,

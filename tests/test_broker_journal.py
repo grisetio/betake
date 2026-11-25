@@ -57,7 +57,7 @@ from tests.broker_test_support import (
     run_cli,
     workspace_id_for,
 )
-from tests.tailnet_helper_support import wait_until
+from tests.hang_guard import HANG_GUARD_SECONDS, wait_until
 from tests.test_browser_supervision import _ManualClock
 
 
@@ -186,6 +186,21 @@ class BrokerJournalContractTests(unittest.TestCase):
             self.assertEqual("accepted", receive_message(connection)["type"])
             return receive_message(connection)
 
+    def refusal(
+        self, socket_path: Path, request_id: str, arguments: Mapping[str, object]
+    ) -> object:
+        with open_command_request(
+            socket_path,
+            request_id=request_id,
+            operation="logs.list",
+            arguments=arguments,
+        ) as connection:
+            rejected = receive_message(connection)
+        self.assertEqual("error", rejected["type"])
+        error = cast("dict[str, object]", rejected["error"])
+        self.assertEqual("protocol_violation", error["code"])
+        return error["detail"]
+
     def test_journal_open_failure_prevents_socket_creation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -261,7 +276,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     arguments={},
                 )
                 self.assertEqual("accepted", receive_message(active)["type"])
-                self.assertTrue(driver.title_gate.entered.wait(2))
+                self.assertTrue(driver.title_gate.entered.wait(HANG_GUARD_SECONDS))
                 queued = open_command_request(
                     root / "broker.sock",
                     request_id="queued-url",
@@ -277,7 +292,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 asyncio.run_coroutine_threadsafe(
                     clock.advance_to(held_seconds), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 driver.title_gate.release()
                 self.assertEqual("succeeded", receive_message(active)["status"])
                 self.assertEqual("accepted", receive_message(queued)["type"])
@@ -484,11 +499,11 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 openerless = asyncio.run_coroutine_threadsafe(
                     driver.emit_page(None), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                deadline = time.monotonic() + 5
+                ).result(HANG_GUARD_SECONDS)
+                deadline = time.monotonic() + HANG_GUARD_SECONDS
                 while True:
                     history = _records(
                         self.request(
@@ -592,7 +607,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     arguments={"tab_id": "tab-1", "timeout_ms": 1},
                 ) as close_request:
                     self.assertEqual("accepted", receive_message(close_request)["type"])
-                    self.assertTrue(driver.close_gate.entered.wait(2))
+                    self.assertTrue(driver.close_gate.entered.wait(HANG_GUARD_SECONDS))
                     time.sleep(0.05)
                     driver.close_gate.release()
                     closed = receive_message(close_request)
@@ -1167,7 +1182,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page("tab-1"), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 driver.rendered_text = DriverRenderedText(
                     (DriverTextChunk(secret_text),)
                 )
@@ -1664,47 +1679,29 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "logs.list",
                     {"since_ms": 10**15},
                 )
-                since_overflow = self.request(
-                    root / "broker.sock",
-                    "large-since-overflow",
-                    "logs.list",
-                    {"since_ms": 10**18},
-                )
-                before = self.request(
-                    root / "broker.sock",
-                    "large-before",
-                    "logs.list",
-                    {"before_sequence": 10**19},
-                )
-                for index in range(101):
-                    self.request(
-                        root / "broker.sock",
-                        f"oversized-since-click-{index}",
-                        "page.click",
-                        {"ref": "@e999"},
+                refused = [
+                    self.refusal(
+                        root / "broker.sock", f"oversized-filter-{index}", arguments
                     )
-                oversized_continuation = self.request(
-                    root / "broker.sock",
-                    "oversized-since-continuation",
-                    "logs.list",
-                    {
-                        "failed": True,
-                        "since_ms": 10**1_000,
-                        "operation": "page.click",
-                    },
-                )
+                    for index, arguments in enumerate(
+                        (
+                            {"since_ms": 10**18},
+                            {"before_sequence": 10**19},
+                            {"failed": True, "since_ms": 10**1_000},
+                        )
+                    )
+                ]
 
         self.assertEqual("succeeded", since_underflow["status"])
         self.assertTrue(_records(since_underflow))
-        self.assertEqual("succeeded", since_overflow["status"])
-        self.assertTrue(_records(since_overflow))
-        self.assertEqual("succeeded", before["status"])
-        self.assertTrue(_records(before))
-        self.assertEqual("succeeded", oversized_continuation["status"])
-        recovery = cast("list[str]", result_of(oversized_continuation)["recovery"])[0]
-        command = parse_command(shlex.split(recovery)[1:])
-        self.assertEqual("logs.list", command.operation)
-        self.assertNotIn("--since", recovery)
+        self.assertEqual(
+            [
+                "invalid_request: since_ms has an invalid duration value",
+                "invalid_request: before_sequence has an invalid positive_integer value",
+                "invalid_request: since_ms has an invalid duration value",
+            ],
+            refused,
+        )
         self.assertEqual([], driver.recover_calls)
 
     def test_filtered_log_continuation_parses_through_the_cli_registry(self) -> None:
@@ -1967,7 +1964,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     arguments={},
                 )
                 self.assertEqual("accepted", receive_message(active)["type"])
-                self.assertTrue(driver.title_gate.entered.wait(2))
+                self.assertTrue(driver.title_gate.entered.wait(HANG_GUARD_SECONDS))
 
                 concurrent = self.request(
                     root / "broker.sock",

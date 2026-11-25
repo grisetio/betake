@@ -17,7 +17,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.observation import ObservationFrame, ObservationNode
 from betake.protected_fs import ensure_private_directory
 from tests.firefox_live_support import FirefoxCase
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 
 PERSON_DIR: Final = Path(__file__).resolve().parent / "firefox_person"
 PERSON_ID: Final = "person@betake.invalid"
@@ -346,6 +346,7 @@ def differences(baseline: Observed, observed: Observed) -> list[Difference]:
     return found
 
 
+@parallel_live
 @engine_neutral
 class FirefoxTypedNavigationTests(FirefoxCase):
     async def asyncSetUp(self) -> None:

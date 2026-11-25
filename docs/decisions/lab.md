@@ -1,0 +1,123 @@
+# Lab
+
+How lab tabs are contained and driven, toward [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) and [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user). None of it is built yet. Each entry was decided by the orchestrator under #552, on the user's delegation of 2026-11-20, from the design for #544.
+
+## A lab target is an origin the user declared theirs (2026-11-20, orchestrator under #552)
+
+Loopback on any port is the default set. The broker's environment can replace it with a list of origins, read once at start. Loopback is the user's machine, and reaching it shows the user's address to nobody. A listed public origin is the user's statement that the site is theirs. Every unlisted public host is refused, so [lab engines on public sites](direction.md#not-decided-2026-11-15-user) stays undecided. The list replaces the default instead of adding to it, so that a careful user can narrow loopback to one port.
+
+Rejected:
+
+- Loopback only, because the user's staging site is theirs too.
+- All private addresses, because a router's admin page is not the user's site.
+- A command, a request field or a file that changes the set at run time, because a page could talk an agent into using it.
+
+## The target rule is enforced twice (2026-11-20, orchestrator under #552)
+
+A gate in the broker refuses a commanded navigation to a non-target before any adapter hears of it. It exists for the agent: the refusal costs no page load and names what works. A forward proxy outside the sandbox decides every connection the engine opens. It exists for what the gate cannot see: redirects, subresources, workers, WebSockets and the browser's own traffic.
+
+The proxy never ends TLS, so the engine checks the target's certificate itself, as a visitor's browser does. A development server with a private certificate authority therefore fails until trusting extra authorities is built, and that trust must also come from configuration.
+
+What the operating system stops directly, such as UDP, leaves no record. "The result lists the blocked hosts" therefore means the hosts the proxy refused.
+
+Rejected:
+
+- Request interception in the adapter, because it trusts the engine and misses WebRTC, DNS and the browser's own traffic.
+- A proxy that ends TLS, because the page would see another certificate.
+- A list of hosts to block, because it is never complete.
+
+## The proxy is its own process, with one upstream per connection (2026-11-20, orchestrator under #552)
+
+The proxy parses bytes from an engine that may be compromised, and the broker holds the signed-in browser. A fault in the proxy must not be a fault in the broker.
+
+Each connection from the engine gets one decision and one upstream for its whole life. Bytes that follow can only reach the host already admitted, which is what makes a small proxy airtight. The cost is one connection per plain HTTP request; HTTPS targets keep HTTP/2 inside their tunnel.
+
+Rejected:
+
+- A task inside the broker, for the reason above.
+- A full HTTP proxy that reuses connections, because it puts more code in the one door, for speed only plain HTTP would notice.
+
+## The sandbox wraps the adapter and the engine, and the broker builds it (2026-11-20, orchestrator under #552)
+
+An adapter cannot start outside the sandbox. Inside it the adapter needs no network and no files of the user, so an engine that takes over its adapter gains nothing.
+
+Rejected: each adapter starting its own sandbox, because each could forget.
+
+## Linux: namespaces and a socket-family filter (2026-11-20, orchestrator under #552)
+
+The engine runs under bubblewrap in fresh namespaces, with a root that holds only the engine's files. Its network namespace has only its own loopback, so nothing depends on a rule that names what to block. A seccomp filter allows only a few socket families, because some families, such as the one that reaches a cloud server's hypervisor, are not confined by a network namespace.
+
+Without unprivileged user namespaces there is no airtight route, and the lab is then unavailable rather than weaker.
+
+Rejected:
+
+- Landlock as the wall, because on the network it covers TCP and UDP ports only.
+- A container runtime, because it needs a daemon and privileges for what one unprivileged tool does.
+
+## macOS: Seatbelt through the system's sandbox command, failing closed (2026-11-20, orchestrator under #552)
+
+The engine runs under a profile that denies by default and allows one loopback port. Apple deprecated the command in 2017 and has shipped it since, and no supported replacement can say "one loopback port". If the command disappears, the lab is unavailable with one line. An engine never runs unsandboxed.
+
+Rejected:
+
+- Calling the sandbox interface from Rust, because it is a foreign call that needs unsafe code and carries the same deprecation.
+- A Network Extension content filter. It is the right mechanism in the long term, but it is a signed system extension that needs Apple's entitlement, the user's approval in System Settings, and Swift.
+- A packet-filter rule for a dedicated account, because it needs root and a second login session for windows, and still leaks names through the system resolver.
+- A Linux virtual machine without a network card. It is airtight, but the Mac would then show Linux rendering, which defeats running Chrome on the Mac.
+
+## Accepted risks of the macOS sandbox (2026-11-20, orchestrator under #552)
+
+- Chrome runs with its own sandbox off, because a process under a restrictive Seatbelt profile cannot apply a second one (probed on 2026-11-20). Every Chrome process then shares our profile. It is tighter on files and network than Chrome's own, but it no longer separates the renderer from the browser process. A compromised renderer gains what the profile allows: the engine's files, the scratch directory and the targets. "Stock" in [Lab engines](direction.md#lab-engines-2026-11-15-2026-11-20-user) holds for the binary, not for its process isolation on the Mac.
+- The sandbox is as tight as a reviewed list of system services. Sockets are closed by rule. Work that services outside the process tree do for the engine is limited to that list, which is reviewed and tested, not proven, and a system update can change what a service does. A service that reaches the network or another program for its caller is never added.
+- Real windows for [design sessions](direction.md#design-sessions-2026-11-15-user) will need window-server services in the profile. That widens the reviewed list, and the work that adds them records the widening here.
+
+## Accepted risks on both platforms (2026-11-20, orchestrator under #552)
+
+- A kernel flaw can break either sandbox, and user namespaces add kernel attack surface of their own.
+- The proxy is the one door. A flaw in how it admits a host is a hole, which is why it is small and tested directly.
+- An admitted host is trusted completely. A page on a listed public origin sees the user's address, by the user's choice, and a tunnel to an admitted host carries any bytes.
+- Loopback on any port is admitted by default, so a lab page can reach every service on the user's loopback, and a local service that fetches addresses on request would relay for it. Narrowing the targets to named ports closes this.
+
+## WebKit is offered on Linux only (2026-11-20, orchestrator under #552)
+
+An outside constraint. On macOS, launchd starts WebKit's network, content and GPU processes, not the browser, so they do not inherit the launcher's profile. Denying those services stops WebKit from starting, and allowing them puts its network process outside the sandbox. "Whole process tree" in [The lab network is default-deny](direction.md#the-lab-network-is-default-deny-2026-11-15-user) cannot hold for it there. WebKit is absent on the Mac until a containment passes the same block tests as Chrome's.
+
+On Linux it is the WPE port. It shows WebKit's layout and script engine, not Safari's text, form controls or media.
+
+Rejected: WebKit on the Mac behind a proxy setting alone, because a proxy setting is a request to the engine, not a wall, and it does not cover WebRTC.
+
+## The full Chrome binary in new headless mode, pinned in this repository (2026-11-20, orchestrator under #552)
+
+The pin follows Stable. Chrome for Testing publishes a build for Linux on arm64, so both machines run the same stock version. What still differs is the platform: fonts, and software drawing on Linux.
+
+Accepted risk: the archives carry no signature. The hash pins the bytes after the first fetch, and the publisher is not verified.
+
+Rejected:
+
+- The headless shell, because it is the older headless implementation and not what visitors run.
+- A pin only in nix-hosts, because the adapter could not then check the running browser against it.
+
+## Each engine's capabilities are a table in the registry (2026-11-20, orchestrator under #552)
+
+Help and the skill tell the agent what an engine can do before it calls, and the adapter's own declaration must equal the table.
+
+Rejected: asking the broker when help is printed, because it costs a round trip, and help would fail when the broker is down.
+
+## Lab adapters read pages with the code the Firefox extension injects (2026-11-20, orchestrator under #552)
+
+A snapshot, a ref and a find then read the same on every engine, and a later comparison compares pages, not dialects.
+
+Rejected: the accessibility tree of the Chrome DevTools Protocol, because it gives other roles and names, so the agent would read two dialects.
+
+## Lighthouse runs as Node inside the sandbox, with its own Chrome (2026-11-20, orchestrator under #552)
+
+Lighthouse's scores are defined by that program, so it is run, not rewritten. It starts its own short-lived Chrome from the same pinned build over a pipe, so no debugging port is opened.
+
+Rejected:
+
+- Google's hosted audit, because it sends the target to Google and cannot reach loopback.
+- A rewrite, because its scores would not be Lighthouse's.
+
+## The lab kind is declared with the lab work, not before (2026-11-20, orchestrator under #552)
+
+The broker core binds every tab to its engine and has the kind gate in its pipeline, but it does not declare the lab kind, because a variant nothing constructs is untested behaviour. When the lab work adds it, the compiler lists every place that decides on a kind.

@@ -67,5 +67,8 @@
   ["{\"raw\":{\"box\":[1,2,3,true]}}",{"error":"RuntimeError"}],
   ["{\"raw\":{\"box\":\"1,2,3,4\"}}",{"error":"RuntimeError"}],
   ["{\"raw\":{\"box\":{\"x\":1}}}",{"error":"RuntimeError"}]
+ ],
+ "told_apart_suffix_wire": [
+  ["{\"raw\":{\"within\":\"row \\ud800\"}}","{\"suffix\":\"\\tin \\\"row \\ud800\\\"\"}"]
  ]
 }

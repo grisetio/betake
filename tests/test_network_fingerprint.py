@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, cast
 
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.network_fingerprint import (
     CONTINUATION,
     END_HEADERS,
@@ -598,7 +599,7 @@ class FingerprintServerTests(unittest.TestCase):
             ):
                 presented = tls.getpeercert(binary_form=True)
                 tls.sendall(http2_request(server.port, DONE))
-                server.wait_for(DONE, 10)
+                server.wait_for(DONE, HANG_GUARD_SECONDS)
             record = server.capture()
 
         assert presented is not None

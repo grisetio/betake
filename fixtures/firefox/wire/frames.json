@@ -1,0 +1,1385 @@
+{
+  "frame_limit_bytes": 67108864,
+  "integer_digit_limit": 4300,
+  "encode": [
+    {
+      "name": "empty-object",
+      "kind": "message",
+      "message": {},
+      "frame_hex": "00000002017b7d"
+    },
+    {
+      "name": "welcome",
+      "kind": "message",
+      "message": {
+        "type": "welcome",
+        "version": 1
+      },
+      "frame_hex": "0000001e017b2274797065223a2277656c636f6d65222c2276657273696f6e223a317d"
+    },
+    {
+      "name": "request",
+      "kind": "message",
+      "message": {
+        "type": "request",
+        "id": 1,
+        "method": "ping",
+        "params": {}
+      },
+      "frame_hex": "00000035017b2274797065223a2272657175657374222c226964223a312c226d6574686f64223a2270696e67222c22706172616d73223a7b7d7d"
+    },
+    {
+      "name": "text-outside-ascii",
+      "kind": "message",
+      "message": {
+        "a": "é😀中 \"quoted\" back\\slash",
+        "é": "  "
+      },
+      "frame_hex": "00000055017b2261223a225c75303065395c75643833645c75646530305c7534653264205c2271756f7465645c22206261636b5c5c736c617368222c225c7530306539223a225c75323032385c75323032395c7530303766227d"
+    },
+    {
+      "name": "control-characters",
+      "kind": "message",
+      "message": {
+        "a": "\u0000\u0001\b\t\n\u000b\f\r\u001f"
+      },
+      "frame_hex": "0000002a017b2261223a225c75303030305c75303030315c625c745c6e5c75303030625c665c725c7530303166227d"
+    },
+    {
+      "name": "numbers",
+      "kind": "message",
+      "message": {
+        "a": 0,
+        "b": -42,
+        "c": 9007199254740993,
+        "d": 0.1,
+        "e": 30.0,
+        "f": -0.0,
+        "g": 1e+21,
+        "h": 1.5e-07,
+        "i": 1795000000123.25
+      },
+      "frame_hex": "00000069017b2261223a302c2262223a2d34322c2263223a393030373139393235343734303939332c2264223a302e312c2265223a33302e302c2266223a2d302e302c2267223a31652b32312c2268223a312e35652d30372c2269223a313739353030303030303132332e32357d"
+    },
+    {
+      "name": "literals-and-containers",
+      "kind": "message",
+      "message": {
+        "a": null,
+        "b": true,
+        "c": false,
+        "d": [],
+        "e": {}
+      },
+      "frame_hex": "0000002b017b2261223a6e756c6c2c2262223a747275652c2263223a66616c73652c2264223a5b5d2c2265223a7b7d7d"
+    },
+    {
+      "name": "nested",
+      "kind": "message",
+      "message": {
+        "a": [
+          {
+            "b": [
+              1,
+              [
+                2,
+                {
+                  "c": "d"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "frame_hex": "0000001f017b2261223a5b7b2262223a5b312c5b322c7b2263223a2264227d5d5d7d5d7d"
+    },
+    {
+      "name": "jpeg-frame",
+      "kind": "binary",
+      "header": {
+        "type": "frame",
+        "stream": 1,
+        "width": 10,
+        "height": 20
+      },
+      "payload_hex": "ff",
+      "frame_hex": "0000003702000000327b2274797065223a226672616d65222c2273747265616d223a312c227769647468223a31302c22686569676874223a32307dff"
+    },
+    {
+      "name": "empty-payload",
+      "kind": "binary",
+      "header": {
+        "type": "frame"
+      },
+      "payload_hex": "",
+      "frame_hex": "0000001402000000107b2274797065223a226672616d65227d"
+    },
+    {
+      "name": "empty-header",
+      "kind": "binary",
+      "header": {},
+      "payload_hex": "00ff706978656c73",
+      "frame_hex": "0000000e02000000027b7d00ff706978656c73"
+    }
+  ],
+  "decode": [
+    {
+      "name": "empty-object",
+      "kind": 1,
+      "body_hex": "7b7d",
+      "message": {}
+    },
+    {
+      "name": "whitespace-around-tokens",
+      "kind": 1,
+      "body_hex": "20090a0d7b20226122203a205b2031202c2032205d207d0d0a",
+      "message": {
+        "a": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "name": "key-order",
+      "kind": 1,
+      "body_hex": "7b227a223a312c2261223a322c226d223a7b2279223a6e756c6c2c2262223a747275652c2263223a66616c73657d7d",
+      "message": {
+        "z": 1,
+        "a": 2,
+        "m": {
+          "y": null,
+          "b": true,
+          "c": false
+        }
+      }
+    },
+    {
+      "name": "empty-containers",
+      "kind": 1,
+      "body_hex": "7b2261223a5b5d2c2262223a7b7d2c2263223a22227d",
+      "message": {
+        "a": [],
+        "b": {},
+        "c": ""
+      }
+    },
+    {
+      "name": "escapes",
+      "kind": 1,
+      "body_hex": "7b2261223a225c225c5c5c2f5c625c665c6e5c725c745c75303030305c75303031665c7530303766227d",
+      "message": {
+        "a": "\"\\/\b\f\n\r\t\u0000\u001f"
+      }
+    },
+    {
+      "name": "uppercase-hex-escape",
+      "kind": 1,
+      "body_hex": "7b2261223a225c75303045395c7530306539227d",
+      "message": {
+        "a": "éé"
+      }
+    },
+    {
+      "name": "non-ascii-literals",
+      "kind": 1,
+      "body_hex": "7b2261223a22c3a9f09f9880e4b8ad222c22c3a9223a317d",
+      "message": {
+        "a": "é😀中",
+        "é": 1
+      }
+    },
+    {
+      "name": "delete-literal",
+      "kind": 1,
+      "body_hex": "7b2261223a227f227d",
+      "message": {
+        "a": ""
+      }
+    },
+    {
+      "name": "surrogate-pair-escape",
+      "kind": 1,
+      "body_hex": "7b2261223a225c75643833645c7564653030227d",
+      "message": {
+        "a": "😀"
+      }
+    },
+    {
+      "name": "surrogate-pair-escape-key",
+      "kind": 1,
+      "body_hex": "7b225c75643833645c7564653030223a317d",
+      "message": {
+        "😀": 1
+      }
+    },
+    {
+      "name": "lone-high-surrogate",
+      "kind": 1,
+      "body_hex": "7b2261223a225c7564383364227d",
+      "message": {
+        "a": "�"
+      },
+      "divergence": "Python keeps a lone surrogate; the Rust decoder writes U+FFFD, as the adapter protocol requires of its sender"
+    },
+    {
+      "name": "lone-low-surrogate",
+      "kind": 1,
+      "body_hex": "7b2261223a225c756465303078227d",
+      "message": {
+        "a": "�x"
+      },
+      "divergence": "Python keeps a lone surrogate; the Rust decoder writes U+FFFD, as the adapter protocol requires of its sender"
+    },
+    {
+      "name": "reversed-surrogate-pair",
+      "kind": 1,
+      "body_hex": "7b2261223a225c75646530305c7564383364227d",
+      "message": {
+        "a": "��"
+      },
+      "divergence": "Python keeps a lone surrogate; the Rust decoder writes U+FFFD, as the adapter protocol requires of its sender"
+    },
+    {
+      "name": "high-surrogate-then-letter-escape",
+      "kind": 1,
+      "body_hex": "7b2261223a225c75643833645c7530303431227d",
+      "message": {
+        "a": "�A"
+      },
+      "divergence": "Python keeps a lone surrogate; the Rust decoder writes U+FFFD, as the adapter protocol requires of its sender"
+    },
+    {
+      "name": "high-surrogate-then-pair",
+      "kind": 1,
+      "body_hex": "7b2261223a225c75643833645c75643833645c7564653030227d",
+      "message": {
+        "a": "�😀"
+      },
+      "divergence": "Python keeps a lone surrogate; the Rust decoder writes U+FFFD, as the adapter protocol requires of its sender"
+    },
+    {
+      "name": "lone-surrogate-key",
+      "kind": 1,
+      "body_hex": "7b225c7564633030223a317d",
+      "message": {
+        "�": 1
+      },
+      "divergence": "Python keeps a lone surrogate; the Rust decoder writes U+FFFD, as the adapter protocol requires of its sender"
+    },
+    {
+      "name": "integers",
+      "kind": 1,
+      "body_hex": "7b2261223a302c2262223a2d302c2263223a2d34322c2264223a3132333435363738393031323334353637383930313233343536373839307d",
+      "message": {
+        "a": 0,
+        "b": 0,
+        "c": -42,
+        "d": 123456789012345678901234567890
+      }
+    },
+    {
+      "name": "integer-bounds",
+      "kind": 1,
+      "body_hex": "7b2261223a393232333337323033363835343737353830372c2262223a2d393232333337323033363835343737353830387d",
+      "message": {
+        "a": 9223372036854775807,
+        "b": -9223372036854775808
+      }
+    },
+    {
+      "name": "integer-past-64-bits",
+      "kind": 1,
+      "body_hex": "7b2261223a393232333337323033363835343737353830382c2262223a31383434363734343037333730393535313631362c2263223a2d393232333337323033363835343737353830397d",
+      "message": {
+        "a": 9223372036854775808,
+        "b": 18446744073709551616,
+        "c": -9223372036854775809
+      }
+    },
+    {
+      "name": "fixed-floats",
+      "kind": 1,
+      "body_hex": "7b2261223a312e302c2262223a302e312c2263223a2d302e302c2264223a302e303030312c2265223a3132333435363738392e3132337d",
+      "message": {
+        "a": 1.0,
+        "b": 0.1,
+        "c": -0.0,
+        "d": 0.0001,
+        "e": 123456789.123
+      }
+    },
+    {
+      "name": "exponent-forms",
+      "kind": 1,
+      "body_hex": "7b2261223a3145322c2262223a31652b322c2263223a31652d322c2264223a2d312e35452d337d",
+      "message": {
+        "a": 100.0,
+        "b": 100.0,
+        "c": 0.01,
+        "d": -0.0015
+      }
+    },
+    {
+      "name": "float-extremes",
+      "kind": 1,
+      "body_hex": "7b2261223a312e37393736393331333438363233313537653330382c2262223a35652d3332347d",
+      "message": {
+        "a": 1.7976931348623157e+308,
+        "b": 5e-324
+      }
+    },
+    {
+      "name": "float-underflow",
+      "kind": 1,
+      "body_hex": "7b2261223a31652d3430302c2262223a2d31652d3430307d",
+      "message": {
+        "a": 0.0,
+        "b": -0.0
+      }
+    },
+    {
+      "name": "duplicate-key",
+      "kind": 1,
+      "body_hex": "7b2261223a312c2262223a322c2261223a337d",
+      "message": {
+        "a": 3,
+        "b": 2
+      }
+    },
+    {
+      "name": "escaped-duplicate-key",
+      "kind": 1,
+      "body_hex": "7b225c7530303631223a312c2261223a327d",
+      "message": {
+        "a": 2
+      }
+    },
+    {
+      "name": "nested-duplicate-key",
+      "kind": 1,
+      "body_hex": "7b226f223a7b2261223a312c2261223a7b2261223a322c2261223a337d7d7d",
+      "message": {
+        "o": {
+          "a": {
+            "a": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "nan",
+      "kind": 1,
+      "body_hex": "7b2261223a4e614e7d",
+      "refused": "a frame is not a JSON object",
+      "python": "accepted",
+      "divergence": "Python reads a number JSON.stringify never writes; the Rust decoder refuses it"
+    },
+    {
+      "name": "infinity",
+      "kind": 1,
+      "body_hex": "7b2261223a496e66696e6974797d",
+      "refused": "a frame is not a JSON object",
+      "python": "accepted",
+      "divergence": "Python reads a number JSON.stringify never writes; the Rust decoder refuses it"
+    },
+    {
+      "name": "negative-infinity",
+      "kind": 1,
+      "body_hex": "7b2261223a2d496e66696e6974797d",
+      "refused": "a frame is not a JSON object",
+      "python": "accepted",
+      "divergence": "Python reads a number JSON.stringify never writes; the Rust decoder refuses it"
+    },
+    {
+      "name": "float-overflow",
+      "kind": 1,
+      "body_hex": "7b2261223a31653430307d",
+      "refused": "a frame is not a JSON object",
+      "python": "accepted",
+      "divergence": "Python reads a number JSON.stringify never writes; the Rust decoder refuses it"
+    },
+    {
+      "name": "negative-float-overflow",
+      "kind": 1,
+      "body_hex": "7b2261223a2d31653430307d",
+      "refused": "a frame is not a JSON object",
+      "python": "accepted",
+      "divergence": "Python reads a number JSON.stringify never writes; the Rust decoder refuses it"
+    },
+    {
+      "name": "negative-nan",
+      "kind": 1,
+      "body_hex": "7b2261223a2d4e614e7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "invalid-utf8",
+      "kind": 1,
+      "body_hex": "fe",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "overlong-utf8",
+      "kind": 1,
+      "body_hex": "7b2261223a22c080227d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "utf8-encoded-surrogate",
+      "kind": 1,
+      "body_hex": "7b2261223a22eda080227d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "truncated-utf8",
+      "kind": 1,
+      "body_hex": "7b2261223a22e4b8227d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "byte-order-mark",
+      "kind": 1,
+      "body_hex": "efbbbf7b7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "empty-body",
+      "kind": 1,
+      "body_hex": "",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "whitespace-only",
+      "kind": 1,
+      "body_hex": "200a",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "vertical-tab-is-not-whitespace",
+      "kind": 1,
+      "body_hex": "0b7b7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "trailing-data",
+      "kind": 1,
+      "body_hex": "7b7d78",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "two-values",
+      "kind": 1,
+      "body_hex": "7b7d207b7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "not-an-object-array",
+      "kind": 1,
+      "body_hex": "5b315d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "not-an-object-string",
+      "kind": 1,
+      "body_hex": "226122",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "not-an-object-number",
+      "kind": 1,
+      "body_hex": "31",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "not-an-object-null",
+      "kind": 1,
+      "body_hex": "6e756c6c",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "leading-zero",
+      "kind": 1,
+      "body_hex": "7b2261223a30317d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "lone-minus",
+      "kind": 1,
+      "body_hex": "7b2261223a2d7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "leading-plus",
+      "kind": 1,
+      "body_hex": "7b2261223a2b317d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "leading-point",
+      "kind": 1,
+      "body_hex": "7b2261223a2e357d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "trailing-point",
+      "kind": 1,
+      "body_hex": "7b2261223a312e7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "empty-exponent",
+      "kind": 1,
+      "body_hex": "7b2261223a31657d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "single-quotes",
+      "kind": 1,
+      "body_hex": "7b2761273a317d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "unquoted-key",
+      "kind": 1,
+      "body_hex": "7b613a317d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "object-trailing-comma",
+      "kind": 1,
+      "body_hex": "7b2261223a312c7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "array-trailing-comma",
+      "kind": 1,
+      "body_hex": "7b2261223a5b312c5d7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "array-leading-comma",
+      "kind": 1,
+      "body_hex": "7b2261223a5b2c315d7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "missing-colon",
+      "kind": 1,
+      "body_hex": "7b22612220317d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "missing-comma",
+      "kind": 1,
+      "body_hex": "7b2261223a31202262223a327d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "unterminated-string",
+      "kind": 1,
+      "body_hex": "7b2261223a22627d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "unterminated-object",
+      "kind": 1,
+      "body_hex": "7b2261223a31",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "unterminated-array",
+      "kind": 1,
+      "body_hex": "7b2261223a5b31",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "mismatched-brackets",
+      "kind": 1,
+      "body_hex": "7b2261223a5b317d7d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "control-character-in-string",
+      "kind": 1,
+      "body_hex": "7b2261223a2209227d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "invalid-escape",
+      "kind": 1,
+      "body_hex": "7b2261223a225c783431227d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "short-unicode-escape",
+      "kind": 1,
+      "body_hex": "7b2261223a225c753132227d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "non-hex-unicode-escape",
+      "kind": 1,
+      "body_hex": "7b2261223a225c7531326734227d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "misspelled-literal",
+      "kind": 1,
+      "body_hex": "7b2261223a7472757d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "capitalised-literal",
+      "kind": 1,
+      "body_hex": "7b2261223a547275657d",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "binary",
+      "kind": 2,
+      "body_hex": "0000001b7b2274797065223a226672616d65222c2273747265616d223a317d00ff706978656c73",
+      "header": {
+        "type": "frame",
+        "stream": 1
+      },
+      "payload_hex": "00ff706978656c73"
+    },
+    {
+      "name": "binary-without-payload",
+      "kind": 2,
+      "body_hex": "0000001b7b2274797065223a226672616d65222c2273747265616d223a317d",
+      "header": {
+        "type": "frame",
+        "stream": 1
+      },
+      "payload_hex": ""
+    },
+    {
+      "name": "binary-empty-object-header",
+      "kind": 2,
+      "body_hex": "000000027b7d01",
+      "header": {},
+      "payload_hex": "01"
+    },
+    {
+      "name": "binary-shorter-than-its-length",
+      "kind": 2,
+      "body_hex": "0000",
+      "refused": "a binary frame has no header"
+    },
+    {
+      "name": "binary-empty",
+      "kind": 2,
+      "body_hex": "",
+      "refused": "a binary frame has no header"
+    },
+    {
+      "name": "binary-header-overruns",
+      "kind": 2,
+      "body_hex": "000000097b7d",
+      "refused": "a binary frame header overruns its frame"
+    },
+    {
+      "name": "binary-header-of-no-bytes",
+      "kind": 2,
+      "body_hex": "0000000001",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "binary-header-not-an-object",
+      "kind": 2,
+      "body_hex": "000000035b315d01",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "binary-header-not-json",
+      "kind": 2,
+      "body_hex": "000000027b7801",
+      "refused": "a frame is not a JSON object"
+    },
+    {
+      "name": "unknown-kind",
+      "kind": 9,
+      "body_hex": "7b7d",
+      "refused": "a frame has an unknown kind"
+    },
+    {
+      "name": "kind-zero",
+      "kind": 0,
+      "body_hex": "7b7d",
+      "refused": "a frame has an unknown kind"
+    }
+  ],
+  "integer_digits": [
+    {
+      "digits": 4300
+    },
+    {
+      "digits": 4301,
+      "refused": "a frame is not a JSON object"
+    }
+  ],
+  "nesting": [
+    {
+      "depth": 5000,
+      "outcome": "accepted",
+      "python": "accepted"
+    },
+    {
+      "depth": 100000,
+      "outcome": "accepted",
+      "python": "RecursionError"
+    }
+  ],
+  "streams": [
+    {
+      "name": "three-frames-in-one-chunk",
+      "chunks_hex": [
+        "0000002f017b2274797065223a226576656e74222c226e616d65223a227461625f636c6f736564222c22746162223a227431227d00000027020000001b7b2274797065223a226672616d65222c22746162223a227431227d00ff706978656c730000002c017b2274797065223a22726573706f6e7365222c226964223a312c22726573756c74223a225c7530306539227d"
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        },
+        {
+          "header": {
+            "type": "frame",
+            "tab": "t1"
+          },
+          "payload_hex": "00ff706978656c73"
+        },
+        {
+          "message": {
+            "type": "response",
+            "id": 1,
+            "result": "é"
+          }
+        }
+      ],
+      "end": "closed",
+      "feeds": [
+        [
+          {
+            "message": {
+              "type": "event",
+              "name": "tab_closed",
+              "tab": "t1"
+            }
+          },
+          {
+            "header": {
+              "type": "frame",
+              "tab": "t1"
+            },
+            "payload_hex": "00ff706978656c73"
+          },
+          {
+            "message": {
+              "type": "response",
+              "id": 1,
+              "result": "é"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "byte-by-byte",
+      "chunks_hex": [
+        "00",
+        "00",
+        "00",
+        "2f",
+        "01",
+        "7b",
+        "22",
+        "74",
+        "79",
+        "70",
+        "65",
+        "22",
+        "3a",
+        "22",
+        "65",
+        "76",
+        "65",
+        "6e",
+        "74",
+        "22",
+        "2c",
+        "22",
+        "6e",
+        "61",
+        "6d",
+        "65",
+        "22",
+        "3a",
+        "22",
+        "74",
+        "61",
+        "62",
+        "5f",
+        "63",
+        "6c",
+        "6f",
+        "73",
+        "65",
+        "64",
+        "22",
+        "2c",
+        "22",
+        "74",
+        "61",
+        "62",
+        "22",
+        "3a",
+        "22",
+        "74",
+        "31",
+        "22",
+        "7d",
+        "00",
+        "00",
+        "00",
+        "27",
+        "02",
+        "00",
+        "00",
+        "00",
+        "1b",
+        "7b",
+        "22",
+        "74",
+        "79",
+        "70",
+        "65",
+        "22",
+        "3a",
+        "22",
+        "66",
+        "72",
+        "61",
+        "6d",
+        "65",
+        "22",
+        "2c",
+        "22",
+        "74",
+        "61",
+        "62",
+        "22",
+        "3a",
+        "22",
+        "74",
+        "31",
+        "22",
+        "7d",
+        "00",
+        "ff",
+        "70",
+        "69",
+        "78",
+        "65",
+        "6c",
+        "73",
+        "00",
+        "00",
+        "00",
+        "2c",
+        "01",
+        "7b",
+        "22",
+        "74",
+        "79",
+        "70",
+        "65",
+        "22",
+        "3a",
+        "22",
+        "72",
+        "65",
+        "73",
+        "70",
+        "6f",
+        "6e",
+        "73",
+        "65",
+        "22",
+        "2c",
+        "22",
+        "69",
+        "64",
+        "22",
+        "3a",
+        "31",
+        "2c",
+        "22",
+        "72",
+        "65",
+        "73",
+        "75",
+        "6c",
+        "74",
+        "22",
+        "3a",
+        "22",
+        "5c",
+        "75",
+        "30",
+        "30",
+        "65",
+        "39",
+        "22",
+        "7d"
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        },
+        {
+          "header": {
+            "type": "frame",
+            "tab": "t1"
+          },
+          "payload_hex": "00ff706978656c73"
+        },
+        {
+          "message": {
+            "type": "response",
+            "id": 1,
+            "result": "é"
+          }
+        }
+      ],
+      "end": "closed",
+      "feeds": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [
+          {
+            "message": {
+              "type": "event",
+              "name": "tab_closed",
+              "tab": "t1"
+            }
+          }
+        ],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [
+          {
+            "header": {
+              "type": "frame",
+              "tab": "t1"
+            },
+            "payload_hex": "00ff706978656c73"
+          }
+        ],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [
+          {
+            "message": {
+              "type": "response",
+              "id": 1,
+              "result": "é"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "header-split",
+      "chunks_hex": [
+        "0000",
+        "002f01",
+        "7b2274797065223a226576656e74222c226e616d65223a227461625f636c6f736564222c22746162223a227431227d00000027020000",
+        "001b7b2274797065223a226672616d65222c22746162223a227431227d00ff706978656c73"
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        },
+        {
+          "header": {
+            "type": "frame",
+            "tab": "t1"
+          },
+          "payload_hex": "00ff706978656c73"
+        }
+      ],
+      "end": "closed",
+      "feeds": [
+        [],
+        [],
+        [
+          {
+            "message": {
+              "type": "event",
+              "name": "tab_closed",
+              "tab": "t1"
+            }
+          }
+        ],
+        [
+          {
+            "header": {
+              "type": "frame",
+              "tab": "t1"
+            },
+            "payload_hex": "00ff706978656c73"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "empty-chunks",
+      "chunks_hex": [
+        "",
+        "0000002f017b2274797065223a226576656e74222c226e616d65223a227461625f636c6f736564222c22746162223a227431227d",
+        "",
+        ""
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        }
+      ],
+      "end": "closed",
+      "feeds": [
+        [],
+        [
+          {
+            "message": {
+              "type": "event",
+              "name": "tab_closed",
+              "tab": "t1"
+            }
+          }
+        ],
+        [],
+        []
+      ]
+    },
+    {
+      "name": "empty-body",
+      "chunks_hex": [
+        "00000002017b7d"
+      ],
+      "frames": [
+        {
+          "message": {}
+        }
+      ],
+      "end": "closed",
+      "feeds": [
+        [
+          {
+            "message": {}
+          }
+        ]
+      ]
+    },
+    {
+      "name": "nothing",
+      "chunks_hex": [],
+      "frames": [],
+      "end": "closed",
+      "feeds": []
+    },
+    {
+      "name": "closed-inside-a-header",
+      "chunks_hex": [
+        "000000"
+      ],
+      "frames": [],
+      "end": "closed",
+      "feeds": [
+        []
+      ]
+    },
+    {
+      "name": "closed-inside-a-body",
+      "chunks_hex": [
+        "0000002f017b2274797065223a226576656e74222c226e616d65223a227461625f636c6f736564222c22746162223a227431227d00000027020000001b7b2274797065223a226672616d65222c22746162223a227431227d00ff706978656c"
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        }
+      ],
+      "end": "closed",
+      "feeds": [
+        [
+          {
+            "message": {
+              "type": "event",
+              "name": "tab_closed",
+              "tab": "t1"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "header-at-the-limit-waits-for-its-body",
+      "chunks_hex": [
+        "0400000001"
+      ],
+      "frames": [],
+      "end": "closed",
+      "feeds": [
+        []
+      ]
+    },
+    {
+      "name": "oversized-before-its-body-arrives",
+      "chunks_hex": [
+        "0400000101"
+      ],
+      "frames": [],
+      "end": {
+        "refused": "a frame is too large"
+      }
+    },
+    {
+      "name": "oversized-binary",
+      "chunks_hex": [
+        "0400000102"
+      ],
+      "frames": [],
+      "end": {
+        "refused": "a frame is too large"
+      }
+    },
+    {
+      "name": "frames-before-an-oversized-one-are-read",
+      "chunks_hex": [
+        "0000002f017b2274797065223a226576656e74222c226e616d65223a227461625f636c6f736564222c22746162223a227431227d04000001010000002c017b2274797065223a22726573706f6e7365222c226964223a312c22726573756c74223a225c7530306539227d"
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        }
+      ],
+      "end": {
+        "refused": "a frame is too large"
+      }
+    },
+    {
+      "name": "frames-before-a-malformed-one-are-read",
+      "chunks_hex": [
+        "0000002f017b2274797065223a226576656e74222c226e616d65223a227461625f636c6f736564222c22746162223a227431227d00000027020000001b7b2274797065223a226672616d65222c22746162223a227431227d00ff706978656c73",
+        "00000003015b315d0000002c017b2274797065223a22726573706f6e7365222c226964223a312c22726573756c74223a225c7530306539227d"
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        },
+        {
+          "header": {
+            "type": "frame",
+            "tab": "t1"
+          },
+          "payload_hex": "00ff706978656c73"
+        }
+      ],
+      "end": {
+        "refused": "a frame is not a JSON object"
+      }
+    },
+    {
+      "name": "unknown-kind",
+      "chunks_hex": [
+        "0000002f017b2274797065223a226576656e74222c226e616d65223a227461625f636c6f736564222c22746162223a227431227d00000002097b7d"
+      ],
+      "frames": [
+        {
+          "message": {
+            "type": "event",
+            "name": "tab_closed",
+            "tab": "t1"
+          }
+        }
+      ],
+      "end": {
+        "refused": "a frame has an unknown kind"
+      }
+    },
+    {
+      "name": "zero-length-message",
+      "chunks_hex": [
+        "0000000001"
+      ],
+      "frames": [],
+      "end": {
+        "refused": "a frame is not a JSON object"
+      }
+    }
+  ]
+}

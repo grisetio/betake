@@ -1483,6 +1483,7 @@ SUFFIX_ROWS = (
     {"box": "1,2,3,4"},
     {"box": {"x": 1}},
 )
+SURROGATE_SUFFIX_ROWS = ({"within": "row \ud800"},)
 
 
 def number(value: Side) -> float:
@@ -1564,6 +1565,10 @@ def told_apart_vectors() -> dict[str, Json]:
                 outcome(lambda row=row: _told_apart(json.loads(wire(row))["raw"])),
             ]
             for row in SUFFIX_ROWS
+        ],
+        "told_apart_suffix_wire": [
+            [wire(row), payload({"suffix": _told_apart(json.loads(wire(row))["raw"])})]
+            for row in SURROGATE_SUFFIX_ROWS
         ],
     }
 

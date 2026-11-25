@@ -1,0 +1,19 @@
+{
+  "kind": "negotiation",
+  "client": {
+    "major": 18446744073709551616,
+    "minors": [
+      0
+    ]
+  },
+  "broker": {
+    "major": 1,
+    "minors": [
+      0
+    ]
+  },
+  "expected": {
+    "error": "incompatible_protocol",
+    "detail": "client supports protocol major 18446744073709551616, broker supports major 1"
+  }
+}

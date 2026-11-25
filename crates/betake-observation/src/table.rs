@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::ObservationError;
 use crate::input::ElementTarget;
@@ -10,7 +11,20 @@ pub const ACTIVE_REFS_KEPT: NonZeroUsize = NonZeroUsize::MIN.saturating_add(999)
 pub const SUPERSEDED_REFS_KEPT: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1_999);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct LifecycleToken(u64);
+struct TableId(u64);
+
+impl TableId {
+    fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LifecycleToken {
+    table: TableId,
+    generation: u64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObservationKind {
@@ -184,8 +198,9 @@ pub enum Replacement {
     Listing(Vec<DescribedElement>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct RefTable {
+    id: TableId,
     limits: RefLimits,
     generation: u64,
     active: Ordered<ElementTarget>,
@@ -204,6 +219,7 @@ impl Default for RefTable {
 impl RefTable {
     pub fn new(limits: RefLimits) -> Self {
         Self {
+            id: TableId::next(),
             limits,
             generation: 0,
             active: Ordered::default(),
@@ -215,7 +231,10 @@ impl RefTable {
     }
 
     pub fn token(&self) -> LifecycleToken {
-        LifecycleToken(self.generation)
+        LifecycleToken {
+            table: self.id,
+            generation: self.generation,
+        }
     }
 
     pub fn held_query(&self, found: &[ElementTarget]) -> Option<HeldQuery> {

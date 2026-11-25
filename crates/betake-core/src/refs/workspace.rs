@@ -104,7 +104,7 @@ impl UnpublishedFind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct WorkspaceRefs {
     limits: RefLimits,
     numbers: RefNumbers,

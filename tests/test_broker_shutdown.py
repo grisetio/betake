@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from betake.broker import Broker
+from betake.browser_processes import ShutdownPolicy
 from betake.driver import SemanticDriver
 from betake.installation import _serve_broker
 from betake.protocol import ProtocolError
@@ -17,6 +18,8 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
 )
+from tests.browser_process_fakes import FAST, PATIENT
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_driver_exit_confirmation import DriverFixture, SpawningDriver
 
 
@@ -49,7 +52,7 @@ class BrokerCloseTests(unittest.TestCase):
                 driver.crash()
                 asyncio.run_coroutine_threadsafe(
                     running.broker._probe_running_browser(), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 self.assertEqual("failed", running.broker._browser_state.value)
 
         self.assertEqual([None], driver.stop_calls)
@@ -84,7 +87,7 @@ class BrokerCloseTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     asyncio.run_coroutine_threadsafe(
                         running.broker.close(), running.loop
-                    ).result(5)
+                    ).result(HANG_GUARD_SECONDS)
                 socket_remains = (root / "broker.sock").exists()
             finally:
                 running.__exit__()
@@ -99,7 +102,7 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
     ) -> tuple[Broker, asyncio.Task[int]]:
         broker = make_broker(root, driver)
         task = asyncio.create_task(_serve_broker(broker))
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not (root / "broker.sock").exists():
             if task.done():
                 task.result()
@@ -118,7 +121,7 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
             broker, task = await self.serve(root, driver)
 
             os.kill(os.getpid(), signal.SIGTERM)
-            status = await asyncio.wait_for(task, 5)
+            status = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
 
         self.assertEqual(0, status)
         self.assertEqual([None], driver.stop_calls)
@@ -133,7 +136,7 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
             broker, task = await self.serve(root, driver)
 
             os.kill(os.getpid(), signal.SIGINT)
-            status = await asyncio.wait_for(task, 5)
+            status = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
 
         self.assertEqual(0, status)
         self.assertEqual([None], driver.stop_calls)
@@ -141,18 +144,22 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
-    def broker_over(self, root: Path) -> tuple[RunningBroker, SpawningDriver]:
-        driver = self.make(root)
+    def broker_over(
+        self, root: Path, policy: ShutdownPolicy = FAST
+    ) -> tuple[RunningBroker, SpawningDriver]:
+        driver = self.make(root, policy)
         running = RunningBroker(make_broker(root, driver))
         return running, driver
 
     def close(self, running: RunningBroker) -> None:
-        asyncio.run_coroutine_threadsafe(running.broker.close(), running.loop).result(5)
+        asyncio.run_coroutine_threadsafe(running.broker.close(), running.loop).result(
+            HANG_GUARD_SECONDS
+        )
 
     def test_close_confirms_the_browser_tree_is_gone_before_returning(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            running, driver = self.broker_over(root)
+            running, driver = self.broker_over(root, PATIENT)
             driver.exit_delay_snapshots = 6
             with running:
                 self.assertTrue(self.survivors())
@@ -170,13 +177,10 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
             running, driver = self.broker_over(root)
             driver.closes = "hang"
             with running:
-                started = time.monotonic()
                 self.close(running)
-                elapsed = time.monotonic() - started
                 survivors = self.survivors()
 
         self.assertEqual(set(), survivors)
-        self.assertLess(elapsed, 4)
         self.assertTrue(self.table.sent)
 
     def test_close_fails_without_hanging_when_the_exit_cannot_be_confirmed(

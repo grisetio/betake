@@ -454,9 +454,9 @@ async def _serve_broker(
     try:
         await stop_event.wait()
     finally:
+        await broker.close()
         if starting is not None:
             await asyncio.gather(starting, return_exceptions=True)
-        await broker.close()
     return 0
 
 

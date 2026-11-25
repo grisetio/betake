@@ -64,6 +64,7 @@ from tests.broker_test_support import (
     ClockRefused,
     FakeDriver,
     RunningBroker,
+    _DriverGate,
     run_cli,
     tell_clock,
 )
@@ -123,6 +124,27 @@ class BrokerServeTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(broker.socket_path.is_socket())
             stop.set()
             self.assertEqual(0, await serving)
+            self.assertFalse(broker.socket_path.exists())
+
+    async def test_stopping_cancels_a_browser_start_that_never_finishes(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver = FakeDriver("https://example.test/")
+            driver.start_gate = _DriverGate()
+            broker = Broker(Path(directory) / "broker.sock", driver=driver)
+            stop = asyncio.Event()
+            serving = asyncio.create_task(
+                _serve_broker(broker, stop=stop, start_browser=True)
+            )
+            for _attempt in range(100):
+                if driver.start_gate.entered.is_set():
+                    break
+                await asyncio.sleep(0)
+
+            self.assertTrue(driver.start_gate.entered.is_set())
+            stop.set()
+            self.assertEqual(0, await asyncio.wait_for(serving, 5))
             self.assertFalse(broker.socket_path.exists())
 
 

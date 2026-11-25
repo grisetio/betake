@@ -14,7 +14,7 @@ from betake.download_claims import LATE_DOWNLOADS_KEY
 from betake.driver import LOADING_KEY
 from tests.broker_test_support import RunningBroker
 from tests.handoff_viewer_support import wait_until
-from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
+from tests.live_engines import Platform, engine_neutral, quarantined, serial_live
 from tests.live_support import LiveHarness
 
 CONTENT: Final = b"when,amount\n2026-11-01,12\n"
@@ -91,7 +91,7 @@ class SlowDownloads:
         self._thread.join(5)
 
 
-@parallel_live
+@serial_live(reason="asserts tight download-start and wait timing windows")
 @engine_neutral
 class DelayedDownloadTests(LiveHarness, unittest.TestCase):
     @contextmanager

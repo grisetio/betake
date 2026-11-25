@@ -20,8 +20,8 @@ from tests.live_engines import (
     Engine,
     LiveEngineCase,
     engine_specific,
-    parallel_live,
     release_tree_acls,
+    serial_live,
 )
 
 PATCHED_FIREFOX_ISSUE: Final = "#289"
@@ -71,7 +71,7 @@ class SlowListSource:
         self._thread.join(5)
 
 
-@parallel_live
+@serial_live(reason="asserts tab-open latency bounds immediately after startup")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
 class UBlockStartupTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:

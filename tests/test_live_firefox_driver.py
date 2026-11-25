@@ -41,6 +41,7 @@ from tests.live_engines import (
     engine_neutral,
     parallel_live,
     platform_specific,
+    serial_live,
 )
 from tests.live_support import LiveHarness
 
@@ -366,30 +367,6 @@ class FirefoxChannelLiveTests(FirefoxCase):
             ),
         )
 
-    async def test_refused_experiments_fail_within_the_deadline_without_dump(
-        self,
-    ) -> None:
-        config = self.config()
-        refused = dataclasses.replace(
-            config,
-            extra_prefs={**config.extra_prefs, "extensions.experiments.enabled": False},
-        )
-
-        began = time.monotonic()
-        cause = await self.refused_cause(FirefoxDriver(refused))
-        elapsed = time.monotonic() - began
-
-        self.assertIs(LaunchFailureCause.EXPERIMENTS_DISABLED, cause)
-        self.assertLess(elapsed, HANDSHAKE_TIMEOUT_SECONDS)
-        self.assertNotIn(
-            "browser.dom.window.dump.enabled",
-            (config.profile_dir / "user.js").read_text(),
-        )
-        driver = await self.started(FirefoxDriver(config))
-        await asyncio.sleep(ACCEPTED_EXPERIMENT_WATCH_SECONDS)
-        self.assertTrue(experiment_path(config.profile_dir).exists())
-        await driver.check_health()
-
     async def test_a_profile_from_an_earlier_experiment_starts_the_current_one(
         self,
     ) -> None:
@@ -504,6 +481,34 @@ class FirefoxChannelLiveTests(FirefoxCase):
                 self.assertEqual([], surviving(driver.tree))
                 self.assertEqual([], list(channels.iterdir()))
                 self.assertEqual([], list((config.browser_home / "tmp").iterdir()))
+
+
+@serial_live(reason="asserts refused launch finishes within HANDSHAKE_TIMEOUT_SECONDS")
+@engine_neutral
+class FirefoxExperimentRefusalLiveTests(FirefoxCase):
+    async def test_refused_experiments_fail_within_the_deadline_without_dump(
+        self,
+    ) -> None:
+        config = self.config()
+        refused = dataclasses.replace(
+            config,
+            extra_prefs={**config.extra_prefs, "extensions.experiments.enabled": False},
+        )
+
+        began = time.monotonic()
+        cause = await self.refused_cause(FirefoxDriver(refused))
+        elapsed = time.monotonic() - began
+
+        self.assertIs(LaunchFailureCause.EXPERIMENTS_DISABLED, cause)
+        self.assertLess(elapsed, HANDSHAKE_TIMEOUT_SECONDS)
+        self.assertNotIn(
+            "browser.dom.window.dump.enabled",
+            (config.profile_dir / "user.js").read_text(),
+        )
+        driver = await self.started(FirefoxDriver(config))
+        await asyncio.sleep(ACCEPTED_EXPERIMENT_WATCH_SECONDS)
+        self.assertTrue(experiment_path(config.profile_dir).exists())
+        await driver.check_health()
 
 
 @parallel_live

@@ -122,7 +122,7 @@ async fn serve(settings: &Settings) -> Result<(), ServeError> {
     }
     drop(listener);
     broker.stop().await;
-    socket_file.remove();
+    drop(socket_file);
     Ok(())
 }
 

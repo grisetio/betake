@@ -426,3 +426,16 @@ with its license, source repository, pinned version, and local changes.
   - The horizontal pass covers every row the vertical pass reads, as Pillow's
     does; other buffers fail as `ImageError::TooLarge` when they cannot be
     allocated, where Python raises `MemoryError`.
+
+## numpy/numpy argsort quicksort
+
+- Source repository: https://github.com/numpy/numpy
+- License: BSD-3-Clause, copied at `licenses/numpy-BSD-3-Clause.txt`. It is not
+  included in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 2.5.3, the release `pyproject.toml` pins
+- Adapted into `crates/betake-image/src/python.rs`: `numpy_argsort` from
+  `aquicksort_` and `aheapsort_` in `numpy/_core/src/npysort/quicksort.cpp`
+  and `heapsort.cpp`, the introsort `np.argsort` runs for `float64` where no
+  SIMD sort is dispatched, so keys at equal distance keep NumPy's order.
+- Local changes: indices and the partition stack are Rust values instead of
+  pointers.

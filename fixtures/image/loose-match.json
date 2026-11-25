@@ -8,6 +8,39 @@
  },
  "ink_weight": [
   {
+   "name": "equal-distance-colours-break-ties-as-numpy-quicksort",
+   "input": "ink-tied-colours-14x14.png",
+   "expected_none": false,
+   "samples": [
+    {
+     "row": 3,
+     "col": 3,
+     "value": 0.8065558718740401
+    },
+    {
+     "row": 5,
+     "col": 9,
+     "value": 1.0
+    },
+    {
+     "row": 7,
+     "col": 7,
+     "value": 1.0
+    },
+    {
+     "row": 10,
+     "col": 4,
+     "value": 0.8904906013316036
+    },
+    {
+     "row": 12,
+     "col": 12,
+     "value": 0.06730702361932103
+    }
+   ],
+   "sum": 104.6378006078151
+  },
+  {
    "name": "plain-ground-cut-to-ink",
    "input": "ink-plain-36x36.png",
    "expected_none": false,

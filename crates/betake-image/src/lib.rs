@@ -5,6 +5,7 @@ mod fft;
 mod look;
 mod look_image;
 mod measure;
+mod python;
 mod resample;
 mod types;
 

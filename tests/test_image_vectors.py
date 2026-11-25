@@ -1106,7 +1106,34 @@ def build_loose_match_vectors(assets: AssetStore) -> Entry:
     busy_weight = ink_weight(busy.astype(np.float64))
     assert busy_weight is None
 
+    tied_palette = np.array(
+        [
+            [level * (channel == 0), level * (channel == 1), level * (channel == 2)]
+            for level in (180, 255)
+            for channel in range(3)
+        ],
+        dtype=np.float64,
+    )
+    tied = np.zeros((14, 14, 3))
+    tied[3:11, 3:11] = tied_palette[
+        np.random.default_rng(0).integers(0, len(tied_palette), (8, 8))
+    ]
+    tied_png = optimize_png(Image.fromarray(tied.astype("uint8"), "RGB"))
+    tied_name = assets.put("ink-tied-colours-14x14.png", tied_png)
+    tied_weight = ink_weight(tied)
+    assert tied_weight is not None
+
     ink_cases: list[Entry] = [
+        {
+            "name": "equal-distance-colours-break-ties-as-numpy-quicksort",
+            "input": tied_name,
+            "expected_none": False,
+            "samples": [
+                {"row": row, "col": col, "value": float(tied_weight[row, col])}
+                for row, col in ((3, 3), (5, 9), (7, 7), (10, 4), (12, 12))
+            ],
+            "sum": float(tied_weight.sum()),
+        },
         {
             "name": "plain-ground-cut-to-ink",
             "input": plain_name,

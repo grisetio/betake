@@ -6,6 +6,7 @@ use crate::codec::{decode_gray, decode_rgb};
 use crate::error::ImageError;
 use crate::fft::{ColumnSpectrum, FftContext, fftfreq, hanning, rfftfreq};
 use crate::look_image::MEASURE_MIN_SIDE;
+use crate::python::numpy_argsort;
 use crate::resample::{
     ResampleFilter, resample_gray, resample_rgb, round_half_even_i64, round_positive_u32,
 };
@@ -359,8 +360,7 @@ pub fn ink_weight(rgb: &RgbPlane) -> Option<Plane> {
         return None;
     }
 
-    let mut order: Vec<usize> = (0..count).collect();
-    order.sort_by(|&a, &b| inked_dists[a].total_cmp(&inked_dists[b]));
+    let order = numpy_argsort(&inked_dists);
     let mut centres = [[0.0_f64; 3]; INK_CLUSTERS];
     for (k, centre) in centres.iter_mut().enumerate() {
         let pos = if INK_CLUSTERS <= 1 {

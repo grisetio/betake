@@ -215,6 +215,10 @@ impl Adapter {
             .ok_or(Failure::NotRunning)
     }
 
+    pub(crate) fn post(&self, method: &str, params: Object) -> Result<Pending, Failure> {
+        Ok(self.channel()?.request(method, params)?)
+    }
+
     pub(crate) fn send(
         &self,
         request: &Request,
@@ -222,7 +226,7 @@ impl Adapter {
         params: Object,
     ) -> Result<Pending, Failure> {
         admitted(request)?;
-        Ok(self.channel()?.request(method, params)?)
+        self.post(method, params)
     }
 
     pub(crate) async fn answer(
@@ -230,19 +234,14 @@ impl Adapter {
         request: &Request,
         pending: &mut Pending,
     ) -> Result<Value, Failure> {
-        let answered = self
-            .bounded(request, async {
-                match pending.reply().await {
-                    Ok(Ok(value)) => Ok(value),
-                    Ok(Err(error)) => Err(failure(&error)),
-                    Err(_) => Err(Failure::ChannelLost),
-                }
-            })
-            .await;
-        if answered.is_err() {
-            pending.abandon();
-        }
-        answered
+        self.bounded(request, async {
+            match pending.reply().await {
+                Ok(Ok(value)) => Ok(value),
+                Ok(Err(error)) => Err(failure(&error)),
+                Err(_) => Err(Failure::ChannelLost),
+            }
+        })
+        .await
     }
 
     pub(crate) async fn exchange(
@@ -252,7 +251,11 @@ impl Adapter {
         params: Object,
     ) -> Result<Value, Failure> {
         let mut pending = self.send(request, method, params)?;
-        self.answer(request, &mut pending).await
+        let answered = self.answer(request, &mut pending).await;
+        if answered.is_err() {
+            pending.abandon();
+        }
+        answered
     }
 
     pub(crate) async fn call(

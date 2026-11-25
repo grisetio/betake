@@ -6,7 +6,8 @@ use betake_adapter_protocol::types::{PageOpened, Tab};
 use betake_adapter_protocol::{Event, Operation, TabId, ops};
 use betake_protocol::{Object, Value};
 
-use crate::adapter::Adapter;
+use crate::adapter::{Adapter, budgeted};
+use crate::channel::Pending;
 use crate::extension_wire::{ExtensionEvent, string, text};
 use crate::failure::Failure;
 use crate::request::Request;
@@ -159,12 +160,47 @@ async fn navigate_tab(
 async fn close(adapter: &Adapter, request: &Request, tab_id: &TabId) -> Result<(), Failure> {
     let handle = adapter.tabs.borrow().handle(tab_id)?;
     let closed = adapter.call(request, "close_tab", of_tab(&handle)).await;
-    adapter.tabs.borrow_mut().forget(tab_id);
+    if matches!(closed, Ok(_) | Err(Failure::TabNotFound)) {
+        adapter.tabs.borrow_mut().forget(tab_id);
+    }
     closed.map(|_| ())
 }
 
 fn opened_handle(opened: &Value) -> Option<String> {
     object(opened)?.get("tab").and_then(text)
+}
+
+async fn close_when_opened(mut pending: Pending) {
+    let Ok(Ok(opened)) = pending.reply().await else {
+        return;
+    };
+    let Some(handle) = opened_handle(&opened) else {
+        return;
+    };
+    if let Ok(closing) = pending.channel().request("close_tab", of_tab(&handle)) {
+        closing.abandon();
+    }
+}
+
+async fn discard(adapter: &Adapter, request: &Request, tab_id: &TabId) {
+    let handle = adapter.tabs.borrow().handle(tab_id);
+    adapter.tabs.borrow_mut().forget(tab_id);
+    let Ok(handle) = handle else {
+        return;
+    };
+    if let Ok(mut pending) = adapter.post("close_tab", budgeted(request, of_tab(&handle))) {
+        let _ = adapter.answer(request, &mut pending).await;
+        pending.abandon();
+    }
+}
+
+async fn open(adapter: &Adapter, request: &Request) -> Result<Value, Failure> {
+    let mut pending = adapter.send(request, "open_tab", budgeted(request, Object::new()))?;
+    let opened = adapter.answer(request, &mut pending).await;
+    if matches!(opened, Err(Failure::Cancelled | Failure::DeadlineExpired)) {
+        tokio::task::spawn_local(close_when_opened(pending));
+    }
+    opened
 }
 
 pub async fn create_tab(
@@ -176,7 +212,7 @@ pub async fn create_tab(
         return Err(Failure::Unsupported(Operation::CreateTab));
     }
     let reservation = Reservation::claim(&adapter.tabs, call.tab_id)?;
-    let opened = adapter.call(&request, "open_tab", Object::new()).await?;
+    let opened = open(&adapter, &request).await?;
     let described = object(&opened).ok_or(Failure::TabNotCreated)?;
     let handle = opened_handle(&opened).ok_or(Failure::TabNotCreated)?;
     let tab_id = reservation.bind(handle);
@@ -185,8 +221,7 @@ pub async fn create_tab(
     };
     let navigated = navigate_tab(&adapter, &request, &tab_id, &url).await;
     if navigated.is_err() {
-        let _ = close(&adapter, &request, &tab_id).await;
-        adapter.tabs.borrow_mut().forget(&tab_id);
+        discard(&adapter, &request, &tab_id).await;
     }
     navigated
 }

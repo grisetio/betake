@@ -145,6 +145,10 @@ impl Pending {
         &mut self.reply
     }
 
+    pub fn channel(&self) -> &Rc<ExtensionChannel> {
+        &self.channel
+    }
+
     pub fn abandon(&self) {
         self.channel.forget(self.id);
     }

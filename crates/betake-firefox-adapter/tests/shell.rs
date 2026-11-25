@@ -76,6 +76,21 @@ impl Scene {
             .collect()
     }
 
+    fn await_request(&self, method: &str) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let give_up = Instant::now() + Duration::from_secs(10);
+        while !self.methods().iter().any(|seen| seen == method) {
+            assert!(
+                Instant::now() < give_up,
+                "the browser never received {method}"
+            );
+            runtime.block_on(async { tokio::time::sleep(Duration::from_millis(5)).await });
+        }
+    }
+
     fn record(&self) -> Vec<Value> {
         std::fs::read_to_string(self.path("record.jsonl"))
             .unwrap()
@@ -763,9 +778,17 @@ fn an_engine_call_ends_at_the_deadline_without_a_grace_period() {
     let (created, took) = adapter.timed(create, SHORT_DEADLINE_MS);
     assert_eq!(created, Err(AdapterError::DeadlineExpired));
     assert!(took < PROMPTLY, "took {took:?}");
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(adapter.call(ops::Stop {}), Ok(()));
     assert!(adapter.close().0.success());
-    let (_, open_tab) = &scene.requests()[0];
-    assert!(open_tab["timeoutMs"].as_u64().is_some_and(|ms| ms <= 25));
+    let requests = scene.requests();
+    assert!(
+        requests[0].1["timeoutMs"]
+            .as_u64()
+            .is_some_and(|ms| ms <= 25)
+    );
+    assert_eq!(scene.methods(), ["open_tab", "ping", "close_tab", "quit"]);
+    assert_eq!(requests[2].1, json!({"tab": "late"}));
 }
 
 #[test]
@@ -888,4 +911,83 @@ fn two_creates_for_the_same_tab_id_open_one_tab() {
     );
     assert!(adapter.close().0.success());
     assert_eq!(scene.methods(), ["open_tab", "quit"]);
+}
+
+#[test]
+fn a_close_cancelled_before_it_runs_keeps_the_tab() {
+    let scene = Scene::new("close-cancelled");
+    let script = json!({
+        "replies": [
+            open_tab_reply("only"),
+            {"method": "navigate", "result": {"tab": "only", "url": "https://kept.test/", "title": ""}},
+            {"method": "close_tab", "result": {}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let created = adapter.call(ops::CreateTab {
+        url: None,
+        tab_id: None,
+        jar: None,
+    });
+    let tab_id = created.unwrap().tab_id;
+    let closing = adapter
+        .session
+        .send(
+            ops::CloseTab {
+                tab_id: tab_id.clone(),
+            },
+            DeadlineMs::new(30_000).unwrap(),
+        )
+        .unwrap();
+    assert!(adapter.session.cancel(&closing).unwrap());
+    adapter.flush();
+    assert_eq!(adapter.result(&closing), Err(AdapterError::Cancelled));
+
+    let navigated = adapter.call(ops::Navigate {
+        tab_id: tab_id.clone(),
+        url: "https://kept.test/".into(),
+        wait_until: LoadState::Domcontentloaded,
+    });
+    assert_eq!(
+        navigated.map(|tab| tab.url),
+        Ok("https://kept.test/".into())
+    );
+    assert_eq!(adapter.call(ops::CloseTab { tab_id }), Ok(()));
+    assert!(adapter.close().0.success());
+    assert_eq!(
+        scene.methods(),
+        ["open_tab", "navigate", "close_tab", "quit"]
+    );
+}
+
+#[test]
+fn a_tab_that_opens_after_its_create_was_cancelled_is_closed() {
+    let scene = Scene::new("late-open");
+    let script = json!({
+        "replies": [
+            {"method": "open_tab", "defer": true,
+             "result": {"tab": "late", "url": "about:blank", "title": ""}},
+            {"method": "ping", "repeat": true, "result": {}},
+            {"method": "close_tab", "result": {}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let creating = adapter.send(ops::CreateTab {
+        url: None,
+        tab_id: Some(tab("mine")),
+        jar: None,
+    });
+    scene.await_request("open_tab");
+    assert!(adapter.session.cancel(&creating).unwrap());
+    adapter.flush();
+    assert_eq!(adapter.result(&creating), Err(AdapterError::Cancelled));
+
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(adapter.call(ops::Stop {}), Ok(()));
+    assert!(adapter.close().0.success());
+    let requests = scene.requests();
+    assert_eq!(scene.methods(), ["open_tab", "ping", "close_tab", "quit"]);
+    assert_eq!(requests[2].1, json!({"tab": "late"}));
 }

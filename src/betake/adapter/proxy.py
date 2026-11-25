@@ -791,6 +791,8 @@ class AdapterProxy:
             "DriverTab",
             await self._call("create_tab", {"url": url, "tab_id": tab_id, "jar": jar}),
         )
+        if connection is None or self._live() is not connection:
+            raise channel_lost()
         self._tabs.add(tab.tab_id)
         if jar is not None:
             self._private_tabs.add(tab.tab_id)

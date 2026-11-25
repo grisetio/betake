@@ -956,6 +956,42 @@ class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
             driver.stream_events, [("start", tab.tab_id), ("stop", tab.tab_id)]
         )
 
+    async def test_a_tab_whose_result_arrives_with_the_link_loss_is_not_kept(
+        self,
+    ) -> None:
+        loopback = Loopback(serving(FakeDriver("https://example.test/")))
+        armed = False
+
+        class _LostAfterResult:
+            def __init__(self, receiver: AdapterReceiver) -> None:
+                self._receiver = receiver
+
+            def received(self, data: bytes) -> None:
+                nonlocal armed
+                self._receiver.received(data)
+                if armed and b'"result"' in data:
+                    armed = False
+                    self._receiver.lost()
+
+            def lost(self) -> None:
+                self._receiver.lost()
+
+        async def launch(receiver: AdapterReceiver) -> AdapterLink:
+            return await loopback(_LostAfterResult(receiver))
+
+        proxy = AdapterProxy(launch)
+        self.addAsyncCleanup(proxy.aclose)
+        await proxy.start()
+
+        armed = True
+        with self.assertRaises(type(channel_lost())) as lost:
+            await proxy.create_tab(tab_id="tab-9")
+
+        self.assertEqual(str(lost.exception), str(channel_lost()))
+        with self.assertRaises(ProtocolError) as forgotten:
+            proxy.requests_in_flight("tab-9", started_within_ms=1000)
+        self.assertEqual(forgotten.exception.code, NOT_FOUND)
+
     async def test_a_lost_link_is_closed_before_its_replacement_starts(
         self,
     ) -> None:

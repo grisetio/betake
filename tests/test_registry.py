@@ -442,7 +442,7 @@ class RegistryContractTests(unittest.TestCase):
             "page.type": {"ref": "@e1٣", "text": "hi"},
             "page.scroll": {"direction": "down", "pixels": 10**23},
             "page.click": {"ref": "@e1", "timeout_ms": 2**31},
-            "page.hover": {"ref": "@e1", "queue_timeout_ms": 2**31},
+            "page.hover": {"ref": "@e1", "queue_timeout_ms": 2**53},
             "page.fill": {"ref": "@e1", "text": "caf\udce9"},
             "web.search": {"query": "news", "limit": True},
         }
@@ -483,6 +483,13 @@ class RegistryContractTests(unittest.TestCase):
         for text in ("1.0000001s", "0.5ms", ".s", "s", ".٥s", "05s", "1s "):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 timeout.parse_cli_value(text)
+
+    def test_a_queue_timeout_may_run_past_the_browser_timer(self) -> None:
+        hover = registry.command_for_operation("page.hover")
+        assert hover is not None
+        hover.validate_wire_arguments(
+            {"ref": "@e1", "queue_timeout_ms": registry.BROWSER_TIMER_LIMIT_MS + 1}
+        )
 
     def test_a_deeply_nested_value_is_an_invalid_shape(self) -> None:
         typed = registry.command_for_operation("page.type")

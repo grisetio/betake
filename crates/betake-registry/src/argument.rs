@@ -276,7 +276,7 @@ impl CommonOption {
                             flag: "--queue-timeout",
                             metavar: "DURATION",
                             value: ValueType::Duration {
-                                maximum: Milliseconds::BROWSER_TIMER_LIMIT,
+                                maximum: Milliseconds::WIRE_LIMIT,
                                 default: Some(Milliseconds::of(120_000)),
                             },
                             need: Need::Optional,

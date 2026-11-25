@@ -3614,7 +3614,7 @@
         "required": false,
         "choices": [],
         "default": 120000,
-        "max_duration_ms": 2147483647,
+        "max_duration_ms": 9007199254740991,
         "maximum": null,
         "max_items": null
       },

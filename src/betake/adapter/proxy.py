@@ -148,6 +148,7 @@ class _Connection:
     capabilities: frozenset[str] | None = None
     alive: bool = True
     next_id: int = 1
+    written_since_sync: bool = False
 
 
 def setup_report(fields: Mapping[str, object]) -> SetupReport:
@@ -222,7 +223,6 @@ class AdapterProxy:
         self._navigation_handler: NavigationHandler | None = None
         self._page_closed_handler: PageClosedHandler | None = None
         self._download_started_handler: DownloadStartedHandler | None = None
-        self._written_since_sync = False
 
     @property
     def welcome(self) -> Welcome | None:
@@ -232,13 +232,22 @@ class AdapterProxy:
     def synced(self) -> bool:
         connection = self._connection
         return (
-            connection is None or not connection.alive or not self._written_since_sync
+            connection is None
+            or not connection.alive
+            or not connection.written_since_sync
         )
 
     async def sync(self) -> None:
-        if self._live() is None:
+        connection = self._live()
+        if connection is None or not connection.written_since_sync:
             return
-        self._written_since_sync = False
+        welcome = connection.welcome
+        if welcome is not None and not welcome.done():
+            with contextlib.suppress(Exception):
+                await asyncio.shield(welcome)
+            if not connection.alive:
+                return
+        connection.written_since_sync = False
         with contextlib.suppress(ProtocolError):
             await self._call("sync", {}, deadline=False)
 
@@ -551,8 +560,10 @@ class AdapterProxy:
         link = connection.link
         if link is None or not connection.alive:
             return
-        if isinstance(message, Request) and message.operation != "sync":
-            self._written_since_sync = True
+        if isinstance(message, Cancel) or (
+            isinstance(message, Request) and message.operation != "sync"
+        ):
+            connection.written_since_sync = True
         link.write(self._codec.encode(message))
 
     def _supported(self, connection: _Connection, operation: str) -> None:

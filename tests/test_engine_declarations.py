@@ -1826,6 +1826,64 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertIsNone(FailingDebugCase.__dict__.get("_shared_driver"))
         self.assertIsNone(FailingDebugCase.__dict__.get("_shared_runner"))
 
+        suite_roots: list[Path] = []
+        suite_cleanups: list[str] = []
+
+        class SuiteDebugCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_fails_under_suite_debug(self) -> None:
+                suite_roots.append(self.root)
+                self.addCleanup(suite_cleanups.append, "ran")
+                await self.started()
+                raise RuntimeError("suite-boom")
+
+        with (
+            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
+            mock.patch.object(
+                firefox_live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+            self.assertRaisesRegex(RuntimeError, "suite-boom"),
+        ):
+            unittest.TestLoader().loadTestsFromTestCase(SuiteDebugCase).debug()
+
+        self.assertEqual(["ran"], suite_cleanups)
+        self.assertFalse(suite_roots[0].exists())
+        self.assertIsNone(SuiteDebugCase.__dict__.get("_shared_driver"))
+        self.assertIsNone(SuiteDebugCase.__dict__.get("_shared_runner"))
+
+        runner = firefox_live_support._SharedRunner()
+
+        async def slow_asyncgen():
+            try:
+                yield 1
+            finally:
+                await asyncio.sleep(0.25)
+
+        async def prime_gen() -> object:
+            gen = slow_asyncgen()
+            await gen.__anext__()
+            return gen
+
+        kept = runner.run(prime_gen())
+        close_started = time.monotonic()
+        runner.close(drain_timeout=0.02)
+        close_elapsed = time.monotonic() - close_started
+        _ = kept
+        self.assertLess(close_elapsed, 0.15)
+
     def test_running_broker_cleans_up_loop_and_thread_on_close_error(self) -> None:
         from tests import live_support
         from tests.broker_test_support import RunningBroker

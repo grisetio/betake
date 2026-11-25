@@ -168,12 +168,18 @@ class _SharedRunner:
                         task.add_done_callback(
                             lambda t: None if t.cancelled() else t.exception()
                         )
-            with contextlib.suppress(Exception):
-                self._loop.run_until_complete(
-                    asyncio.wait_for(
-                        self._loop.shutdown_asyncgens(), timeout=drain_timeout
+
+            async def _shutdown_asyncgens() -> None:
+                task = asyncio.create_task(self._loop.shutdown_asyncgens())
+                _, still = await asyncio.wait({task}, timeout=drain_timeout)
+                if still:
+                    task.cancel()
+                    task.add_done_callback(
+                        lambda t: None if t.cancelled() else t.exception()
                     )
-                )
+
+            with contextlib.suppress(Exception):
+                self._loop.run_until_complete(_shutdown_asyncgens())
         finally:
             asyncio.set_event_loop(None)
             self._loop.close()
@@ -286,19 +292,22 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
 
     def debug(self) -> None:
         cls = type(self)
-        if cls.shared_driver and not cls.__dict__.get("_shared_in_class_setup"):
-            try:
-                super().debug()
-            finally:
-                try:
-                    if self._asyncioRunner is None:
-                        self._setupAsyncioRunner()
-                    self.doCleanups()
-                finally:
-                    self._tearDownAsyncioRunner()
-                    cls._teardown_shared_driver()
+        if not cls.shared_driver:
+            super().debug()
             return
-        super().debug()
+        try:
+            super().debug()
+        except BaseException:
+            try:
+                if self._asyncioRunner is None:
+                    self._setupAsyncioRunner()
+                self.doCleanups()
+            finally:
+                self._tearDownAsyncioRunner()
+                cls._teardown_shared_driver()
+            raise
+        if not cls.__dict__.get("_shared_in_class_setup"):
+            cls._teardown_shared_driver()
 
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()

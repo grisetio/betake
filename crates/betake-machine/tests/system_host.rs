@@ -39,7 +39,7 @@ fn a_program_that_closes_its_output_and_keeps_running_is_stopped() {
     let started = started();
     let printed = SystemHost.run(
         Path::new(SHELL),
-        &["-c", "printf early; exec >&-; exec sleep 30"],
+        &["-c", "printf early; exec 1>&- 2>&-; exec sleep 30"],
         SOON,
     );
 

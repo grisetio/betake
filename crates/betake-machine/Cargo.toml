@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 betake-private-fs = { path = "../betake-private-fs" }
-jiff = { workspace = true, features = ["std", "tzdb-bundle-always"] }
+jiff = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 thiserror.workspace = true
 

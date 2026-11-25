@@ -3,7 +3,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use betake_private_fs::PrivateDir;
-use jiff::tz::TimeZoneDatabase;
+use jiff::tz::TimeZone;
 use serde_json::{Map, Value};
 
 use crate::encode::encoded;
@@ -24,7 +24,8 @@ const LANGUAGE_PRIMARY_CHARACTERS: RangeInclusive<usize> = 2..=8;
 const FONT_LIMIT: usize = 4096;
 const FONT_NAME_CHARACTERS: RangeInclusive<usize> = 1..=64;
 const GRAPHICS_TEXT_CHARACTERS: RangeInclusive<usize> = 1..=256;
-const ZONE_VARIANTS: [&str; 2] = ["right/", "posix/"];
+const PYTHON_TZPATH: &str =
+    "/usr/share/zoneinfo:/usr/lib/zoneinfo:/usr/share/lib/zoneinfo:/etc/zoneinfo";
 const STORED_FIELDS: [&str; 11] = [
     "screen",
     "available",
@@ -307,13 +308,17 @@ fn presented<T: Presented>(value: &Value) -> Result<Spelled<T>, MachineIdentityE
 }
 
 pub fn known_time_zone(name: &str) -> bool {
-    let zone = ZONE_VARIANTS
-        .iter()
-        .find_map(|variant| name.strip_prefix(variant))
-        .unwrap_or(name);
-    TimeZoneDatabase::bundled()
-        .get(zone)
-        .is_ok_and(|found| found.iana_name() == Some(zone))
+    name.split('/')
+        .all(|component| !["", ".", ".."].contains(&component))
+        && option_env!("BETAKE_TZPATH")
+            .unwrap_or(PYTHON_TZPATH)
+            .split(':')
+            .map(Path::new)
+            .filter(|directory| directory.is_absolute())
+            .map(|directory| directory.join(name))
+            .find(|path| path.is_file())
+            .and_then(|path| std::fs::read(path).ok())
+            .is_some_and(|content| TimeZone::tzif(name, &content).is_ok())
 }
 
 fn language_tag(tag: &str) -> bool {

@@ -302,13 +302,12 @@ fn captures_give_the_identity_or_refusal_python_gives() {
 }
 
 #[test]
-fn the_compiled_in_zone_list_knows_the_zones_python_knows() {
+fn a_zone_is_known_where_python_finds_its_file() {
     let vectors = vectors("identity.json").unwrap();
     for zone in entries(&vectors, "zones").unwrap() {
         let name = text(zone, "name").unwrap();
         assert_eq!(zone["known"], known_time_zone(name), "{name}");
     }
-    assert!(!known_time_zone("europe/paris"));
 }
 
 #[test]

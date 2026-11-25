@@ -637,13 +637,11 @@ mod custody {
                 &gated.cloned().map_or(Value::Null, Value::Object),
                 &format!("{context}: error"),
             );
-            if let Some(result) = outcome.result {
-                assert_same(
-                    &Value::Object(result),
-                    field(step, "result"),
-                    &format!("{context}: result"),
-                );
-            }
+            assert_same(
+                &outcome.result.map_or(Value::Null, Value::Object),
+                step.get("result").unwrap_or(&Value::Null),
+                &format!("{context}: result"),
+            );
         }
 
         fn check_tabs(&mut self, recorded: &Object, context: &str) {

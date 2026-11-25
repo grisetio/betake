@@ -16,12 +16,19 @@ from betake.security_hold import (
     write_watch_state,
 )
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import FIREFOX_BUILDS, Engine, engine_specific, firefox_config
+from tests.live_engines import (
+    FIREFOX_BUILDS,
+    Engine,
+    engine_specific,
+    firefox_config,
+    parallel_live,
+)
 from tests.live_support import LiveHarness
 
 EXPLOITED_FLAW = "CVE-2026-0001"
 
 
+@parallel_live
 @engine_specific(
     Engine.FIREFOX_PATCHED, covered_by="tests/test_security_warning_broker.py"
 )

@@ -7,12 +7,13 @@ from datetime import UTC, datetime
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 REOPENS = "2026-03-01T12:10:00Z"
 
 
+@parallel_live
 class ChallengeHarness(LiveHarness):
     journaled = True
 
@@ -45,6 +46,7 @@ class ChallengeHarness(LiveHarness):
         ]
 
 
+@parallel_live
 @engine_neutral
 class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
     challenge_wait_seconds = 3.0
@@ -226,6 +228,7 @@ class LiveChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
 
+@parallel_live
 @engine_neutral
 class LiveTurnstileTests(ChallengeHarness, unittest.TestCase):
     challenge_wait_seconds = 8.0

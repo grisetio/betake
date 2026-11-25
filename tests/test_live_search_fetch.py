@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
@@ -242,6 +242,7 @@ class SearchFetchPages:
         self._thread.join(5)
 
 
+@parallel_live
 @engine_neutral
 class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
     def setUp(self) -> None:

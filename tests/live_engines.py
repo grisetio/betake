@@ -276,8 +276,20 @@ class PublicTarget:
     opt_in_env: str
 
 
+@dataclass(frozen=True)
+class ParallelLane:
+    pass
+
+
+@dataclass(frozen=True)
+class SerialLane:
+    reason: str
+
+
 LiveDeclaration = EngineNeutral | EngineSpecific | PublicTarget
+ExecutionLane = ParallelLane | SerialLane
 LIVE_DECLARATIONS: dict[type, LiveDeclaration] = {}
+LIVE_LANES: dict[type, ExecutionLane] = {}
 
 
 class CaseDecorator(Protocol):
@@ -376,6 +388,27 @@ def engine_specific(*engines: Engine, covered_by: str) -> CaseDecorator:
 
 def public_target(opt_in_env: str) -> CaseDecorator:
     return _declared(PublicTarget(opt_in_env))
+
+
+def parallel_live[Case: type](case: Case) -> Case:
+    LIVE_LANES[case] = ParallelLane()
+    return case
+
+
+def serial_live(reason: str) -> CaseDecorator:
+    def declare[Case: type](case: Case) -> Case:
+        LIVE_LANES[case] = SerialLane(reason)
+        return case
+
+    return declare
+
+
+def lane_of(case: type) -> ExecutionLane | None:
+    for ancestor in case.__mro__:
+        lane = LIVE_LANES.get(ancestor)
+        if lane is not None:
+            return lane
+    return None
 
 
 class Platform(StrEnum):

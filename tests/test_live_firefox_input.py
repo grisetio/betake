@@ -41,6 +41,7 @@ from tests.live_engines import (
     engine_specific,
     platform_specific,
     quarantined,
+    serial_live,
 )
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_live_native_windows import (
@@ -596,6 +597,7 @@ class FirefoxInputFixture(_FixtureBase):
             self.assertEqual([], missing_marks(event, self.server.url), event)
 
 
+@serial_live("probes system pasteboard and host on-screen windows")
 @engine_neutral
 class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
     async def test_presses_approach_aim_off_centre_hold_and_carry_buttons(
@@ -1356,6 +1358,7 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertFalse(driver.take_unanswered_file_chooser(other))
 
 
+@serial_live("probes system pasteboard and host on-screen windows")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=POINTER_TESTS)
 class FirefoxDragLiveTests(FirefoxInputFixture, FirefoxCase):
     @quarantined(574, Platform.LINUX)

@@ -17,7 +17,13 @@ from betake.firefox_driver import FirefoxDriver
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, Platform, engine_specific, quarantined
+from tests.live_engines import (
+    Engine,
+    Platform,
+    engine_specific,
+    quarantined,
+    serial_live,
+)
 
 ANIMATION_MS: Final = 1500
 ANIMATED_PAGE: Final = f"""<!doctype html><title>encoded</title>
@@ -87,6 +93,7 @@ class AnimatedPageFixture(_FixtureBase):
         return driver, tab.tab_id
 
 
+@serial_live("measures video encode cadence under load")
 @engine_specific(Engine.FIREFOX_SIGNED, covered_by=REFUSAL_TESTS)
 class MozillaBuildEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
     async def test_mozillas_build_refuses_to_encode(self) -> None:
@@ -99,6 +106,7 @@ class MozillaBuildEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
                 pass
 
 
+@serial_live("measures video encode cadence under load")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=STREAM_TESTS)
 class FirefoxEncodedStreamTests(AnimatedPageFixture, FirefoxCase):
     @quarantined(575, Platform.LINUX)

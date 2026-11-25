@@ -13,7 +13,7 @@ from unittest import mock
 from urllib.parse import quote, unquote
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 CHALLENGE = (
@@ -190,6 +190,7 @@ def marker_ref(content: str, label: str) -> str:
     return match.group(1)
 
 
+@parallel_live
 @engine_neutral
 class LiveFrameChangeTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:

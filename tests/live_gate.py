@@ -8,10 +8,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from traceback import format_exception_only
@@ -30,10 +32,12 @@ from tests.live_engines import (
     Engine,
     EngineSpecific,
     LiveEngineCase,
+    ParallelLane,
     PlatformSpecific,
     PublicTarget,
     declaration_of,
     known_engine,
+    lane_of,
     live_modules,
     method_of,
     platforms_of,
@@ -48,6 +52,8 @@ REPORT_SCHEMA_VERSION = 1
 CLIPBOARD_MODULES = frozenset(
     {"tests.test_live_firefox_paste", "tests.test_live_firefox_input"}
 )
+LIVE_WORKERS_ENV = "BETAKE_LIVE_WORKERS"
+SHORT_TMPDIR_THRESHOLD = 40
 
 
 @dataclass(frozen=True)
@@ -328,6 +334,18 @@ class EngineResult:
         )
 
 
+@dataclass(frozen=True)
+class LiveClassPlan:
+    class_id: str
+    tests: tuple[str, ...]
+    parallel: bool
+    clipboard: bool
+
+
+def class_id_of(case_type: type) -> str:
+    return f"{case_type.__module__}.{case_type.__qualname__}"
+
+
 def _cases(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
     for test in suite:
         if isinstance(test, unittest.TestSuite):
@@ -340,19 +358,81 @@ def is_clipboard_case(case: unittest.TestCase) -> bool:
     return type(case).__module__ in CLIPBOARD_MODULES
 
 
-def gate_suite(pattern: str) -> unittest.TestSuite:
+def gate_suite(
+    pattern: str, classes: Sequence[str] | None = None
+) -> unittest.TestSuite:
     loader = unittest.TestLoader()
+    selected = None if classes is None else set(classes)
     clipboard: list[unittest.TestCase] = []
     regular: list[unittest.TestCase] = []
     for module in live_modules(pattern):
         for case in _cases(loader.loadTestsFromModule(module)):
             declaration = declaration_of(type(case))
-            if declaration is not None and not isinstance(declaration, PublicTarget):
-                if is_clipboard_case(case):
-                    clipboard.append(case)
-                else:
-                    regular.append(case)
+            if declaration is None or isinstance(declaration, PublicTarget):
+                continue
+            if selected is not None and class_id_of(type(case)) not in selected:
+                continue
+            if is_clipboard_case(case):
+                clipboard.append(case)
+            else:
+                regular.append(case)
     return unittest.TestSuite([*clipboard, *regular])
+
+
+def discover_live_classes(pattern: str) -> list[LiveClassPlan]:
+    loader = unittest.TestLoader()
+    grouped: dict[str, list[unittest.TestCase]] = {}
+    class_types: dict[str, type] = {}
+    for module in live_modules(pattern):
+        for case in _cases(loader.loadTestsFromModule(module)):
+            case_type = type(case)
+            declaration = declaration_of(case_type)
+            if declaration is None or isinstance(declaration, PublicTarget):
+                continue
+            cid = class_id_of(case_type)
+            grouped.setdefault(cid, []).append(case)
+            class_types[cid] = case_type
+    plans = [
+        LiveClassPlan(
+            class_id=cid,
+            tests=tuple(case.id() for case in cases),
+            parallel=isinstance(lane_of(class_types[cid]), ParallelLane),
+            clipboard=class_types[cid].__module__ in CLIPBOARD_MODULES,
+        )
+        for cid, cases in grouped.items()
+    ]
+    return sorted(plans, key=lambda plan: (not plan.clipboard, plan.class_id))
+
+
+def default_live_workers(
+    platform: str = sys.platform, environ: Mapping[str, str] = os.environ
+) -> int:
+    configured = environ.get(LIVE_WORKERS_ENV)
+    if configured:
+        try:
+            value = int(configured)
+        except ValueError:
+            pass
+        else:
+            if value >= 1:
+                return value
+    return 4 if platform == "darwin" else 2
+
+
+def pack_class_shards(
+    plans: Sequence[LiveClassPlan], workers: int
+) -> list[list[LiveClassPlan]]:
+    if not plans:
+        return []
+    count = max(1, min(workers, len(plans)))
+    ordered = sorted(plans, key=lambda plan: (-len(plan.tests), plan.class_id))
+    buckets: list[list[LiveClassPlan]] = [[] for _ in range(count)]
+    totals = [0] * count
+    for plan in ordered:
+        index = min(range(count), key=lambda i: (totals[i], len(buckets[i]), i))
+        buckets[index].append(plan)
+        totals[index] += max(1, len(plan.tests))
+    return [bucket for bucket in buckets if bucket]
 
 
 def quarantine_issue(test: unittest.TestCase, platform: str) -> int | None:
@@ -598,9 +678,11 @@ def _reported_binary(environ: Mapping[str, str]) -> str:
     return environ.get("BETAKE_BROKER_BIN", "python")
 
 
-def run_engine_suite(pattern: str, report: Path) -> int:
+def run_engine_suite(
+    pattern: str, report: Path, classes: Sequence[str] | None = None
+) -> int:
     engine = os.environ.get(ENGINE_ENV, DEFAULT_ENGINE.value)
-    suite = gate_suite(pattern)
+    suite = gate_suite(pattern, classes)
     cases = list(_cases(suite))
     expected_tests = [case.id() for case in cases]
     if sys.platform == "darwin" and any(is_clipboard_case(case) for case in cases):
@@ -640,53 +722,170 @@ def _cleanup_tree(path: Path) -> None:
         shutil.rmtree(path, ignore_errors=True)
 
 
+def _short_tmp_base(environ: Mapping[str, str]) -> str | None:
+    current = environ.get("TMPDIR") or tempfile.gettempdir()
+    if sys.platform == "darwin" and len(current) > SHORT_TMPDIR_THRESHOLD:
+        return "/tmp"
+    return current if Path(current).is_dir() else None
+
+
+def _run_worker(
+    engine: str,
+    pattern: str,
+    classes: Sequence[str],
+    report: Path,
+    worker_root: Path,
+    base_env: Mapping[str, str],
+    output: int | None,
+    stderr_lock: threading.Lock,
+) -> tuple[int, list[GateOutcome]]:
+    worker_tmp = worker_root / "t"
+    worker_home = worker_root / "h"
+    worker_tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+    worker_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    env = {
+        **base_env,
+        ENGINE_ENV: engine,
+        "TMPDIR": str(worker_tmp),
+        "HOME": str(worker_home),
+    }
+    command = [
+        sys.executable,
+        "-m",
+        "tests.live_gate",
+        "--pattern",
+        pattern,
+        "--report",
+        str(report),
+        "--classes",
+        *classes,
+    ]
+    if output is not None:
+        completed = subprocess.run(
+            command,
+            cwd=TESTS_DIR.parent,
+            env=env,
+            stderr=output,
+            check=False,
+        )
+        returncode = completed.returncode
+    else:
+        with subprocess.Popen(
+            command,
+            cwd=TESTS_DIR.parent,
+            env=env,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        ) as process:
+            assert process.stderr is not None
+            for line in process.stderr:
+                with stderr_lock:
+                    sys.stderr.write(line)
+                    sys.stderr.flush()
+            returncode = process.wait()
+    outcomes: list[GateOutcome] = []
+    if report.is_file():
+        payload = json.loads(report.read_text(encoding="utf-8"))
+        parsed = EngineResult.from_report_payload(engine, payload, exit_code=returncode)
+        outcomes = parsed.outcomes
+    return returncode, outcomes
+
+
+def _merge_exit_codes(codes: Sequence[int]) -> int:
+    for code in codes:
+        if code not in {0, 1}:
+            return code
+    return 1 if any(code != 0 for code in codes) else 0
+
+
 def gate_engine(
     engine: str,
     pattern: str,
     environ: Mapping[str, str] = os.environ,
     output: int | None = None,
+    workers: int | None = None,
 ) -> EngineResult:
     started = time.monotonic()
+    requested = (
+        default_live_workers(environ=environ) if workers is None else max(1, workers)
+    )
+    plans = discover_live_classes(pattern)
+    expected_tests = [test for plan in plans for test in plan.tests]
+    if requested == 1:
+        serial_plans = plans
+        parallel_plans: list[LiveClassPlan] = []
+    else:
+        serial_plans = [plan for plan in plans if not plan.parallel]
+        parallel_plans = [plan for plan in plans if plan.parallel]
+        if len(parallel_plans) <= 1:
+            serial_plans = [*serial_plans, *parallel_plans]
+            parallel_plans = []
+    shards = pack_class_shards(parallel_plans, requested)
+    effective_workers = max(1, len(shards))
+
+    scratch_base = _short_tmp_base(environ)
+    scratch = Path(tempfile.mkdtemp(prefix="bg-", dir=scratch_base))
     app_copy_dir: Path | None = None
-    with tempfile.TemporaryDirectory(prefix="betake-gate-") as scratch:
-        report = Path(scratch) / "report.json"
-        env = {**environ, ENGINE_ENV: engine}
-        if sys.platform == "darwin" and not env.get(APP_COPY_HOME_ENV):
-            app_copy_dir = Path(scratch) / "app-copy"
+    stderr_lock = threading.Lock()
+    try:
+        base_env = {**environ, ENGINE_ENV: engine}
+        if sys.platform == "darwin" and not base_env.get(APP_COPY_HOME_ENV):
+            app_copy_dir = scratch / "ac"
             app_copy_dir.mkdir(mode=0o700)
-            env[APP_COPY_HOME_ENV] = str(app_copy_dir)
-        try:
-            completed = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "tests.live_gate",
-                    "--pattern",
-                    pattern,
-                    "--report",
-                    str(report),
-                ],
-                cwd=TESTS_DIR.parent,
-                env=env,
-                stderr=output,
-                check=False,
+            base_env[APP_COPY_HOME_ENV] = str(app_copy_dir)
+
+        codes: list[int] = []
+        outcomes: list[GateOutcome] = []
+
+        if serial_plans:
+            code, serial_outcomes = _run_worker(
+                engine,
+                pattern,
+                [plan.class_id for plan in serial_plans],
+                scratch / "serial.json",
+                scratch / "s",
+                base_env,
+                output,
+                stderr_lock,
             )
-            if report.is_file():
-                payload = json.loads(report.read_text(encoding="utf-8"))
-                result = EngineResult.from_report_payload(
-                    engine, payload, exit_code=completed.returncode
-                )
-            else:
-                result = EngineResult(
-                    engine,
-                    exit_code=completed.returncode,
-                    duration_seconds=round(max(0.0, time.monotonic() - started), 3),
-                    binary=_reported_binary(env),
-                )
-            return result
-        finally:
-            if app_copy_dir is not None:
-                _cleanup_tree(app_copy_dir)
+            codes.append(code)
+            outcomes.extend(serial_outcomes)
+
+        if shards:
+            with ThreadPoolExecutor(max_workers=len(shards)) as pool:
+                futures = [
+                    pool.submit(
+                        _run_worker,
+                        engine,
+                        pattern,
+                        [plan.class_id for plan in shard],
+                        scratch / f"w{index}.json",
+                        scratch / f"w{index}",
+                        base_env,
+                        output,
+                        stderr_lock,
+                    )
+                    for index, shard in enumerate(shards)
+                ]
+                for future in futures:
+                    code, shard_outcomes = future.result()
+                    codes.append(code)
+                    outcomes.extend(shard_outcomes)
+
+        return EngineResult(
+            engine=engine,
+            outcomes=outcomes,
+            exit_code=_merge_exit_codes(codes) if codes else 0,
+            workers=effective_workers,
+            duration_seconds=round(max(0.0, time.monotonic() - started), 3),
+            binary=_reported_binary(base_env),
+            expected_tests=expected_tests,
+        )
+    finally:
+        if app_copy_dir is not None:
+            _cleanup_tree(app_copy_dir)
+        _cleanup_tree(scratch)
 
 
 def print_result(result: EngineResult) -> None:
@@ -814,6 +1013,8 @@ def gate_parser(
     parser.add_argument("--pattern", default=LIVE_PATTERN)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--json-report", type=Path)
+    parser.add_argument("--workers", type=int)
+    parser.add_argument("--classes", nargs="+")
     return parser
 
 
@@ -853,9 +1054,12 @@ def write_json_report(
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = gate_parser().parse_args(argv)
     if arguments.report is not None:
-        return run_engine_suite(arguments.pattern, arguments.report)
+        return run_engine_suite(arguments.pattern, arguments.report, arguments.classes)
     started = time.monotonic()
-    results = [gate_engine(engine, arguments.pattern) for engine in arguments.engines]
+    results = [
+        gate_engine(engine, arguments.pattern, workers=arguments.workers)
+        for engine in arguments.engines
+    ]
     for result in results:
         print_result(result)
     quarantines = check_quarantines(declared_quarantines(arguments.pattern))

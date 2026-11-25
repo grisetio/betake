@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import contextlib
 import inspect
 import io
@@ -24,6 +25,7 @@ from tests.live_engines import (
     ENGINE_ENV,
     LIVE_ALTERNATIVES,
     LIVE_DISPLAY_AWAKE,
+    LIVE_LANES,
     LIVE_PATTERN,
     LIVE_PLATFORMS,
     LIVE_QUARANTINES,
@@ -34,34 +36,43 @@ from tests.live_engines import (
     EngineSpecific,
     LiveEngineCase,
     LiveEngineSetupError,
+    ParallelLane,
     Platform,
     PlatformSpecific,
     PublicTarget,
+    SerialLane,
     alternative_to,
     app_copy_home_dir,
     app_copy_home_for,
     browser_output_dir,
     declaration_of,
     display_awake_only,
+    lane_of,
     live_engine,
     live_modules,
+    parallel_live,
     platform_skip_reason,
     platform_specific,
     platforms_of,
     quarantined,
+    serial_live,
     skip_reason,
 )
 from tests.live_gate import (
     EngineResult,
     GateOutcome,
     GateResult,
+    LiveClassPlan,
     QuarantineCheck,
     Unread,
     check_quarantines,
     declared_quarantines,
+    default_live_workers,
+    discover_live_classes,
     gate_engine,
     gate_suite,
     is_clipboard_case,
+    pack_class_shards,
     print_result,
     read_issue_state,
     verdict,
@@ -958,6 +969,161 @@ class DisplayAwakeSkipTests(unittest.TestCase):
                         "live gate passed: firefox-patched",
                         verdict([result], quarantines),
                     )
+
+
+HOST_PROBE_MODULES: Final = frozenset(
+    {
+        "tests.macos_windows",
+        "tests.outside_state_support",
+        "tests.windowed_diff",
+    }
+)
+HOST_PROBE_NAMES: Final = frozenset(
+    {
+        "pasteboard_change_count",
+        "PASTEBOARD_PROBE",
+        "osascript",
+        "on_screen_windows",
+        "watched_windows",
+        "outside_state",
+    }
+)
+PARALLEL_PROBE_EXEMPTIONS: Final[dict[str, str]] = {}
+
+
+def _ast_names(node: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            names.add(child.id)
+        elif isinstance(child, ast.Attribute):
+            names.add(child.attr)
+        elif (
+            isinstance(child, ast.Constant)
+            and isinstance(child.value, str)
+            and "osascript" in child.value
+        ):
+            names.add("osascript")
+    return names
+
+
+def _module_host_probes(path: Path) -> tuple[set[str], dict[str, set[str]]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    tainted: set[str] = set(HOST_PROBE_NAMES)
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in HOST_PROBE_MODULES:
+                    tainted.add(alias.asname or alias.name.split(".")[-1])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module in HOST_PROBE_MODULES or (
+                node.module == "tests"
+                and any(
+                    f"tests.{alias.name}" in HOST_PROBE_MODULES for alias in node.names
+                )
+            ):
+                for alias in node.names:
+                    tainted.add(alias.asname or alias.name)
+            elif node.module.startswith("tests.test_live_"):
+                for alias in node.names:
+                    if alias.name in HOST_PROBE_NAMES:
+                        tainted.add(alias.asname or alias.name)
+    helpers: dict[str, set[str]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            used = _ast_names(node) & tainted
+            if used:
+                tainted.add(node.name)
+                helpers[node.name] = used
+    class_hits: dict[str, set[str]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            class_hits[node.name] = _ast_names(node) & tainted
+    return tainted, class_hits
+
+
+class LaneDeclarationTests(unittest.TestCase):
+    def test_every_live_class_declares_an_execution_lane(self) -> None:
+        for case in live_test_classes():
+            if not issubclass(case, LiveEngineCase):
+                continue
+            with self.subTest(case=case.__qualname__):
+                lane = lane_of(case)
+                self.assertIsNotNone(
+                    lane,
+                    f"{case.__module__}.{case.__qualname__} must declare "
+                    "@parallel_live or @serial_live(reason=...)",
+                )
+                if isinstance(lane, SerialLane):
+                    self.assertTrue(lane.reason.strip())
+
+    def test_parallel_live_classes_do_not_use_host_global_probes(self) -> None:
+        loader = unittest.TestLoader()
+        for module in live_modules(LIVE_PATTERN):
+            module_file = getattr(module, "__file__", None)
+            assert module_file is not None
+            _, class_hits = _module_host_probes(Path(module_file))
+            for _, case in inspect.getmembers(module, inspect.isclass):
+                if (
+                    case.__module__ != module.__name__
+                    or not issubclass(case, LiveEngineCase)
+                    or not isinstance(lane_of(case), ParallelLane)
+                ):
+                    continue
+                full_name = f"{case.__module__}.{case.__qualname__}"
+                if full_name in PARALLEL_PROBE_EXEMPTIONS:
+                    continue
+                with self.subTest(case=full_name):
+                    self.assertEqual(
+                        set(),
+                        class_hits.get(case.__name__, set()),
+                        f"{full_name} uses host-global probes and must be @serial_live",
+                    )
+                    methods = [
+                        getattr(case, name) for name in loader.getTestCaseNames(case)
+                    ]
+                    self.assertFalse(
+                        any(method in LIVE_DISPLAY_AWAKE for method in methods),
+                        f"{full_name} uses @display_awake_only and must be @serial_live",
+                    )
+
+    def test_live_lane_sharding_keeps_classes_whole_and_defaults_safely(self) -> None:
+        plans = [
+            LiveClassPlan("m.Big", ("a", "b", "c", "d"), True, False),
+            LiveClassPlan("m.Med", ("e", "f"), True, False),
+            LiveClassPlan("m.Small", ("g",), True, False),
+        ]
+        shards = pack_class_shards(plans, workers=2)
+        self.assertEqual(2, len(shards))
+        self.assertEqual(
+            {plan.class_id for plan in plans},
+            {plan.class_id for shard in shards for plan in shard},
+        )
+        self.assertEqual(4, default_live_workers(platform="darwin", environ={}))
+        self.assertEqual(2, default_live_workers(platform="linux", environ={}))
+        self.assertEqual(
+            3,
+            default_live_workers(
+                platform="darwin", environ={"BETAKE_LIVE_WORKERS": "3"}
+            ),
+        )
+        discovered = discover_live_classes(LIVE_PATTERN)
+        self.assertTrue(any(plan.parallel for plan in discovered))
+        self.assertTrue(any(not plan.parallel for plan in discovered))
+        self.assertTrue(discovered[0].clipboard)
+
+        with mock.patch.dict(LIVE_LANES):
+
+            @parallel_live
+            class P(unittest.TestCase):
+                pass
+
+            @serial_live("uses clipboard")
+            class S(unittest.TestCase):
+                pass
+
+            self.assertIsInstance(lane_of(P), ParallelLane)
+            self.assertEqual(SerialLane("uses clipboard"), lane_of(S))
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 ROWS = (
@@ -72,6 +72,7 @@ ADDED_BENEATH = (
 )
 
 
+@parallel_live
 @engine_neutral
 class LiveRepeatedNameTests(LiveHarness, unittest.TestCase):
     def open_page(self, name: str, html: str, ready: str) -> str:

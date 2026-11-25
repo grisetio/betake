@@ -15,7 +15,7 @@ from betake.driver import (
     TextEntry,
 )
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, engine_specific, parallel_live
 
 FIXTURE_HOST: Final = "127.0.0.1"
 TOP_HOST: Final = "www.site.localhost"
@@ -296,6 +296,7 @@ REFUSED: Final = (
 )
 
 
+@parallel_live
 @engine_specific(
     Engine.FIREFOX_PATCHED,
     covered_by="tests.test_live_input_units.LiveForwardedTextTests",

@@ -6,7 +6,7 @@ from typing import Final, cast
 
 from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness, snapshot_ref
 
 REPLY_SECONDS: Final = CHANGE_REPORT_LIMITS.settle_ms / 1000
@@ -34,6 +34,7 @@ OTHER: Final = (
 )
 
 
+@parallel_live
 class NavigatingSettleCase(LiveHarness):
     def setUp(self) -> None:
         super().setUp()
@@ -61,6 +62,7 @@ class NavigatingSettleCase(LiveHarness):
         return result, time.monotonic() - started
 
 
+@parallel_live
 @engine_neutral
 class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
     def test_a_link_to_the_same_url_reports_the_reload_before_the_settle_budget(
@@ -121,6 +123,7 @@ class LiveNavigatingSettleTests(NavigatingSettleCase, unittest.TestCase):
             self.stop_browser()
 
 
+@parallel_live
 @engine_neutral
 class FirefoxCachedHistoryTests(NavigatingSettleCase, unittest.TestCase):
     def test_history_moves_into_cached_pages_keep_them_cacheable_and_reply_promptly(

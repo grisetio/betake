@@ -5,7 +5,7 @@ import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 SHEET = (
@@ -31,6 +31,7 @@ def read_refs(content: str) -> list[str]:
     return re.findall(r"\[(@e\d+)", content)
 
 
+@parallel_live
 @engine_neutral
 class LiveKeptRefTests(LiveHarness, unittest.TestCase):
     def open_sheet(self) -> str:

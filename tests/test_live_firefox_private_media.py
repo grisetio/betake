@@ -13,7 +13,7 @@ from betake.firefox_driver import FirefoxDriver
 from betake.page_data import REDACTED
 from betake.private_browsing import PrivateBrowsing, firefox_browsing
 from tests.firefox_live_support import FirefoxCase
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 AVATAR: Final = b"\x89PNG\r\n\x1a\nprivate-avatar"
 PICTURE_PAGE: Final = (
@@ -70,6 +70,7 @@ class JarMediaSite:
         self._thread.join(5)
 
 
+@parallel_live
 @engine_neutral
 class FirefoxPrivateMediaTests(FirefoxCase):
     async def cached_copy(

@@ -3,15 +3,17 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 TEXT = "Psychiatre"
 
 
+@parallel_live
 @engine_neutral
 class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def opened(self) -> str:
         session = self.session_name()
         self.session_result(session, "tab", "new", self.pages.swapped_input_url)
@@ -30,7 +32,7 @@ class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
     def test_typing_into_a_field_replaced_on_focus_types_into_the_replacement(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.opened()
             typed = self.session_result(
@@ -43,7 +45,7 @@ class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
     def test_typing_where_the_combobox_hands_focus_on_types_into_its_field(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.opened()
             handed = self.ref(session, "Handed field")
@@ -56,7 +58,7 @@ class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
     def test_typing_where_focus_moves_to_another_field_or_frame_sends_no_keys(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.opened()
             for name in ("Leaving field", "Framing field"):
@@ -69,8 +71,11 @@ class LiveSwappedInputTests(LiveHarness, unittest.TestCase):
                 self.assertEqual("", self.value(session, self.ref(session, name)))
 
 
+@parallel_live
 @engine_neutral
 class FirefoxSwappedInputRefusalTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def opened(self) -> str:
         session = self.session_name()
         self.session_result(session, "tab", "new", self.pages.swapped_refusals_url)
@@ -90,7 +95,7 @@ class FirefoxSwappedInputRefusalTests(LiveHarness, unittest.TestCase):
         self.assertEqual("", log["value"], log)
 
     def test_a_field_of_another_kind_never_stands_in_for_the_ref(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             for name, text in (
                 ("Text to password", TEXT),
@@ -111,7 +116,7 @@ class FirefoxSwappedInputRefusalTests(LiveHarness, unittest.TestCase):
     def test_focus_outside_the_one_popup_the_combobox_names_sends_no_keys(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.opened()
             for name in ("Wrapped field", "Several field", "Shadow field"):
@@ -123,7 +128,7 @@ class FirefoxSwappedInputRefusalTests(LiveHarness, unittest.TestCase):
     def test_a_field_that_already_had_focus_before_the_press_takes_no_keys(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.opened()
             kept = self.ref(session, "Kept field")
@@ -135,7 +140,7 @@ class FirefoxSwappedInputRefusalTests(LiveHarness, unittest.TestCase):
             )
 
     def test_focus_that_moves_on_after_the_press_takes_no_keys(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.opened()
             self.refused(
@@ -147,7 +152,7 @@ class FirefoxSwappedInputRefusalTests(LiveHarness, unittest.TestCase):
             )
 
     def test_press_toward_a_field_that_took_focus_sends_no_key(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.opened()
             self.refused(

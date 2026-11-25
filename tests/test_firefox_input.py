@@ -1563,6 +1563,20 @@ class BringForwardTests(unittest.IsolatedAsyncioTestCase):
             ["input_activate", "input_read"], [method for method, _ in sender.calls]
         )
 
+    async def test_a_concurrent_tab_activation_waits_for_an_exclusive_turn(
+        self,
+    ) -> None:
+        sender = Sender(1)
+
+        async with sender._exclusive():
+            activating = asyncio.create_task(sender._bring_forward("other"))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual([], sender.calls)
+
+        await activating
+        self.assertEqual(["input_activate"], [method for method, _ in sender.calls])
+
 
 class ReadinessSender(GuardedSender):
     def __init__(

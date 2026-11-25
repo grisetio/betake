@@ -10,8 +10,13 @@ from http.server import ThreadingHTTPServer
 from typing import cast
 
 from betake.driver import FIXED_OUT_OF_VIEW_DETAIL
-from tests.broker_test_support import RunningBroker
-from tests.live_engines import BrowsingSettings, Platform, engine_neutral, quarantined
+from tests.live_engines import (
+    BrowsingSettings,
+    Platform,
+    engine_neutral,
+    parallel_live,
+    quarantined,
+)
 from tests.live_support import LiveHarness, QuietHandler
 
 LONG = (
@@ -170,6 +175,7 @@ class Turned:
         return {wheel["ratio"] for wheel in self.wheels}
 
 
+@parallel_live
 class RecordedWheels(LiveHarness):
     page = WHEELED
 
@@ -195,11 +201,12 @@ class RecordedWheels(LiveHarness):
         )
 
 
+@parallel_live
 @engine_neutral
 class LiveWheelDistanceTests(RecordedWheels, unittest.TestCase):
     @quarantined(572, Platform.LINUX)
     def test_a_wheel_of_n_css_pixels_moves_its_scroller_n_pixels(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.record.url)
@@ -228,6 +235,7 @@ class LiveWheelDistanceTests(RecordedWheels, unittest.TestCase):
                 self.assertEqual(asked, turned.wheeled)
 
 
+@parallel_live
 @engine_neutral
 class LiveCutOffScrollerTests(RecordedWheels, unittest.TestCase):
     page = CUT_OFF
@@ -249,7 +257,7 @@ class LiveCutOffScrollerTests(RecordedWheels, unittest.TestCase):
     def test_a_scroller_cut_off_by_the_viewport_wheels_over_its_visible_part(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.record.url)
@@ -286,8 +294,11 @@ class LiveCutOffScrollerTests(RecordedWheels, unittest.TestCase):
         self.assertEqual([], after_refusal)
 
 
+@parallel_live
 @engine_neutral
 class LiveScrollTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+
     def opened(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
@@ -307,7 +318,7 @@ class LiveScrollTests(LiveHarness, unittest.TestCase):
     def test_a_long_scroll_moves_its_whole_distance_and_stops_at_the_top(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             session = self.opened("long.html", LONG)
 
             down = self.session_result(session, "scroll", "down", "3000")
@@ -331,7 +342,7 @@ class LiveScrollTests(LiveHarness, unittest.TestCase):
     def test_a_dialog_scroll_moves_the_inner_area_that_holds_its_content(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             session = self.opened("long.html", LONG)
             editor = self.ref_of(session, "dialog", "Editor")
 
@@ -348,7 +359,7 @@ class LiveScrollTests(LiveHarness, unittest.TestCase):
         )
 
     def test_a_scroll_where_nothing_can_scroll_says_so(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
+        with self.running_broker():
             session = self.opened("short.html", SHORT)
             locked = self.ref_of(session, "region", "Locked")
 

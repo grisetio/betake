@@ -1,0 +1,13 @@
+use serde::Deserialize;
+
+pub mod accessibility;
+pub mod browser;
+pub mod dom;
+pub mod input;
+pub mod network;
+pub mod page;
+pub mod runtime;
+pub mod target;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+pub struct Empty {}

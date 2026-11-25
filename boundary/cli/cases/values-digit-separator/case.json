@@ -1,0 +1,9 @@
+{
+  "args": [
+    "search",
+    "news",
+    "--limit",
+    "1_0"
+  ],
+  "exit": 2
+}

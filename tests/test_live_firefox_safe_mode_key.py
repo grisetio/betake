@@ -19,6 +19,7 @@ from tests.live_engines import (
     Platform,
     engine_specific,
     platform_specific,
+    serial_live,
 )
 
 SAFE_MODE_KEY_GUARD: Final = "MOZ_DISABLE_SAFE_MODE_KEY"
@@ -62,6 +63,7 @@ def without_safe_mode_key_guard(
     return environment
 
 
+@serial_live("injects DYLD_INSERT_LIBRARIES to simulate held Option key")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=LAUNCH_PLAN_TESTS)
 @platform_specific(Platform.DARWIN, needs=INSERT_LIBRARIES)
 class HeldOptionKeyLaunchTests(FirefoxCase):

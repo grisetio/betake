@@ -8,7 +8,7 @@ from betake.driver import LoadState
 from betake.firefox_driver import FirefoxDriver
 from tests.addon_support import FIXTURE_PATH, NON_ESSENTIAL_CATEGORIES
 from tests.firefox_live_support import FirefoxAddonCase
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 
 PAGES_PER_PROCESS = 16
 CONSENT_TIMEOUT = 90.0
@@ -26,6 +26,7 @@ async def windows(driver: FirefoxDriver) -> int:
     return ping["windows"]
 
 
+@parallel_live
 @engine_neutral
 class FirefoxConsentTests(FirefoxAddonCase):
     async def answered(self) -> bool:
@@ -95,6 +96,7 @@ class FirefoxConsentTests(FirefoxAddonCase):
         self.assertEqual(1, len(self.server.consents("presented")))
 
 
+@parallel_live
 @engine_neutral
 class FirefoxAddonLifecycleTests(FirefoxAddonCase):
     async def navigate(self, driver: FirefoxDriver, tab_id: str, path: str) -> None:

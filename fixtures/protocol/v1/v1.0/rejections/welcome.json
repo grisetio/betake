@@ -1,0 +1,260 @@
+{
+  "kind": "message-rejection",
+  "parser": "welcome",
+  "cases": [
+    {
+      "name": "type-not-welcome",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: expected message type 'welcome'"
+      }
+    },
+    {
+      "name": "protocol-not-object",
+      "message": {
+        "type": "welcome",
+        "protocol": null,
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol must be an object with major and minor"
+      }
+    },
+    {
+      "name": "major-not-integer",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": "1",
+          "minor": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol major must be an integer"
+      }
+    },
+    {
+      "name": "minor-not-integer",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": "0"
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minor must be an integer"
+      }
+    },
+    {
+      "name": "minor-missing-before-major-range",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minor must be an integer"
+      }
+    },
+    {
+      "name": "major-zero",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 0,
+          "minor": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol major must be positive"
+      }
+    },
+    {
+      "name": "minor-negative",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": -1
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minor must be non-negative"
+      }
+    },
+    {
+      "name": "session-missing",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: session must be an object with an id"
+      }
+    },
+    {
+      "name": "session-without-id",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {}
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: session id must be a non-empty string"
+      }
+    },
+    {
+      "name": "session-id-empty",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": "session-research",
+        "session": {
+          "id": ""
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: session id must be a non-empty string"
+      }
+    },
+    {
+      "name": "session-before-broker-instance",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": null,
+        "principal": "session-research",
+        "session": null
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: session must be an object with an id"
+      }
+    },
+    {
+      "name": "broker-instance-missing",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: broker_instance_id must be a non-empty string"
+      }
+    },
+    {
+      "name": "broker-instance-empty",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "",
+        "principal": "session-research",
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: broker_instance_id must be a non-empty string"
+      }
+    },
+    {
+      "name": "principal-not-string",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "broker-instance-1",
+        "principal": 1,
+        "session": {
+          "id": "session-research"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: principal must be a non-empty string"
+      }
+    }
+  ]
+}

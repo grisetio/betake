@@ -1,0 +1,10 @@
+{
+  "kind": "operation",
+  "operation": "page.future",
+  "negotiated_minor": 0,
+  "introduced": {
+    "page.future": 1
+  },
+  "expected": "unsupported_operation",
+  "detail": "operation 'page.future' requires protocol 1.1, negotiated 1.0"
+}

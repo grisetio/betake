@@ -1,0 +1,569 @@
+{
+  "max_bytes": 26214400,
+  "max_name_bytes": 255,
+  "layout": [
+    {
+      "kind": "file",
+      "path": "photo.png",
+      "content_hex": "706e67206279746573"
+    },
+    {
+      "kind": "file",
+      "path": "empty.txt",
+      "content_hex": ""
+    },
+    {
+      "kind": "file",
+      "path": "na\u00efve \ud83d\ude00.txt",
+      "content_hex": "00ff"
+    },
+    {
+      "kind": "directory",
+      "path": "sub"
+    },
+    {
+      "kind": "directory",
+      "path": "sub/inner"
+    },
+    {
+      "kind": "file",
+      "path": "sub/photo.png",
+      "content_hex": "696e6e6572"
+    },
+    {
+      "kind": "symlink",
+      "path": "link.png",
+      "target": "photo.png"
+    },
+    {
+      "kind": "symlink",
+      "path": "linkdir",
+      "target": "sub/inner"
+    },
+    {
+      "kind": "symlink",
+      "path": "chain.png",
+      "target": "link.png"
+    },
+    {
+      "kind": "symlink",
+      "path": "dangling.png",
+      "target": "nowhere.png"
+    },
+    {
+      "kind": "symlink",
+      "path": "loop",
+      "target": "loop"
+    },
+    {
+      "kind": "symlink",
+      "path": "ping",
+      "target": "pong"
+    },
+    {
+      "kind": "symlink",
+      "path": "pong",
+      "target": "ping"
+    },
+    {
+      "kind": "symlink",
+      "path": "up",
+      "target": ".."
+    },
+    {
+      "kind": "fifo",
+      "path": "pipe"
+    },
+    {
+      "kind": "sparse",
+      "path": "large.bin",
+      "size": 26214401
+    }
+  ],
+  "read": [
+    {
+      "typed": "photo.png",
+      "name": "photo.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "empty.txt",
+      "name": "empty.txt",
+      "path": "empty.txt",
+      "content": ""
+    },
+    {
+      "typed": "na\u00efve \ud83d\ude00.txt",
+      "name": "na\u00efve \ud83d\ude00.txt",
+      "path": "na\u00efve \ud83d\ude00.txt",
+      "content": "AP8="
+    },
+    {
+      "typed": "./photo.png",
+      "name": "photo.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "photo.png/",
+      "name": "photo.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "photo.png/.",
+      "name": "photo.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "sub/../photo.png",
+      "name": "photo.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "missing/../photo.png",
+      "name": "photo.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "sub//photo.png",
+      "name": "photo.png",
+      "path": "sub/photo.png",
+      "content": "aW5uZXI="
+    },
+    {
+      "typed": "link.png",
+      "name": "link.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "chain.png",
+      "name": "chain.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "linkdir/../photo.png",
+      "name": "photo.png",
+      "path": "sub/photo.png",
+      "content": "aW5uZXI="
+    },
+    {
+      "typed": "linkdir/../../photo.png",
+      "name": "photo.png",
+      "path": "photo.png",
+      "content": "cG5nIGJ5dGVz"
+    },
+    {
+      "typed": "up",
+      "error": "FILE must be a regular file"
+    },
+    {
+      "typed": "missing.png",
+      "error": "FILE cannot be read: No such file or directory"
+    },
+    {
+      "typed": "dangling.png",
+      "error": "FILE cannot be read: No such file or directory"
+    },
+    {
+      "typed": "loop",
+      "error": "FILE cannot be read: Too many levels of symbolic links"
+    },
+    {
+      "typed": "loop/x",
+      "error": "FILE cannot be read: Too many levels of symbolic links"
+    },
+    {
+      "typed": "ping",
+      "error": "FILE cannot be read: Too many levels of symbolic links"
+    },
+    {
+      "typed": "sub",
+      "error": "FILE must be a regular file"
+    },
+    {
+      "typed": "sub/",
+      "error": "FILE must be a regular file"
+    },
+    {
+      "typed": "sub/..",
+      "error": "FILE must be a regular file"
+    },
+    {
+      "typed": ".",
+      "error": "FILE must be a regular file"
+    },
+    {
+      "typed": "pipe",
+      "error": "FILE must be a regular file"
+    },
+    {
+      "typed": "large.bin",
+      "error": "FILE must not exceed 26214400 bytes"
+    }
+  ],
+  "wire_valid": {
+    "name": "a.png",
+    "path": "/tmp/a.png",
+    "content": "cG5n"
+  },
+  "wire": [
+    {
+      "change": {},
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": ""
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "."
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": ".."
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "..."
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": "dir/a.png"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "a\u0000b"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "a\\b"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": "\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff\udcff"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": "\ud83d"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "name": 5
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "name": null
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "path": "relative/a.png"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "path": ""
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "path": "/"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "path": "/a\u0000b"
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "path": "//a"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "path": "/\ud800"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "path": 1
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "content": ""
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "content": "not base64 at all!"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "content": "\ud83d\ude00"
+      },
+      "accepted": true
+    },
+    {
+      "change": {
+        "content": 7
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "content": true
+      },
+      "accepted": false
+    },
+    {
+      "change": {
+        "extra": true
+      },
+      "accepted": false
+    }
+  ],
+  "wire_content_lengths": [
+    {
+      "length": 34952536,
+      "accepted": true
+    },
+    {
+      "length": 34952537,
+      "accepted": false
+    }
+  ],
+  "decode": [
+    {
+      "content": "",
+      "decoded_hex": ""
+    },
+    {
+      "content": "cG5n",
+      "decoded_hex": "706e67"
+    },
+    {
+      "content": "cG4=",
+      "decoded_hex": "706e"
+    },
+    {
+      "content": "cA==",
+      "decoded_hex": "70"
+    },
+    {
+      "content": "cA=",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cA",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG4",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "c",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5nc",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "=",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "==",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "===",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5n=",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5n==",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5n===",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cB==",
+      "decoded_hex": "70"
+    },
+    {
+      "content": "cG5=",
+      "decoded_hex": "706e"
+    },
+    {
+      "content": "c===",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5n cG5n",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5n\n",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG-_",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5n=cG5n",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "c=G5n",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "AAAAAAAAAAAA",
+      "decoded_hex": "000000000000000000"
+    },
+    {
+      "content": "++//",
+      "decoded_hex": "fbefff"
+    },
+    {
+      "content": "\u00e9AAA",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "QR==",
+      "decoded_hex": "41"
+    },
+    {
+      "content": "QUK=",
+      "decoded_hex": "4142"
+    },
+    {
+      "content": "cG5nQQ==",
+      "decoded_hex": "706e6741"
+    },
+    {
+      "content": "cG5nQUI=",
+      "decoded_hex": "706e674142"
+    },
+    {
+      "content": "cG5nQ==",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5nQUJ==",
+      "error": "upload content is not base64"
+    },
+    {
+      "content": "cG5nQUI==",
+      "error": "upload content is not base64"
+    }
+  ],
+  "decode_repeats": [
+    {
+      "repeat": 34952532,
+      "suffix": "AA==",
+      "decoded_length": 26214400
+    },
+    {
+      "repeat": 34952532,
+      "suffix": "AAA=",
+      "error": "upload must not exceed 26214400 bytes"
+    },
+    {
+      "repeat": 34952536,
+      "suffix": "",
+      "error": "upload must not exceed 26214400 bytes"
+    }
+  ]
+}

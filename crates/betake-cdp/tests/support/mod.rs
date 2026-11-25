@@ -21,7 +21,7 @@ fn field(line: &str) -> Option<(&str, &str)> {
 }
 
 pub async fn processes() -> Vec<Listed> {
-    let listing = tokio::process::Command::new("/bin/ps")
+    let listing = tokio::process::Command::new("ps")
         .args(["-A", "-ww", "-o", "pid=,pgid=,stat=,command="])
         .output()
         .await

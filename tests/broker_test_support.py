@@ -91,10 +91,10 @@ from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOU
 from betake.session import session_identity
 from betake.supervision import SupervisionPolicy
 from betake.uploads import UploadFile
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 _LENGTH_PREFIX = struct.Struct(">I")
 DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
-_BROKER_CLOSE_MARGIN_SECONDS = 5.0
 
 
 def _broker_close_timeout(policy: ShutdownPolicy) -> float:
@@ -102,7 +102,7 @@ def _broker_close_timeout(policy: ShutdownPolicy) -> float:
         policy.graceful_timeout
         + 3 * policy.terminate_timeout
         + policy.kill_timeout
-        + _BROKER_CLOSE_MARGIN_SECONDS
+        + HANG_GUARD_SECONDS
     )
 
 
@@ -1117,7 +1117,7 @@ class RunningBroker:
         asyncio.set_event_loop(self.loop)
         self.loop.run_forever()
 
-    def _shutdown_loop(self, timeout: float = 5.0) -> None:
+    def _shutdown_loop(self, timeout: float = HANG_GUARD_SECONDS) -> None:
         async def _cancel_remaining() -> None:
             current = asyncio.current_task()
             pending = [
@@ -1143,7 +1143,7 @@ class RunningBroker:
         self.thread.start()
         start_future = asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop)
         try:
-            start_future.result(5)
+            start_future.result(HANG_GUARD_SECONDS)
             RunningBroker._entered[id(self.broker)] = self
             if self.start_browser:
                 self.launch_browser()
@@ -1158,12 +1158,12 @@ class RunningBroker:
             raise
         return self
 
-    def launch_browser(self, timeout: float = 5) -> None:
+    def launch_browser(self, timeout: float = HANG_GUARD_SECONDS) -> None:
         asyncio.run_coroutine_threadsafe(
             self.broker._start_browser(None), self.loop
         ).result(timeout)
 
-    def stop_browser(self, timeout: float = 5) -> None:
+    def stop_browser(self, timeout: float = HANG_GUARD_SECONDS) -> None:
         asyncio.run_coroutine_threadsafe(
             self.broker._stop_browser(None), self.loop
         ).result(timeout)
@@ -1224,7 +1224,7 @@ def connect_command(
     socket_path: Path,
     *,
     session: str | None = None,
-    timeout: float = 2,
+    timeout: float = HANG_GUARD_SECONDS,
 ) -> socket.socket:
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -1254,7 +1254,7 @@ class ClockRefused(RuntimeError):
 
 
 def tell_clock(
-    socket_path: Path, command: ClockCommand, *, timeout: float = 5
+    socket_path: Path, command: ClockCommand, *, timeout: float = HANG_GUARD_SECONDS
 ) -> ClockReading:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(timeout)
@@ -1301,7 +1301,7 @@ def open_command_request(
     request_id: str,
     operation: str,
     arguments: Mapping[str, object],
-    timeout: float = 2,
+    timeout: float = HANG_GUARD_SECONDS,
     debug: bool = False,
 ) -> socket.socket:
     connection = connect_command(socket_path, session=session, timeout=timeout)
@@ -1325,7 +1325,7 @@ def run_cli(
     *,
     session: str | None = None,
     start_new_session: bool = False,
-    timeout: float = 10,
+    timeout: float = HANG_GUARD_SECONDS,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     environment["BETAKE_SOCKET_PATH"] = str(root / "broker.sock")

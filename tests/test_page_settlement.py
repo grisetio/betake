@@ -15,6 +15,7 @@ from betake.page_activity import (
 )
 from betake.protocol import ProtocolError
 from betake.protocol.errors import INVALID_TARGET, NOT_FOUND
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 TAB = "tab-1"
 
@@ -232,7 +233,7 @@ class DialogTests(unittest.IsolatedAsyncioTestCase):
 
         with dialogs.holding_dialogs(TAB):
             result = await asyncio.wait_for(
-                dialogs._dialogs.until_dialog(TAB, settle()), 2
+                dialogs._dialogs.until_dialog(TAB, settle()), HANG_GUARD_SECONDS
             )
 
         self.assertIsNone(result)

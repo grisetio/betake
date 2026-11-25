@@ -221,7 +221,7 @@ fn a_table_is_split_into_members_and_strangers_as_python_splits_it() {
     let vectors = vectors();
     let owner = u32::try_from(vectors["owner"].as_u64().unwrap()).unwrap();
     for case in cases(&vectors, "surveys") {
-        let mut tracked = BrowserProcesses::new(
+        let tracked = BrowserProcesses::new(
             Path::new(case["profile"].as_str().unwrap()),
             owner,
             ShutdownPolicy::default(),

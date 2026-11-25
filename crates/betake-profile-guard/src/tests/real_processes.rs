@@ -67,6 +67,35 @@ impl<T: ProcessTable> ProcessTable for OnlySpawned<T> {
     }
 }
 
+struct FirstListing<'a, T> {
+    first: RefCell<Option<Vec<ProcessRecord>>>,
+    table: &'a T,
+}
+
+impl<'a, T: ProcessTable> FirstListing<'a, T> {
+    fn then(first: Vec<ProcessRecord>, table: &'a T) -> Self {
+        Self {
+            first: RefCell::new(Some(first)),
+            table,
+        }
+    }
+}
+
+impl<T: ProcessTable> Sealed for FirstListing<'_, T> {}
+
+impl<T: ProcessTable> ProcessTable for FirstListing<'_, T> {
+    fn snapshot(&self) -> Result<Vec<ProcessRecord>, ProcessTableError> {
+        match self.first.borrow_mut().take() {
+            Some(first) => Ok(first),
+            None => self.table.snapshot(),
+        }
+    }
+
+    fn send(&self, process: &ProcessKey, signal: Signal) {
+        self.table.send(process, signal);
+    }
+}
+
 fn pid(child: &Holder) -> i64 {
     i64::from(child.pid())
 }
@@ -195,15 +224,52 @@ fn a_pid_now_held_by_a_process_with_another_start_is_not_signalled() {
     };
     let mut processes = tracked(&space, patient_policy());
 
-    let survey = processes.classify(std::slice::from_ref(&earlier));
+    processes.adopt(&FirstListing::then(vec![earlier.clone()], &table));
     let tracking_before = processes.tracking();
     let outcome = processes
         .close(&lease, &table, &SystemClock::new())
         .unwrap();
 
     assert_ne!(earlier.started, now.started);
-    assert_eq!(vec![earlier], survey.members);
     assert!(tracking_before);
+    assert!(matches!(
+        outcome,
+        CloseOutcome::Exited {
+            phase: ClosePhase::Graceful,
+            ..
+        }
+    ));
+    assert_eq!(Vec::<(i64, Signal)>::new(), table.sent());
+    assert!(child.is_running());
+}
+
+#[test]
+fn a_classified_record_is_neither_tracked_nor_signalled_by_a_close() {
+    let space = Workspace::new();
+    let lease = acquire(&space, &probe()).unwrap();
+    let mut child = Holder::python(LEAVES_WHEN_ASKED, &[]).ready();
+    let table = real_table(&[&child]);
+    let listed = table
+        .snapshot()
+        .unwrap()
+        .into_iter()
+        .find(|record| record.pid == pid(&child))
+        .unwrap();
+    let fabricated = ProcessRecord {
+        parent_pid: i64::from(std::process::id()),
+        command: format!("/firefox -profile {}", space.profile_dir.display()),
+        ..listed
+    };
+    let mut processes = tracked(&space, patient_policy());
+
+    let survey = processes.classify(std::slice::from_ref(&fabricated));
+    let tracking_after_classify = processes.tracking();
+    let outcome = processes
+        .close(&lease, &table, &SystemClock::new())
+        .unwrap();
+
+    assert_eq!(vec![fabricated], survey.members);
+    assert!(!tracking_after_classify);
     assert!(matches!(
         outcome,
         CloseOutcome::Exited {

@@ -221,7 +221,13 @@ impl BrowserProcesses {
         let _ = self.survey(table);
     }
 
-    pub fn classify(&mut self, records: &[ProcessRecord]) -> Membership {
+    #[must_use]
+    pub fn classify(&self, records: &[ProcessRecord]) -> Membership {
+        let mut members = self.members.clone();
+        self.split(records, &mut members)
+    }
+
+    fn split(&self, records: &[ProcessRecord], known: &mut Started) -> Membership {
         let live = live(records);
         let mut roots = Vec::new();
         for record in live.values() {
@@ -232,17 +238,13 @@ impl BrowserProcesses {
                 continue;
             };
             for ancestor in lineage {
-                self.members.insert(ancestor.pid, ancestor.started.clone());
+                known.insert(ancestor.pid, ancestor.started.clone());
             }
             roots.push(record.pid);
         }
-        roots.extend(
-            still_running(&live, &self.members)
-                .iter()
-                .map(|record| record.pid),
-        );
-        grow_tree(&live, &mut self.members, roots);
-        let members = still_running(&live, &self.members);
+        roots.extend(still_running(&live, known).iter().map(|record| record.pid));
+        grow_tree(&live, known, roots);
+        let members = still_running(&live, known);
         let strangers = live
             .values()
             .filter(|record| {
@@ -376,7 +378,11 @@ impl BrowserProcesses {
     }
 
     fn survey(&mut self, table: &impl ProcessTable) -> Result<Membership, ProcessTableError> {
-        Ok(self.classify(&table.snapshot()?))
+        let records = table.snapshot()?;
+        let mut members = std::mem::take(&mut self.members);
+        let membership = self.split(&records, &mut members);
+        self.members = members;
+        Ok(membership)
     }
 
     fn await_exit(

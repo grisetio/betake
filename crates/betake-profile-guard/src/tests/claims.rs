@@ -1,8 +1,9 @@
 use std::cell::Cell;
 use std::ffi::OsStr;
-use std::fs;
+use std::fs::{self, Permissions};
+use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::support::{
@@ -10,7 +11,7 @@ use super::support::{
     processes_of,
 };
 use crate::authority::{Authority, ProfileLease};
-use crate::error::ProfileGuardError;
+use crate::error::{ProfileGuardError, ReleaseError};
 use crate::host::hostname;
 use crate::probe::ProcessProbe;
 use crate::processes::CloseOutcome;
@@ -178,13 +179,16 @@ fn a_lease_keeps_its_record_until_a_proof_for_its_own_profile_releases_it() {
     let lease = claim().unwrap();
     let other_profile = space.root.join("other-profile");
     let foreign = exit_proof(&other_profile, &lease);
-    let lease = lease.release(foreign).unwrap_err();
+    let refused = lease.release(foreign).unwrap_err();
+    let foreign_refused = matches!(refused.error, ReleaseError::ForeignProof);
+    let lease = refused.lease;
     let kept_after_foreign_proof = lease.held();
     let proof = exit_proof(&space.profile_dir, &lease);
     lease.release(proof).unwrap();
 
     assert!(kept_after_drop);
     assert_eq!(Some(ProfileGuardError::ProfileInUse), second_claim);
+    assert!(foreign_refused);
     assert!(kept_after_foreign_proof);
     assert!(!space.authority_path.exists());
 }
@@ -219,7 +223,7 @@ fn a_proof_for_an_earlier_lease_does_not_release_a_later_one_on_the_same_profile
     fs::remove_file(&space.authority_path).unwrap();
     let later = acquire(&space, &probe).unwrap();
 
-    let later = later.release(earlier_proof).unwrap_err();
+    let later = later.release(earlier_proof).unwrap_err().lease;
     let kept = later.held();
     let proof = exit_proof(&space.profile_dir, &later);
     later.release(proof).unwrap();
@@ -331,4 +335,26 @@ fn a_browser_executable_that_is_not_utf8_reaps_nothing() {
     assert!(!unreadable);
     assert!(readable);
     assert_eq!(vec![(500, Signal::Terminate)], *table.sent.borrow());
+}
+
+#[test]
+fn a_release_that_cannot_remove_the_record_returns_the_lease_and_proof_for_a_retry() {
+    let space = Workspace::new();
+    let lease = acquire(&space, &probe()).unwrap();
+    let proof = exit_proof(&space.profile_dir, &lease);
+    let runtime = space.authority_path.parent().unwrap();
+
+    fs::set_permissions(runtime, Permissions::from_mode(0o500)).unwrap();
+    let failed = lease.release(proof).unwrap_err();
+    fs::set_permissions(runtime, Permissions::from_mode(0o700)).unwrap();
+    let cause = match &failed.error {
+        ReleaseError::Unlink(error) => Some(error.kind()),
+        ReleaseError::ForeignProof => None,
+    };
+    let held = failed.lease.held();
+    failed.lease.release(failed.proof).unwrap();
+
+    assert_eq!(Some(ErrorKind::PermissionDenied), cause);
+    assert!(held);
+    assert!(!space.authority_path.exists());
 }

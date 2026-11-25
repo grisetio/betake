@@ -1,9 +1,9 @@
 use std::fs::{self, Metadata, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::error::ProfileGuardError;
+use crate::error::{ProfileGuardError, ReleaseError};
 use crate::host::hostname;
 use crate::native_lock::native_lock_is_safe;
 use crate::private::{ensure_private_directory, verify_private_file};
@@ -45,10 +45,23 @@ impl Claim {
             .is_ok_and(|metadata| FileIdentity::of(&metadata) == self.identity)
     }
 
-    fn unlink(&self) {
-        if self.held() {
-            let _ = fs::remove_file(&self.authority_path);
+    fn remove(&self) -> io::Result<()> {
+        let current = match fs::symlink_metadata(&self.authority_path) {
+            Ok(current) => current,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if FileIdentity::of(&current) != self.identity {
+            return Ok(());
         }
+        match fs::remove_file(&self.authority_path) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            Ok(()) | Err(_) => Ok(()),
+        }
+    }
+
+    fn unlink(&self) {
+        let _ = self.remove();
     }
 }
 
@@ -175,14 +188,29 @@ impl ProfileLease {
         self.claim.id
     }
 
-    pub fn release(self, proof: ExitProof) -> Result<(), Self> {
-        if proof.covers(&self.claim.profile, self.claim.id) {
-            self.claim.unlink();
-            Ok(())
+    pub fn release(self, proof: ExitProof) -> Result<(), Box<Unreleased>> {
+        let error = if proof.covers(&self.claim.profile, self.claim.id) {
+            match self.claim.remove() {
+                Ok(()) => return Ok(()),
+                Err(error) => ReleaseError::Unlink(error),
+            }
         } else {
-            Err(self)
-        }
+            ReleaseError::ForeignProof
+        };
+        Err(Box::new(Unreleased {
+            lease: self,
+            proof,
+            error,
+        }))
     }
+}
+
+#[derive(Debug)]
+#[must_use]
+pub struct Unreleased {
+    pub lease: ProfileLease,
+    pub proof: ExitProof,
+    pub error: ReleaseError,
 }
 
 #[cfg(test)]

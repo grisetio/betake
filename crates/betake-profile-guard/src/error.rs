@@ -14,3 +14,11 @@ impl ProfileGuardError {
         }
     }
 }
+
+#[derive(Debug, thiserror::Error)]
+pub enum ReleaseError {
+    #[error("the exit proof is for another claim")]
+    ForeignProof,
+    #[error("the profile authority record could not be removed")]
+    Unlink(#[source] std::io::Error),
+}

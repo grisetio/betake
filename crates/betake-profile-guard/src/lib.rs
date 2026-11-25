@@ -13,9 +13,9 @@ mod table;
 #[cfg(test)]
 mod tests;
 
-pub use authority::{Authority, ProfileLease};
+pub use authority::{Authority, ProfileLease, Unreleased};
 pub use clock::{Clock, SystemClock};
-pub use error::ProfileGuardError;
+pub use error::{ProfileGuardError, ReleaseError};
 pub use probe::{ProcessProbe, SystemProbe};
 pub use processes::{
     BrowserProcesses, CloseOutcome, ClosePhase, GracefulWindow, Membership,

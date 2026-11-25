@@ -208,7 +208,7 @@ fn a_refused_name_is_never_looked_up_and_an_admitted_name_is_looked_up_once() {
         expect(&mut client, ESTABLISHED).await.unwrap();
         expect(&mut client, "pong").await.unwrap();
         assert_eq!("", finish(client).await.unwrap());
-        assert_eq!("fixture.test:8443\n", names.looked_up.text());
+        assert_eq!("fixture.test.:8443\n", names.looked_up.text());
         assert_eq!("ping", fixture.received.text());
         assert_eq!(3, records.text().lines().count());
     })
@@ -493,4 +493,65 @@ fn a_stalled_or_broken_record_sink_never_holds_up_answers_or_tunnels() {
         .unwrap();
     }
     drop(release);
+}
+
+#[test]
+fn the_proxy_never_reaches_itself_or_an_address_no_host_can_have_in_any_spelling() {
+    within(async {
+        let listener = Listener::on_loopback().await.unwrap();
+        let address: SocketAddr = listener.endpoint().unwrap().parse().unwrap();
+        let own = address.port();
+        let mapped: SocketAddr = format!("[::ffff:127.0.0.1]:{own}").parse().unwrap();
+        let names = Names::answering(mapped);
+        let records = start(
+            listener,
+            "http://mapped.test:*,http://[::ffff:7f00:1]:*",
+            names.clone(),
+        )
+        .await
+        .unwrap();
+        let cases = [
+            format!("CONNECT mapped.test:{own} HTTP/1.1\r\n\r\n"),
+            format!("GET http://mapped.test:{own}/ HTTP/1.1\r\n\r\n"),
+            format!("CONNECT [::ffff:7f00:1]:{own} HTTP/1.1\r\n\r\n"),
+            format!("GET http://[::ffff:7f00:1]:{own}/ HTTP/1.1\r\n\r\n"),
+        ];
+        for request in &cases {
+            let response = exchange(address, request).await.unwrap();
+            assert!(
+                response.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+                "{request:?} {response}"
+            );
+        }
+        assert_eq!(
+            format!(
+                "{{\"host\":\"mapped.test\",\"port\":{own},\"time_ms\":7}}\n\
+                 {{\"host\":\"mapped.test\",\"port\":{own},\"time_ms\":7}}\n\
+                 {{\"host\":\"[::ffff:7f00:1]\",\"port\":{own},\"time_ms\":7}}\n\
+                 {{\"host\":\"[::ffff:7f00:1]\",\"port\":{own},\"time_ms\":7}}\n"
+            ),
+            records.lines(4).await
+        );
+        assert_eq!(
+            format!("mapped.test.:{own}\nmapped.test.:{own}\n"),
+            names.looked_up.text()
+        );
+
+        let (port, fixture) = fixture(REPLY).await.unwrap();
+        for unusable in ["0.0.0.0", "[::]", "[::ffff:0.0.0.0]", "224.0.0.1"] {
+            let answer: SocketAddr = format!("{unusable}:{port}").parse().unwrap();
+            let (proxy, records) = proxy("http://nowhere.test:*", Names::answering(answer))
+                .await
+                .unwrap();
+            let request = format!("GET http://nowhere.test:{port}/ HTTP/1.1\r\n\r\n");
+            let response = exchange(proxy, &request).await.unwrap();
+            assert!(
+                response.starts_with("HTTP/1.1 502 Bad Gateway\r\n"),
+                "{unusable} {response}"
+            );
+            assert_eq!("", records.text());
+        }
+        assert_eq!(0, fixture.connections.load(Ordering::SeqCst));
+    })
+    .unwrap();
 }

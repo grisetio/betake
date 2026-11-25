@@ -12,6 +12,7 @@ use tokio::io::{
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
 
+use crate::address::{Addresses, absolute, screen};
 use crate::listener::Listener;
 use crate::record::{Refusals, recorded_host};
 use crate::request::{Forwarded, Head, MAX_HEAD_BYTES, Request, parse};
@@ -156,9 +157,11 @@ impl<R: Resolve> Proxy<R> {
             .addresses(route, port)
             .await
             .map_err(|_| Unserved::Unreachable)?;
-        if addresses.iter().any(|address| Some(*address) == self.own) {
-            return Err(Unserved::Refused);
-        }
+        let addresses = match screen(addresses, self.own) {
+            Addresses::Usable(addresses) => addresses,
+            Addresses::OwnListener => return Err(Unserved::Refused),
+            Addresses::Unusable => return Err(Unserved::Unreachable),
+        };
         for address in addresses {
             if let Ok(Ok(upstream)) = timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
                 let _ = upstream.set_nodelay(true);
@@ -176,7 +179,7 @@ impl<R: Resolve> Proxy<R> {
                 SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
                 SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
             ]),
-            Route::Lookup(name) => self.resolver.lookup(name, port).await,
+            Route::Lookup(name) => self.resolver.lookup(&absolute(name), port).await,
         }
     }
 }

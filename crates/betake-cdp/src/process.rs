@@ -153,21 +153,62 @@ fn group_alive(leader: Pid) -> bool {
         return true;
     };
     let group = leader.as_raw_nonzero().get();
-    entries.flatten().any(|entry| {
-        std::fs::read_to_string(entry.path().join("stat"))
-            .ok()
-            .and_then(|stat| live_group(&stat))
-            .is_some_and(|member| member == group)
-    })
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let name = entry.file_name();
+        let bytes = name.as_encoded_bytes();
+        if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
+            continue;
+        }
+        match std::fs::read(entry.path().join("stat")) {
+            Ok(stat) => match proc_group(&stat) {
+                ProcGroup::Live(member) if member == group => return true,
+                ProcGroup::Live(_) | ProcGroup::Dead => {}
+                ProcGroup::Unknown => return true,
+            },
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    || rustix::io::Errno::from_io_error(&error)
+                        == Some(rustix::io::Errno::SRCH) => {}
+            Err(_) => return true,
+        }
+    }
+    false
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn live_group(stat: &str) -> Option<i32> {
-    let (_, after_name) = stat.rsplit_once(')')?;
+#[derive(Debug, Eq, PartialEq)]
+enum ProcGroup {
+    Live(i32),
+    Dead,
+    Unknown,
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn proc_group(stat: &[u8]) -> ProcGroup {
+    let Some(close) = stat.iter().rposition(|&byte| byte == b')') else {
+        return ProcGroup::Unknown;
+    };
+    let Some(after_name) = stat
+        .get(close + 1..)
+        .and_then(|tail| std::str::from_utf8(tail).ok())
+    else {
+        return ProcGroup::Unknown;
+    };
     let mut fields = after_name.split_ascii_whitespace();
-    let state = fields.next()?;
-    let group = fields.nth(1)?.parse().ok()?;
-    (!matches!(state, "Z" | "X" | "x")).then_some(group)
+    let Some(state) = fields.next() else {
+        return ProcGroup::Unknown;
+    };
+    let Some(group) = fields.nth(1).and_then(|field| field.parse::<i32>().ok()) else {
+        return ProcGroup::Unknown;
+    };
+    if matches!(state, "Z" | "X" | "x") {
+        ProcGroup::Dead
+    } else {
+        ProcGroup::Live(group)
+    }
 }
 
 #[derive(Debug)]
@@ -247,7 +288,7 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LAUNCH_FLAGS, live_group};
+    use super::{LAUNCH_FLAGS, ProcGroup, proc_group};
 
     #[test]
     fn loopback_hosts_are_excluded_from_the_resolver_block_without_brackets() {
@@ -263,14 +304,24 @@ mod tests {
     }
 
     #[test]
-    fn a_proc_stat_line_names_the_group_of_a_live_process_and_none_for_a_zombie() {
+    fn a_proc_stat_line_names_the_group_of_a_live_process_and_marks_zombies_dead() {
         assert_eq!(
-            Some(4242),
-            live_group("4243 (chrome (gpu) ) S 1 4242 4242 0 -1 4194560 0 0")
+            ProcGroup::Live(4242),
+            proc_group(b"4243 (chrome (gpu) ) S 1 4242 4242 0 -1 4194560 0 0")
         );
-        assert_eq!(Some(7), live_group("8 (a) b) R 7 7 7 0 -1"));
-        assert_eq!(None, live_group("4243 (chrome) Z 1 4242 4242 0 -1"));
-        assert_eq!(None, live_group("4243 (chrome) X 1 4242 4242 0 -1"));
-        assert_eq!(None, live_group("4243 (chrome"));
+        assert_eq!(ProcGroup::Live(7), proc_group(b"8 (a) b) R 7 7 7 0 -1"));
+        assert_eq!(
+            ProcGroup::Live(4242),
+            proc_group(b"4243 (non-\xff\xfe-utf8) S 1 4242 4242 0 -1")
+        );
+        assert_eq!(
+            ProcGroup::Dead,
+            proc_group(b"4243 (chrome) Z 1 4242 4242 0 -1")
+        );
+        assert_eq!(
+            ProcGroup::Dead,
+            proc_group(b"4243 (chrome) X 1 4242 4242 0 -1")
+        );
+        assert_eq!(ProcGroup::Unknown, proc_group(b"4243 (chrome"));
     }
 }

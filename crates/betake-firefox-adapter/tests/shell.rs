@@ -1170,3 +1170,55 @@ fn a_browser_timeout_on_open_tab_fails_the_create_and_leaves_nothing_to_clean_up
     assert!(!stderr.contains("panicked"), "{stderr}");
     assert_eq!(scene.methods(), ["open_tab", "ping", "quit"]);
 }
+
+#[test]
+fn a_close_cancelled_after_it_reached_the_browser_frees_the_tab_id_once_the_tab_closes() {
+    let scene = Scene::new("close-cancelled-late");
+    let script = json!({
+        "replies": [
+            open_tab_reply("first"),
+            {"method": "close_tab", "defer": true, "result": {}},
+            {"method": "ping", "repeat": true, "result": {}},
+            open_tab_reply("second"),
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let create = || ops::CreateTab {
+        url: None,
+        tab_id: Some(tab("mine")),
+        jar: None,
+    };
+    assert!(adapter.call(create()).is_ok());
+    let closing = adapter.send(ops::CloseTab {
+        tab_id: tab("mine"),
+    });
+    scene.await_request("close_tab");
+    assert!(adapter.session.cancel(&closing).unwrap());
+    adapter.flush();
+    assert_eq!(adapter.result(&closing), Err(AdapterError::Cancelled));
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+
+    let navigated = adapter.call(ops::Navigate {
+        tab_id: tab("mine"),
+        url: "https://closed.test/".into(),
+        wait_until: LoadState::Domcontentloaded,
+    });
+    assert_eq!(
+        navigated,
+        Err(failed(ErrorCode::NotFound, "tab was not found"))
+    );
+    assert_eq!(
+        adapter.call(create()),
+        Ok(Tab {
+            tab_id: tab("mine"),
+            url: "about:blank".into(),
+            title: String::new(),
+        })
+    );
+    assert!(adapter.close().0.success());
+    assert_eq!(
+        scene.methods(),
+        ["open_tab", "close_tab", "ping", "open_tab", "quit"]
+    );
+}

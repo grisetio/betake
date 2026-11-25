@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use betake_adapter_protocol::types::{PageOpened, Tab};
 use betake_adapter_protocol::{Event, Operation, TabId, ops};
+use betake_firefox::wire::error::ExtensionError;
 use betake_protocol::{Object, Value};
 
 use crate::adapter::{Adapter, budgeted};
@@ -43,6 +44,12 @@ impl Tabs {
     fn forget(&mut self, id: &TabId) {
         if let Some(handle) = self.handles.remove(id) {
             self.ids.remove(&handle);
+        }
+    }
+
+    fn forget_bound(&mut self, id: &TabId, handle: &str) {
+        if self.handles.get(id).is_some_and(|bound| bound == handle) {
+            self.forget(id);
         }
     }
 
@@ -157,9 +164,39 @@ async fn navigate_tab(
     tab_call(adapter, request, tab_id, "navigate", params).await
 }
 
-async fn close(adapter: &Adapter, request: &Request, tab_id: &TabId) -> Result<(), Failure> {
+async fn forget_when_closed(
+    adapter: Rc<Adapter>,
+    tab_id: TabId,
+    handle: String,
+    mut pending: Pending,
+) {
+    let closed = matches!(
+        pending.reply().await,
+        Ok(Ok(_) | Err(ExtensionError::NoTab))
+    );
+    let same_browser = adapter
+        .channel()
+        .is_ok_and(|channel| Rc::ptr_eq(&channel, pending.channel()));
+    if closed && same_browser {
+        adapter.tabs.borrow_mut().forget_bound(&tab_id, &handle);
+    }
+}
+
+async fn close(adapter: &Rc<Adapter>, request: &Request, tab_id: &TabId) -> Result<(), Failure> {
     let handle = adapter.tabs.borrow().handle(tab_id)?;
-    let closed = adapter.call(request, "close_tab", of_tab(&handle)).await;
+    let mut pending = adapter.send(request, "close_tab", budgeted(request, of_tab(&handle)))?;
+    let closed = match adapter.awaited(request, &mut pending).await {
+        Ok(closed) => closed,
+        Err(interrupted) => {
+            tokio::task::spawn_local(forget_when_closed(
+                Rc::clone(adapter),
+                tab_id.clone(),
+                handle,
+                pending,
+            ));
+            return Err(interrupted);
+        }
+    };
     if matches!(closed, Ok(_) | Err(Failure::TabNotFound)) {
         adapter.tabs.borrow_mut().forget(tab_id);
     }

@@ -64,7 +64,10 @@ impl Greeter {
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 count.fetch_add(1, Ordering::SeqCst);
-                stream.write_all(greeting.as_bytes()).ok();
+                std::thread::spawn(move || {
+                    stream.write_all(greeting.as_bytes()).ok();
+                    io::copy(&mut stream, &mut io::sink()).ok();
+                });
             }
         });
         Ok(Self { address, accepted })

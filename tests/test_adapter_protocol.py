@@ -20,6 +20,7 @@ from betake.adapter import (
 )
 from betake.adapter.bindings import BROWSER_UNAVAILABLE_DETAIL, StructBinding
 from betake.adapter.framing import MAX_MESSAGE_BYTES
+from betake.adapter.proxy import setup_report
 from betake.adapter.schema import EnumDef, Ref
 from betake.deadlines import DeadlineExpired
 from betake.diagnostics import DiagnosticStage, SanitizedCause
@@ -127,6 +128,25 @@ class AdapterProtocolTests(unittest.TestCase):
                 message = decode_one(data, operations(vector))
 
                 self.assertEqual(CODEC.encode(cast("Any", message)), data)
+
+    def test_every_machine_report_vector_carries_identities_the_broker_reads(
+        self,
+    ) -> None:
+        reports = [
+            case["value"] for case in load("values/MachineReport.json")["cases"]
+        ] + [
+            vector["message"]["data"]["report"]
+            for vector in load("messages/events.json")["vectors"]
+            if vector["name"] == "machine_report"
+        ]
+
+        self.assertEqual(len(reports), 3)
+        for index, report in enumerate(reports):
+            with self.subTest(report=index):
+                self.assertEqual(
+                    setup_report(report).identity.record()["version"],
+                    report["identity"]["version"],
+                )
 
     def test_messages_decode_the_same_whatever_the_stream_splits(self) -> None:
         stream = b"".join(

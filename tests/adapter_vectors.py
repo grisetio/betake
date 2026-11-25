@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import struct
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, cast
 
@@ -28,7 +28,10 @@ from betake.adapter.schema import (
     TypeExpr,
     UnionDef,
 )
+from betake.adapter.server import machine_report_fields
+from betake.machine_setup import SetupReport
 from betake.protocol import MAX_FRAME_BYTES
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 FIXTURE_ROOT: Final = (
     Path(__file__).resolve().parents[1] / "fixtures" / "adapter" / "v2"
@@ -103,6 +106,17 @@ SNAPSHOT_DOCUMENTS: Final = (
     },
 )
 
+MACHINE_REPORTS: Final = (
+    machine_report_fields(SetupReport(None, SYNTHETIC_IDENTITY, False)),
+    machine_report_fields(
+        SetupReport(
+            replace(SYNTHETIC_IDENTITY, time_zone="Asia/Tokyo"),
+            SYNTHETIC_IDENTITY,
+            True,
+        )
+    ),
+)
+
 
 class Sampler:
     def __init__(self, schema: Schema) -> None:
@@ -126,6 +140,8 @@ class Sampler:
             return PRIMITIVE_SAMPLES[name]
         if name == "SnapshotDocument":
             return SNAPSHOT_DOCUMENTS
+        if name == "MachineReport":
+            return MACHINE_REPORTS
         definition = self.schema.types[name]
         if isinstance(definition, TokenDef):
             return ("e1", "e2")

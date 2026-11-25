@@ -70,7 +70,7 @@ from ..launch_failures import (
     LaunchFailureCause,
     classify_launch_failure,
 )
-from ..machine_identity import MachineIdentity
+from ..machine_identity import MachineIdentity, MachineIdentityError
 from ..machine_setup import SetupReport
 from ..page_activity import (
     MAX_EXTERNAL_APP_SCHEMES_PER_TAB,
@@ -83,6 +83,7 @@ from ..protocol.errors import BROWSER_CRASHED, NOT_FOUND, UNSUPPORTED_OPERATION
 from ..uploads import UploadFile
 from .bindings import PYTHON_BINDINGS, ElementTarget, TokenBinding
 from .codec import (
+    INVALID_MESSAGE,
     AdapterCodec,
     AdapterMessage,
     Cancel,
@@ -151,13 +152,22 @@ class _Connection:
 
 def setup_report(fields: Mapping[str, object]) -> SetupReport:
     previous = fields["previous"]
-    return SetupReport(
-        None
-        if previous is None
-        else MachineIdentity.from_record(cast("Mapping[str, object]", previous)),
-        MachineIdentity.from_record(cast("Mapping[str, object]", fields["identity"])),
-        cast("bool", fields["built_in_display"]),
-    )
+    try:
+        return SetupReport(
+            None if previous is None else _identity(previous),
+            _identity(fields["identity"]),
+            cast("bool", fields["built_in_display"]),
+        )
+    except MachineIdentityError as error:
+        raise ProtocolViolation(
+            INVALID_MESSAGE, f"the machine report holds no machine identity: {error}"
+        ) from error
+
+
+def _identity(record: object) -> MachineIdentity:
+    if not isinstance(record, Mapping):
+        raise MachineIdentityError("the stored identity is malformed")
+    return MachineIdentity.from_record(cast("Mapping[str, object]", record))
 
 
 class AdapterProxy:

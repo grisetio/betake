@@ -4,20 +4,35 @@
     {
       "value": {
         "previous": null,
-        "identity": null,
-        "built_in_display": true
-      },
-      "attachments_hex": []
-    },
-    {
-      "value": {
-        "previous": null,
         "identity": {
-          "a": [
-            1,
-            "b",
-            true,
-            2.5
+          "version": 4,
+          "screen": {
+            "width": 1440,
+            "height": 900
+          },
+          "available": {
+            "left": 0,
+            "top": 25,
+            "width": 1440,
+            "height": 824
+          },
+          "pixel_ratio": 2,
+          "colour_depth": 30,
+          "hdr": true,
+          "refresh_rate": 100,
+          "graphics": {
+            "vendor": "Synthetic Graphics Vendor",
+            "renderer": "Synthetic Renderer 0"
+          },
+          "fonts": [
+            "Synthetic Mono",
+            "Synthetic Sans"
+          ],
+          "logical_cores": 10,
+          "time_zone": "Pacific/Chatham",
+          "languages": [
+            "en-NZ",
+            "mi"
           ]
         },
         "built_in_display": false
@@ -27,14 +42,67 @@
     {
       "value": {
         "previous": {
-          "a": [
-            1,
-            "b",
-            true,
-            2.5
+          "version": 4,
+          "screen": {
+            "width": 1440,
+            "height": 900
+          },
+          "available": {
+            "left": 0,
+            "top": 25,
+            "width": 1440,
+            "height": 824
+          },
+          "pixel_ratio": 2,
+          "colour_depth": 30,
+          "hdr": true,
+          "refresh_rate": 100,
+          "graphics": {
+            "vendor": "Synthetic Graphics Vendor",
+            "renderer": "Synthetic Renderer 0"
+          },
+          "fonts": [
+            "Synthetic Mono",
+            "Synthetic Sans"
+          ],
+          "logical_cores": 10,
+          "time_zone": "Asia/Tokyo",
+          "languages": [
+            "en-NZ",
+            "mi"
           ]
         },
-        "identity": null,
+        "identity": {
+          "version": 4,
+          "screen": {
+            "width": 1440,
+            "height": 900
+          },
+          "available": {
+            "left": 0,
+            "top": 25,
+            "width": 1440,
+            "height": 824
+          },
+          "pixel_ratio": 2,
+          "colour_depth": 30,
+          "hdr": true,
+          "refresh_rate": 100,
+          "graphics": {
+            "vendor": "Synthetic Graphics Vendor",
+            "renderer": "Synthetic Renderer 0"
+          },
+          "fonts": [
+            "Synthetic Mono",
+            "Synthetic Sans"
+          ],
+          "logical_cores": 10,
+          "time_zone": "Pacific/Chatham",
+          "languages": [
+            "en-NZ",
+            "mi"
+          ]
+        },
         "built_in_display": true
       },
       "attachments_hex": []

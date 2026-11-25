@@ -5,6 +5,7 @@ import contextlib
 import dataclasses
 import errno
 import gc
+import io
 import json
 import os
 import stat
@@ -39,7 +40,7 @@ from betake.adapter.process import (
 )
 from betake.adapter.proxy import AdapterLink, AdapterProxy, AdapterReceiver
 from betake.adapter.schema import load_schema
-from betake.adapter.server import AdapterServer
+from betake.adapter.server import AdapterServer, machine_report_fields
 from betake.broker import Broker
 from betake.driver import (
     UNSET,
@@ -56,6 +57,7 @@ from betake.driver import (
 from betake.firefox_channel import channel_lost
 from betake.installation import serve_installation_from_environment
 from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.machine_setup import SetupReport
 from betake.page_activity import (
     MAX_EXTERNAL_APP_SCHEMES_PER_TAB,
     MAX_PENDING_DIALOGS_PER_TAB,
@@ -82,6 +84,7 @@ from tests.adapter_loopback import (
     serving,
 )
 from tests.broker_test_support import FakeDriver, run_cli
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 FAKE_ADAPTER = Path(__file__).resolve().parents[1] / "boundary" / "fake_adapter.py"
 
@@ -1144,6 +1147,55 @@ class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError) as forgotten:
             proxy.requests_in_flight("tab-9", started_within_ms=1000)
         self.assertEqual(forgotten.exception.code, NOT_FOUND)
+
+    async def test_a_machine_report_reaches_the_broker_and_a_malformed_one_breaks_the_link(
+        self,
+    ) -> None:
+        identity = machine_report_fields(SetupReport(None, SYNTHETIC_IDENTITY, False))
+        malformed = {
+            "wrong_version": {
+                **cast("dict[str, object]", identity["identity"]),
+                "version": 0,
+            },
+            "missing_field": {"version": 4},
+            "not_a_record": ["screen"],
+            "wrong_type": {
+                **cast("dict[str, object]", identity["identity"]),
+                "screen": "1440x900",
+            },
+        }
+        for name, record in (("valid", None), *malformed.items()):
+            with self.subTest(name):
+                reports: list[SetupReport] = []
+                loopback = Loopback(
+                    lambda write: cast("AdapterServer", _Scripted(write, _welcome()))
+                )
+                proxy = AdapterProxy(loopback, on_machine_report=reports.append)
+                self.addAsyncCleanup(proxy.aclose)
+                await proxy.start()
+                scripted = cast("_Scripted", loopback.links[0].server)
+                report = (
+                    identity if record is None else {**identity, "identity": record}
+                )
+                stderr = io.StringIO()
+
+                with contextlib.redirect_stderr(stderr):
+                    scripted.emit("machine_report", report=report)
+                    await _ticks()
+
+                if record is None:
+                    self.assertEqual(
+                        reports, [SetupReport(None, SYNTHETIC_IDENTITY, False)]
+                    )
+                    self.assertFalse(loopback.links[0].closed)
+                    self.assertEqual(stderr.getvalue(), "")
+                else:
+                    self.assertEqual(reports, [])
+                    self.assertTrue(loopback.links[0].closed)
+                    self.assertIn(
+                        "invalid_message: the machine report holds no machine identity",
+                        stderr.getvalue(),
+                    )
 
     async def test_a_lost_link_is_closed_before_its_replacement_starts(
         self,

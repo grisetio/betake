@@ -1,0 +1,243 @@
+{
+  "kind": "message-rejection",
+  "parser": "result",
+  "cases": [
+    {
+      "name": "type-not-result",
+      "message": {
+        "type": "accepted",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: expected message type 'result'"
+      }
+    },
+    {
+      "name": "request-id-empty",
+      "message": {
+        "type": "result",
+        "request_id": "",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: request_id must be a non-empty string"
+      }
+    },
+    {
+      "name": "warnings-null",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": null
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: warnings must be an array"
+      }
+    },
+    {
+      "name": "warnings-not-array",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": {}
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: warnings must be an array"
+      }
+    },
+    {
+      "name": "warning-not-object",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": [
+          "browser_restarted"
+        ]
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: each warning must be an object"
+      }
+    },
+    {
+      "name": "warning-code-empty",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": [
+          {
+            "code": "",
+            "detail": "d"
+          }
+        ]
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: warning code must be non-empty"
+      }
+    },
+    {
+      "name": "warning-detail-missing",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": [
+          {
+            "code": "browser_restarted"
+          }
+        ]
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: warning detail must be non-empty"
+      }
+    },
+    {
+      "name": "status-missing",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "result": {
+          "url": "about:blank"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: result status must be 'succeeded' or 'failed'"
+      }
+    },
+    {
+      "name": "status-unknown",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "cancelled",
+        "result": {
+          "url": "about:blank"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: result status must be 'succeeded' or 'failed'"
+      }
+    },
+    {
+      "name": "succeeded-without-result",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a succeeded result must contain a result object"
+      }
+    },
+    {
+      "name": "succeeded-result-not-object",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "succeeded",
+        "result": []
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a succeeded result must contain a result object"
+      }
+    },
+    {
+      "name": "failed-without-error",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "failed"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a failed result must contain an error object"
+      }
+    },
+    {
+      "name": "failed-error-code-empty",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "failed",
+        "error": {
+          "code": "",
+          "detail": "d"
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: error code must be non-empty"
+      }
+    },
+    {
+      "name": "failed-error-detail-not-string",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "failed",
+        "error": {
+          "code": "not_found",
+          "detail": 1
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: error detail must be non-empty"
+      }
+    },
+    {
+      "name": "warnings-before-status",
+      "message": {
+        "type": "result",
+        "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+        "status": "cancelled",
+        "result": {
+          "url": "about:blank"
+        },
+        "warnings": [
+          1
+        ]
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: each warning must be an object"
+      }
+    }
+  ]
+}

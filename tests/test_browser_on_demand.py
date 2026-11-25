@@ -18,6 +18,7 @@ from tests.broker_test_support import (
     open_initial_tab,
     result_of,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_browser_supervision import (
     _ManualClock,
     _SupervisionTestCase,
@@ -64,12 +65,12 @@ class OnDemandStartTests(_SupervisionTestCase):
                     for session in (FIRST_SESSION, SECOND_SESSION)
                 ]
                 threads[0].start()
-                self.assertTrue(driver.start_gate.entered.wait(5))
+                self.assertTrue(driver.start_gate.entered.wait(HANG_GUARD_SECONDS))
                 threads[1].start()
                 time.sleep(0.2)
                 driver.start_gate.release()
                 for thread in threads:
-                    thread.join(5)
+                    thread.join(HANG_GUARD_SECONDS)
 
         self.assertEqual(
             ["succeeded", "succeeded"],

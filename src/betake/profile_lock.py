@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .browser_processes import start_time_stable_environment
 from .protected_fs import (
     ProtectedPathError,
     ensure_private_directory,
@@ -42,6 +43,7 @@ def _process_start(pid: int) -> str | None:
                 capture_output=True,
                 text=True,
                 timeout=2,
+                env=start_time_stable_environment(os.environ),
             )
         except (OSError, subprocess.SubprocessError):
             return None

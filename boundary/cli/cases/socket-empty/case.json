@@ -1,0 +1,11 @@
+{
+  "args": [
+    "get",
+    "title"
+  ],
+  "env": {
+    "BETAKE_SOCKET_PATH": ""
+  },
+  "socket": "absent",
+  "exit": 1
+}

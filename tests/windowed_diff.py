@@ -39,7 +39,7 @@ from betake.firefox_driver import (
 )
 from betake.firefox_driver import launch_environment as driver_launch_environment
 from betake.firefox_identity import WINDOW_ENV
-from betake.firefox_install import launch_install, prepare_launch_install
+from betake.firefox_install import app_copy, launch_install, prepare_launch_install
 from betake.machine_identity import (
     HDR_QUERY,
     MachineIdentity,
@@ -402,9 +402,16 @@ def launch_arguments(executable: Path, profile: Path, mode: Mode) -> list[str]:
 
 
 def prepare_install(app: Path, config: FirefoxDriverConfig) -> Path:
+    from tests.live_engines import app_copy_home_for
+
     policies = plan_launch(config, config.profile_dir / "inert-channel").policies
+    copy_home = app_copy_home_for(app)
     return prepare_launch_install(
-        app, launch_install(config.browser_home), policies, config.platform
+        app,
+        launch_install(config.browser_home),
+        policies,
+        config.platform,
+        None if copy_home is None else app_copy(copy_home),
     )
 
 

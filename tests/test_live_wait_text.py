@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 HOPS = 12
@@ -30,6 +30,7 @@ PAGES = {
 }
 
 
+@parallel_live
 @engine_neutral
 class LiveWaitTextTests(LiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:

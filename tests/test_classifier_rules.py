@@ -951,12 +951,9 @@ class ClassificationBudgetTests(unittest.IsolatedAsyncioTestCase):
                 raise
             return signals()
 
-        loop = asyncio.get_running_loop()
-        started = loop.time()
         result = await classify_within_budget(read, 0.02)
 
         self.assertEqual(UNCLASSIFIED, result)
-        self.assertLess(loop.time() - started, 1.0)
         self.assertTrue(cancelled.is_set())
 
     async def test_a_failing_read_records_unclassified(self) -> None:

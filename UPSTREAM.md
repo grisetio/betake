@@ -284,3 +284,136 @@ with its license, source repository, pinned version, and local changes.
     and the result is written as `YYYY-MM-DDTHH:MM:SSZ` with the time of day.
   - The constants 719468 and 146097 are named, and the variables take
     descriptive names.
+
+## python/cpython URL parsing, MIME types, base64 and str rules in result wording
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-core/src/python/url.rs`: `urlsplit`,
+  `urlparse`, `urlunsplit`, `urlunparse`, `urljoin`, `hostname`, `unquote`,
+  `unquote_to_bytes`, `unquote_plus`, `parse_qs` and `quote_plus`, with the
+  `uses_relative`, `uses_netloc` and `uses_params` lists, from
+  `Lib/urllib/parse.py`, and the IPv4 and IPv6 address checks from
+  `Lib/ipaddress.py`.
+- Adapted into `crates/betake-core/src/python/base64.rs`: `b64decode` and
+  `urlsafe_b64decode` from `Lib/base64.py`, decoding as the non-strict
+  `binascii.a2b_base64` in `Modules/binascii.c` does.
+- Adapted into `crates/betake-core/src/python/mimetypes.rs`:
+  `MimeTypes.guess_type` and `guess_extension` from `Lib/mimetypes.py`, and
+  `_splitext` from `Lib/genericpath.py`.
+- Adapted into `crates/betake-core/src/python/repr.rs` and
+  `crates/betake-core/src/python/text.rs`: `str` repr from `unicode_repr` and
+  the `str.lower` special cases from `handle_capital_sigma` and
+  `_PyUnicode_ToLowerFull` in `Objects/unicodeobject.c`, and string escaping
+  from `py_encode_basestring` in `Lib/json/encoder.py`.
+- Generated: `crates/betake-core/src/python/tables.rs`, written by
+  `tests/test_wording_vectors.py` from that interpreter's `str.isspace`,
+  `str.lower`, `str.islower`, `str.isupper`, `str.isprintable`,
+  `str.isdecimal`, `unicodedata.category`, `unicodedata.decimal` and NFKD
+  `unicodedata.normalize`, and from the default `types_map`, `common_types`,
+  `suffix_map` and `encodings_map` of `Lib/mimetypes.py`.
+- Local changes:
+  - URL functions take `str` only, with fragments always split and no
+    cache; `parse_qs` drops blank values and has no other options.
+  - `_checknetloc` looks for delimiters in the NFKD ASCII fold of the netloc
+    instead of its NFKC form; both contain the same ASCII delimiters.
+  - `b64decode` takes `str` only, has no `validate` mode, and its errors drop
+    the character count and offending value.
+  - `guess_type` takes a file name, not a URL, and the tables are fixed when
+    generated rather than read at run time.
+
+## pagure.io/mailcap media type extensions
+
+- Source repository: https://pagure.io/mailcap
+- License: public domain; its `COPYING` says Red Hat disclaims any copyright
+  on the `mime.types` file.
+- Pinned version: 2.1.54, the `mime.types` that nixpkgs sets as the only
+  entry of `mimetypes.knownfiles` in the Devenv interpreter
+- Generated: the `MIME_EXTENSIONS` table in
+  `crates/betake-core/src/python/tables.rs`, written by
+  `tests/test_wording_vectors.py` as the first extension
+  `mimetypes.guess_extension` returns for each lower-case media type, from
+  that file together with the `Lib/mimetypes.py` defaults.
+
+## python/cpython difflib ratio and Unicode case tables
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-observation/src/difflib.rs`:
+  `SequenceMatcher(None, a, b).ratio()` from `Lib/difflib.py`, over
+  characters. It keeps the autojunk rule and drops junk callbacks, the cached
+  tables and the opcode methods, since only the ratio is used.
+- Generated: `crates/betake-observation/src/unicode_tables.rs`, written by
+  `tests/test_observation_vectors.py` from that interpreter's `str.isalnum`,
+  `str.casefold`, `_sre.unicode_tolower` and `re._casefix._EXTRA_CASES`.
+  `crates/betake-observation/src/python.rs` matches characters under
+  `re.IGNORECASE` the way `Modules/_sre/sre_lib.h` does for literals.
+
+## python/cpython re search, json, URL parsing and Unicode tables
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-page-data/src/pyre.rs`: `re.search` from
+  `Lib/re/_parser.py` (parsing and `getwidth`), `Lib/re/_compiler.py`
+  (`_compile`, `_optimize_charset`, `_simple`, `_compile_info`'s minimum
+  width capped at `MAXCODE`) and `Modules/_sre/sre_lib.h` (the matcher, and
+  the search that skips starts shorter than that minimum).
+- Adapted into `crates/betake-page-data/src/json.rs`: `json.loads` from
+  `Lib/json/__init__.py` (`detect_encoding`), `Lib/json/decoder.py` and
+  `Modules/_json.c` (`scanstring_unicode`, `_match_number_unicode`), and
+  `json.dumps` from `Lib/json/encoder.py`.
+- Adapted into `crates/betake-page-data/src/url.rs`: `urlsplit`,
+  `urlunsplit`, `hostname`, `port`, `parse_qsl`, `unquote_plus` and `quote`
+  from `Lib/urllib/parse.py`, with the IPv4 and IPv6 address checks from
+  `Lib/ipaddress.py`.
+- Adapted into `crates/betake-page-data/src/text.rs`: `str` repr from
+  `unicode_repr` in `Objects/unicodeobject.c`.
+- Generated: `crates/betake-page-data/src/unicode_tables.rs`, written by
+  `tests/page_data_unicode.py` from that interpreter's `str` predicates,
+  `str.casefold`, `_sre.unicode_iscased`, `_sre.unicode_tolower`,
+  `_PyUnicode_ToUppercase`, `re._casefix._EXTRA_CASES`, and the NFKC check in
+  `urllib.parse._checknetloc`.
+- Local changes:
+  - `re` supports only the truth of a search under `re.IGNORECASE`, with no
+    match objects or other entry points, and refuses patterns nested deeper
+    than `MAX_PATTERN_NESTING` instead of raising `RecursionError`.
+  - `json` keeps integers as digit strings, decodes and nests without
+    recursion up to `MAX_JSON_NESTING`, and dumps only the options
+    `DumpOptions` names.
+  - `urllib.parse` handles `str` only and drops the fragment.
+
+## python/cpython str rules, int and UUID parsing in protocol messages
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. The character
+  data comes from the Unicode Character Database 15.0.0, under Unicode-3.0,
+  copied at `licenses/unicode-Unicode-3.0.txt`. Neither is included in the
+  wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-protocol/src/python.rs`: `str` repr from
+  `unicode_repr` in `Objects/unicodeobject.c`, and `str.isprintable`,
+  `str.isspace` and `unicodedata.decimal` from `_PyUnicode_IsPrintable`,
+  `_PyUnicode_IsWhitespace` and `_PyUnicode_ToDecimalDigit` in
+  `Objects/unicodectype.c`.
+- Adapted into `crates/betake-protocol/src/debug.rs`: the `uuid.UUID(hex)`
+  check from `Lib/uuid.py`, and `int(text, 16)` from `PyLong_FromUnicodeObject`
+  and `_PyUnicode_TransformDecimalAndSpaceToASCII` in `Objects/longobject.c`
+  and `Objects/unicodeobject.c`.
+- Local changes:
+  - Characters are classed by the `unicode-general-category` crate's Unicode
+    15.0.0 tables instead of CPython's generated tables, and a digit's value
+    is its offset in its run of decimal digits.
+  - The UUID and integer checks only answer whether CPython would parse the
+    text; they build no value.

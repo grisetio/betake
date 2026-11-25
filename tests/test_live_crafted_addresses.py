@@ -12,10 +12,11 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 
+@parallel_live
 @engine_neutral
 class LiveCraftedAddressTests(LiveHarness, unittest.TestCase):
     journaled = True

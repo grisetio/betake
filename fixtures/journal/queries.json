@@ -1,0 +1,798 @@
+{
+  "name": "queries",
+  "steps": [
+    {
+      "do": "open",
+      "now": 1767323045000000
+    },
+    {
+      "do": "append",
+      "now": 1767323045000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "accepted",
+        "operation": "page.snapshot"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323105000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "66666666-6666-4666-8666-666666666666"
+        },
+        "phase": "accepted",
+        "operation": "page.open"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323165000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.snapshot",
+        "outcome": "failed",
+        "error_code": "wait_timeout"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323225000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-44444444-4444-4444-8444-444444444444",
+          "trace": "66666666-6666-4666-8666-666666666666"
+        },
+        "phase": "terminal",
+        "operation": "page.open",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323285000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.open",
+        "outcome": "unknown"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323345000000,
+      "event": {
+        "event": "credential",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": null
+        },
+        "action": "rotated",
+        "outcome": "failed"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323405000000,
+      "event": {
+        "event": "capture",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "armed",
+        "operation": "page.open"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323465000000,
+      "event": {
+        "event": "driver_failure",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "operation": "page.snapshot",
+        "stage": "parsing",
+        "cause": "invalid_line_shape"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323525000000,
+      "event": {
+        "event": "browser",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333"
+        },
+        "phase": "failed",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323585000000,
+      "event": {
+        "event": "handoff",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-44444444-4444-4444-8444-444444444444",
+          "trace": "66666666-6666-4666-8666-666666666666"
+        },
+        "phase": "started"
+      }
+    },
+    {
+      "do": "append",
+      "now": 1767323645000000,
+      "event": {
+        "event": "request",
+        "context": {
+          "broker": "11111111-1111-4111-8111-111111111111",
+          "scope": "workspace-33333333-3333-4333-8333-333333333333",
+          "trace": "22222222-2222-4222-8222-222222222222"
+        },
+        "phase": "terminal",
+        "operation": "page.snapshot",
+        "outcome": "succeeded"
+      }
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333"
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-nobody"
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "limit": 1
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "limit": 2,
+      "before_sequence": 5
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "before_sequence": 1
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "since_us": 1767323285000000
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "since_us": 1767323284999999
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "operation": "page.open"
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "operation": "page.snapshot",
+      "failed_only": true
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "failed_only": true
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "trace_id": "66666666-6666-4666-8666-666666666666"
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-44444444-4444-4444-8444-444444444444",
+      "trace_id": "22222222-2222-4222-8222-222222222222"
+    },
+    {
+      "do": "query",
+      "workspace": "workspace-33333333-3333-4333-8333-333333333333",
+      "trace_id": "22222222-2222-4222-8222-222222222222",
+      "failed_only": true,
+      "before_sequence": 9,
+      "limit": 1
+    },
+    {
+      "do": "health"
+    },
+    {
+      "do": "close"
+    }
+  ],
+  "results": [
+    {
+      "ok": true
+    },
+    {
+      "sequence": 1
+    },
+    {
+      "sequence": 2
+    },
+    {
+      "sequence": 3
+    },
+    {
+      "sequence": 4
+    },
+    {
+      "sequence": 5
+    },
+    {
+      "sequence": 6
+    },
+    {
+      "sequence": 7
+    },
+    {
+      "sequence": 8
+    },
+    {
+      "sequence": 9
+    },
+    {
+      "sequence": 10
+    },
+    {
+      "sequence": 11
+    },
+    {
+      "records": [
+        [
+          ["sequence", 11],
+          ["timestamp", "2026-01-02T03:14:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "succeeded"]
+        ],
+        [
+          ["sequence", 9],
+          ["timestamp", "2026-01-02T03:12:05.000000Z"],
+          ["event_type", "browser.failed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["outcome", "rejected"],
+          ["state_domain", "browser"],
+          ["state_from", "running"],
+          ["state_to", "failed"]
+        ],
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:11:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "parsing"],
+          ["sanitized_cause", "invalid_line_shape"]
+        ],
+        [
+          ["sequence", 7],
+          ["timestamp", "2026-01-02T03:10:05.000000Z"],
+          ["event_type", "capture.armed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["state_domain", "capture"],
+          ["state_from", "inactive"],
+          ["state_to", "armed"]
+        ],
+        [
+          ["sequence", 5],
+          ["timestamp", "2026-01-02T03:08:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["outcome", "unknown"]
+        ],
+        [
+          ["sequence", 3],
+          ["timestamp", "2026-01-02T03:06:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["error_code", "wait_timeout"]
+        ],
+        [
+          ["sequence", 2],
+          ["timestamp", "2026-01-02T03:05:05.000000Z"],
+          ["event_type", "request.accepted"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "66666666-6666-4666-8666-666666666666"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"]
+        ],
+        [
+          ["sequence", 1],
+          ["timestamp", "2026-01-02T03:04:05.000000Z"],
+          ["event_type", "request.accepted"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 10],
+          ["timestamp", "2026-01-02T03:13:05.000000Z"],
+          ["event_type", "handoff.started"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "66666666-6666-4666-8666-666666666666"],
+          ["session_id", "workspace-44444444-4444-4444-8444-444444444444"],
+          ["state_domain", "handoff"],
+          ["state_from", "inactive"],
+          ["state_to", "active"]
+        ],
+        [
+          ["sequence", 4],
+          ["timestamp", "2026-01-02T03:07:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "66666666-6666-4666-8666-666666666666"],
+          ["session_id", "workspace-44444444-4444-4444-8444-444444444444"],
+          ["operation", "page.open"],
+          ["outcome", "rejected"]
+        ]
+      ],
+      "retained_range": [4, 10],
+      "size": 437,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [],
+      "retained_range": [null, null],
+      "size": 0,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 11],
+          ["timestamp", "2026-01-02T03:14:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "succeeded"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 3],
+          ["timestamp", "2026-01-02T03:06:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["error_code", "wait_timeout"]
+        ],
+        [
+          ["sequence", 2],
+          ["timestamp", "2026-01-02T03:05:05.000000Z"],
+          ["event_type", "request.accepted"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "66666666-6666-4666-8666-666666666666"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 11],
+          ["timestamp", "2026-01-02T03:14:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "succeeded"]
+        ],
+        [
+          ["sequence", 9],
+          ["timestamp", "2026-01-02T03:12:05.000000Z"],
+          ["event_type", "browser.failed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["outcome", "rejected"],
+          ["state_domain", "browser"],
+          ["state_from", "running"],
+          ["state_to", "failed"]
+        ],
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:11:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "parsing"],
+          ["sanitized_cause", "invalid_line_shape"]
+        ],
+        [
+          ["sequence", 7],
+          ["timestamp", "2026-01-02T03:10:05.000000Z"],
+          ["event_type", "capture.armed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["state_domain", "capture"],
+          ["state_from", "inactive"],
+          ["state_to", "armed"]
+        ],
+        [
+          ["sequence", 5],
+          ["timestamp", "2026-01-02T03:08:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["outcome", "unknown"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 11],
+          ["timestamp", "2026-01-02T03:14:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "succeeded"]
+        ],
+        [
+          ["sequence", 9],
+          ["timestamp", "2026-01-02T03:12:05.000000Z"],
+          ["event_type", "browser.failed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["outcome", "rejected"],
+          ["state_domain", "browser"],
+          ["state_from", "running"],
+          ["state_to", "failed"]
+        ],
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:11:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "parsing"],
+          ["sanitized_cause", "invalid_line_shape"]
+        ],
+        [
+          ["sequence", 7],
+          ["timestamp", "2026-01-02T03:10:05.000000Z"],
+          ["event_type", "capture.armed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["state_domain", "capture"],
+          ["state_from", "inactive"],
+          ["state_to", "armed"]
+        ],
+        [
+          ["sequence", 5],
+          ["timestamp", "2026-01-02T03:08:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["outcome", "unknown"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 7],
+          ["timestamp", "2026-01-02T03:10:05.000000Z"],
+          ["event_type", "capture.armed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["state_domain", "capture"],
+          ["state_from", "inactive"],
+          ["state_to", "armed"]
+        ],
+        [
+          ["sequence", 5],
+          ["timestamp", "2026-01-02T03:08:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["outcome", "unknown"]
+        ],
+        [
+          ["sequence", 2],
+          ["timestamp", "2026-01-02T03:05:05.000000Z"],
+          ["event_type", "request.accepted"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "66666666-6666-4666-8666-666666666666"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:11:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "parsing"],
+          ["sanitized_cause", "invalid_line_shape"]
+        ],
+        [
+          ["sequence", 3],
+          ["timestamp", "2026-01-02T03:06:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["error_code", "wait_timeout"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 9],
+          ["timestamp", "2026-01-02T03:12:05.000000Z"],
+          ["event_type", "browser.failed"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["outcome", "rejected"],
+          ["state_domain", "browser"],
+          ["state_from", "running"],
+          ["state_to", "failed"]
+        ],
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:11:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "parsing"],
+          ["sanitized_cause", "invalid_line_shape"]
+        ],
+        [
+          ["sequence", 5],
+          ["timestamp", "2026-01-02T03:08:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"],
+          ["outcome", "unknown"]
+        ],
+        [
+          ["sequence", 3],
+          ["timestamp", "2026-01-02T03:06:05.000000Z"],
+          ["event_type", "request.terminal"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["error_code", "wait_timeout"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 2],
+          ["timestamp", "2026-01-02T03:05:05.000000Z"],
+          ["event_type", "request.accepted"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "66666666-6666-4666-8666-666666666666"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.open"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [],
+      "retained_range": [4, 10],
+      "size": 437,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "records": [
+        [
+          ["sequence", 8],
+          ["timestamp", "2026-01-02T03:11:05.000000Z"],
+          ["event_type", "driver.failure"],
+          ["broker_instance_id", "11111111-1111-4111-8111-111111111111"],
+          ["scope_kind", "session"],
+          ["trace_id", "22222222-2222-4222-8222-222222222222"],
+          ["session_id", "workspace-33333333-3333-4333-8333-333333333333"],
+          ["operation", "page.snapshot"],
+          ["outcome", "failed"],
+          ["diagnostic_stage", "parsing"],
+          ["sanitized_cause", "invalid_line_shape"]
+        ]
+      ],
+      "retained_range": [1, 11],
+      "size": 1777,
+      "pruning_occurred": false,
+      "health": "healthy"
+    },
+    {
+      "state": "healthy",
+      "retained_range": [1, 11],
+      "size": 2373,
+      "pruning_occurred": false
+    },
+    {
+      "ok": true
+    }
+  ]
+}

@@ -57,7 +57,7 @@ from tests.broker_test_support import (
     run_cli,
     workspace_id_for,
 )
-from tests.tailnet_helper_support import wait_until
+from tests.hang_guard import HANG_GUARD_SECONDS, wait_until
 from tests.test_browser_supervision import _ManualClock
 
 
@@ -261,7 +261,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     arguments={},
                 )
                 self.assertEqual("accepted", receive_message(active)["type"])
-                self.assertTrue(driver.title_gate.entered.wait(2))
+                self.assertTrue(driver.title_gate.entered.wait(HANG_GUARD_SECONDS))
                 queued = open_command_request(
                     root / "broker.sock",
                     request_id="queued-url",
@@ -277,7 +277,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 asyncio.run_coroutine_threadsafe(
                     clock.advance_to(held_seconds), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 driver.title_gate.release()
                 self.assertEqual("succeeded", receive_message(active)["status"])
                 self.assertEqual("accepted", receive_message(queued)["type"])
@@ -484,11 +484,11 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 openerless = asyncio.run_coroutine_threadsafe(
                     driver.emit_page(None), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                deadline = time.monotonic() + 5
+                ).result(HANG_GUARD_SECONDS)
+                deadline = time.monotonic() + HANG_GUARD_SECONDS
                 while True:
                     history = _records(
                         self.request(
@@ -592,7 +592,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     arguments={"tab_id": "tab-1", "timeout_ms": 1},
                 ) as close_request:
                     self.assertEqual("accepted", receive_message(close_request)["type"])
-                    self.assertTrue(driver.close_gate.entered.wait(2))
+                    self.assertTrue(driver.close_gate.entered.wait(HANG_GUARD_SECONDS))
                     time.sleep(0.05)
                     driver.close_gate.release()
                     closed = receive_message(close_request)
@@ -1167,7 +1167,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page("tab-1"), running.loop
-                ).result(5)
+                ).result(HANG_GUARD_SECONDS)
                 driver.rendered_text = DriverRenderedText(
                     (DriverTextChunk(secret_text),)
                 )
@@ -1967,7 +1967,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     arguments={},
                 )
                 self.assertEqual("accepted", receive_message(active)["type"])
-                self.assertTrue(driver.title_gate.entered.wait(2))
+                self.assertTrue(driver.title_gate.entered.wait(HANG_GUARD_SECONDS))
 
                 concurrent = self.request(
                     root / "broker.sock",

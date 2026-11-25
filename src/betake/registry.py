@@ -346,7 +346,7 @@ SHARED_OPTION_SUMMARIES: Final[dict[CommonOption, str]] = {
     CommonOption.JSON: "Print the result as JSON.",
     CommonOption.DEBUG: "Print a request trace to stderr.",
 }
-SHARED_OPTIONS: Final[frozenset[CommonOption]] = frozenset(SHARED_OPTION_SUMMARIES)
+SHARED_OPTIONS: Final[tuple[CommonOption, ...]] = tuple(SHARED_OPTION_SUMMARIES)
 
 
 @dataclass(frozen=True)
@@ -359,7 +359,7 @@ class Command:
     input_lane: InputLane
     gates: frozenset[Gate]
     arguments: tuple[Argument, ...] = ()
-    declared_common_options: frozenset[CommonOption] = frozenset()
+    declared_common_options: tuple[CommonOption, ...] = ()
     output_bound: OutputBound = OutputBound.NONE
     output_bound_field: str | None = None
     plain_result: PlainResult = PlainResult.NONE
@@ -374,6 +374,13 @@ class Command:
     wait_timeout_detail: str | None = None
 
     def __post_init__(self) -> None:
+        if len(set(self.accepted_common_options)) != len(self.accepted_common_options):
+            raise ValueError("each common option is accepted once")
+        if (
+            self.timeout_default_ms is not None
+            and CommonOption.TIMEOUT not in self.accepted_common_options
+        ):
+            raise ValueError("a timeout default needs the timeout option")
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
             raise ValueError("output bounds require exactly one declared result field")
         if self.targets_existing_tab and not (
@@ -423,10 +430,10 @@ class Command:
             raise ValueError("a variadic argument must be the only positional")
 
     @property
-    def accepted_common_options(self) -> frozenset[CommonOption]:
+    def accepted_common_options(self) -> tuple[CommonOption, ...]:
         if self.output_bound is OutputBound.NONE:
             return self.declared_common_options
-        return self.declared_common_options | {CommonOption.FULL}
+        return (CommonOption.FULL, *self.declared_common_options)
 
     @property
     def syntax(self) -> str:
@@ -437,11 +444,11 @@ class Command:
         command = "betake " + " ".join(self.path)
         return f"{command} {suffix}" if suffix else command
 
-    def _syntax_with_common_options(self, options: frozenset[CommonOption]) -> str:
+    def _syntax_with_common_options(self, options: tuple[CommonOption, ...]) -> str:
         common = " ".join(
             COMMON_ARGUMENTS[option].usage()
-            for option in CommonOption
-            if option in options and option is not CommonOption.FULL
+            for option in options
+            if option is not CommonOption.FULL
         )
         return f"{self.syntax} {common}" if common else self.syntax
 
@@ -450,7 +457,11 @@ class Command:
 
     def listed_syntax(self) -> str:
         return self._syntax_with_common_options(
-            self.accepted_common_options - SHARED_OPTIONS
+            tuple(
+                option
+                for option in self.accepted_common_options
+                if option not in SHARED_OPTIONS
+            )
         )
 
     def _semantic_arguments(self) -> tuple[Argument, ...]:
@@ -488,7 +499,11 @@ class Command:
                 for name in group:
                     if name not in values:
                         defaulted.pop(name, None)
-        return defaulted
+        return {
+            argument.name: defaulted[argument.name]
+            for argument in self._semantic_arguments()
+            if argument.name in defaulted
+        }
 
     def validate_wire_arguments(self, values: Mapping[str, object]) -> None:
 
@@ -697,38 +712,28 @@ CHOICE = lambda name, metavar, choices: Argument(
     name, ArgumentType.CHOICE, metavar, choices=choices
 )
 
-ALL_SESSION_OPTIONS = frozenset(
-    {
-        CommonOption.TAB,
-        CommonOption.TIMEOUT,
-        CommonOption.QUEUE_TIMEOUT,
-        CommonOption.JSON,
-        CommonOption.DEBUG,
-    }
+ALL_SESSION_OPTIONS = (
+    CommonOption.TAB,
+    CommonOption.TIMEOUT,
+    CommonOption.QUEUE_TIMEOUT,
+    CommonOption.JSON,
+    CommonOption.DEBUG,
 )
-NO_TAB_OPTIONS = frozenset(
-    {
-        CommonOption.TIMEOUT,
-        CommonOption.QUEUE_TIMEOUT,
-        CommonOption.JSON,
-        CommonOption.DEBUG,
-    }
+NO_TAB_OPTIONS = (
+    CommonOption.TIMEOUT,
+    CommonOption.QUEUE_TIMEOUT,
+    CommonOption.JSON,
+    CommonOption.DEBUG,
 )
-STATUS_OPTIONS = frozenset(
-    {CommonOption.QUEUE_TIMEOUT, CommonOption.JSON, CommonOption.DEBUG}
+STATUS_OPTIONS = (CommonOption.QUEUE_TIMEOUT, CommonOption.JSON, CommonOption.DEBUG)
+WAIT_DOWNLOAD_OPTIONS = (
+    CommonOption.TIMEOUT,
+    CommonOption.QUEUE_TIMEOUT,
+    CommonOption.JSON,
+    CommonOption.DEBUG,
 )
-WAIT_DOWNLOAD_OPTIONS = frozenset(
-    {
-        CommonOption.TIMEOUT,
-        CommonOption.QUEUE_TIMEOUT,
-        CommonOption.JSON,
-        CommonOption.DEBUG,
-    }
-)
-LOG_LIST_OPTIONS = frozenset(
-    {CommonOption.FULL, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
-)
-LOG_EXPORT_OPTIONS = frozenset({CommonOption.FULL, CommonOption.QUEUE_TIMEOUT})
+LOG_LIST_OPTIONS = (CommonOption.FULL, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON)
+LOG_EXPORT_OPTIONS = (CommonOption.FULL, CommonOption.QUEUE_TIMEOUT)
 LOG_ARGUMENTS = (
     FLAG("failed", "--failed"),
     OPTION("since_ms", "--since", ArgumentType.DURATION, "DURATION", required=False),
@@ -743,10 +748,8 @@ LOG_ARGUMENTS = (
         required=False,
     ),
 )
-REPORT_OPTIONS = frozenset(
-    {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
-)
-MAINTENANCE_OPTIONS = REPORT_OPTIONS | {CommonOption.DEBUG}
+REPORT_OPTIONS = (CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON)
+MAINTENANCE_OPTIONS = (*REPORT_OPTIONS, CommonOption.DEBUG)
 
 
 def _session(
@@ -756,7 +759,7 @@ def _session(
     kind: CommandKind,
     *,
     arguments: tuple[Argument, ...] = (),
-    declared_common_options: frozenset[CommonOption] = ALL_SESSION_OPTIONS,
+    declared_common_options: tuple[CommonOption, ...] = ALL_SESSION_OPTIONS,
     input_lane: InputLane = InputLane.NOT_REQUIRED,
     output_bound: OutputBound = OutputBound.NONE,
     output_bound_field: str | None = None,
@@ -812,7 +815,7 @@ def _maintenance(
     kind: CommandKind,
     *,
     arguments: tuple[Argument, ...] = (),
-    declared_common_options: frozenset[CommonOption] = MAINTENANCE_OPTIONS,
+    declared_common_options: tuple[CommonOption, ...] = MAINTENANCE_OPTIONS,
     output_bound: OutputBound = OutputBound.NONE,
     output_bound_field: str | None = None,
     plain_result: PlainResult = PlainResult.NONE,
@@ -901,7 +904,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
             OPTION("find", "--find", ArgumentType.TEXT, "PATTERN", required=False),
             FLAG("private", "--private"),
         ),
-        declared_common_options=NO_TAB_OPTIONS | {CommonOption.FULL},
+        declared_common_options=(CommonOption.FULL, *NO_TAB_OPTIONS),
         plain_result=PlainResult.FETCH_PAGES,
         timeout_default_ms=90_000,
         details=(
@@ -1642,8 +1645,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ("security", "status"),
         "security.status",
         "Show the patched Firefox version, the newest Firefox release on its "
-        "line, how long it has been behind, and whether browsing is paused "
-        "for a security update.",
+        "line, how long it has been behind, and whether browsing warns about "
+        "a security update.",
         OBS,
         plain_result=PlainResult.SECURITY_STATUS,
     ),

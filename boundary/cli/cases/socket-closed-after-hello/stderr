@@ -1,1 +1,1 @@
-betake: broker closed the connection
+betake: the broker closed the connection before the command started; run it again, and tell the user if it closes again

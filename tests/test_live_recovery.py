@@ -10,7 +10,7 @@ from typing import cast
 
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import Platform, engine_neutral, quarantined
+from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
 from tests.live_support import (
     LiveHarness,
     snapshot_ref,
@@ -24,6 +24,7 @@ def refused_loopback_url() -> str:
     return f"http://127.0.0.1:{port}/"
 
 
+@parallel_live
 @engine_neutral
 class LiveRecoveryTests(LiveHarness, unittest.TestCase):
     def tab_ids(self, session: str) -> list[str]:

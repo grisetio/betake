@@ -1,0 +1,14 @@
+{
+  "args": [
+    "setup"
+  ],
+  "env": {
+    "BETAKE_TAILNET_HELPER": "<files>/helper",
+    "BETAKE_DATA_DIR": "<files>/data"
+  },
+  "files": {
+    "helper": "#!/bin/sh\n"
+  },
+  "terminal": true,
+  "exit": 1
+}

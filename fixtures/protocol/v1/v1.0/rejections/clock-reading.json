@@ -1,0 +1,114 @@
+{
+  "kind": "message-rejection",
+  "parser": "clock-reading",
+  "cases": [
+    {
+      "name": "empty",
+      "message": {},
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "monotonic-null",
+      "message": {
+        "monotonic_us": null,
+        "wall_us": 0,
+        "waits_us": []
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "monotonic-boolean",
+      "message": {
+        "monotonic_us": true,
+        "wall_us": 0,
+        "waits_us": []
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "wall-float",
+      "message": {
+        "monotonic_us": 0,
+        "wall_us": 1.0,
+        "waits_us": []
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "wall-string",
+      "message": {
+        "monotonic_us": 0,
+        "wall_us": "0",
+        "waits_us": []
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "waits-missing",
+      "message": {
+        "monotonic_us": 0,
+        "wall_us": 0
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "waits-not-array",
+      "message": {
+        "monotonic_us": 0,
+        "wall_us": 0,
+        "waits_us": {}
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "wait-string",
+      "message": {
+        "monotonic_us": 0,
+        "wall_us": 0,
+        "waits_us": [
+          1,
+          "2"
+        ]
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    },
+    {
+      "name": "wait-boolean",
+      "message": {
+        "monotonic_us": 0,
+        "wall_us": 0,
+        "waits_us": [
+          false
+        ]
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_request: a clock reading needs integer monotonic_us, wall_us and waits_us"
+      }
+    }
+  ]
+}

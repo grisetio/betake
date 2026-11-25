@@ -65,6 +65,7 @@ from betake.protocol import ProtocolError
 from betake.protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_UNAVAILABLE,
+    NOT_FOUND,
     OUTPUT_TOO_LARGE,
     UNEXPECTED_FAILURE_DETAIL,
     UNSUPPORTED_OPERATION,
@@ -455,6 +456,28 @@ class _StartupFailure(FakeDriver):
         yield
 
 
+class _GatedStream(FakeDriver):
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.opened = asyncio.Event()
+        self.cleaned = asyncio.Event()
+        self.opened.set()
+        self.cleaned.set()
+
+    @asynccontextmanager
+    async def stream_tab(
+        self, tab_id: str, on_frame: FrameHandler
+    ) -> AsyncIterator[None]:
+        self.stream_events.append(("start", tab_id))
+        on_frame(self.streamed_frame)
+        await self.opened.wait()
+        try:
+            yield
+        finally:
+            await self.cleaned.wait()
+            self.stream_events.append(("stop", tab_id))
+
+
 class _Pinged:
     def __init__(self, pings: list[str], name: str) -> None:
         self._pings = pings
@@ -578,6 +601,69 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
             sorted(event for event in driver.stream_events if event[0] == "stop"),
             [("stop", "tab-1"), ("stop", "tab-2"), ("stop", "tab-3")],
         )
+
+    async def test_a_link_lost_while_stop_closes_streams_still_stops_the_engine(
+        self,
+    ) -> None:
+        driver = _GatedStream("https://example.test/")
+        wire = self.wire(driver)
+        wire.server.feed(wire.request(1, "start", {}))
+        wire.server.feed(wire.request(2, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+        driver.cleaned.clear()
+
+        wire.server.feed(wire.request(3, "stop", {}))
+        await _ticks()
+        ending = asyncio.create_task(wire.server.ended())
+        await _ticks()
+        driver.cleaned.set()
+        await ending
+
+        self.assertEqual(driver.stop_calls, [None])
+        self.assertEqual(driver.stream_events, [("start", "tab-1"), ("stop", "tab-1")])
+
+    async def test_a_stream_still_opening_when_its_tab_or_engine_goes_fails_unopened(
+        self,
+    ) -> None:
+        async def close_tab(driver: FakeDriver, wire: _Wire) -> None:
+            wire.server.feed(wire.request(2, "close_tab", {"tab_id": "tab-1"}))
+
+        async def page_closed(driver: FakeDriver, wire: _Wire) -> None:
+            await driver.emit_page_closed("tab-1")
+
+        async def stop(driver: FakeDriver, wire: _Wire) -> None:
+            wire.server.feed(wire.request(2, "stop", {}))
+
+        for ending, code, events in (
+            (close_tab, NOT_FOUND, ["result 2", "result 1"]),
+            (page_closed, NOT_FOUND, ["event page_closed", "result 1"]),
+            (stop, BROWSER_CRASHED, ["result 2", "result 1"]),
+        ):
+            with self.subTest(ending.__name__):
+                driver = _GatedStream("https://example.test/")
+                driver.opened.clear()
+                wire = self.wire(driver)
+                wire.server.feed(
+                    wire.request(1, "stream_frames_open", {"tab_id": "tab-1"})
+                )
+                await _ticks()
+
+                await ending(driver, wire)
+                await _ticks()
+                driver.opened.set()
+                await _ticks()
+
+                error = wire.results()[1].error
+                self.assertIsInstance(error, ProtocolError)
+                self.assertEqual(cast("ProtocolError", error).code, code)
+                self.assertEqual(wire.since_welcome(), events)
+                self.assertEqual(
+                    driver.stream_events, [("start", "tab-1"), ("stop", "tab-1")]
+                )
+                wire.server.feed(wire.request(3, "stream_close", {"stream": 1}))
+                await _ticks()
+                self.assertIsNone(wire.results()[3].error)
+                self.assertEqual(len(driver.stream_events), 2)
 
     async def test_a_failed_stream_open_sends_none_of_its_startup_frames(
         self,

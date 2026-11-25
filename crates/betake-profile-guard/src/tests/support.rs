@@ -271,7 +271,10 @@ pub(crate) fn processes_of(profile_dir: &Path) -> BrowserProcesses {
 }
 
 pub(crate) fn exit_proof(profile_dir: &Path, lease: &ProfileLease) -> ExitProof {
-    match processes_of(profile_dir).close(lease, &FakeTable::default(), &FakeClock::default()) {
+    match processes_of(profile_dir)
+        .close(lease, &FakeTable::default(), &FakeClock::default())
+        .unwrap()
+    {
         CloseOutcome::Exited { proof, .. } => proof,
         CloseOutcome::Stuck => panic!("an empty process table left the close stuck"),
     }

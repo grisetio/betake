@@ -188,6 +188,10 @@ impl ProfileLease {
         self.claim.id
     }
 
+    pub(crate) fn profile(&self) -> &str {
+        &self.claim.profile
+    }
+
     pub fn release(self, proof: ExitProof) -> Result<(), Box<Unreleased>> {
         let error = if proof.covers(&self.claim.profile, self.claim.id) {
             match self.claim.remove() {

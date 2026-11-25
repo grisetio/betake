@@ -14,8 +14,8 @@ use crate::authority::{Authority, FileIdentity, ProfileLease, unlink_if_unchange
 use crate::error::{ProfileGuardError, ReleaseError};
 use crate::host::hostname;
 use crate::probe::ProcessProbe;
-use crate::processes::CloseOutcome;
-use crate::proof::LeftoversCleared;
+use crate::processes::CloseRefused;
+use crate::proof::{ExitProof, LeftoversCleared};
 use crate::record::AuthorityRecord;
 use crate::table::{ProcessRecord, Signal};
 
@@ -178,7 +178,7 @@ fn a_lease_keeps_its_record_until_a_proof_for_its_own_profile_releases_it() {
 
     let lease = claim().unwrap();
     let other_profile = space.root.join("other-profile");
-    let foreign = exit_proof(&other_profile, &lease);
+    let foreign = ExitProof::of(other_profile.to_str().unwrap().to_owned(), lease.claim_id());
     let refused = lease.release(foreign).unwrap_err();
     let foreign_refused = matches!(refused.error, ReleaseError::ForeignProof);
     let lease = refused.lease;
@@ -306,13 +306,63 @@ fn a_profile_path_that_is_not_utf8_never_matches_its_lossy_spelling() {
         &FakeClock::default(),
     );
 
-    assert!(matches!(outcome, CloseOutcome::Stuck));
+    assert_eq!(Some(CloseRefused::ForeignLease), outcome.err());
     assert!(!cleared);
     assert_eq!(Vec::<(i64, Signal)>::new(), *table.sent.borrow());
     assert_eq!(
         vec![400, 500],
         table.records.borrow().keys().copied().collect::<Vec<_>>()
     );
+}
+
+fn owned_browser(profile: &Path) -> ProcessRecord {
+    ProcessRecord {
+        pid: 600,
+        parent_pid: i64::from(std::process::id()),
+        started: "Thu Jan 1 00:00:00 1970".to_owned(),
+        command: format!("/firefox -profile {}", profile.display()),
+        defunct: false,
+    }
+}
+
+#[test]
+fn a_window_opened_by_one_tracker_does_not_finish_a_close_on_another_for_the_same_profile() {
+    let space = Workspace::new();
+    let table = FakeTable::default();
+    table.put([owned_browser(&space.profile_dir)]);
+    let lease = ProfileLease::unbacked(space.profile_dir.to_str().unwrap());
+    let clock = FakeClock::default();
+    let mut opener = processes_of(&space.profile_dir);
+    let mut other = processes_of(&space.profile_dir);
+
+    let window = opener.begin_close(&lease, &table, &clock).unwrap();
+    let finished = other.finish_close(window, &table, &clock);
+
+    assert_eq!(Some(CloseRefused::ForeignWindow), finished.err());
+    assert_eq!(Vec::<(i64, Signal)>::new(), *table.sent.borrow());
+    assert!(table.records.borrow().contains_key(&600));
+}
+
+#[test]
+fn a_lease_for_one_profile_neither_begins_nor_runs_a_close_on_another() {
+    let space = Workspace::new();
+    let other_profile = space.root.join("other");
+    private_directory(&other_profile).unwrap();
+    let table = FakeTable::default();
+    table.put([owned_browser(&other_profile)]);
+    let lease = ProfileLease::unbacked(space.profile_dir.to_str().unwrap());
+    let clock = FakeClock::default();
+    let mut processes = processes_of(&other_profile);
+
+    let began = processes.begin_close(&lease, &table, &clock);
+    let tracking_after_begin = processes.tracking();
+    let closed = processes.close(&lease, &table, &clock);
+
+    assert_eq!(Some(CloseRefused::ForeignLease), began.err());
+    assert!(!tracking_after_begin);
+    assert_eq!(Some(CloseRefused::ForeignLease), closed.err());
+    assert_eq!(Vec::<(i64, Signal)>::new(), *table.sent.borrow());
+    assert!(table.records.borrow().contains_key(&600));
 }
 
 #[test]

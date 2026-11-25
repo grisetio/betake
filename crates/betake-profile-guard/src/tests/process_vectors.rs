@@ -262,12 +262,12 @@ fn a_close_and_a_reaping_end_as_pythons_do() {
                 }
                 "close" => {
                     let outcome = if step["shutdown"].is_null() {
-                        tracked.close(&lease, &table, &clock)
+                        tracked.close(&lease, &table, &clock).unwrap()
                     } else {
-                        let window = tracked.begin_close(&lease, &table, &clock);
+                        let window = tracked.begin_close(&lease, &table, &clock).unwrap();
                         let graceful = policy.graceful_timeout();
                         request_shutdown(&table, &clock, &step["shutdown"], graceful);
-                        tracked.finish_close(window, &table, &clock)
+                        tracked.finish_close(window, &table, &clock).unwrap()
                     };
                     let exited = matches!(outcome, CloseOutcome::Exited { .. });
                     assert_eq!(step["exited"], exited, "{at}");

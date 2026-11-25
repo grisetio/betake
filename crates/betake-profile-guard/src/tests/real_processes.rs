@@ -103,9 +103,9 @@ fn a_close_terminates_the_tree_kills_the_child_that_ignores_it_and_frees_the_lea
     let clock = SystemClock::new();
     let mut processes = tracked(&space, patient_policy());
 
-    let window = processes.begin_close(&lease, &table, &clock);
+    let window = processes.begin_close(&lease, &table, &clock).unwrap();
     let tracking_before = processes.tracking();
-    let outcome = processes.finish_close(window, &table, &clock);
+    let outcome = processes.finish_close(window, &table, &clock).unwrap();
 
     assert!(tracking_before);
     let CloseOutcome::Exited { proof, phase } = outcome else {
@@ -135,10 +135,10 @@ fn a_child_that_leaves_when_asked_ends_the_close_without_a_signal() {
     let clock = SystemClock::new();
     let mut processes = tracked(&space, patient_policy());
 
-    let window = processes.begin_close(&lease, &table, &clock);
+    let window = processes.begin_close(&lease, &table, &clock).unwrap();
     child.close_input();
     let left = child.exit();
-    let outcome = processes.finish_close(window, &table, &clock);
+    let outcome = processes.finish_close(window, &table, &clock).unwrap();
 
     assert!(left.success());
     assert!(matches!(
@@ -159,7 +159,9 @@ fn a_child_that_stays_is_terminated() {
     let table = real_table(&[&child]);
     let mut processes = tracked(&space, patient_policy());
 
-    let outcome = processes.close(&lease, &table, &SystemClock::new());
+    let outcome = processes
+        .close(&lease, &table, &SystemClock::new())
+        .unwrap();
 
     assert!(matches!(
         outcome,
@@ -195,7 +197,9 @@ fn a_pid_now_held_by_a_process_with_another_start_is_not_signalled() {
 
     let survey = processes.classify(std::slice::from_ref(&earlier));
     let tracking_before = processes.tracking();
-    let outcome = processes.close(&lease, &table, &SystemClock::new());
+    let outcome = processes
+        .close(&lease, &table, &SystemClock::new())
+        .unwrap();
 
     assert_ne!(earlier.started, now.started);
     assert_eq!(vec![earlier], survey.members);
@@ -227,8 +231,8 @@ fn without_ps_nothing_is_signalled_and_no_proof_or_clearance_is_returned() {
     let lease = ProfileLease::unbacked(space.profile_dir.to_str().unwrap());
 
     let listed = table.snapshot();
-    let window = processes.begin_close(&lease, &table, &clock);
-    let outcome = processes.finish_close(window, &table, &clock);
+    let window = processes.begin_close(&lease, &table, &clock).unwrap();
+    let outcome = processes.finish_close(window, &table, &clock).unwrap();
     let cleared = processes.reap_leftovers(&authority, &space.root.join("firefox"), &table, &clock);
 
     assert_eq!(Err(ProcessTableError), listed);
@@ -332,13 +336,17 @@ fn a_profile_outside_ascii_is_recognised_only_under_a_utf8_locale_as_in_python()
     let french = OnlySpawned::over(ps_under(FRENCH), &[&child]);
 
     let unseen_lease = acquire(&space, &probe()).unwrap();
-    let unseen = tracked(&space, patient_policy()).close(&unseen_lease, &portable, &clock);
+    let unseen = tracked(&space, patient_policy())
+        .close(&unseen_lease, &portable, &clock)
+        .unwrap();
     let CloseOutcome::Exited { proof, phase } = unseen else {
         panic!("a close under the C locale was stuck");
     };
     let released_while_running = unseen_lease.release(proof).is_ok() && child.is_running();
     let seen_lease = acquire(&space, &probe()).unwrap();
-    let seen = tracked(&space, patient_policy()).close(&seen_lease, &french, &clock);
+    let seen = tracked(&space, patient_policy())
+        .close(&seen_lease, &french, &clock)
+        .unwrap();
 
     assert_eq!(ClosePhase::Graceful, phase);
     assert_eq!(Vec::<(i64, Signal)>::new(), portable.sent());

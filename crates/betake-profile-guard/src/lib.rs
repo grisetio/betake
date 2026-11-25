@@ -18,7 +18,7 @@ pub use clock::{Clock, SystemClock};
 pub use error::{ProfileGuardError, ReleaseError};
 pub use probe::{ProcessProbe, SystemProbe};
 pub use processes::{
-    BrowserProcesses, CloseOutcome, ClosePhase, GracefulWindow, Membership,
+    BrowserProcesses, CloseOutcome, ClosePhase, CloseRefused, GracefulWindow, Membership,
     PollIntervalNotPositive, ShutdownPolicy,
 };
 pub use proof::{ExitProof, LeftoversCleared};

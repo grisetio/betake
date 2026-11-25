@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::authority::{Authority, ProfileLease};
@@ -12,6 +13,25 @@ use crate::table::{ProcessRecord, ProcessTable, ProcessTableError, Signal};
 const MAX_LINEAGE_DEPTH: usize = 64;
 const PROFILE_FLAG: &str = "-profile";
 const INIT_PID: i64 = 1;
+
+static NEXT_TRACKER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TrackerId(u64);
+
+impl TrackerId {
+    fn next() -> Self {
+        Self(NEXT_TRACKER.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CloseRefused {
+    #[error("the lease is for another profile")]
+    ForeignLease,
+    #[error("the graceful window was opened by another tracker")]
+    ForeignWindow,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("poll_interval must be positive")]
@@ -100,6 +120,7 @@ pub enum CloseOutcome {
 #[derive(Debug)]
 #[must_use]
 pub struct GracefulWindow {
+    tracker: TrackerId,
     deadline: Duration,
     claim: ClaimId,
 }
@@ -155,6 +176,7 @@ fn grow_tree<'a>(live: &Live<'a>, known: &mut Started, roots: Vec<i64>) -> Vec<&
 
 #[derive(Debug)]
 pub struct BrowserProcesses {
+    id: TrackerId,
     profile: Option<String>,
     profile_paths: BTreeSet<String>,
     profile_arguments: Vec<String>,
@@ -177,6 +199,7 @@ impl BrowserProcesses {
             (None, BTreeSet::new())
         };
         Self {
+            id: TrackerId::next(),
             profile,
             profile_arguments: profile_paths
                 .iter()
@@ -239,10 +262,10 @@ impl BrowserProcesses {
         lease: &ProfileLease,
         table: &impl ProcessTable,
         clock: &impl Clock,
-    ) -> GracefulWindow {
-        let window = self.graceful_window(lease, clock);
+    ) -> Result<GracefulWindow, CloseRefused> {
+        let window = self.graceful_window(lease, clock)?;
         self.adopt(table);
-        window
+        Ok(window)
     }
 
     pub fn close(
@@ -250,8 +273,8 @@ impl BrowserProcesses {
         lease: &ProfileLease,
         table: &impl ProcessTable,
         clock: &impl Clock,
-    ) -> CloseOutcome {
-        let window = self.graceful_window(lease, clock);
+    ) -> Result<CloseOutcome, CloseRefused> {
+        let window = self.graceful_window(lease, clock)?;
         self.finish_close(window, table, clock)
     }
 
@@ -260,7 +283,10 @@ impl BrowserProcesses {
         window: GracefulWindow,
         table: &impl ProcessTable,
         clock: &impl Clock,
-    ) -> CloseOutcome {
+    ) -> Result<CloseOutcome, CloseRefused> {
+        if window.tracker != self.id {
+            return Err(CloseRefused::ForeignWindow);
+        }
         let left = window.deadline.saturating_sub(clock.now());
         let phase = if self.await_exit(left, table, clock) {
             Some(ClosePhase::Graceful)
@@ -277,11 +303,11 @@ impl BrowserProcesses {
             None
         };
         let (Some(phase), Some(profile)) = (phase, &self.profile) else {
-            return CloseOutcome::Stuck;
+            return Ok(CloseOutcome::Stuck);
         };
         let proof = ExitProof::of(profile.clone(), window.claim);
         self.members.clear();
-        CloseOutcome::Exited { proof, phase }
+        Ok(CloseOutcome::Exited { proof, phase })
     }
 
     pub fn reap_leftovers(
@@ -334,11 +360,19 @@ impl BrowserProcesses {
         self.terminate_leftovers(&mut known, &permitted, table, clock)
     }
 
-    fn graceful_window(&self, lease: &ProfileLease, clock: &impl Clock) -> GracefulWindow {
-        GracefulWindow {
+    fn graceful_window(
+        &self,
+        lease: &ProfileLease,
+        clock: &impl Clock,
+    ) -> Result<GracefulWindow, CloseRefused> {
+        if self.profile.as_deref() != Some(lease.profile()) {
+            return Err(CloseRefused::ForeignLease);
+        }
+        Ok(GracefulWindow {
+            tracker: self.id,
             deadline: clock.now() + self.policy.graceful_timeout,
             claim: lease.claim_id(),
-        }
+        })
     }
 
     fn survey(&mut self, table: &impl ProcessTable) -> Result<Membership, ProcessTableError> {

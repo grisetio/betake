@@ -5,7 +5,7 @@ import base64
 import dataclasses
 import json
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any, Final
@@ -33,7 +33,7 @@ from betake.firefox_driver import (
     FirefoxRelease,
 )
 from betake.firefox_install import MACOS
-from betake.firefox_page import FirefoxTarget
+from betake.firefox_page import FirefoxPageReads, FirefoxTarget
 from betake.firefox_signals import FirefoxPageLoads
 from betake.held_dialogs import HeldDialogs
 from betake.page_activity import (
@@ -269,6 +269,7 @@ class Run:
         self.urls: dict[tuple[str, str], str] = {}
         self.holds: dict[int, AbstractContextManager[None]] = {}
         self.settles: dict[str, asyncio.Future[str | None]] = {}
+        self.page_settle: Callable[[], Awaitable[None]] | None = None
         self.blocked: list[asyncio.Future[None]] = []
         self.uploading: set[str] = set()
         self.nested: list[Step] = []
@@ -438,8 +439,9 @@ class Run:
 
     async def _settle(self, step: Step) -> Step:
         work = step["work"]
+        outcome: list[str] = []
 
-        async def working() -> str:
+        async def working() -> None:
             if work == "raises":
                 raise RuntimeError("detached")
             if work == "blocked":
@@ -448,12 +450,16 @@ class Run:
                 )
                 self.blocked.append(blocked)
                 await blocked
-            return "settled"
+            outcome.append("settled")
 
-        settle = asyncio.ensure_future(
-            self.driver._dialogs.until_dialog(step["tab"], working())
-        )
+        async def settling() -> str | None:
+            await self.driver.settle(step["tab"], quiet_ms=0, timeout_ms=0)
+            return outcome[0] if outcome else None
+
+        self.page_settle = working
+        settle = asyncio.ensure_future(settling())
         await drain()
+        self.page_settle = None
         if not settle.done():
             self.settles[step["id"]] = settle
             return {"result": "pending"}
@@ -572,7 +578,14 @@ async def drain() -> None:
 
 @contextmanager
 def scripted(run: Run) -> Iterator[None]:
+    def page_settle(driver: object, tab_id: str, **timing: int) -> Awaitable[None]:
+        del driver, tab_id, timing
+        if run.page_settle is None:
+            raise AssertionError("a page settled outside a settle step")
+        return run.page_settle()
+
     with ExitStack() as stack:
+        stack.enter_context(mock.patch.object(FirefoxPageReads, "settle", page_settle))
         stack.enter_context(mock.patch.object(response_bodies, "time", run.clock))
         stack.enter_context(mock.patch.object(response_bodies, "asyncio", run.loop))
         stack.enter_context(
@@ -829,6 +842,19 @@ DIALOG_SEQUENCES: Final[Sequence[Mapping[str, Any]]] = (
             {"op": "hold", "hold": 2, "tab": "tab-1"},
             dialog("h1", "d3", "prompt", "Name", "Untitled"),
             {"op": "release", "hold": 2},
+        ],
+    },
+    {
+        "name": "a dialog left open after its hold ends stops a settle at once",
+        "steps": [
+            *opened(ONE),
+            {"op": "hold", "hold": 1, "tab": "tab-1"},
+            dialog("h1", "d1", "confirm"),
+            {"op": "release", "hold": 1},
+            {"op": "settle", "id": "blocked", "tab": "tab-1", "work": "blocked"},
+            {"op": "settle", "id": "done", "tab": "tab-1", "work": "returns"},
+            {"op": "answer", "tab": "tab-1", "accept": False},
+            {"op": "settle", "id": "after", "tab": "tab-1", "work": "blocked"},
         ],
     },
     {

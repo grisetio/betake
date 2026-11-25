@@ -1547,6 +1547,149 @@
    }
   },
   {
+   "name": "a dialog left open after its hold ends stops a settle at once",
+   "steps": [
+    {
+     "op": "open",
+     "handle": "h1",
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "hold",
+     "hold": 1,
+     "tab": "tab-1",
+     "expect": {}
+    },
+    {
+     "op": "event",
+     "message": {
+      "name": "dialog_opened",
+      "tab": "h1",
+      "dialog": "d1",
+      "kind": "confirm",
+      "message": "Sure?",
+      "default": ""
+     },
+     "expect": {
+      "events": [
+       {
+        "event": "dialog_opened",
+        "tab": "tab-1",
+        "dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        },
+        "held": true
+       }
+      ],
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "release",
+     "hold": 1,
+     "expect": {
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "settle",
+     "id": "blocked",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "interrupted",
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "settle",
+     "id": "done",
+     "tab": "tab-1",
+     "work": "returns",
+     "expect": {
+      "result": "interrupted",
+      "tabs": {
+       "tab-1": {
+        "open_dialog": {
+         "kind": "confirm",
+         "message": "Sure?",
+         "default_value": ""
+        }
+       }
+      }
+     }
+    },
+    {
+     "op": "answer",
+     "tab": "tab-1",
+     "accept": false,
+     "expect": {
+      "result": {
+       "answered": true
+      },
+      "events": [
+       {
+        "event": "dialog_closed",
+        "tab": "tab-1"
+       }
+      ],
+      "commands": [
+       [
+        "dialog_answer",
+        {
+         "dialog": "d1",
+         "accept": false
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "op": "settle",
+     "id": "after",
+     "tab": "tab-1",
+     "work": "blocked",
+     "expect": {
+      "result": "pending"
+     }
+    }
+   ],
+   "limits": {
+    "max_body_bytes": 2097152,
+    "max_bytes": 8388608,
+    "max_entries": 64,
+    "max_reading": 8,
+    "fresh_document_ms": 1000
+   }
+  },
+  {
    "name": "a malformed dialog is ignored",
    "steps": [
     {

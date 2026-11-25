@@ -132,10 +132,10 @@ impl HeldDialogs {
     }
 
     pub fn watch(&self, tab: &TabId) -> DialogWatch {
-        if !self.holding(tab) {
-            DialogWatch::Unwatched
-        } else if self.open.contains_key(tab) {
+        if self.open.contains_key(tab) {
             DialogWatch::Open
+        } else if !self.holding(tab) {
+            DialogWatch::Unwatched
         } else {
             DialogWatch::Waiting
         }

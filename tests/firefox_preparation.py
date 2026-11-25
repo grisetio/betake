@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -625,7 +626,9 @@ def identity_executable(
     return None
 
 
-def snapshot(root: Path, prepared: Sequence[Mapping[str, object]]) -> list[Entry]:
+def snapshot(
+    root: Path, prepared: Sequence[Mapping[str, object]], *, as_bytes: bool = False
+) -> list[Entry]:
     entries: list[Entry] = []
     for path in sorted(root.rglob("*")):
         found = path.lstat()
@@ -643,6 +646,10 @@ def snapshot(root: Path, prepared: Sequence[Mapping[str, object]]) -> list[Entry
             entry |= {"kind": "archive", "mode": mode}
         elif executable is not None:
             entry |= {"kind": "identity", "mode": mode, "executable": executable}
+        elif as_bytes:
+            content = path.read_bytes().replace(os.fsencode(root), ROOT.encode())
+            digest = hashlib.sha256(content).hexdigest()
+            entry |= {"kind": "file", "mode": mode, "sha256": digest}
         else:
             text = path.read_bytes().decode().replace(str(root), ROOT)
             entry |= {"kind": "file", "mode": mode, "text": text}
@@ -851,7 +858,9 @@ def compare(binary: Path, scenario: Scenario) -> list[str]:
             compared += 1
             if by_python != by_rust:
                 problems.append(f"step {number}: Python {by_python}, Rust {by_rust}")
-            if snapshot(python_root, prepared) != snapshot(rust_root, prepared):
+            if snapshot(python_root, prepared, as_bytes=True) != snapshot(
+                rust_root, prepared, as_bytes=True
+            ):
                 problems.append(f"step {number}: the trees differ")
             if archives(python_root) != archives(rust_root):
                 problems.append(f"step {number}: the archives differ by member")
@@ -872,10 +881,12 @@ def compare(binary: Path, scenario: Scenario) -> list[str]:
                 ),
             ):
                 before = identities(root)
-                run(root)
+                result = run(root)
                 changed = rewritten(before, identities(root))
                 print(f"  {label} rewrote {changed}")
-                if changed != [f"{asked['profile']}/{USER_PREFS}"]:
+                if "executable" not in result:
+                    problems.append(f"{label} failed to prepare again: {result}")
+                elif changed != [f"{asked['profile']}/{USER_PREFS}"]:
                     problems.append(f"{label} rewrote {changed}")
     return [f"{name}: {problem}" for problem in problems]
 

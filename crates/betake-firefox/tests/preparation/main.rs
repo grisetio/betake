@@ -305,7 +305,8 @@ fn prepared_trees_agree_with_python() {
         }
         if let Some(step) = prepared {
             let before = identities(root).unwrap();
-            run_step(root, &launched_later(step)).unwrap();
+            let again = run_step(root, &launched_later(step)).unwrap();
+            assert!(again.get("executable").is_some(), "{name}: {again}");
             let after = identities(root).unwrap();
             let rewritten: BTreeSet<&String> = before
                 .keys()

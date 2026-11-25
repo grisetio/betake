@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use betake_adapter_protocol::Bytes;
 use betake_adapter_protocol::types::{
@@ -8,6 +9,8 @@ use betake_adapter_protocol::types::{
     WindowRoom, WindowSize,
 };
 use serde_json::{Value, json};
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::backend::{
     Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
@@ -45,6 +48,26 @@ struct State {
     frames: i64,
     requests: u64,
     calls: Vec<String>,
+    gates: HashMap<&'static str, watch::Receiver<bool>>,
+    hogs: HashMap<&'static str, Duration>,
+}
+
+#[derive(Debug)]
+pub struct Gate {
+    state: Arc<Mutex<State>>,
+    call: &'static str,
+    open: watch::Sender<bool>,
+}
+
+impl Gate {
+    pub fn open(self) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .gates
+            .remove(self.call);
+        self.open.send_replace(true);
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -58,13 +81,93 @@ impl FakeBackend {
     }
 
     fn started(&self, call: &str) -> Result<EventSink, Failure> {
-        let mut state = self.state();
-        state.calls.push(call.to_owned());
-        state.events.clone().ok_or(Failure::Stopped)
+        let (events, hog) = {
+            let mut state = self.state();
+            state.calls.push(call.to_owned());
+            (state.events.clone(), state.hogs.get(call).copied())
+        };
+        if let Some(hog) = hog {
+            let until = Instant::now() + hog;
+            while Instant::now() < until {
+                std::hint::spin_loop();
+            }
+        }
+        events.ok_or(Failure::Stopped)
+    }
+
+    async fn pass(&self, call: &str) {
+        let gate = self.state().gates.get(call).cloned();
+        if let Some(mut gate) = gate {
+            drop(gate.wait_for(|open| *open).await);
+        }
     }
 
     pub fn calls(&self) -> Vec<String> {
         self.state().calls.clone()
+    }
+
+    pub fn gate(&self, call: &'static str) -> Gate {
+        let (open, gate) = watch::channel(false);
+        self.state().gates.insert(call, gate);
+        Gate {
+            state: Arc::clone(&self.state),
+            call,
+            open,
+        }
+    }
+
+    pub fn hog(&self, call: &'static str, duration: Duration) {
+        self.state().hogs.insert(call, duration);
+    }
+
+    pub fn flood_frames(&self, count: usize) {
+        let (events, mut streaming) = {
+            let state = self.state();
+            let streaming: Vec<PageKey> = state.streaming.iter().copied().collect();
+            (state.events.clone(), streaming)
+        };
+        streaming.sort();
+        if let Some(events) = events {
+            for _ in 0..count {
+                for page in &streaming {
+                    self.frame(&events, *page);
+                }
+            }
+        }
+    }
+
+    pub fn flood_requests(&self, count: usize) {
+        let (events, mut pages) = {
+            let state = self.state();
+            let pages: Vec<PageKey> = state.pages.keys().copied().collect();
+            (state.events.clone(), pages)
+        };
+        pages.sort();
+        if let Some(events) = events {
+            for index in 0..count {
+                for page in &pages {
+                    events.send(BackendEvent::RequestStarted {
+                        page: *page,
+                        request: format!("flood-{index}"),
+                    });
+                }
+            }
+        }
+    }
+
+    pub fn close_pages(&self) {
+        let (events, mut closed) = {
+            let mut state = self.state();
+            state.streaming.clear();
+            let closed: Vec<PageKey> = state.pages.drain().map(|(page, _)| page).collect();
+            (state.events.clone(), closed)
+        };
+        closed.sort();
+        if let Some(events) = events {
+            for page in closed {
+                events.send(BackendEvent::PageClosed { page });
+            }
+        }
     }
 
     pub fn crash(&self) {
@@ -283,6 +386,7 @@ impl Backend for FakeBackend {
 
     async fn close_page(&self, page: PageKey) -> Result<(), Failure> {
         self.started("close_page")?;
+        self.pass("close_page").await;
         let mut state = self.state();
         state.streaming.remove(&page);
         state.pages.remove(&page).map(drop).ok_or(Failure::Gone)
@@ -409,6 +513,7 @@ impl Backend for FakeBackend {
         let events = self.started("start_frames")?;
         self.state().streaming.insert(page);
         self.frame(&events, page);
+        self.pass("start_frames").await;
         Ok(())
     }
 

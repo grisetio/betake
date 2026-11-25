@@ -53,6 +53,8 @@ pub enum ConnectError {
     Refused { detail: String },
     #[error("the browser adapter exited before its welcome")]
     NoWelcome,
+    #[error("the browser adapter sent no welcome in time")]
+    Silent,
 }
 
 impl ConnectError {
@@ -61,6 +63,7 @@ impl ConnectError {
             Self::Spawn(_) => None,
             Self::Refused { .. } => Some(LaunchFailureCause::DriverProtocolIncompatible),
             Self::NoWelcome => Some(LaunchFailureCause::ChannelRefused),
+            Self::Silent => Some(LaunchFailureCause::Timeout),
         }
     }
 }

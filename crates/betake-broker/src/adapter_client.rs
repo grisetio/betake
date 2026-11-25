@@ -6,4 +6,4 @@ mod process;
 pub use error::{BrokeProtocol, ConnectError, EngineError, LinkEnd};
 pub use link::{EngineEvents, EngineLink, InFlight};
 pub use mirrors::Mirrors;
-pub use process::{AdapterCommand, EngineDriver, connect};
+pub use process::{AdapterCommand, EngineDriver, Waits, connect};

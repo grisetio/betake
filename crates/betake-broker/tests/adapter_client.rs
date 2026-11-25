@@ -14,7 +14,7 @@ use betake_adapter_protocol::{
 };
 use betake_broker::adapter_client::{
     AdapterCommand, ConnectError, EngineDriver, EngineError, EngineEvents, EngineLink, LinkEnd,
-    connect,
+    Waits, connect,
 };
 use betake_core::{
     Capability, Deadline, ErrorCode, LaunchFailureCause, Monotonic, MonotonicSource, Span,
@@ -24,6 +24,7 @@ use tokio::task::{JoinHandle, LocalSet};
 
 const WATCHDOG: Duration = Duration::from_secs(60);
 const URL: &str = "https://example.test/";
+const SHORT: Duration = Duration::from_millis(300);
 
 struct TestClock(Cell<Monotonic>);
 
@@ -77,6 +78,12 @@ impl Fake {
     fn command(&self) -> AdapterCommand {
         let mut arguments = self.arguments();
         AdapterCommand::new(arguments.remove(0), arguments)
+    }
+
+    fn command_ignoring_closed_input(&self) -> AdapterCommand {
+        let mut arguments = vec!["-c".into(), "\"$@\"; exec sleep 120".into(), "sh".into()];
+        arguments.extend(self.arguments());
+        AdapterCommand::new("sh", arguments)
     }
 
     fn command_through_shell(&self, before: &str, first: &Path) -> AdapterCommand {
@@ -254,6 +261,88 @@ fn an_adapter_that_cannot_start_or_leaves_before_its_welcome_gives_no_link() {
             Some(LaunchFailureCause::ChannelRefused)
         )
     );
+}
+
+#[test]
+fn a_handshake_ends_when_the_adapter_exits_or_stays_silent_while_its_output_stays_open() {
+    let fake = Fake::new("silent", &json!({}));
+    let holder = fake.directory.join("holder.pid");
+    let exits = AdapterCommand::new(
+        "sh",
+        [
+            "-c".into(),
+            "sleep 120 & echo $! > \"$0\"".into(),
+            holder.clone().into_os_string(),
+        ],
+    );
+    let silent = AdapterCommand::new("sh", ["-c", "exec sleep 120"]).waiting(Waits {
+        welcome: SHORT,
+        exit: SHORT,
+    });
+
+    let (exited, unanswered) = run(async {
+        (
+            Engine::connect(&exits).await.err().unwrap(),
+            Engine::connect(&silent).await.err().unwrap(),
+        )
+    });
+    let stopped = std::process::Command::new("kill")
+        .arg(std::fs::read_to_string(&holder).unwrap().trim())
+        .status()
+        .unwrap();
+
+    assert!(matches!(exited, ConnectError::NoWelcome), "{exited}");
+    assert_eq!(
+        (unanswered.to_string().as_str(), unanswered.cause()),
+        (
+            "the browser adapter sent no welcome in time",
+            Some(LaunchFailureCause::Timeout)
+        )
+    );
+    assert!(stopped.success());
+}
+
+#[test]
+fn an_adapter_that_ignores_its_closed_input_is_killed_after_a_refusal_a_close_or_a_break() {
+    let waits = Waits {
+        exit: SHORT,
+        ..Waits::default()
+    };
+    let refusing = Fake::new("refusing-lingers", &json!({"welcome": {"major": 2}}));
+    let closing = Fake::new(
+        "closing-lingers",
+        &json!({"replies": [{"operation": "sync", "result": null}]}),
+    );
+    let breaking = Fake::new(
+        "breaking-lingers",
+        &json!({
+            "replies": [{
+                "operation": "get_url",
+                "send": [{"event": "download_started", "data": {"tab_id": "tab-1"}}],
+                "result": URL,
+            }],
+        }),
+    );
+
+    let (refusal, closed, broken) = run(async {
+        let refusal = Engine::connect(&refusing.command_ignoring_closed_input().waiting(waits))
+            .await
+            .err()
+            .unwrap();
+        let engine = Engine::start(&closing.command_ignoring_closed_input().waiting(waits)).await;
+        assert_eq!(
+            engine.link.send(ops::Sync {}, &deadline()).unwrap().await,
+            Ok(())
+        );
+        let closed = engine.close().await;
+        let engine = Engine::start(&breaking.command_ignoring_closed_input().waiting(waits)).await;
+        let reading = engine.link.send(get_url(), &deadline()).unwrap();
+        assert!(matches!(reading.await, Err(EngineError::Violation(_))));
+        (refusal, closed, engine.driver.await.unwrap())
+    });
+
+    assert_eq!(refusal.to_string(), "the fake adapter speaks major 2");
+    assert_eq!((closed, broken), (LinkEnd::Closed, LinkEnd::BrokeProtocol));
 }
 
 #[test]

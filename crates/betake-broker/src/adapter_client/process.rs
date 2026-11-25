@@ -5,6 +5,7 @@ use std::ops::Deref;
 use std::os::fd::AsFd;
 use std::process::Stdio;
 use std::rc::Rc;
+use std::time::Duration;
 
 use betake_adapter_protocol::{BrokerSession, FromAdapter, MINORS, Welcome};
 use betake_core::MonotonicSource;
@@ -16,10 +17,26 @@ use super::link::{EngineEvents, EngineLink, Shared};
 
 const READ_BYTES: usize = 1 << 16;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Waits {
+    pub welcome: Duration,
+    pub exit: Duration,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Self {
+            welcome: Duration::from_secs(10),
+            exit: Duration::from_secs(5),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdapterCommand {
     program: OsString,
     arguments: Vec<OsString>,
+    waits: Waits,
 }
 
 impl AdapterCommand {
@@ -31,7 +48,13 @@ impl AdapterCommand {
         Self {
             program: program.into(),
             arguments: arguments.into_iter().map(Into::into).collect(),
+            waits: Waits::default(),
         }
+    }
+
+    #[must_use]
+    pub fn waiting(self, waits: Waits) -> Self {
+        Self { waits, ..self }
     }
 }
 
@@ -57,6 +80,7 @@ pub struct EngineDriver {
     child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
+    waits: Waits,
 }
 
 pub async fn connect(
@@ -72,11 +96,26 @@ pub async fn connect(
         .kill_on_drop(true)
         .spawn()
         .map_err(ConnectError::Spawn)?;
+    let waits = command.waits;
     let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        stop(&mut child, waits.exit).await;
         return Err(ConnectError::NoWelcome);
     };
-    let mut session = BrokerSession::new(MINORS.to_vec()).map_err(|_| ConnectError::NoWelcome)?;
-    match greet(&mut session, &mut stdin, &mut stdout).await {
+    let Ok(mut session) = BrokerSession::new(MINORS.to_vec()) else {
+        drop(stdin);
+        stop(&mut child, waits.exit).await;
+        return Err(ConnectError::NoWelcome);
+    };
+    let greeted = tokio::time::timeout(waits.welcome, async {
+        tokio::select! {
+            biased;
+            greeted = greet(&mut session, &mut stdin, &mut stdout) => greeted,
+            _ = child.wait() => Err(ConnectError::NoWelcome),
+        }
+    })
+    .await
+    .unwrap_or(Err(ConnectError::Silent));
+    match greeted {
         Ok(welcome) => {
             let shared = Rc::new(Shared::new(session, welcome, clock, events));
             let link = EngineLink::new(Rc::clone(&shared));
@@ -87,15 +126,22 @@ pub async fn connect(
                     child,
                     stdin,
                     stdout,
+                    waits,
                 },
             ))
         }
-        Err(error @ ConnectError::Refused { .. }) => {
+        Err(error) => {
             drop(stdin);
-            let _ = child.wait().await;
+            stop(&mut child, waits.exit).await;
             Err(error)
         }
-        Err(error @ (ConnectError::Spawn(_) | ConnectError::NoWelcome)) => Err(error),
+    }
+}
+
+async fn stop(child: &mut Child, within: Duration) {
+    if tokio::time::timeout(within, child.wait()).await.is_err() {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
     }
 }
 
@@ -154,6 +200,7 @@ impl EngineDriver {
             mut child,
             mut stdin,
             mut stdout,
+            waits,
         } = self;
         let mut chunk = vec![0; READ_BYTES];
         let wake = tokio::select! {
@@ -171,7 +218,7 @@ impl EngineDriver {
         }
         shared.report_lost_streams();
         drop(stdin);
-        reap(&shared, &mut child, &mut stdout, &mut chunk).await;
+        reap(&shared, &mut child, &mut stdout, &mut chunk, waits.exit).await;
         shared.ended().unwrap_or(LinkEnd::Lost)
     }
 }
@@ -240,16 +287,28 @@ async fn stopped(shared: &Shared) {
     }
 }
 
-async fn reap(shared: &Shared, child: &mut Child, stdout: &mut ChildStdout, chunk: &mut [u8]) {
+async fn reap(
+    shared: &Shared,
+    child: &mut Child,
+    stdout: &mut ChildStdout,
+    chunk: &mut [u8],
+    within: Duration,
+) {
+    let given_up = tokio::time::Instant::now() + within;
     let mut killed = false;
     let mut open = true;
     loop {
         if shared.kill_asked() && !killed {
-            killed = child.start_kill().is_ok();
+            let _ = child.start_kill();
+            killed = true;
         }
         tokio::select! {
             _ = child.wait() => return,
             () = shared.asked() => {}
+            () = tokio::time::sleep_until(given_up), if !killed => {
+                let _ = child.start_kill();
+                killed = true;
+            }
             read = stdout.read(chunk), if open => {
                 open = matches!(read, Ok(read) if read > 0);
             }

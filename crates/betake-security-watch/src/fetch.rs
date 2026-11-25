@@ -13,7 +13,7 @@ use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_p
 use ureq::{Agent, Proxy};
 
 use crate::crash::Crash;
-use crate::proxy::{ProxySettings, SystemProxies, environment_proxies};
+use crate::proxy::{ProxySettings, Scheme, SystemProxies, environment_proxies};
 use crate::pyurl::{Redirect, Request, connection_host, has_control_character, redirect_url};
 
 pub const USER_AGENT: &str = "betake";
@@ -64,6 +64,7 @@ impl Environment {
             ProxySettings::System(system_proxies())
         } else {
             ProxySettings::Environment {
+                http: found.get("http").cloned(),
                 https: found.get("https").cloned(),
                 no_proxy: found.get("no").cloned(),
             }
@@ -172,8 +173,9 @@ fn request_uri(request: &Request, host: &str) -> Option<Uri> {
 }
 
 pub struct PublicFetch {
-    agent: Option<Agent>,
-    no_proxy_agent: Agent,
+    http: Option<Agent>,
+    https: Option<Agent>,
+    direct: Agent,
     proxies: ProxySettings,
 }
 
@@ -186,7 +188,7 @@ fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
     Agent::config_builder()
         .tls_config(tls)
         .proxy(proxy)
-        .https_only(true)
+        .https_only(false)
         .max_redirects(0)
         .http_status_as_error(false)
         .user_agent(USER_AGENT)
@@ -200,23 +202,27 @@ fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
         .into()
 }
 
+fn proxied_agent(environment: &Environment, scheme: Scheme) -> Option<Agent> {
+    match environment.proxies.for_scheme(scheme).map(Proxy::new) {
+        None => Some(agent(environment, None)),
+        Some(Ok(proxy)) => Some(agent(environment, Some(proxy))),
+        Some(Err(_)) => None,
+    }
+}
+
 impl PublicFetch {
     pub fn new(environment: &Environment) -> Self {
-        let agent_for_proxy = match environment.proxies.https().map(Proxy::new) {
-            None => Some(agent(environment, None)),
-            Some(Ok(proxy)) => Some(agent(environment, Some(proxy))),
-            Some(Err(_)) => None,
-        };
         Self {
-            agent: agent_for_proxy,
-            no_proxy_agent: agent(environment, None),
+            http: proxied_agent(environment, Scheme::Http),
+            https: proxied_agent(environment, Scheme::Https),
+            direct: agent(environment, None),
             proxies: environment.proxies.clone(),
         }
     }
 }
 
 impl PublicFetch {
-    fn route(&self, host: &str) -> Option<(&Agent, bool)> {
+    fn route(&self, scheme: Scheme, host: &str) -> Option<(&Agent, bool)> {
         let bypassed = match &self.proxies {
             ProxySettings::Environment { no_proxy, .. } => no_proxy
                 .as_deref()
@@ -224,10 +230,14 @@ impl PublicFetch {
             ProxySettings::System(system) => system.bypasses(host),
         };
         if bypassed {
-            return Some((&self.no_proxy_agent, true));
+            return Some((&self.direct, true));
         }
-        let direct = self.proxies.https().is_none();
-        self.agent.as_ref().map(|agent| (agent, direct))
+        let agent = match scheme {
+            Scheme::Http => &self.http,
+            Scheme::Https => &self.https,
+        };
+        let direct = self.proxies.for_scheme(scheme).is_none();
+        agent.as_ref().map(|agent| (agent, direct))
     }
 }
 
@@ -241,15 +251,17 @@ impl Fetch for PublicFetch {
         let mut request = Request::new(url).map_err(|_| refused)?;
         let mut visited: BTreeMap<String, u32> = BTreeMap::new();
         let response = loop {
-            if request.scheme != "https" {
-                return Err(refused);
-            }
+            let scheme = match request.scheme.as_str() {
+                "http" => Scheme::Http,
+                "https" => Scheme::Https,
+                _ => return Err(refused),
+            };
             let host = request
                 .host
                 .clone()
                 .filter(|host| !host.is_empty())
                 .ok_or(refused)?;
-            let (agent, direct) = self.route(&host).ok_or(refused)?;
+            let (agent, direct) = self.route(scheme, &host).ok_or(refused)?;
             let name = connection_host(&host).map_err(|_| invalid_url)?;
             if direct && has_control_character(name) {
                 return Err(invalid_url);
@@ -379,6 +391,7 @@ mod tests {
     fn direct_fetch() -> PublicFetch {
         PublicFetch::new(&Environment {
             proxies: ProxySettings::Environment {
+                http: None,
                 https: None,
                 no_proxy: None,
             },
@@ -486,6 +499,68 @@ mod tests {
         assert_eq!(vec!["/start", "/done"], paths);
     }
 
+    fn serve_plain(listener: TcpListener, response: &'static [u8]) -> thread::JoinHandle<String> {
+        thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let head = read_head(&mut socket);
+            socket.write_all(response).unwrap();
+            head
+        })
+    }
+
+    #[test]
+    fn a_redirect_to_plain_http_is_followed_as_urllib_follows_it() {
+        let plain = TcpListener::bind("127.0.0.1:0").unwrap();
+        let plain_port = plain.local_addr().unwrap().port();
+        let server = serve_plain(
+            plain,
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nplain",
+        );
+        let (result, _) = fetch_through(vec![redirect(
+            302,
+            &format!("http://127.0.0.1:{plain_port}/plain"),
+        )]);
+        assert_eq!(Ok(b"plain".to_vec()), result);
+        assert!(server.join().unwrap().starts_with("GET /plain "));
+    }
+
+    #[test]
+    fn a_plain_http_redirect_takes_the_http_proxy() {
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_port = proxy.local_addr().unwrap().port();
+        let tunnel = thread::spawn(move || {
+            let (mut socket, _) = proxy.accept().unwrap();
+            let connect = read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .unwrap();
+            read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .unwrap();
+            connect
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            serve_tls(socket, &redirect(302, "http://127.0.0.1:1/plain"))
+        });
+        let mut fetch = PublicFetch::new(&Environment {
+            proxies: ProxySettings::Environment {
+                http: Some(format!("http://127.0.0.1:{proxy_port}")),
+                https: None,
+                no_proxy: None,
+            },
+            cert_file: Some(tls_fixture("certificate.pem")),
+            cert_directory: None,
+        });
+        let body = fetch.fetch(&format!("https://127.0.0.1:{port}/start"));
+        server.join().unwrap();
+        assert_eq!(Ok(b"ok".to_vec()), body);
+        assert!(tunnel.join().unwrap().contains(" 127.0.0.1:1 "));
+    }
+
     #[test]
     fn redirects_stop_where_urllib_counts_its_visits() {
         let ten = ["/1", "/2", "/3", "/4", "/5", "/6", "/7", "/8", "/9", "/10"];
@@ -515,6 +590,7 @@ mod tests {
         let server = thread::spawn(move || serve_once(listener));
         let mut fetch = PublicFetch::new(&Environment {
             proxies: ProxySettings::Environment {
+                http: None,
                 https: None,
                 no_proxy: None,
             },
@@ -551,6 +627,7 @@ mod tests {
         let server = thread::spawn(move || serve_once(direct));
         let mut fetch = PublicFetch::new(&Environment {
             proxies: ProxySettings::Environment {
+                http: None,
                 https: Some(format!("http://127.0.0.1:{proxy_port}")),
                 no_proxy: Some(format!("127.0.0.1:{direct_port}")),
             },
@@ -575,6 +652,7 @@ mod tests {
         let no_proxy_only = Environment::from_variables([variable("no_proxy", "x")], system);
         assert_eq!(
             ProxySettings::Environment {
+                http: None,
                 https: None,
                 no_proxy: Some("x".to_owned()),
             },

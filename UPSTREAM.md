@@ -134,7 +134,9 @@ with its license, source repository, pinned version, and local changes.
 - Local changes: only the behaviour the security watch reaches is ported;
   macOS proxy settings come from `scutil --proxy` instead of the
   SystemConfiguration framework; redirect headers arrive from ureq with
-  trailing whitespace already trimmed.
+  trailing whitespace already trimmed; a plain HTTP request through a proxy
+  is tunnelled with CONNECT where urllib sends the absolute URL, and an
+  `ftp` redirect is refused where urllib opens it.
 
 ## HowardHinnant/HowardHinnant.github.io civil date algorithms
 

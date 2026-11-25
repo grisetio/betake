@@ -4,9 +4,16 @@ use std::net::Ipv4Addr;
 
 use crate::pytext::decimal_value;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    Http,
+    Https,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProxySettings {
     Environment {
+        http: Option<String>,
         https: Option<String>,
         no_proxy: Option<String>,
     },
@@ -14,10 +21,14 @@ pub enum ProxySettings {
 }
 
 impl ProxySettings {
-    pub fn https(&self) -> Option<&str> {
-        match self {
-            Self::Environment { https, .. } => https.as_deref(),
-            Self::System(system) => system.https.as_deref(),
+    pub fn for_scheme(&self, scheme: Scheme) -> Option<&str> {
+        let (http, https) = match self {
+            Self::Environment { http, https, .. } => (http, https),
+            Self::System(system) => (&system.http, &system.https),
+        };
+        match scheme {
+            Scheme::Http => http.as_deref(),
+            Scheme::Https => https.as_deref(),
         }
     }
 }
@@ -70,6 +81,7 @@ pub fn environment_proxies(variables: &[(OsString, OsString)]) -> BTreeMap<Strin
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SystemProxies {
+    pub http: Option<String>,
     pub https: Option<String>,
     pub exclude_simple: bool,
     pub exceptions: Vec<String>,
@@ -115,15 +127,22 @@ impl SystemProxies {
                 depth += 1;
             }
         }
-        let enabled = number(fields.get("HTTPSEnable").copied()).is_some_and(|flag| flag != 0);
-        let https = fields.get("HTTPSProxy").filter(|_| enabled).map(|host| {
-            match number(fields.get("HTTPSPort").copied()) {
-                Some(port) => format!("http://{host}:{port}"),
-                None => format!("http://{host}"),
-            }
-        });
+        let proxy = |prefix: &str| {
+            let enabled = number(fields.get(format!("{prefix}Enable").as_str()).copied())
+                .is_some_and(|flag| flag != 0);
+            let host = fields
+                .get(format!("{prefix}Proxy").as_str())
+                .filter(|_| enabled)?;
+            Some(
+                match number(fields.get(format!("{prefix}Port").as_str()).copied()) {
+                    Some(port) => format!("http://{host}:{port}"),
+                    None => format!("http://{host}"),
+                },
+            )
+        };
         Self {
-            https,
+            http: proxy("HTTP"),
+            https: proxy("HTTPS"),
             exclude_simple: number(fields.get("ExcludeSimpleHostnames").copied())
                 .is_some_and(|flag| flag != 0),
             exceptions,
@@ -455,6 +474,7 @@ mod tests {
     fn scutil_settings_become_the_proxy_urllib_reads() {
         let system = SystemProxies::from_scutil(SCUTIL);
         assert_eq!(Some("http://proxy.example:8443"), system.https.as_deref());
+        assert_eq!(Some("http://web.example:3128"), system.http.as_deref());
         assert!(system.exclude_simple);
         assert_eq!(
             vec!["*.local", "169.254/16", "10.1", "api.github.co?"],

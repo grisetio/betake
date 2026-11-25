@@ -1117,22 +1117,44 @@ class RunningBroker:
         asyncio.set_event_loop(self.loop)
         self.loop.run_forever()
 
+    def _shutdown_loop(self, timeout: float = 5.0) -> None:
+        async def _cancel_remaining() -> None:
+            current = asyncio.current_task()
+            pending = [
+                task
+                for task in asyncio.all_tasks()
+                if task is not current and not task.done()
+            ]
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.wait(pending, timeout=min(timeout, 1.0))
+
+        with suppress(Exception):
+            asyncio.run_coroutine_threadsafe(_cancel_remaining(), self.loop).result(
+                min(timeout, 2.0)
+            )
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(timeout)
+        if not self.thread.is_alive():
+            self.loop.close()
+
     def __enter__(self) -> Self:
         self.thread.start()
+        start_future = asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop)
         try:
-            asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
+            start_future.result(5)
             RunningBroker._entered[id(self.broker)] = self
             if self.start_browser:
                 self.launch_browser()
         except BaseException:
+            start_future.cancel()
             RunningBroker._entered.pop(id(self.broker), None)
             with suppress(Exception):
                 asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
                     _broker_close_timeout(ShutdownPolicy())
                 )
-            self.loop.call_soon_threadsafe(self.loop.stop)
-            self.thread.join(5)
-            self.loop.close()
+            self._shutdown_loop()
             raise
         return self
 
@@ -1162,12 +1184,12 @@ class RunningBroker:
 
     def __exit__(self, *args: object) -> None:
         RunningBroker._entered.pop(id(self.broker), None)
-        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
-            _broker_close_timeout(ShutdownPolicy())
-        )
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(5)
-        self.loop.close()
+        try:
+            asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
+                _broker_close_timeout(ShutdownPolicy())
+            )
+        finally:
+            self._shutdown_loop()
 
 
 def receive_message(connection: socket.socket) -> dict[str, object]:

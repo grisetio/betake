@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import json
 import os
 import tempfile
 import threading
 import unittest
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar, Final, Self, cast
@@ -126,9 +127,72 @@ def mozilla_app(patched: Path) -> Path:
 SHARED_DRIVER_RESET_TIMEOUT_SECONDS: Final = 10.0
 
 
+class _SharedRunner:
+    def __init__(self) -> None:
+        self._loop = asyncio.new_event_loop()
+        self._loop.set_debug(True)
+        asyncio.set_event_loop(self._loop)
+
+    def get_loop(self) -> asyncio.AbstractEventLoop:
+        return self._loop
+
+    def run[T](
+        self,
+        coro: Coroutine[Any, Any, T],
+        *,
+        context: contextvars.Context | None = None,
+    ) -> T:
+        task = (
+            self._loop.create_task(coro)
+            if context is None
+            else self._loop.create_task(coro, context=context)
+        )
+        return self._loop.run_until_complete(task)
+
+    def close(self, *, drain_timeout: float = 0.05) -> None:
+        if self._loop.is_closed():
+            return
+        try:
+            pending = [t for t in asyncio.all_tasks(self._loop) if not t.done()]
+            for task in pending:
+                task.cancel()
+            if pending:
+
+                async def _drain() -> None:
+                    await asyncio.wait(pending, timeout=drain_timeout)
+
+                with contextlib.suppress(Exception):
+                    self._loop.run_until_complete(_drain())
+                for task in pending:
+                    if not task.done():
+                        task.add_done_callback(
+                            lambda t: None if t.cancelled() else t.exception()
+                        )
+            with contextlib.suppress(Exception):
+                self._loop.run_until_complete(
+                    asyncio.wait_for(
+                        self._loop.shutdown_asyncgens(), timeout=drain_timeout
+                    )
+                )
+        finally:
+            asyncio.set_event_loop(None)
+            self._loop.close()
+
+
+async def _stop_driver_bounded(driver: FirefoxDriver, timeout: float) -> bool:
+    task = asyncio.create_task(driver.stop())
+    done, pending = await asyncio.wait({task}, timeout=timeout)
+    if pending:
+        task.cancel()
+        task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+        return False
+    finished = next(iter(done))
+    return not finished.cancelled() and finished.exception() is None
+
+
 class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     shared_driver: ClassVar[bool] = False
-    _shared_runner: ClassVar[asyncio.Runner | None] = None
+    _shared_runner: ClassVar[_SharedRunner | None] = None
     _shared_driver: ClassVar[FirefoxDriver | None] = None
     _shared_temporary: ClassVar[tempfile.TemporaryDirectory[str] | None] = None
     _shared_root: ClassVar[Path | None] = None
@@ -148,10 +212,10 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
             cls.addClassCleanup(cls._teardown_shared_driver)
 
     @classmethod
-    def _ensure_shared_runner(cls) -> asyncio.Runner:
+    def _ensure_shared_runner(cls) -> _SharedRunner:
         runner = cls.__dict__.get("_shared_runner")
         if runner is None:
-            runner = asyncio.Runner(debug=True)
+            runner = _SharedRunner()
             cls._shared_runner = runner
         return runner
 
@@ -176,19 +240,30 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         cls._shared_temporary = None
         cls._shared_root = None
         cls._shared_in_class_setup = False
+        stopped_cleanly = True
         try:
             if driver is not None and runner is not None:
-                with contextlib.suppress(Exception):
-                    runner.run(
-                        asyncio.wait_for(
-                            driver.stop(), SHARED_DRIVER_RESET_TIMEOUT_SECONDS
+                try:
+                    stopped_cleanly = runner.run(
+                        _stop_driver_bounded(
+                            driver, SHARED_DRIVER_RESET_TIMEOUT_SECONDS
                         )
                     )
+                except Exception:  # noqa: BLE001
+                    stopped_cleanly = False
         finally:
-            if runner is not None:
-                runner.close()
+            left: list[str] = []
             if root is not None:
                 left = [record.command for record in kill_browsers_launched_under(root)]
+            if runner is not None:
+                runner.close(
+                    drain_timeout=(
+                        SHARED_DRIVER_RESET_TIMEOUT_SECONDS
+                        if stopped_cleanly
+                        else min(SHARED_DRIVER_RESET_TIMEOUT_SECONDS, 0.02)
+                    )
+                )
+            if root is not None:
                 release_tree_acls(root)
                 if temporary is not None:
                     temporary.cleanup()
@@ -199,7 +274,7 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
 
     def _setupAsyncioRunner(self) -> None:
         if type(self).shared_driver:
-            self._asyncioRunner = type(self)._ensure_shared_runner()
+            self._asyncioRunner = cast("Any", type(self)._ensure_shared_runner())
             return
         cast("Any", super())._setupAsyncioRunner()
 
@@ -215,7 +290,13 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
             try:
                 super().debug()
             finally:
-                cls._teardown_shared_driver()
+                try:
+                    if self._asyncioRunner is None:
+                        self._setupAsyncioRunner()
+                    self.doCleanups()
+                finally:
+                    self._tearDownAsyncioRunner()
+                    cls._teardown_shared_driver()
             return
         super().debug()
 
@@ -254,12 +335,11 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         root = cls.__dict__.get("_shared_root")
         cls._shared_driver = None
         if driver is not None:
-            try:
-                async with asyncio.timeout(SHARED_DRIVER_RESET_TIMEOUT_SECONDS):
-                    await driver.stop()
-            except Exception:  # noqa: BLE001
-                if root is not None:
-                    await asyncio.to_thread(kill_browsers_launched_under, root)
+            stopped = await _stop_driver_bounded(
+                driver, SHARED_DRIVER_RESET_TIMEOUT_SECONDS
+            )
+            if not stopped and root is not None:
+                await asyncio.to_thread(kill_browsers_launched_under, root)
 
     async def _reset_shared_driver(self) -> None:
         cls = type(self)

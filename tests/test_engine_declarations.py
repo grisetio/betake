@@ -1718,6 +1718,134 @@ class LaneDeclarationTests(unittest.TestCase):
         self.assertIsNone(DebugSharedCase.__dict__.get("_shared_driver"))
         self.assertIsNone(DebugSharedCase.__dict__.get("_shared_runner"))
 
+        import time
+
+        delayed_sweeps: list[float] = []
+
+        class DelayCancelDriver:
+            def __init__(self, config: object) -> None:
+                self.config = config
+                self._tabs: dict[str, str] = {}
+
+            async def start(self) -> None:
+                return None
+
+            async def close_tab(self, tab_id: str) -> None:
+                self._tabs.pop(tab_id, None)
+
+            async def check_health(self) -> None:
+                raise RuntimeError("wedged")
+
+            async def stop(self) -> None:
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    await asyncio.sleep(0.25)
+
+        class DelayCancelCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_discard_and_teardown_bound_delay_cancel(self) -> None:
+                await self.started()
+
+        started_at = time.monotonic()
+
+        def record_timed_sweep(root: Path) -> list[object]:
+            delayed_sweeps.append(time.monotonic() - started_at)
+            return []
+
+        delay_suite = unittest.TestLoader().loadTestsFromTestCase(DelayCancelCase)
+        delay_result = unittest.TestResult()
+        with (
+            mock.patch.object(
+                firefox_live_support, "SHARED_DRIVER_RESET_TIMEOUT_SECONDS", 0.02
+            ),
+            mock.patch.object(firefox_live_support, "FirefoxDriver", DelayCancelDriver),
+            mock.patch.object(live_engines, "live_engine", return_value=FakeEngine()),
+            mock.patch.object(
+                firefox_live_support,
+                "kill_browsers_launched_under",
+                side_effect=record_timed_sweep,
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            delay_suite.run(delay_result)
+        elapsed = time.monotonic() - started_at
+
+        self.assertTrue(
+            delay_result.wasSuccessful(), (delay_result.errors, delay_result.failures)
+        )
+        self.assertTrue(delayed_sweeps)
+        self.assertLess(delayed_sweeps[0], 0.15)
+        self.assertLess(elapsed, 0.2)
+
+        failing_roots: list[Path] = []
+        failing_cleanups: list[str] = []
+
+        class FailingDebugCase(firefox_live_support.FirefoxCase):
+            shared_driver = True
+            engine = cast("Any", FakeEngine())
+
+            def _config_under(
+                self, base: Path, run: int, **changes: object
+            ) -> firefox_live_support.FirefoxDriverConfig:
+                return cast(
+                    "firefox_live_support.FirefoxDriverConfig", (base, run, changes)
+                )
+
+            async def test_fails_under_debug(self) -> None:
+                failing_roots.append(self.root)
+                self.addCleanup(failing_cleanups.append, "ran")
+                await self.started()
+                raise RuntimeError("boom")
+
+        with (
+            mock.patch.object(firefox_live_support, "FirefoxDriver", CleanDriver),
+            mock.patch.object(
+                firefox_live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(
+                live_engines, "kill_browsers_launched_under", return_value=[]
+            ),
+            self.assertRaisesRegex(RuntimeError, "boom"),
+        ):
+            FailingDebugCase("test_fails_under_debug").debug()
+
+        self.assertEqual(["ran"], failing_cleanups)
+        self.assertFalse(failing_roots[0].exists())
+        self.assertIsNone(FailingDebugCase.__dict__.get("_shared_driver"))
+        self.assertIsNone(FailingDebugCase.__dict__.get("_shared_runner"))
+
+    def test_running_broker_cleans_up_loop_and_thread_on_close_error(self) -> None:
+        from tests import live_support
+        from tests.broker_test_support import RunningBroker
+
+        class FailingCloseBroker:
+            async def start(self) -> None:
+                return None
+
+            async def close(self) -> None:
+                raise RuntimeError("close failed")
+
+        running = RunningBroker(
+            cast("live_support.Broker", FailingCloseBroker()),
+            start_browser=False,
+        )
+        with self.assertRaisesRegex(RuntimeError, "close failed"), running:
+            pass
+        self.assertFalse(running.thread.is_alive())
+        self.assertTrue(running.loop.is_closed())
+
 
 if __name__ == "__main__":
     unittest.main()

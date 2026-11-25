@@ -25,6 +25,11 @@ dependencies = [
 name = "betake-firefox"
 version = "0.1.0"
 dependencies = [
+ "betake-adapter-protocol",
+ "betake-core",
+ "betake-observation",
+ "betake-page",
+ "betake-protocol",
  "serde_json",
  "thiserror",
 ]

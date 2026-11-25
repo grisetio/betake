@@ -1,0 +1,343 @@
+use std::collections::VecDeque;
+
+use betake_adapter_protocol::types::{
+    AdapterError, ElementWaitState, ErrorCode, LookupKind, PageLoad, SnapshotEntry,
+};
+use betake_adapter_protocol::{ElementTarget, Json as PageJson, JsonArray, JsonObject, TabId};
+use betake_firefox::page::{
+    Host, MAX_PENDING_LOADS_PER_TAB, PROTECTION_COOKIE_PATTERNS, PageLoads, REPLACEMENT_POLL_MS,
+    WAIT_POLL_MS,
+};
+use betake_firefox::wire::ids::TabHandle;
+use betake_firefox::wire::json::Object;
+use serde_json::{Value, json};
+
+use super::host::{Replay, block_on};
+
+const PAPER_TEXT: &str = "Atlas of estuary channels\n\nPlate two shows the northern delta";
+const URL: &str = "https://example.test/";
+const DEEPEST: usize = 5_000;
+
+fn method(key: &Value) -> &str {
+    key["method"].as_str().unwrap()
+}
+
+fn replying(replies: impl IntoIterator<Item = Value>) -> Replay {
+    let mut replies: VecDeque<Value> = replies.into_iter().collect();
+    Replay::answering(move |_, _| replies.pop_front().unwrap())
+}
+
+fn always(reply: Value) -> Replay {
+    Replay::answering(move |_, _| reply.clone())
+}
+
+fn page_runs(host: &Replay) -> usize {
+    host.asked
+        .iter()
+        .filter(|key| method(key) == "page_run")
+        .count()
+}
+
+fn settled(host: &mut Replay, timeout_ms: i64) -> Result<(), AdapterError> {
+    let mut page = betake_firefox::page::Page::new(host, TabHandle::new("tab"));
+    block_on(page.settle(50, timeout_ms))
+}
+
+fn refusal(error: AdapterError) -> (ErrorCode, String) {
+    if let AdapterError::Failed(failure) = error {
+        return (failure.code, failure.detail);
+    }
+    if let AdapterError::DriverFailure(failure) = error {
+        return (failure.code, failure.detail);
+    }
+    panic!("{error:?} is no refusal")
+}
+
+fn element() -> ElementTarget {
+    ElementTarget::new("[0, \"top\", \"1\"]").unwrap()
+}
+
+#[test]
+fn settle_retries_at_once_in_the_document_that_replaced_its_own() {
+    let mut host = replying([json!({"gone": true}), json!({"value": null})]);
+    settled(&mut host, 5_000).unwrap();
+    assert_eq!(2, page_runs(&host));
+    assert_eq!(0, host.now_ms());
+}
+
+#[test]
+fn settle_polls_briefly_until_a_replacement_document_is_current() {
+    let mut host = replying([
+        json!({"gone": true}),
+        json!({"gone": true}),
+        json!({"value": null}),
+    ]);
+    settled(&mut host, 5_000).unwrap();
+    assert_eq!(3, page_runs(&host));
+    assert!(host.now_ms() >= REPLACEMENT_POLL_MS);
+    assert!(host.now_ms() < WAIT_POLL_MS);
+}
+
+#[test]
+fn settle_holds_while_the_page_has_requests_in_flight() {
+    let mut host = always(json!({"value": null})).holding_until(WAIT_POLL_MS * 3);
+    settled(&mut host, 5_000).unwrap();
+    assert_eq!(1, page_runs(&host));
+    assert!(host.now_ms() >= WAIT_POLL_MS * 3);
+}
+
+#[test]
+fn requests_that_never_end_hold_a_settle_only_to_its_timeout() {
+    let mut host = always(json!({"value": null})).holding_until(u64::MAX);
+    settled(&mut host, 300).unwrap();
+    assert_eq!(0, page_runs(&host));
+    assert_eq!(300, host.now_ms());
+}
+
+#[test]
+fn settling_a_pdf_tab_needs_no_page_script() {
+    let mut host = always(json!({"viewer": true}));
+    settled(&mut host, 5_000).unwrap();
+    assert_eq!(1, host.asked.len());
+}
+
+#[test]
+fn waiting_for_text_keeps_polling_while_the_pdf_loads() {
+    let mut texts = VecDeque::from([
+        json!({"loading": true}),
+        json!({"text": PAPER_TEXT, "whole": true}),
+    ]);
+    let mut host = Replay::answering(move |key, _| match method(key) {
+        "viewer_text" => texts.pop_front().unwrap(),
+        _ => json!({"viewer": true}),
+    });
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    block_on(page.wait_for_text("northern delta", 5_000)).unwrap();
+    let waits: Vec<f64> = host
+        .asked
+        .iter()
+        .filter(|key| method(key) == "viewer_text")
+        .map(|key| key["params"]["waitMs"].as_f64().unwrap())
+        .collect();
+    assert_eq!(vec![0.0, 0.0], waits);
+}
+
+#[test]
+fn an_element_wait_polls_until_the_element_shows() {
+    let mut host = replying([json!({"value": false}), json!({"value": true})]);
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    block_on(page.wait_for_element(&element(), ElementWaitState::Visible, 5_000)).unwrap();
+    assert_eq!(2, host.asked.len());
+    assert_eq!(WAIT_POLL_MS, host.now_ms());
+}
+
+#[test]
+fn an_element_that_never_shows_times_out() {
+    let mut host = always(json!({"value": false}));
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    let error =
+        block_on(page.wait_for_element(&element(), ElementWaitState::Visible, 250)).unwrap_err();
+    assert_eq!(
+        (ErrorCode::WaitTimeout, "element wait timed out".to_owned()),
+        refusal(error)
+    );
+}
+
+#[test]
+fn a_url_wait_matches_the_tab_address_against_its_glob() {
+    let mut urls = VecDeque::from([
+        "https://example.test/start",
+        "https://example.test/done?step=2",
+    ]);
+    let mut host =
+        Replay::answering(move |_, _| json!({"url": urls.pop_front().unwrap(), "title": ""}));
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    block_on(page.wait_for_url("*/done?*", 5_000)).unwrap();
+    assert_eq!(2, host.asked.len());
+}
+
+#[test]
+fn a_throwing_page_script_is_an_observation_failure() {
+    let mut host = always(json!({"thrown": "Error: nope"}));
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    let error = block_on(page.run_page_script("() => 1", &PageJson::Null)).unwrap_err();
+    assert!(matches!(error, AdapterError::DriverFailure(_)));
+    assert_eq!(ErrorCode::ObservationFailed, refusal(error).0);
+}
+
+#[test]
+fn page_scripts_on_a_pdf_tab_name_the_commands_that_work() {
+    let mut host = always(json!({"viewer": true}));
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    let error = block_on(page.run_page_script("() => 1", &PageJson::Null)).unwrap_err();
+    assert!(matches!(error, AdapterError::ViewerShown));
+}
+
+#[test]
+fn a_page_script_returns_the_value_it_was_given() {
+    let mut argument = JsonObject::new();
+    argument.insert("count", PageJson::Int(3));
+    argument.insert(
+        "ratio",
+        PageJson::Float(betake_adapter_protocol::FiniteF64::new(0.5).unwrap()),
+    );
+    argument.insert(
+        "rows",
+        PageJson::Array(JsonArray::from(vec![
+            PageJson::String("café".to_owned()),
+            PageJson::Bool(true),
+            PageJson::Null,
+        ])),
+    );
+    let argument = PageJson::Object(argument);
+    let mut host =
+        always(json!({"value": {"count": 3, "ratio": 0.5, "rows": ["café", true, null]}}));
+    let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+    let returned = block_on(page.run_page_script("(arg) => arg", &argument)).unwrap();
+    assert_eq!(argument, returned);
+    let sent = &host.asked[0];
+    assert_eq!("(arg) => arg", sent["source"].as_str().unwrap());
+    assert_eq!(
+        (Some(3.0), Some(0.5), &json!(["café", true, null])),
+        (
+            sent["arg"]["count"].as_f64(),
+            sent["arg"]["ratio"].as_f64(),
+            &sent["arg"]["rows"]
+        )
+    );
+}
+
+fn load(url: &str, status: impl Into<betake_firefox::wire::json::Json>) -> Object {
+    Object::new().with("url", url).with("status", status)
+}
+
+#[test]
+fn loads_are_kept_per_tab_and_taken_once() {
+    let mut loads = PageLoads::default();
+    let first = TabId::new("tab-1");
+    let second = TabId::new("tab-2");
+    loads.loaded(&first, &load(URL, 403_i64));
+    loads.loaded(&first, &load(URL, 200_i64));
+    loads.loaded(&second, &load("status", "200"));
+    assert_eq!(vec![first.clone()], loads.tab_ids());
+    assert_eq!(
+        vec![
+            PageLoad {
+                url: URL.to_owned(),
+                status: Some(403)
+            },
+            PageLoad {
+                url: URL.to_owned(),
+                status: Some(200)
+            },
+        ],
+        loads.take(&first)
+    );
+    assert!(loads.take(&first).is_empty());
+    assert!(loads.tab_ids().is_empty());
+}
+
+#[test]
+fn a_tab_keeps_only_its_latest_loads() {
+    let mut loads = PageLoads::default();
+    let tab = TabId::new("tab-1");
+    for status in 0..MAX_PENDING_LOADS_PER_TAB + 2 {
+        loads.loaded(&tab, &load(URL, i64::try_from(status).unwrap()));
+    }
+    let taken = loads.take(&tab);
+    assert_eq!(MAX_PENDING_LOADS_PER_TAB, taken.len());
+    assert_eq!(
+        Some(i64::try_from(MAX_PENDING_LOADS_PER_TAB + 1).unwrap()),
+        taken.last().unwrap().status
+    );
+}
+
+#[test]
+fn patterns_use_only_the_globs_the_parent_matches() {
+    for pattern in PROTECTION_COOKIE_PATTERNS {
+        let name = pattern.strip_suffix('*').unwrap_or(pattern);
+        assert!(!name.is_empty(), "{pattern}");
+        assert!(
+            name.chars().all(
+                |character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
+            ),
+            "{pattern}"
+        );
+    }
+}
+
+fn deep_page() -> Replay {
+    let entries: Vec<Value> = (0..=DEEPEST)
+        .map(|depth| match depth {
+            0 => json!({"depth": 0, "role": "document"}),
+            DEEPEST => json!({"depth": depth, "role": "button", "name": "Deepest", "ref": depth.to_string(), "hit": true}),
+            _ => json!({"depth": depth, "role": "group", "ref": depth.to_string()}),
+        })
+        .collect();
+    let observed =
+        json!({"value": {"ready": true, "document": "top", "url": URL, "entries": entries}});
+    Replay::answering(move |key, _| match method(key) {
+        "describe_tab" => json!({"url": URL, "title": "deep"}),
+        _ => observed.clone(),
+    })
+}
+
+fn on_a_small_stack<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(run)
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+fn deepest() -> ElementTarget {
+    ElementTarget::new(format!("[0, \"top\", \"{DEEPEST}\"]")).unwrap()
+}
+
+#[test]
+fn a_page_nested_five_thousand_levels_is_captured_without_recursion() {
+    let depths = on_a_small_stack(|| {
+        let mut host = deep_page();
+        let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+        let snapshot = block_on(page.capture(None)).unwrap();
+        snapshot
+            .document
+            .entries
+            .entries()
+            .iter()
+            .map(SnapshotEntry::depth)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(DEEPEST + 1, depths.len());
+    assert_eq!(Some(&i64::try_from(DEEPEST).unwrap()), depths.last());
+}
+
+#[test]
+fn text_is_found_at_the_bottom_of_a_page_nested_five_thousand_levels() {
+    let found = on_a_small_stack(|| {
+        let mut host = deep_page();
+        let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+        block_on(page.find(LookupKind::Text, "Deepest", None, None)).unwrap()
+    });
+    let targets: Vec<Option<ElementTarget>> = found.into_iter().map(|item| item.target).collect();
+    assert!(targets.contains(&Some(deepest())), "{targets:?}");
+}
+
+#[test]
+fn the_deepest_element_of_a_page_nested_five_thousand_levels_is_captured_alone() {
+    let snapshot = on_a_small_stack(|| {
+        let mut host = deep_page();
+        let mut page = betake_firefox::page::Page::new(&mut host, TabHandle::new("tab"));
+        block_on(page.capture(Some(&deepest()))).unwrap()
+    });
+    let entries = snapshot.document.entries.entries();
+    assert_eq!(1, entries.len());
+    let SnapshotEntry::Node(node) = &entries[0] else {
+        panic!("the deepest element is no node");
+    };
+    assert_eq!(
+        ("button", Some(deepest())),
+        (node.role.as_str(), node.target.clone())
+    );
+}

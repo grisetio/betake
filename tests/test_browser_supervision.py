@@ -72,6 +72,9 @@ class _ManualClock:
             if item in self._waiters:
                 self._waiters.remove(item)
 
+    def has_waiter(self, deadline: float) -> bool:
+        return any(at == deadline for at, _ in list(self._waiters))
+
     async def advance_to(self, when: float) -> None:
         self.now = when
         for item in [item for item in self._waiters if item[0] <= when]:
@@ -609,8 +612,10 @@ class BackoffTests(_SupervisionTestCase):
                 self.broker(root, driver, supervision=BACKOFF, clock=clock)
             ) as running:
                 generation = running.broker._browser_generation
+                self.wait_until(lambda: clock.has_waiter(15.0))
                 self.advance(running, clock, 15.0)
                 self.wait_until(lambda: driver.health_calls == 1)
+                self.wait_until(lambda: clock.has_waiter(30.0))
                 self.advance(running, clock, 30.0)
                 self.wait_until(lambda: driver.health_calls == 2)
                 after = running.broker._browser_generation

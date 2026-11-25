@@ -21,6 +21,7 @@ from tests.live_engines import (
     Engine,
     LiveEngineCase,
     engine_specific,
+    parallel_live,
     release_tree_acls,
 )
 
@@ -30,6 +31,7 @@ LISTS_REPORT = "/addon/lists"
 LOOPBACK_PAGE = "/page"
 
 
+@parallel_live
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
 class PhishingListTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:

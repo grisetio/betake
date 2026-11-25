@@ -324,9 +324,16 @@ class ClosedWithoutReplyTests(unittest.TestCase):
 class _OffsetClock:
     def __init__(self) -> None:
         self.offset = 0.0
+        self._frozen: float | None = None
+
+    def freeze(self) -> None:
+        self._frozen = 1000.0
 
     def time(self) -> float:
-        return asyncio.get_running_loop().time() + self.offset
+        base = (
+            asyncio.get_running_loop().time() if self._frozen is None else self._frozen
+        )
+        return base + self.offset
 
     async def sleep_until(self, deadline: float) -> None:
         await asyncio.sleep(max(0.0, deadline - self.time()))
@@ -349,6 +356,7 @@ class TakeBackGuardTests(HandoffBrokerCase):
         return handed_over.handoff
 
     def test_take_back_is_refused_while_the_person_is_using_the_tab(self) -> None:
+        self.clock.freeze()
         viewer = self.viewer(self.begin_handoff())
         viewer.receive_frame()
         viewer.send({"type": "text", "text": "ab"})

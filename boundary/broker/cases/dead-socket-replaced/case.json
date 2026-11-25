@@ -1,0 +1,56 @@
+{
+  "place": {
+    "run/broker.sock": {
+      "kind": "dead-socket"
+    }
+  },
+  "steps": [
+    {
+      "send": "a",
+      "frame": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "agent"
+      }
+    },
+    {
+      "receive": "a",
+      "frame": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minor": 0
+        },
+        "broker_instance_id": "<uuid:broker_instance_id>",
+        "principal": "session-d4f0bc5a29de06b510f9aa428f1eedba",
+        "session": {
+          "id": "session-d4f0bc5a29de06b510f9aa428f1eedba"
+        }
+      }
+    },
+    {
+      "hang_up": "a"
+    },
+    {
+      "files": {
+        "data": "directory 0700",
+        "data/capture": "directory 0700",
+        "data/downloads": "directory 0700",
+        "data/journal": "directory 0700",
+        "data/journal/operational-journal.sqlite3": "file 0600",
+        "data/journal/operational-journal.sqlite3-shm": "file 0600",
+        "data/journal/operational-journal.sqlite3-wal": "file 0600",
+        "data/looks": "directory 0700",
+        "home": "directory 0700",
+        "run": "directory 0700",
+        "run/broker.sock": "socket 0600"
+      }
+    }
+  ]
+}

@@ -93,8 +93,8 @@ mod vectors {
         Value::Integer(Integer::from(value))
     }
 
-    fn optional(text: Option<&String>) -> Value {
-        text.map_or(Value::Null, |text| string(text))
+    fn optional(text: Option<&JsonString>) -> Value {
+        text.map_or(Value::Null, |text| Value::String(text.clone()))
     }
 
     fn point(point: Point) -> Value {
@@ -105,9 +105,6 @@ mod vectors {
         match (expected, actual) {
             (Value::Float(expected), Value::Float(actual)) => {
                 expected.get().to_bits() == actual.get().to_bits()
-            }
-            (Value::String(expected), Value::String(actual)) => {
-                String::from_utf16_lossy(expected.units()) == actual.to_string()
             }
             (Value::Array(expected), Value::Array(actual)) => {
                 expected.len() == actual.len()
@@ -187,7 +184,7 @@ mod vectors {
             ForwardedInput::KeyStroke { key, count } => {
                 vec![("key", string(key)), ("count", int(*count))]
             }
-            ForwardedInput::TextEntry { text } => vec![("text", string(text))],
+            ForwardedInput::TextEntry { text } => vec![("text", Value::String(text.clone()))],
             ForwardedInput::PastedText { text, chord } => {
                 vec![("text", string(text)), ("chord", Value::Bool(*chord))]
             }

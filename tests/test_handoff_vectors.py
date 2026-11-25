@@ -657,6 +657,13 @@ MERGED: tuple[tuple[str, list[str]], ...] = (
     ("pastes", [message(type="paste", text="a\nb")] * 2),
     ("fills", [message(type="fill", username="ada", password="hunter2")] * 2),
     (
+        "lone-surrogates",
+        [
+            message(type="text", text="lone\ud800"),
+            message(type="fill", username="\udfff", password="a\ud83d"),
+        ],
+    ),
+    (
         "text-and-keys",
         [
             message(type="text", text="a"),

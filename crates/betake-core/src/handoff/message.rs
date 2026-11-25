@@ -203,12 +203,12 @@ impl Strokes {
 }
 
 macro_rules! hidden_text {
-    ($name:ident) => {
+    ($name:ident($text:ty), $view:ident -> $viewed:ty) => {
         #[derive(Clone, PartialEq, Eq)]
-        pub struct $name(String);
+        pub struct $name($text);
 
         impl $name {
-            pub fn as_str(&self) -> &str {
+            pub fn $view(&self) -> &$viewed {
                 &self.0
             }
         }
@@ -223,10 +223,10 @@ macro_rules! hidden_text {
     };
 }
 
-hidden_text!(Key);
-hidden_text!(EnteredText);
-hidden_text!(PasteText);
-hidden_text!(FillValue);
+hidden_text!(Key(String), as_str -> str);
+hidden_text!(EnteredText(JsonString), as_json -> JsonString);
+hidden_text!(PasteText(String), as_str -> str);
+hidden_text!(FillValue(JsonString), as_json -> JsonString);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fill {
@@ -461,7 +461,7 @@ fn bounded_text(
     value: Option<&Json>,
     limit: usize,
     refused: impl Fn(u32) -> bool,
-) -> Option<String> {
+) -> Option<JsonString> {
     let Some(Json::String(units)) = value else {
         return None;
     };
@@ -469,7 +469,7 @@ fn bounded_text(
     if !(1..=limit).contains(&length) || code_points(units).any(refused) {
         return None;
     }
-    Some(String::from_utf16_lossy(units))
+    Some(JsonString::from_units(units.clone()))
 }
 
 fn entered_text(value: Option<&Json>) -> Result<EnteredText, Refusal> {

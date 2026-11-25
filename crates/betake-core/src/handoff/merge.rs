@@ -78,16 +78,16 @@ impl From<ViewerInput> for Step {
                 count: count.get(),
             }),
             ViewerInput::Text(text) => Self::Forward(ForwardedInput::TextEntry {
-                text: text.as_str().to_owned(),
+                text: text.as_json().clone(),
             }),
             ViewerInput::Paste { text, chord } => Self::Forward(ForwardedInput::PastedText {
                 text: text.as_str().to_owned(),
                 chord,
             }),
             ViewerInput::Fill(fill) => Self::Forward(ForwardedInput::FilledLogin {
-                username: fill.username().map(|value| value.as_str().to_owned()),
-                password: fill.password().map(|value| value.as_str().to_owned()),
-                code: fill.code().map(|value| value.as_str().to_owned()),
+                username: fill.username().map(|value| value.as_json().clone()),
+                password: fill.password().map(|value| value.as_json().clone()),
+                code: fill.code().map(|value| value.as_json().clone()),
             }),
         }
     }

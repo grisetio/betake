@@ -1,5 +1,7 @@
 use std::fmt;
 
+use betake_protocol::JsonString;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
     pub x: f64,
@@ -167,16 +169,16 @@ pub enum ForwardedInput {
         count: i64,
     },
     TextEntry {
-        text: String,
+        text: JsonString,
     },
     PastedText {
         text: String,
         chord: bool,
     },
     FilledLogin {
-        username: Option<String>,
-        password: Option<String>,
-        code: Option<String>,
+        username: Option<JsonString>,
+        password: Option<JsonString>,
+        code: Option<JsonString>,
     },
 }
 

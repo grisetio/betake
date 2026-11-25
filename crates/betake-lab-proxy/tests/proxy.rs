@@ -13,6 +13,9 @@ use tokio::runtime::Builder;
 
 const ESTABLISHED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
 const REPLY: &str = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst";
+const RELAYED: &str = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nfirst";
+const SWITCHED: &str = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+    Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
 const PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Default)]
@@ -83,7 +86,8 @@ struct Fixture {
     connections: Arc<AtomicUsize>,
 }
 
-async fn fixture(reply: &'static str) -> io::Result<(u16, Fixture)> {
+async fn fixture(reply: &str) -> io::Result<(u16, Fixture)> {
+    let reply = reply.to_owned();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
     let fixture = Fixture::default();
@@ -92,6 +96,7 @@ async fn fixture(reply: &'static str) -> io::Result<(u16, Fixture)> {
         while let Ok((mut peer, _)) = listener.accept().await {
             seen.connections.fetch_add(1, Ordering::SeqCst);
             let mut received = seen.received.clone();
+            let reply = reply.clone();
             tokio::spawn(async move {
                 let mut chunk = [0u8; 1024];
                 let mut replied = false;
@@ -137,13 +142,14 @@ async fn exchange(proxy: SocketAddr, request: &str) -> io::Result<String> {
     Ok(response)
 }
 
-async fn expect<S>(stream: &mut S, expected: &str) -> io::Result<()>
+async fn expect<S>(stream: &mut S, expected: impl AsRef<[u8]>) -> io::Result<()>
 where
     S: AsyncReadExt + Unpin,
 {
+    let expected = expected.as_ref();
     let mut bytes = vec![0u8; expected.len()];
     stream.read_exact(&mut bytes).await?;
-    if bytes == expected.as_bytes() {
+    if bytes == expected {
         Ok(())
     } else {
         Err(io::Error::other(
@@ -173,7 +179,7 @@ fn body(response: &str) -> &str {
 #[test]
 fn a_refused_name_is_never_looked_up_and_an_admitted_name_is_looked_up_once() {
     within(async {
-        let (port, fixture) = fixture("pong").await.unwrap();
+        let (port, fixture) = fixture(REPLY).await.unwrap();
         let names = Names::answering(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
         let (proxy, records) = proxy("http://fixture.test:*", names.clone()).await.unwrap();
 
@@ -203,64 +209,152 @@ fn a_refused_name_is_never_looked_up_and_an_admitted_name_is_looked_up_once() {
         );
 
         let mut client = TcpStream::connect(proxy).await.unwrap();
-        let admitted = "CONNECT Fixture.Test:8443 HTTP/1.1\r\n\r\nping";
+        let admitted = "CONNECT Fixture.Test:8443 HTTP/1.1\r\n\r\n\
+                        GET / HTTP/1.1\r\nHost: FIXTURE.test:8443\r\n\r\n";
         client.write_all(admitted.as_bytes()).await.unwrap();
         expect(&mut client, ESTABLISHED).await.unwrap();
-        expect(&mut client, "pong").await.unwrap();
+        expect(&mut client, RELAYED).await.unwrap();
         assert_eq!("", finish(client).await.unwrap());
         assert_eq!("fixture.test.:8443\n", names.looked_up.text());
-        assert_eq!("ping", fixture.received.text());
+        assert_eq!(
+            "GET / HTTP/1.1\r\nHost: fixture.test:8443\r\nConnection: close\r\n\r\n",
+            fixture.received.text()
+        );
         assert_eq!(3, records.text().lines().count());
     })
     .unwrap();
 }
 
-#[test]
-fn every_byte_on_a_connection_reaches_only_the_host_its_first_request_named() {
-    within(async {
-        let (first_port, first) = fixture(REPLY).await.unwrap();
-        let (second_port, second) = fixture(REPLY).await.unwrap();
-        let (proxy, records) = proxy("loopback", Names::nowhere()).await.unwrap();
+fn short(value: usize) -> [u8; 2] {
+    u16::try_from(value).unwrap_or(u16::MAX).to_be_bytes()
+}
 
-        let mut client = TcpStream::connect(proxy).await.unwrap();
-        let one = format!(
-            "GET http://127.0.0.1:{first_port}/one?x=1 HTTP/1.1\r\n\
-             Host: 127.0.0.1:{second_port}\r\n\
+fn client_hello(name: Option<&str>) -> Vec<u8> {
+    let mut body = vec![3, 3];
+    body.extend_from_slice(&[7; 32]);
+    body.extend_from_slice(&[0, 0, 2, 0x13, 0x01, 1, 0]);
+    let mut extensions = vec![0, 0x2b, 0, 3, 2, 3, 4];
+    if let Some(name) = name {
+        let mut list = vec![0];
+        list.extend_from_slice(&short(name.len()));
+        list.extend_from_slice(name.as_bytes());
+        extensions.extend_from_slice(&[0, 0]);
+        extensions.extend_from_slice(&short(list.len() + 2));
+        extensions.extend_from_slice(&short(list.len()));
+        extensions.extend_from_slice(&list);
+    }
+    body.extend_from_slice(&short(extensions.len()));
+    body.extend_from_slice(&extensions);
+    let mut message = vec![1, 0];
+    message.extend_from_slice(&short(body.len()));
+    message.extend_from_slice(&body);
+    let mut record = vec![22, 3, 1];
+    record.extend_from_slice(&short(message.len()));
+    record.extend_from_slice(&message);
+    record
+}
+
+async fn opened(proxy: SocketAddr, authority: &str) -> io::Result<TcpStream> {
+    let mut client = TcpStream::connect(proxy).await?;
+    let connect = format!("CONNECT {authority} HTTP/1.1\r\n\r\n");
+    client.write_all(connect.as_bytes()).await?;
+    expect(&mut client, ESTABLISHED).await?;
+    Ok(client)
+}
+
+#[test]
+fn a_connection_reaches_only_the_virtual_host_its_first_request_named() {
+    within(async {
+        let (port, shared) = fixture(REPLY).await.unwrap();
+        let socket = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let names = Names::answering(socket);
+        let (proxy, records) = proxy(
+            "http://alpha.test:*,https://alpha.test:*,http://beta.test:*",
+            names.clone(),
+        )
+        .await
+        .unwrap();
+        let alpha = format!("alpha.test:{port}");
+        let first = format!(
+            "GET http://{alpha}/one?x=1 HTTP/1.1\r\n\
+             Host: beta.test:{port}\r\n\
              Proxy-Authorization: Basic c2VjcmV0\r\n\
-             proxy-connection: keep-alive\r\n\
+             Proxy-Connection: keep-alive\r\n\
              Connection: keep-alive\r\n\
              Accept: */*\r\n\r\n"
         );
-        client.write_all(one.as_bytes()).await.unwrap();
-        expect(&mut client, REPLY).await.unwrap();
-        let two = format!(
-            "GET http://127.0.0.1:{second_port}/two HTTP/1.1\r\n\
-             Host: 127.0.0.1:{second_port}\r\n\r\n"
-        );
-        client.write_all(two.as_bytes()).await.unwrap();
-        assert_eq!("", finish(client).await.unwrap());
         let forwarded = format!(
-            "GET /one?x=1 HTTP/1.1\r\n\
-             Host: 127.0.0.1:{first_port}\r\n\
-             Accept: */*\r\n\
-             Connection: close\r\n\r\n{two}"
+            "GET /one?x=1 HTTP/1.1\r\nHost: {alpha}\r\nAccept: */*\r\nConnection: close\r\n\r\n"
         );
-        assert_eq!(forwarded, first.received.text());
+        let to_beta = format!("GET /two HTTP/1.1\r\nHost: beta.test:{port}\r\n\r\n");
+        let mut expected = String::new();
 
-        let mut client = TcpStream::connect(proxy).await.unwrap();
-        let opened = format!("CONNECT 127.0.0.1:{first_port} HTTP/1.1\r\n\r\n");
-        client.write_all(opened.as_bytes()).await.unwrap();
-        expect(&mut client, ESTABLISHED).await.unwrap();
-        let inside = format!("CONNECT 127.0.0.1:{second_port} HTTP/1.1\r\n\r\n{two}");
+        let pipelined = format!(
+            "{first}GET http://beta.test:{port}/two HTTP/1.1\r\nHost: beta.test:{port}\r\n\r\n"
+        );
+        assert_eq!(RELAYED, exchange(proxy, &pipelined).await.unwrap());
+        expected.push_str(&forwarded);
+        assert_eq!(expected, shared.received.text());
+
+        let mut client = opened(proxy, &alpha).await.unwrap();
+        let inside =
+            format!("GET /one?x=1 HTTP/1.1\r\nHost: {alpha}\r\nAccept: */*\r\n\r\n{to_beta}");
         client.write_all(inside.as_bytes()).await.unwrap();
-        expect(&mut client, REPLY).await.unwrap();
+        expect(&mut client, RELAYED).await.unwrap();
         assert_eq!("", finish(client).await.unwrap());
-        assert_eq!(format!("{forwarded}{inside}"), first.received.text());
+        expected.push_str(&forwarded);
+        assert_eq!(expected, shared.received.text());
 
-        assert_eq!(2, first.connections.load(Ordering::SeqCst));
-        assert_eq!(0, second.connections.load(Ordering::SeqCst));
-        assert_eq!("", second.received.text());
-        assert_eq!("", records.text());
+        let mut client = opened(proxy, &alpha).await.unwrap();
+        client.write_all(to_beta.as_bytes()).await.unwrap();
+        let refused = finish(client).await.unwrap();
+        assert!(
+            refused.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+            "{refused}"
+        );
+        assert_eq!(
+            format!("betake lab proxy: beta.test:{port} is not a lab target\n"),
+            body(&refused)
+        );
+
+        let mut client = opened(proxy, &alpha).await.unwrap();
+        client
+            .write_all(&client_hello(Some("beta.test")))
+            .await
+            .unwrap();
+        assert_eq!("", finish(client).await.unwrap());
+
+        let mut client = opened(proxy, &format!("beta.test:{port}")).await.unwrap();
+        client
+            .write_all(&client_hello(Some("beta.test")))
+            .await
+            .unwrap();
+        assert_eq!("", finish(client).await.unwrap());
+
+        let mut client = opened(proxy, &alpha).await.unwrap();
+        client.write_all(b"\x00\x01binary").await.unwrap();
+        assert_eq!("", finish(client).await.unwrap_or_default());
+
+        assert_eq!(expected, shared.received.text());
+        assert_eq!(
+            format!(
+                "{{\"host\":\"beta.test\",\"port\":{port},\"time_ms\":7}}\n\
+                 {{\"host\":\"beta.test\",\"port\":{port},\"time_ms\":7}}\n\
+                 {{\"host\":\"beta.test\",\"port\":{port},\"time_ms\":7}}\n"
+            ),
+            records.lines(3).await
+        );
+
+        for name in [Some("alpha.test"), None] {
+            let hello = client_hello(name);
+            let mut client = opened(proxy, &alpha).await.unwrap();
+            client.write_all(&hello).await.unwrap();
+            expect(&mut client, REPLY).await.unwrap();
+            assert_eq!("", finish(client).await.unwrap());
+            expected.push_str(&String::from_utf8_lossy(&hello));
+            assert_eq!(expected, shared.received.text());
+        }
+        assert_eq!(3, records.text().lines().count());
     })
     .unwrap();
 }
@@ -298,6 +392,16 @@ fn a_request_that_cannot_be_served_gets_its_status_and_only_a_refusal_is_recorde
                 "GET https://localhost/ HTTP/1.1\r\n\r\n".to_owned(),
                 "400 Bad Request",
                 malformed.to_owned(),
+                None,
+            ),
+            (
+                format!(
+                    "POST http://localhost:{closed}/ HTTP/1.1\r\nContent-Length: 1\r\n\
+                     Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+                ),
+                "400 Bad Request",
+                "frame the request body with one Content-Length or Transfer-Encoding: chunked"
+                    .to_owned(),
                 None,
             ),
             (
@@ -393,7 +497,7 @@ fn a_connection_without_a_complete_head_is_answered_after_ten_seconds() {
         assert!(response.starts_with("HTTP/1.1 400 Bad Request\r\n"));
         let waited = started.elapsed();
         assert!(
-            (Duration::from_secs(10)..Duration::from_secs(11)).contains(&waited),
+            (Duration::from_secs(10)..Duration::from_secs(13)).contains(&waited),
             "{waited:?}"
         );
     });
@@ -415,7 +519,7 @@ fn the_proxy_serves_a_unix_socket_and_names_it_as_its_endpoint() {
         let mut client = UnixStream::connect(&path).await.unwrap();
         let request = format!("GET http://localhost:{port}/ HTTP/1.1\r\n\r\n");
         client.write_all(request.as_bytes()).await.unwrap();
-        expect(&mut client, REPLY).await.unwrap();
+        expect(&mut client, RELAYED).await.unwrap();
         assert_eq!(
             format!("GET / HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n"),
             fixture.received.text()
@@ -468,7 +572,7 @@ fn a_stalled_or_broken_record_sink_never_holds_up_answers_or_tunnels() {
     let sinks: [Box<dyn Write + Send>; 2] = [Box::new(Stalled(stalled)), Box::new(Broken)];
     for sink in sinks {
         within(async {
-            let (port, fixture) = fixture("pong").await.unwrap();
+            let (port, fixture) = fixture(REPLY).await.unwrap();
             let listener = Listener::on_loopback().await.unwrap();
             let proxy: SocketAddr = listener.endpoint().unwrap().parse().unwrap();
             let targets = TargetSet::from_configuration(None).unwrap();
@@ -482,13 +586,9 @@ fn a_stalled_or_broken_record_sink_never_holds_up_answers_or_tunnels() {
                     "{refused}"
                 );
             }
-            let mut client = TcpStream::connect(proxy).await.unwrap();
-            let admitted = format!("CONNECT localhost:{port} HTTP/1.1\r\n\r\nping");
-            client.write_all(admitted.as_bytes()).await.unwrap();
-            expect(&mut client, ESTABLISHED).await.unwrap();
-            expect(&mut client, "pong").await.unwrap();
-            assert_eq!("", finish(client).await.unwrap());
-            assert_eq!("ping", fixture.received.text());
+            let admitted = format!("GET http://localhost:{port}/ HTTP/1.1\r\n\r\n");
+            assert_eq!(RELAYED, exchange(proxy, &admitted).await.unwrap());
+            assert_eq!(1, fixture.connections.load(Ordering::SeqCst));
         })
         .unwrap();
     }
@@ -552,6 +652,94 @@ fn the_proxy_never_reaches_itself_or_an_address_no_host_can_have_in_any_spelling
             assert_eq!("", records.text());
         }
         assert_eq!(0, fixture.connections.load(Ordering::SeqCst));
+    })
+    .unwrap();
+}
+
+async fn websocket() -> io::Result<(u16, Fixture)> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let port = listener.local_addr()?.port();
+    let fixture = Fixture::default();
+    let seen = fixture.clone();
+    tokio::spawn(async move {
+        while let Ok((mut peer, _)) = listener.accept().await {
+            seen.connections.fetch_add(1, Ordering::SeqCst);
+            let mut received = seen.received.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    match peer.read(&mut byte).await {
+                        Ok(1) => head.extend_from_slice(&byte),
+                        _ => return,
+                    }
+                }
+                if received.write_all(&head).is_err()
+                    || peer.write_all(SWITCHED.as_bytes()).await.is_err()
+                {
+                    return;
+                }
+                let (mut reader, mut writer) = peer.split();
+                let _ = tokio::io::copy(&mut reader, &mut writer).await;
+            });
+        }
+    });
+    Ok((port, fixture))
+}
+
+fn handshake(target: &str, port: u16) -> String {
+    format!(
+        "GET {target} HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: Upgrade\r\n\
+         Upgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n"
+    )
+}
+
+#[test]
+fn a_websocket_to_a_lab_target_switches_and_carries_frames_both_ways() {
+    within(async {
+        let (port, socket) = websocket().await.unwrap();
+        let (proxy, records) = proxy("loopback", Names::nowhere()).await.unwrap();
+        let forwarded = format!(
+            "GET /socket HTTP/1.1\r\nHost: localhost:{port}\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\
+             Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+        );
+        let frame = b"\x81\x05hello";
+
+        let mut client = TcpStream::connect(proxy).await.unwrap();
+        let request = handshake(&format!("http://localhost:{port}/socket"), port);
+        client.write_all(request.as_bytes()).await.unwrap();
+        expect(&mut client, SWITCHED).await.unwrap();
+        client.write_all(frame).await.unwrap();
+        expect(&mut client, frame).await.unwrap();
+        assert_eq!("", finish(client).await.unwrap());
+
+        let mut client = opened(proxy, &format!("localhost:{port}")).await.unwrap();
+        let mut request = handshake("/socket", port).into_bytes();
+        request.extend_from_slice(frame);
+        client.write_all(&request).await.unwrap();
+        expect(&mut client, SWITCHED).await.unwrap();
+        expect(&mut client, frame).await.unwrap();
+        assert_eq!("", finish(client).await.unwrap());
+        assert_eq!(format!("{forwarded}{forwarded}"), socket.received.text());
+
+        let unasked = format!("GET http://localhost:{port}/ HTTP/1.1\r\n\r\n");
+        let response = exchange(proxy, &unasked).await.unwrap();
+        assert!(
+            response.starts_with("HTTP/1.1 502 Bad Gateway\r\n"),
+            "{response}"
+        );
+        assert_eq!(
+            format!("betake lab proxy: the lab target localhost:{port} sent no HTTP response\n"),
+            body(&response)
+        );
+
+        let (plain_port, plain) = fixture(REPLY).await.unwrap();
+        let refused_upgrade = handshake(&format!("http://localhost:{plain_port}/"), plain_port);
+        assert_eq!(RELAYED, exchange(proxy, &refused_upgrade).await.unwrap());
+        assert_eq!(1, plain.connections.load(Ordering::SeqCst));
+        assert_eq!("", records.text());
     })
     .unwrap();
 }

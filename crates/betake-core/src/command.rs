@@ -170,24 +170,19 @@ mod tests {
 
     #[test]
     fn a_report_window_rounds_up_to_whole_days() {
-        let window = |since: i64| match parsed(
-            Operation::UsageReport,
-            &[("since_ms", Value::Integer(Integer::from(since)))],
-        ) {
-            Ok(Command::UsageReport(window)) => window.days(),
-            other => panic!("{other:?}"),
+        let days = |arguments: &[(&str, Value)]| {
+            if let Ok(Command::UsageReport(window)) = parsed(Operation::UsageReport, arguments) {
+                Some(window.days())
+            } else {
+                None
+            }
         };
+        let since = |since: i64| days(&[("since_ms", Value::Integer(Integer::from(since)))]);
         assert_eq!(
-            [1, 1, 2],
-            [window(1), window(86_400_000), window(86_400_001)]
+            [Some(1), Some(1), Some(2)],
+            [since(1), since(86_400_000), since(86_400_001)]
         );
-        assert_eq!(
-            Ok(7),
-            parsed(Operation::UsageReport, &[]).map(|command| match command {
-                Command::UsageReport(window) => window.days(),
-                other => panic!("{other:?}"),
-            })
-        );
+        assert_eq!(Some(7), days(&[]));
     }
 
     #[test]

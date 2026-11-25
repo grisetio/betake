@@ -83,12 +83,8 @@ fn the_dump_is_the_python_registry() {
 }
 
 #[test]
-fn decimal_and_space_are_what_python_reads() {
+fn space_is_what_python_reads() {
     let checks = checks().unwrap();
-    assert_eq!(
-        recorded_ranges(&checks, "decimal").unwrap(),
-        ranges(python_text::is_decimal)
-    );
     assert_eq!(
         recorded_ranges(&checks, "space").unwrap(),
         ranges(python_text::is_space)

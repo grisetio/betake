@@ -9,8 +9,8 @@ mod recovery;
 mod table;
 
 pub use argument::{
-    Argument, ArgumentName, CommonOption, Count, Milliseconds, Need, POINTER_COORDINATE_LIMIT,
-    Shape, ValueType,
+    Argument, ArgumentName, BROWSER_TIMER_LIMIT_MS, CommonOption, Count, Milliseconds, Need,
+    POINTER_COORDINATE_LIMIT, Shape, ValueType, WIRE_INTEGER_LIMIT,
 };
 pub use checks::{
     Check, DataPathSyntax, HANDOFF_MAX_TIMEOUT_MS, HANDOFF_REASON_CHARS, Refusal, is_ref,

@@ -25,6 +25,7 @@ pub mod recent_pages;
 pub mod search_results;
 pub mod session;
 pub mod shown_documents;
+pub mod site_pacing;
 pub mod site_refusal;
 pub mod supervision;
 pub mod tab;

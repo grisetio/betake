@@ -34,10 +34,6 @@ Rejected:
 
 A lab engine's whole process tree runs in an OS sandbox whose only network route is a proxy the broker owns, and the proxy admits only the user's targets. Everything else fails: embeds, WebSockets, WebRTC, DNS, updates and telemetry. The command's result lists the blocked hosts. Only the user can allow an extra host, in configuration, so an agent a page manipulates cannot widen it. The user requires this to be airtight: a lab page that embeds a CAPTCHA or a third-party sign-in must not expose the user's address to that vendor, and a list of vendors to block can never be complete.
 
-## What the lab proxy can see (2026-11-25)
-
-The proxy forwards one plain request per connection rather than checking each request on a kept-alive one, because browsers reuse a proxy connection across origins and one connection keeps one upstream. A name the user listed may resolve to a loopback, private or link-local address, because the user's own sites live there and the user's DNS answers for them. The proxy never ends TLS, so it checks the name a ClientHello sends but cannot see the Host header inside the tunnel; a page can still reach another virtual host on an admitted endpoint that way. This risk is accepted, because closing it means terminating TLS with a certificate the lab engine trusts.
-
 ## Design sessions (2026-11-15, user)
 
 On request, lab tabs show in real windows on the same machine, at full frame rate and with the browser's own DevTools. The stream stays for remote use. Visual tools, such as an element picker, live in each engine's adapter, so they work on a window or a stream.

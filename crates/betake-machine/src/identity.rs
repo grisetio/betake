@@ -542,10 +542,53 @@ pub fn load_machine_identity(path: &Path) -> Result<MachineIdentity, MachineIden
     let (Some(directory), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(MachineIdentityError::Unreadable);
     };
+    let directory = if directory.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        directory
+    };
     let content = PrivateDir::verify(directory)
         .and_then(|directory| directory.read(name))
         .map_err(|_| MachineIdentityError::Unreadable)?;
     let record: Value =
         serde_json::from_slice(&content).map_err(|_| MachineIdentityError::Unreadable)?;
     MachineIdentity::from_record(record.as_object().ok_or(MachineIdentityError::Malformed)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    use super::{MACHINE_IDENTITY_FILE, load_machine_identity};
+    use crate::measured::MeasuredMachine;
+
+    #[test]
+    fn an_identity_in_the_working_directory_loads_by_its_bare_name() {
+        let identity = MeasuredMachine {
+            display: None,
+            fonts: vec![String::from("Arial")],
+            logical_cores: 8,
+            time_zone: String::from("Europe/Paris"),
+            languages: vec![String::from("en-US")],
+        }
+        .identity(None)
+        .unwrap();
+        let root = std::env::temp_dir().join(format!("betake-bare-name-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let path = root.join(MACHINE_IDENTITY_FILE);
+        fs::write(&path, identity.encoded()).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let working = std::env::current_dir().unwrap();
+
+        std::env::set_current_dir(&root).unwrap();
+        let loaded = load_machine_identity(Path::new(MACHINE_IDENTITY_FILE));
+        std::env::set_current_dir(working).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(Ok(identity), loaded);
+    }
 }

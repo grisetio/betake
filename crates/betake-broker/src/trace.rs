@@ -127,6 +127,26 @@ impl<Stage> Trace<Stage> {
             truncated: false,
         })
     }
+
+    pub fn output_limit_exceeded(&mut self, recorder: &mut Recorder, now: Wall) {
+        self.events.push(DebugEvent::Diagnostic {
+            stage: DiagnosticStage::RequestOutputBounding,
+            cause: SanitizedCause::OutputLimitExceeded,
+        });
+        let failure = self
+            .operation
+            .and_then(|operation| betake_journal::Operation::new(operation.name()).ok())
+            .map(|operation| {
+                Kind::DriverFailure(betake_journal::DriverFailure {
+                    operation,
+                    stage: betake_journal::DiagnosticStage::RequestOutputBounding,
+                    cause: betake_journal::SanitizedCause::OutputLimitExceeded,
+                })
+            });
+        if let Some(failure) = failure {
+            let _ = recorder.append(self.context.clone(), failure, &[], now);
+        }
+    }
 }
 
 impl Trace<Queued> {
@@ -213,26 +233,6 @@ impl Trace<Queued> {
 impl Trace<Running> {
     pub fn warn(&self, recorder: &mut Recorder, kind: betake_journal::WarningKind, now: Wall) {
         let _ = recorder.append(self.context.clone(), Kind::Warning(kind), &[], now);
-    }
-
-    pub fn output_limit_exceeded(&mut self, recorder: &mut Recorder, now: Wall) {
-        self.events.push(DebugEvent::Diagnostic {
-            stage: DiagnosticStage::RequestOutputBounding,
-            cause: SanitizedCause::OutputLimitExceeded,
-        });
-        let failure = self
-            .operation
-            .and_then(|operation| betake_journal::Operation::new(operation.name()).ok())
-            .map(|operation| {
-                Kind::DriverFailure(betake_journal::DriverFailure {
-                    operation,
-                    stage: betake_journal::DiagnosticStage::RequestOutputBounding,
-                    cause: betake_journal::SanitizedCause::OutputLimitExceeded,
-                })
-            });
-        if let Some(failure) = failure {
-            let _ = recorder.append(self.context.clone(), failure, &[], now);
-        }
     }
 
     pub fn finish(

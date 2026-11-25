@@ -74,6 +74,35 @@ fn seal(request_id: &RequestId, outcome: Outcome) -> Result<Sealed, EncodeError>
     Ok(Sealed { terminal, frame })
 }
 
+struct Concluded {
+    sealed: Sealed,
+    failure: Option<RequestFailure>,
+    bounded: bool,
+}
+
+fn conclude(request_id: &RequestId, outcome: Result<Object, RequestFailure>) -> Option<Concluded> {
+    let (wire, failure) = match outcome {
+        Ok(result) => (Outcome::Succeeded(result), None),
+        Err(failure) => (Outcome::Failed(failure.to_wire()?), Some(failure)),
+    };
+    match seal(request_id, wire) {
+        Ok(sealed) => Some(Concluded {
+            sealed,
+            failure,
+            bounded: false,
+        }),
+        Err(EncodeError::FrameTooLarge { .. } | EncodeError::NestingTooDeep { .. }) => {
+            let failure = RequestFailure::from(OutcomeError::FrameTooLarge);
+            let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?)).ok()?;
+            Some(Concluded {
+                sealed,
+                failure: Some(failure),
+                bounded: true,
+            })
+        }
+    }
+}
+
 fn journal_failure_allowed(operation: Operation) -> bool {
     [Operation::LogsList, Operation::LogsExport].contains(&operation)
 }
@@ -142,8 +171,8 @@ impl Broker {
     ) {
         let mut turn = None;
         let recorded = match admitted {
-            Admitted::Unknown(refusal) => self.reject(request_id, trace, &refusal.into()),
-            Admitted::NotBuilt(refusal) => self.reject(request_id, trace, &refusal.into()),
+            Admitted::Unknown(refusal) => self.reject(request_id, trace, refusal.into()),
+            Admitted::NotBuilt(refusal) => self.reject(request_id, trace, refusal.into()),
             Admitted::Ready {
                 operation,
                 command,
@@ -170,7 +199,7 @@ impl Broker {
                         )
                     }
                     First::Left(Err(_)) | First::Right(()) => {
-                        self.reject(request_id, trace, &AdmissionError::QueueTimeout.into())
+                        self.reject(request_id, trace, AdmissionError::QueueTimeout.into())
                     }
                 }
             }
@@ -184,19 +213,22 @@ impl Broker {
     fn reject(
         &self,
         request_id: &RequestId,
-        trace: Trace<Queued>,
-        failure: &RequestFailure,
+        mut trace: Trace<Queued>,
+        failure: RequestFailure,
     ) -> Option<Recorded> {
-        let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?)).ok()?;
+        let concluded = conclude(request_id, Err(failure))?;
+        if concluded.bounded {
+            trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
+        }
         let debug = trace.reject(
             &mut self.recorder.borrow_mut(),
             &mut self.usage.borrow_mut(),
             self.clock.read(),
-            failure.code(),
+            concluded.failure.as_ref()?.code(),
         );
         Some(Recorded {
-            terminal: sealed.terminal,
-            frame: sealed.frame,
+            terminal: concluded.sealed.terminal,
+            frame: concluded.sealed.frame,
             debug,
         })
     }
@@ -211,43 +243,32 @@ impl Broker {
         trace: Trace<Queued>,
     ) -> Option<Recorded> {
         if self.recorder.borrow().is_latched() && !journal_failure_allowed(operation) {
-            return self.reject(request_id, trace, &AdmissionError::JournalFailed.into());
+            return self.reject(request_id, trace, AdmissionError::JournalFailed.into());
         }
         if queue_deadline.check(self.clock.monotonic()).is_err() {
-            return self.reject(request_id, trace, &AdmissionError::QueueTimeout.into());
+            return self.reject(request_id, trace, AdmissionError::QueueTimeout.into());
         }
         let started = trace.start(&mut self.recorder.borrow_mut(), self.clock.read());
         let mut trace = match started {
             Ok(trace) => trace,
             Err(trace) => {
-                return self.reject(request_id, *trace, &AdmissionError::JournalFailed.into());
+                return self.reject(request_id, *trace, AdmissionError::JournalFailed.into());
             }
         };
         let executed = self.execute(session, command, &mut trace);
-        let (sealed, failure) = match executed {
-            Ok(result) => match seal(request_id, Outcome::Succeeded(result)) {
-                Ok(sealed) => (sealed, None),
-                Err(EncodeError::FrameTooLarge { .. } | EncodeError::NestingTooDeep { .. }) => {
-                    trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
-                    let failure = RequestFailure::from(OutcomeError::FrameTooLarge);
-                    let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?)).ok()?;
-                    (sealed, Some(failure))
-                }
-            },
-            Err(failure) => {
-                let sealed = seal(request_id, Outcome::Failed(failure.to_wire()?)).ok()?;
-                (sealed, Some(failure))
-            }
-        };
+        let concluded = conclude(request_id, executed)?;
+        if concluded.bounded {
+            trace.output_limit_exceeded(&mut self.recorder.borrow_mut(), self.clock.wall());
+        }
         let debug = trace.finish(
             &mut self.recorder.borrow_mut(),
             &mut self.usage.borrow_mut(),
             self.clock.read(),
-            failure.as_ref().map(RequestFailure::code),
+            concluded.failure.as_ref().map(RequestFailure::code),
         );
         Some(Recorded {
-            terminal: sealed.terminal,
-            frame: sealed.frame,
+            terminal: concluded.sealed.terminal,
+            frame: concluded.sealed.frame,
             debug,
         })
     }
@@ -309,5 +330,89 @@ impl Broker {
                 Ok(result)
             }
         }
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use std::future::Future;
+    use std::path::PathBuf;
+    use std::rc::Rc;
+
+    use betake_core::{ErrorCode, SessionId};
+    use betake_protocol::{
+        JsonString, MAX_FRAME_BYTES, Minor, Outcome, RequestId, Status, ensure_operation_available,
+    };
+    use tokio::runtime::Builder;
+    use tokio::task::LocalSet;
+
+    use super::{Admitted, Broker};
+    use crate::clock::Clock;
+    use crate::failure::wire_code;
+    use crate::identity::random_uuid;
+    use crate::recorder::Recorder;
+    use crate::requests::Recorded;
+    use crate::usage::ClientUsage;
+
+    pub fn on_broker<Done: Future<Output = ()>>(
+        name: &str,
+        test: impl FnOnce(Rc<Broker>, PathBuf) -> Done,
+    ) {
+        let directory =
+            std::env::temp_dir().join(format!("betake-broker-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("scratch directory");
+        let clock = Clock::system();
+        let recorder = Recorder::open(
+            &directory.join("journal"),
+            random_uuid().expect("uuid"),
+            clock.wall(),
+        )
+        .expect("journal");
+        let broker = Rc::new(Broker::new(clock, recorder, Vec::new()));
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .expect("runtime");
+        LocalSet::new().block_on(&runtime, test(Rc::clone(&broker), directory.clone()));
+        drop(broker);
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    pub fn request_id(text: &str) -> RequestId {
+        RequestId::new(&JsonString::from(text)).expect("request id")
+    }
+
+    pub async fn terminal(broker: &Rc<Broker>, id: &RequestId, admitted: Admitted) -> Rc<Recorded> {
+        let mut progress = broker
+            .submit(SessionId::DEFAULT, id, admitted, ClientUsage::default())
+            .expect("submitted");
+        let progress = progress
+            .wait_for(|progress| progress.terminal().is_some())
+            .await
+            .expect("a terminal result");
+        progress.terminal().cloned().expect("terminal")
+    }
+
+    #[test]
+    fn an_error_too_large_for_a_frame_is_recorded_as_output_too_large() {
+        on_broker("oversized-error", |broker, _| async move {
+            let emoji = "\u{1F600}".encode_utf16().collect::<Vec<u16>>();
+            let operation = JsonString::from_units(emoji.repeat(MAX_FRAME_BYTES / 12 + 1));
+            let refusal = ensure_operation_available(&operation, &Minor::new(0), |_| None)
+                .expect_err("unknown operation");
+            let id = request_id("oversized");
+            let recorded = terminal(&broker, &id, Admitted::Unknown(refusal)).await;
+            let Outcome::Failed(failure) = &recorded.terminal.outcome else {
+                panic!("a failed result");
+            };
+            assert_eq!(wire_code(ErrorCode::OutputTooLarge), failure.code);
+            assert!(recorded.frame.len() < 1024);
+            assert_eq!(
+                Some(Status::Failed),
+                broker.requests.borrow().status(&(SessionId::DEFAULT, id))
+            );
+        });
     }
 }

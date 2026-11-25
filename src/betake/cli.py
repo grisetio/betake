@@ -38,7 +38,6 @@ from .registry import (
     Command,
     PlainResult,
     command_for_operation,
-    has_lone_surrogate,
 )
 from .shown_documents import DOCUMENT_KIND
 from .uploads import read_upload
@@ -1910,7 +1909,9 @@ def main(
     err = sys.stderr if stderr is None else stderr
     try:
         status = _main(
-            list(sys.argv[1:] if argv is None else argv),
+            [os.fsencode(arg) for arg in sys.argv[1:]]
+            if argv is None
+            else [arg.encode("utf-8", "surrogatepass") for arg in argv],
             dispatch=_default_dispatch if dispatch is None else dispatch,
             source=sys.stdin if stdin is None else stdin,
             out=out,
@@ -1927,7 +1928,7 @@ def main(
 
 
 def _main(
-    args: list[str],
+    raw_args: list[bytes],
     *,
     dispatch: Callable[[ParsedCommand], int | ClientResult | None],
     source: TextIO,
@@ -1935,13 +1936,13 @@ def _main(
     err: TextIO,
     env: Mapping[str, str],
 ) -> int:
-    undecodable = next(
-        (number for number, arg in enumerate(args, 1) if has_lone_surrogate(arg)),
-        None,
-    )
-    if undecodable is not None:
-        err.write(f"betake: error: argument {undecodable} must be valid UTF-8\n")
-        return 2
+    args: list[str] = []
+    for number, raw in enumerate(raw_args, 1):
+        try:
+            args.append(raw.decode("utf-8"))
+        except UnicodeDecodeError:
+            err.write(f"betake: error: argument {number} must be valid UTF-8\n")
+            return 2
 
     help_topic = _help_topic(args)
     if help_topic is not None:

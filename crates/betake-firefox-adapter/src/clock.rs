@@ -14,6 +14,14 @@ impl Deadline {
         self.0.saturating_duration_since(Instant::now())
     }
 
+    pub fn expired(self) -> bool {
+        self.remaining().is_zero()
+    }
+
+    pub async fn elapsed(self) {
+        tokio::time::sleep_until(self.0).await;
+    }
+
     pub fn remaining_ms(self) -> u64 {
         let remaining = self.remaining();
         let partial = u128::from(!remaining.subsec_nanos().is_multiple_of(1_000_000));

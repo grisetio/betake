@@ -3,6 +3,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use betake_firefox_adapter::extension_wire::{
     CHANNEL_ENV, Frame, FrameDecoder, PROTOCOL_NAME, SUPPORTED_VERSIONS, encode_binary,
@@ -21,6 +22,7 @@ struct Browser {
     channel: UnixStream,
     decoder: FrameDecoder,
     replies: Vec<Value>,
+    deferred: Vec<u8>,
     record: Option<File>,
 }
 
@@ -57,6 +59,16 @@ fn unhex(text: &str) -> Result<Vec<u8>, Failure> {
         .chunks(2)
         .map(|pair| Ok(u8::from_str_radix(std::str::from_utf8(pair)?, 16)?))
         .collect()
+}
+
+fn pause(script: &Value, field: &str) -> Result<(), Failure> {
+    if let Some(ms) = script.get(field).and_then(Value::as_u64) {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?
+            .block_on(async { tokio::time::sleep(Duration::from_millis(ms)).await });
+    }
+    Ok(())
 }
 
 fn frames(sends: Option<&Value>, id: &Value) -> Result<Vec<u8>, Failure> {
@@ -145,7 +157,14 @@ impl Browser {
         if let Some(response) = response {
             out.extend(encode_message(&serde_json::to_vec(&response)?)?);
         }
-        self.channel.write_all(&out)?;
+        pause(&reply, "delay_ms")?;
+        if reply.get("defer") == Some(&Value::Bool(true)) {
+            self.deferred.extend(out);
+            return Ok(None);
+        }
+        let mut written = std::mem::take(&mut self.deferred);
+        written.extend(out);
+        self.channel.write_all(&written)?;
         Ok(reply
             .get("exit")
             .and_then(Value::as_u64)
@@ -162,6 +181,7 @@ fn play() -> Result<u8, Failure> {
     let record = std::env::var_os(RECORD_ENV)
         .map(|record| OpenOptions::new().create(true).append(true).open(record))
         .transpose()?;
+    pause(&script, "connect_after_ms")?;
     let mut browser = Browser {
         channel: UnixStream::connect(path)?,
         decoder: FrameDecoder::default(),
@@ -170,6 +190,7 @@ fn play() -> Result<u8, Failure> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default(),
+        deferred: Vec::new(),
         record,
     };
     browser.note(&json!({"connected": {"pid": std::process::id()}}))?;

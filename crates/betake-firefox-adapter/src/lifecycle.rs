@@ -10,6 +10,7 @@ use betake_adapter_protocol::{Operation, ops};
 use betake_protocol::Object;
 use tokio::net::UnixStream;
 use tokio::process::{Child, Command};
+use tokio::sync::MutexGuard;
 use tokio::time::{sleep, timeout};
 
 use crate::adapter::Adapter;
@@ -102,21 +103,24 @@ fn spawn(executable: &Path, channel: &Path) -> io::Result<Child> {
 }
 
 async fn connect(
+    adapter: &Adapter,
     request: &Request,
     listener: &ChannelListener,
     process: &mut Child,
 ) -> Result<(UnixStream, FrameDecoder), Failure> {
     let unidentified = || refused("the channel peer could not be identified");
-    let mut stream = tokio::select! {
-        biased;
-        () = request.cancel.observed() => return Err(Failure::Cancelled),
-        accepted = listener.accept() => accepted.map_err(|_| unidentified())?,
-        _ = process.wait() => return Err(Failure::ExitedWhileStarting),
-        () = sleep(LAUNCH_TIMEOUT) => return Err(Failure::Launch {
-            cause: LaunchFailureCause::ExperimentUnavailable,
-            detail: "the browser never connected its driver",
-        }),
+    let accepting = async {
+        tokio::select! {
+            biased;
+            accepted = listener.accept() => accepted.map_err(|_| unidentified()),
+            _ = process.wait() => Err(Failure::ExitedWhileStarting),
+            () = sleep(LAUNCH_TIMEOUT) => Err(Failure::Launch {
+                cause: LaunchFailureCause::ExperimentUnavailable,
+                detail: "the browser never connected its driver",
+            }),
+        }
     };
+    let mut stream = adapter.bounded(request, accepting).await?;
     let peer = stream
         .peer_cred()
         .map_err(|_| unidentified())?
@@ -127,21 +131,22 @@ async fn connect(
             "a process other than the browser reached the channel",
         ));
     }
-    let decoder = tokio::select! {
-        biased;
-        () = request.cancel.observed() => return Err(Failure::Cancelled),
-        shaken = handshake(&mut stream) => shaken?,
-        () = sleep(HANDSHAKE_TIMEOUT) => return Err(Failure::Launch {
-            cause: LaunchFailureCause::Timeout,
-            detail: "the browser did not finish its handshake",
-        }),
+    let shaking = async {
+        timeout(HANDSHAKE_TIMEOUT, handshake(&mut stream))
+            .await
+            .map_err(|_| Failure::Launch {
+                cause: LaunchFailureCause::Timeout,
+                detail: "the browser did not finish its handshake",
+            })?
+            .map_err(Failure::from)
     };
+    let decoder = adapter.bounded(request, shaking).await?;
     Ok((stream, decoder))
 }
 
-async fn quit(channel: &ExtensionChannel) {
-    if let Ok(exchange) = channel.request("quit", Object::new()) {
-        let _ = exchange.reply.await;
+async fn quit(channel: &Rc<ExtensionChannel>) {
+    if let Ok(mut pending) = channel.request("quit", Object::new()) {
+        let _ = pending.reply().await;
     }
 }
 
@@ -197,7 +202,7 @@ impl Adapter {
             ChannelListener::open(&std::env::temp_dir()).map_err(|error| not_started(&error))?;
         let mut process =
             spawn(executable, &listener.path()).map_err(|error| not_started(&error))?;
-        let connected = connect(request, &listener, &mut process).await;
+        let connected = connect(self, request, &listener, &mut process).await;
         drop(listener);
         self.browser.borrow_mut().process = Some(process);
         match connected {
@@ -220,17 +225,26 @@ impl Adapter {
     }
 }
 
+async fn lifecycle_turn<'a>(
+    adapter: &'a Adapter,
+    request: &Request,
+) -> Result<MutexGuard<'a, ()>, Failure> {
+    adapter
+        .bounded(request, async { Ok(adapter.lifecycle.lock().await) })
+        .await
+}
+
 pub async fn start(
     adapter: Rc<Adapter>,
     request: Rc<Request>,
     _: ops::Start,
 ) -> Result<(), Failure> {
-    let _turn = adapter.lifecycle.lock().await;
+    let _turn = lifecycle_turn(&adapter, &request).await?;
     adapter.start_browser(&request).await
 }
 
-pub async fn stop(adapter: Rc<Adapter>, _: Rc<Request>, _: ops::Stop) -> Result<(), Failure> {
-    let _turn = adapter.lifecycle.lock().await;
+pub async fn stop(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Stop) -> Result<(), Failure> {
+    let _turn = lifecycle_turn(&adapter, &request).await?;
     adapter.close_browser().await
 }
 
@@ -239,7 +253,7 @@ pub async fn recover(
     request: Rc<Request>,
     _: ops::Recover,
 ) -> Result<(), Failure> {
-    let _turn = adapter.lifecycle.lock().await;
+    let _turn = lifecycle_turn(&adapter, &request).await?;
     adapter.close_browser().await?;
     adapter.start_browser(&request).await
 }
@@ -250,13 +264,9 @@ pub async fn check_health(
     _: ops::CheckHealth,
 ) -> Result<(), Failure> {
     adapter.channel()?;
-    let wait = Duration::from_millis(request.deadline.remaining_ms());
-    match adapter
-        .exchange(&request, "ping", Object::new(), wait)
-        .await
-    {
+    match adapter.exchange(&request, "ping", Object::new()).await {
         Ok(_) => Ok(()),
-        Err(Failure::Cancelled) => Err(Failure::Cancelled),
+        Err(failure @ (Failure::Cancelled | Failure::DeadlineExpired)) => Err(failure),
         Err(_) => Err(Failure::ProbeFailed),
     }
 }
@@ -265,11 +275,7 @@ pub async fn sync(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Sync) -> R
     if adapter.channel().is_err() {
         return Ok(());
     }
-    let wait = Duration::from_millis(request.deadline.remaining_ms());
-    match adapter
-        .exchange(&request, "ping", Object::new(), wait)
-        .await
-    {
+    match adapter.exchange(&request, "ping", Object::new()).await {
         Err(Failure::Cancelled) => Err(Failure::Cancelled),
         Err(Failure::DeadlineExpired) => Err(Failure::DeadlineExpired),
         Ok(_) | Err(_) => Ok(()),

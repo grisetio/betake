@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     AdapterError, Capabilities, DiagnosticStage, DriverFailure, ErrorCode, LaunchFailed,
@@ -14,6 +15,7 @@ use betake_adapter_protocol::{
     MINORS, Outcome, TabId, Ticket, ops,
 };
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 const ADAPTER: &str = env!("CARGO_BIN_EXE_betake-firefox-adapter");
 const FAKE_BROWSER: &str = env!("CARGO_BIN_EXE_betake-fake-browser");
@@ -167,12 +169,23 @@ impl Driven {
     }
 
     fn send<C: Call>(&mut self, call: C) -> Ticket<C> {
+        self.send_within(call, 30_000)
+    }
+
+    fn send_within<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {
         let ticket = self
             .session
-            .send(call, DeadlineMs::new(30_000).unwrap())
+            .send(call, DeadlineMs::new(deadline_ms).unwrap())
             .unwrap();
         self.flush();
         ticket
+    }
+
+    fn timed<C: Call>(&mut self, call: C, deadline_ms: i64) -> (Outcome<C::Output>, Duration) {
+        let sent = Instant::now();
+        let ticket = self.send_within(call, deadline_ms);
+        let outcome = self.result(&ticket);
+        (outcome, sent.elapsed())
     }
 
     fn result<C: Call>(&mut self, ticket: &Ticket<C>) -> Outcome<C::Output> {
@@ -677,4 +690,116 @@ fn a_frame_of_the_largest_size_passes_the_input_pump() {
     );
     assert_eq!(adapter.call(ops::Sync {}), Ok(()));
     assert!(adapter.close().0.success());
+}
+
+const SHORT_DEADLINE_MS: i64 = 25;
+const PROMPTLY: Duration = Duration::from_millis(900);
+
+#[test]
+fn a_start_with_a_short_deadline_ends_promptly_while_the_browser_connects_or_shakes_hands() {
+    for (name, script) in [
+        ("short-start-socket", json!({"connect_after_ms": 5_000})),
+        ("short-start-handshake", json!({"hello": null})),
+    ] {
+        let scene = Scene::new(name);
+        let mut adapter = Driven::start(&scene, Some(&script));
+        let (started, took) = adapter.timed(ops::Start {}, SHORT_DEADLINE_MS);
+        assert_eq!(started, Err(AdapterError::DeadlineExpired), "{name}");
+        assert!(took < PROMPTLY, "{name} took {took:?}");
+        assert_eq!(
+            adapter.call(ops::CheckHealth {}),
+            Err(failed(
+                ErrorCode::BrowserCrashed,
+                "the browser is not running"
+            ))
+        );
+        assert!(adapter.close().0.success());
+    }
+}
+
+#[test]
+fn an_engine_call_ends_at_the_deadline_without_a_grace_period() {
+    let scene = Scene::new("short-engine-call");
+    let script = json!({
+        "replies": [
+            {"method": "open_tab", "delay_ms": 1_500,
+             "result": {"tab": "late", "url": "about:blank", "title": ""}},
+            {"method": "ping", "repeat": true, "result": {}},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let create = ops::CreateTab {
+        url: None,
+        tab_id: None,
+        jar: None,
+    };
+    let (created, took) = adapter.timed(create, SHORT_DEADLINE_MS);
+    assert_eq!(created, Err(AdapterError::DeadlineExpired));
+    assert!(took < PROMPTLY, "took {took:?}");
+    assert!(adapter.close().0.success());
+    let (_, open_tab) = &scene.requests()[0];
+    assert!(open_tab["timeoutMs"].as_u64().is_some_and(|ms| ms <= 25));
+}
+
+#[test]
+fn a_request_whose_deadline_passes_while_it_waits_its_turn_is_not_run() {
+    let scene = Scene::new("expired-in-line");
+    let script = json!({
+        "connect_after_ms": 1_000,
+        "replies": [{"method": "ping", "repeat": true, "result": {}}],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    let starting = adapter.send(ops::Start {});
+    let (stopped, took) = adapter.timed(ops::Stop {}, SHORT_DEADLINE_MS);
+    assert_eq!(stopped, Err(AdapterError::DeadlineExpired));
+    assert!(took < PROMPTLY, "took {took:?}");
+    assert_eq!(adapter.result(&starting), Ok(()));
+    assert_eq!(adapter.call(ops::CheckHealth {}), Ok(()));
+    assert!(adapter.close().0.success());
+    let methods: Vec<String> = scene
+        .requests()
+        .into_iter()
+        .map(|(method, _)| method)
+        .collect();
+    assert_eq!(methods, ["ping", "quit"]);
+}
+
+#[test]
+fn a_stalled_cleanup_does_not_hold_up_the_exit_when_the_brokers_end_closes() {
+    let scene = Scene::new("stalled-cleanup");
+    let script = json!({
+        "replies": [
+            {"method": "ping", "repeat": true, "result": {}},
+            open_tab_reply("only"),
+            {"method": "navigate", "silent": true},
+            {"method": "close_tab", "silent": true},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    adapter.send(ops::CreateTab {
+        url: Some("https://slow.test/".into()),
+        tab_id: None,
+        jar: None,
+    });
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+
+    let closed = Instant::now();
+    let (status, rest) = adapter.close();
+    let took = closed.elapsed();
+    assert!(status.success());
+    assert!(rest.is_empty(), "{rest:?}");
+    assert!(took < Duration::from_secs(5), "took {took:?}");
+    let methods: Vec<String> = scene
+        .requests()
+        .into_iter()
+        .map(|(method, _)| method)
+        .collect();
+    assert_eq!(
+        methods,
+        ["open_tab", "ping", "navigate", "ping", "close_tab", "quit"]
+    );
+    assert!(scene.browser_is_gone());
 }

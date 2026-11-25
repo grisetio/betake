@@ -134,9 +134,20 @@ pub enum CallError {
 }
 
 #[derive(Debug)]
-pub struct Exchange {
-    pub id: i64,
-    pub reply: oneshot::Receiver<Reply>,
+pub struct Pending {
+    channel: Rc<ExtensionChannel>,
+    id: i64,
+    reply: oneshot::Receiver<Reply>,
+}
+
+impl Pending {
+    pub fn reply(&mut self) -> &mut oneshot::Receiver<Reply> {
+        &mut self.reply
+    }
+
+    pub fn abandon(&self) {
+        self.channel.forget(self.id);
+    }
 }
 
 #[derive(Debug)]
@@ -177,7 +188,7 @@ impl ExtensionChannel {
         self.frames.borrow().is_some()
     }
 
-    pub fn request(&self, method: &str, params: Object) -> Result<Exchange, CallError> {
+    pub fn request(self: &Rc<Self>, method: &str, params: Object) -> Result<Pending, CallError> {
         let id = self.last_id.get() + 1;
         let frame = encode_request(id, method, params).map_err(CallError::Wire)?;
         let frames = self.frames.borrow();
@@ -186,7 +197,11 @@ impl ExtensionChannel {
         frames.send(frame).map_err(|_| CallError::Lost)?;
         self.last_id.set(id);
         self.pending.borrow_mut().insert(id, resolve);
-        Ok(Exchange { id, reply })
+        Ok(Pending {
+            channel: Rc::clone(self),
+            id,
+            reply,
+        })
     }
 
     pub fn forget(&self, id: i64) {

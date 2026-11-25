@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::Duration;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, EngineInfo};
 use betake_adapter_protocol::{
@@ -10,7 +9,7 @@ use betake_adapter_protocol::{
 use betake_protocol::{Integer, Object, Value};
 use tokio::sync::{Mutex, Notify};
 
-use crate::channel::{Exchange, ExtensionChannel};
+use crate::channel::{ExtensionChannel, Pending};
 use crate::config::Config;
 use crate::extension_wire::failure;
 use crate::failure::Failure;
@@ -18,8 +17,6 @@ use crate::lifecycle::Browser;
 use crate::outbox::Outbox;
 use crate::request::Request;
 use crate::tabs::Tabs;
-
-const ENGINE_GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flow {
@@ -35,6 +32,7 @@ pub struct Adapter {
     requests: RefCell<BTreeMap<RequestId, Rc<Request>>>,
     settled: Notify,
     closing: Cell<bool>,
+    closed: Notify,
     pub(crate) lifecycle: Mutex<()>,
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
@@ -57,6 +55,7 @@ impl Adapter {
             requests: RefCell::new(BTreeMap::new()),
             settled: Notify::new(),
             closing: Cell::new(false),
+            closed: Notify::new(),
             lifecycle: Mutex::new(()),
             browser: RefCell::new(Browser::default()),
             tabs: RefCell::new(Tabs::default()),
@@ -155,13 +154,17 @@ impl Adapter {
             .insert(request.id, Rc::clone(&request));
         let adapter = Rc::clone(self);
         tokio::task::spawn_local(async move {
-            let outcome = operation(Rc::clone(&adapter), request, call).await;
+            let outcome = match admitted(&request) {
+                Ok(()) => operation(Rc::clone(&adapter), request, call).await,
+                Err(failure) => Err(failure),
+            };
             adapter.finish(responder, outcome.map_err(AdapterError::from));
         });
     }
 
     pub async fn shut_down(&self) {
         self.closing.set(true);
+        self.closed.notify_waiters();
         for request in self.requests.borrow().values() {
             request.cancel.raise();
         }
@@ -178,6 +181,30 @@ impl Adapter {
         }
     }
 
+    async fn closed(&self) {
+        loop {
+            let closed = self.closed.notified();
+            if self.closing.get() {
+                return;
+            }
+            closed.await;
+        }
+    }
+
+    pub(crate) async fn bounded<T>(
+        &self,
+        request: &Request,
+        work: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        tokio::select! {
+            biased;
+            done = work => done,
+            () = request.cancel.observed() => Err(Failure::Cancelled),
+            () = self.closed() => Err(Failure::Cancelled),
+            () = request.deadline.elapsed() => Err(Failure::DeadlineExpired),
+        }
+    }
+
     pub(crate) fn channel(&self) -> Result<Rc<ExtensionChannel>, Failure> {
         self.browser
             .borrow()
@@ -188,53 +215,72 @@ impl Adapter {
             .ok_or(Failure::NotRunning)
     }
 
+    pub(crate) fn send(
+        &self,
+        request: &Request,
+        method: &str,
+        params: Object,
+    ) -> Result<Pending, Failure> {
+        admitted(request)?;
+        Ok(self.channel()?.request(method, params)?)
+    }
+
+    pub(crate) async fn answer(
+        &self,
+        request: &Request,
+        pending: &mut Pending,
+    ) -> Result<Value, Failure> {
+        let answered = self
+            .bounded(request, async {
+                match pending.reply().await {
+                    Ok(Ok(value)) => Ok(value),
+                    Ok(Err(error)) => Err(failure(&error)),
+                    Err(_) => Err(Failure::ChannelLost),
+                }
+            })
+            .await;
+        if answered.is_err() {
+            pending.abandon();
+        }
+        answered
+    }
+
     pub(crate) async fn exchange(
         &self,
         request: &Request,
         method: &str,
         params: Object,
-        wait: Duration,
     ) -> Result<Value, Failure> {
-        if request.cancel.observe() {
-            return Err(Failure::Cancelled);
-        }
-        let channel = self.channel()?;
-        let Exchange { id, reply } = channel.request(method, params)?;
-        tokio::select! {
-            biased;
-            reply = reply => match reply {
-                Ok(Ok(value)) => Ok(value),
-                Ok(Err(error)) => Err(failure(&error)),
-                Err(_) => Err(Failure::ChannelLost),
-            },
-            () = request.cancel.observed() => {
-                channel.forget(id);
-                Err(Failure::Cancelled)
-            }
-            () = tokio::time::sleep(wait) => {
-                channel.forget(id);
-                Err(Failure::DeadlineExpired)
-            }
-        }
+        let mut pending = self.send(request, method, params)?;
+        self.answer(request, &mut pending).await
     }
 
     pub(crate) async fn call(
         &self,
         request: &Request,
         method: &str,
-        mut params: Object,
+        params: Object,
     ) -> Result<Value, Failure> {
-        let budget = request.deadline.remaining_ms();
-        params.insert(
-            "timeoutMs",
-            Value::Integer(Integer::from(i64::try_from(budget).unwrap_or(i64::MAX))),
-        );
-        self.exchange(
-            request,
-            method,
-            params,
-            Duration::from_millis(budget).saturating_add(ENGINE_GRACE),
-        )
-        .await
+        self.exchange(request, method, budgeted(request, params))
+            .await
     }
+}
+
+pub(crate) fn budgeted(request: &Request, mut params: Object) -> Object {
+    let budget = request.deadline.remaining_ms();
+    params.insert(
+        "timeoutMs",
+        Value::Integer(Integer::from(i64::try_from(budget).unwrap_or(i64::MAX))),
+    );
+    params
+}
+
+fn admitted(request: &Request) -> Result<(), Failure> {
+    if request.cancel.observe() {
+        return Err(Failure::Cancelled);
+    }
+    if request.deadline.expired() {
+        return Err(Failure::DeadlineExpired);
+    }
+    Ok(())
 }

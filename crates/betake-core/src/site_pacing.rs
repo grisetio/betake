@@ -118,6 +118,10 @@ impl Arrival {
         NonZeroU64::new(waited as u64)
     }
 
+    fn queued_before_gap(self, queued_before: Option<Ticket>) -> bool {
+        queued_before.is_some_and(|last| self.ticket <= last)
+    }
+
     fn waiting_for_turn(self) -> Step {
         Step::WaitForTurn {
             give_up_at: self.give_up.tick,
@@ -149,6 +153,16 @@ impl Holder {
             give_up_at: arrival.give_up.tick,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Report {
+    DeadlineOnHandedTurn,
+    DeadlineQueuedBeforeGap,
+    DeadlineOnGapHandoff,
+    Gap,
+    DeadlineQueuedAfterGap,
+    Handoff,
 }
 
 #[derive(Debug, Clone)]
@@ -203,8 +217,20 @@ impl Gate<'_> {
         }
         let turn = FIRST_HANDOFF_TURN + handoff;
         turn > DUE_DEADLINE_TURN
-            || (turn == DUE_DEADLINE_TURN
-                && queued_before.is_some_and(|last| arrival.ticket <= last))
+            || (turn == DUE_DEADLINE_TURN && arrival.queued_before_gap(queued_before))
+    }
+
+    fn report(&self, handoff: usize, arrival: Arrival, queued_before: Option<Ticket>) -> Report {
+        if self.now < arrival.give_up.tick {
+            return Report::Handoff;
+        }
+        let turn = FIRST_HANDOFF_TURN + handoff;
+        match (turn, arrival.queued_before_gap(queued_before)) {
+            (DUE_DEADLINE_TURN, true) => Report::DeadlineOnHandedTurn,
+            (_, true) => Report::DeadlineQueuedBeforeGap,
+            (_, false) if turn == DUE_DEADLINE_TURN + 1 => Report::DeadlineOnGapHandoff,
+            (_, false) => Report::DeadlineQueuedAfterGap,
+        }
     }
 
     fn timeout(&self, arrival: Arrival) -> Step {
@@ -343,22 +369,30 @@ impl Lane {
         if let Some(breaker) = gate.cooling {
             let queue = std::mem::take(queue);
             self.turn = Turn::Free;
-            return std::iter::once(Decision {
-                ticket,
-                step: gate.cooling_down(breaker, arrival),
-            })
+            let mut reports: Vec<(Report, Decision)> = std::iter::once((
+                Report::Gap,
+                Decision {
+                    ticket,
+                    step: gate.cooling_down(breaker, arrival),
+                },
+            ))
             .chain(queue.into_iter().enumerate().map(|(handoff, queued)| {
                 let step = if gate.deadline_fires_first(handoff, queued, queued_before) {
                     gate.timeout(queued)
                 } else {
                     gate.cooling_down(breaker, queued)
                 };
-                Decision {
-                    ticket: queued.ticket,
-                    step,
-                }
+                (
+                    gate.report(handoff, queued, queued_before),
+                    Decision {
+                        ticket: queued.ticket,
+                        step,
+                    },
+                )
             }))
             .collect();
+            reports.sort_by_key(|(report, _)| *report);
+            return reports.into_iter().map(|(_, decision)| decision).collect();
         }
         let (holder, step) = self.start(arrival, start.seconds, remaining, gate.time);
         if let Turn::Taken { holder: held, .. } = &mut self.turn {

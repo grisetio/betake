@@ -484,6 +484,47 @@ SCRIPTS: Final[tuple[Script, ...]] = (
         ),
     ),
     Script(
+        "boundary: staggered waits stopped by a breaker as their deadlines fire "
+        "report in event-loop order",
+        (),
+        (
+            *burst("example.com", 3),
+            navigate("spacing"),
+            advance(125_000),
+            navigate("first", timeout_ms=1_876),
+            advance(250_000),
+            navigate("second", timeout_ms=1_751),
+            advance(500_000),
+            navigate("third", timeout_ms=1_501),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: staggered waits queued around the start of a breaker-stopped "
+        "gap wait report in event-loop order",
+        (),
+        (
+            *burst("example.com", 2),
+            navigate("holder", hold=True),
+            navigate("spacing"),
+            advance(125_000),
+            navigate("first", timeout_ms=1_876),
+            advance(250_000),
+            navigate("second", timeout_ms=1_751),
+            advance(500_000),
+            release("holder"),
+            advance(625_000),
+            navigate("third", timeout_ms=1_376),
+            advance(750_000),
+            navigate("fourth", timeout_ms=1_251),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
         "boundary: a monotonic clock past exact float microseconds wakes "
         "at Python's microsecond",
         (),

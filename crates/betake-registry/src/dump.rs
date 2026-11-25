@@ -124,10 +124,10 @@ fn argument(argument: &Argument) -> Json {
             None,
         ),
         Some(ValueType::PositiveInteger { maximum, default }) => {
-            (&[][..], Json::count(default), None, maximum)
+            (&[][..], Json::count(default), None, Some(maximum))
         }
         Some(ValueType::Duration { maximum, default }) => {
-            (&[][..], Json::milliseconds(default), maximum, None)
+            (&[][..], Json::milliseconds(default), Some(maximum), None)
         }
         Some(ValueType::Choice { choices, default }) => {
             (choices, Json::optional_text(default), None, None)

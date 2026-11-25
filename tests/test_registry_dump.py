@@ -3,14 +3,15 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
-import re
 import unittest
 from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 
 from betake import registry
+from betake.data_paths import WIRE_INTEGER_LIMIT
 from betake.registry import (
+    BROWSER_TIMER_LIMIT_MS,
     COMMON_ARGUMENTS,
     POINTER_COORDINATE_LIMIT,
     RECOVERY_ARGUMENTS,
@@ -27,9 +28,7 @@ REGISTRY_PATH = FIXTURES / "registry.json"
 CHECKS_PATH = FIXTURES / "checks.json"
 WRITE_VARIABLE = "BETAKE_WRITE_REGISTRY_DUMP"
 LAST_CODE_POINT = 0x10FFFF
-DECIMAL = re.compile(r"\d")
 
-LONG = 10**30
 REF = "@e1"
 POINT = [4, 2]
 OFFSET = [-4, 0]
@@ -59,7 +58,7 @@ CHECK_CASES: tuple[tuple[str, dict[str, object]], ...] = (
     ("tab.handoff", {"reason": "\U0001f600" * 201}),
     ("tab.handoff", {"reason": "a", "timeout_ms": 3_600_000}),
     ("tab.handoff", {"reason": "a", "timeout_ms": 3_600_001}),
-    ("tab.handoff", {"reason": "a", "timeout_ms": LONG}),
+    ("tab.handoff", {"reason": "a", "timeout_ms": BROWSER_TIMER_LIMIT_MS}),
     ("tab.handoff", {"reason": "", "timeout_ms": 3_600_001}),
     ("page.click", {}),
     ("page.click", {"ref": REF}),
@@ -68,12 +67,18 @@ CHECK_CASES: tuple[tuple[str, dict[str, object]], ...] = (
     ("page.press", {"key": "@e1"}),
     ("page.press", {"key": "@e12"}),
     ("page.press", {"key": "@e0"}),
+    ("page.press", {"key": "@e01"}),
+    ("page.press", {"key": f"@e{WIRE_INTEGER_LIMIT}"}),
+    ("page.press", {"key": f"@e{WIRE_INTEGER_LIMIT + 1}"}),
+    ("page.press", {"key": "@e+1"}),
     ("page.press", {"key": "@e1x"}),
     ("page.press", {"key": "@e1٣"}),
     ("page.press", {"key": "@e١"}),
     ("page.press", {"key": "@e1\U0001d7ce"}),
     ("page.press", {"key": "@e1²"}),
     ("page.press", {"key": "@E1"}),
+    ("page.press", {"key": "@"}),
+    ("page.press", {"key": "@e"}),
     ("page.press", {"ref": REF, "key": "Enter"}),
     ("page.drag", {"release": True}),
     ("page.drag", {"release": True, "hold": True}),
@@ -183,7 +188,6 @@ def refusal(operation: str, arguments: dict[str, object]) -> str | None:
 
 def checks_record() -> object:
     return {
-        "decimal": code_point_ranges(lambda text: DECIMAL.fullmatch(text) is not None),
         "space": code_point_ranges(str.isspace),
         "cases": [
             {

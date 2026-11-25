@@ -106,7 +106,7 @@ pub fn negotiate(offer: &ProtocolOffer, supported: &[i64]) -> Result<ProtocolCho
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub id: RequestId,
-    pub deadline: DeadlineMs,
+    pub deadline: Option<DeadlineMs>,
     pub call: AnyCall,
 }
 

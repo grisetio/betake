@@ -18,10 +18,11 @@ pub enum Capability {
     HandoffInput,
     Window,
     PrivateJars,
+    SerialInput,
 }
 
 impl Capability {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Core,
         Self::Observe,
         Self::PageScript,
@@ -38,6 +39,7 @@ impl Capability {
         Self::HandoffInput,
         Self::Window,
         Self::PrivateJars,
+        Self::SerialInput,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Capability {
             Self::HandoffInput => "handoff_input",
             Self::Window => "window",
             Self::PrivateJars => "private_jars",
+            Self::SerialInput => "serial_input",
         }
     }
 

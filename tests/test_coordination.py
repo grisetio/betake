@@ -18,16 +18,14 @@ from betake.driver import (
     DriverTab,
     VisibleInputMarker,
 )
-from tests.broker_client import (
-    open_command_request,
-    receive_message,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    open_command_request,
     open_initial_tab,
+    receive_message,
+    run_cli,
 )
 
 

@@ -11,13 +11,7 @@ from typing import cast
 
 from betake.registry import SESSION_FORGET_SECONDS, SESSION_TABS_RECLAIM_SECONDS
 from betake.session import session_identity
-from tests.broker_client import (
-    result_of,
-)
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
-)
+from tests.broker_test_support import FakeDriver, RunningBroker, result_of
 from tests.test_browser_on_demand import WATCHED
 from tests.test_browser_supervision import (
     FIRST_SESSION,

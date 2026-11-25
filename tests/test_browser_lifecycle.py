@@ -23,18 +23,16 @@ from betake.driver import (
 from betake.observation import ObservationEngine
 from betake.protocol import ProtocolError
 from betake.supervision import SupervisionPolicy
-from tests.broker_client import (
-    error_of,
-    open_command_request,
-    receive_message,
-    result_of,
-)
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    error_of,
+    open_command_request,
+    receive_message,
+    result_of,
 )
 
 

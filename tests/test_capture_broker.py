@@ -21,15 +21,13 @@ from betake.journal import (
     SQLiteJournal,
     _decode,
 )
-from tests.broker_client import (
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
     error_of,
     open_command_request,
     receive_message,
     result_of,
-)
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
 )
 
 

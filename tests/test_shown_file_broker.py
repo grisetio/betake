@@ -10,13 +10,7 @@ from typing import cast
 
 from betake.broker import Broker
 from betake.driver import DriverShownFile
-from tests.broker_client import (
-    run_cli,
-)
-from tests.broker_test_support import (
-    FakeDriver,
-    RunningBroker,
-)
+from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 
 PDF_URL = "https://journal.test/papers/tidewater-survey.pdf"
 SHOWN = {"name": "tidewater-survey.pdf", "type": "application/pdf", "size": 599}

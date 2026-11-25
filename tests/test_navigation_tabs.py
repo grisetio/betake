@@ -14,14 +14,12 @@ from betake.observation import BROWSER_PAGE_DETAIL
 from betake.protocol.clock import AdvanceClock, ReadClock
 from betake.protocol.errors import BROWSER_PAGE, INVALID_TARGET, ProtocolError
 from betake.registry import CHANGE_REPORT_LIMITS
-from tests.broker_client import (
-    open_command_request,
-    receive_message,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    open_command_request,
+    receive_message,
+    run_cli,
     tell_clock,
 )
 

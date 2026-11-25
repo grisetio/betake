@@ -20,16 +20,14 @@ from betake.driver import (
 )
 from betake.journal import SQLiteJournal
 from betake.uploads import UPLOAD_MAX_BYTES, UploadFile, is_upload, read_upload
-from tests.broker_client import (
-    open_command_request,
-    receive_message,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     bytes_under,
     exported_logs,
+    open_command_request,
+    receive_message,
+    run_cli,
 )
 
 SENTINEL = b"upload-sentinel-7d1c0a"

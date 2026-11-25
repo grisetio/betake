@@ -87,11 +87,15 @@ from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOU
 from betake.session import session_identity
 from betake.supervision import SupervisionPolicy
 from betake.uploads import UploadFile
-from tests.broker_client import (
+from tests.broker_client import (  # noqa: F401
+    connect_command,
+    error_of,
     open_command_request,
+    project_cli,
     receive_message,
     result_of,
     run_cli,
+    send_command_request,
 )
 
 DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id

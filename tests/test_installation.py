@@ -60,13 +60,11 @@ from betake.tailnet_node import (
 )
 from betake.tailnet_view import TailnetNotSetUp, TailnetView
 from tests import live_engines
-from tests.broker_client import (
-    run_cli,
-)
 from tests.broker_test_support import (
     ClockRefused,
     FakeDriver,
     RunningBroker,
+    run_cli,
     tell_clock,
 )
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as

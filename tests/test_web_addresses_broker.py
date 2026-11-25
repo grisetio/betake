@@ -21,15 +21,13 @@ from betake.driver import (
 )
 from betake.journal import SQLiteJournal
 from betake.web_addresses import BACKSLASH, NON_ASCII_HOST, NUMERIC_HOST, USERINFO
-from tests.broker_client import (
+from tests.broker_test_support import (
+    FIRST_RESTART_ONLY,
+    RunningBroker,
     error_of,
     open_command_request,
     receive_message,
     run_cli,
-)
-from tests.broker_test_support import (
-    FIRST_RESTART_ONLY,
-    RunningBroker,
 )
 from tests.test_site_pacing_broker import SiteDriver
 from tests.test_web_reader_broker import ReaderBrokerTestCase, error_of_page

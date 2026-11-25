@@ -15,13 +15,11 @@ from typing import Self
 
 from betake.broker import Broker, _peer_effective_uid
 from betake.protocol import encode_frame
-from tests.broker_client import (
-    receive_message,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    receive_message,
+    run_cli,
 )
 
 

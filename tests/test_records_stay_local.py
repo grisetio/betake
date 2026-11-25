@@ -13,13 +13,11 @@ from unittest import mock
 
 from betake.broker import Broker
 from betake.journal import SQLiteJournal
-from tests.broker_client import (
-    run_cli,
-)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     RunningBroker,
     open_initial_tab,
+    run_cli,
 )
 from tests.test_capture_broker import FailingTitleDriver
 

@@ -75,17 +75,15 @@ from betake.registry import (
 )
 from betake.site_pacing import SiteBreaker
 from betake.tailnet_node import NODE_NOT_SET_UP
-from tests.broker_client import (
-    error_of,
-    open_command_request,
-    receive_message,
-    result_of,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    error_of,
+    open_command_request,
     open_initial_tab,
+    receive_message,
+    result_of,
+    run_cli,
 )
 from tests.handoff_viewer_support import (
     FRAME_HEADER,

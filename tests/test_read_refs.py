@@ -32,12 +32,10 @@ from betake.registry import (
     MAIN_TEXT_WAIT_MS,
     READ_REF_LIMIT,
 )
-from tests.broker_client import (
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    run_cli,
 )
 
 URL = "https://example.test/"

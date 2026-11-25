@@ -20,15 +20,13 @@ from benchmark.person import Attendance, Attendant, MailboxPerson
 from betake.broker import Broker
 from betake.driver import DriverPoint, KeyPress, PointerButton, PointerPress
 from betake.journal import SQLiteJournal
-from tests.broker_client import (
-    error_of,
-    open_command_request,
-    receive_message,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    error_of,
+    open_command_request,
     open_initial_tab,
+    receive_message,
 )
 from tests.handoff_viewer_support import wait_until
 

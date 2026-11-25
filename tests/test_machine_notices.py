@@ -16,13 +16,11 @@ from betake.protocol.warning_codes import (
     MACHINE_IDENTITY_CHANGED,
     MACHINE_IDENTITY_SET_UP,
 )
-from tests.broker_client import (
-    result_of,
-)
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
+    result_of,
 )
 from tests.test_browser_supervision import _SupervisionTestCase
 from tests.test_machine_setup import SERVER

@@ -43,20 +43,18 @@ from betake.journal import (
     SQLiteJournal,
     _decode,
 )
-from tests.broker_client import (
-    error_of,
-    open_command_request,
-    receive_message,
-    result_of,
-    run_cli,
-)
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    error_of,
+    open_command_request,
     open_initial_tab,
+    receive_message,
+    result_of,
+    run_cli,
     workspace_id_for,
 )
 from tests.tailnet_helper_support import wait_until

@@ -36,14 +36,12 @@ from betake.journal import SQLiteJournal
 from betake.protocol.errors import WAIT_TIMEOUT
 from betake.registry import DOWNLOAD_START_WAIT_MS
 from betake.uploads import UploadFile
-from tests.broker_client import (
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     bytes_under,
     exported_logs,
+    run_cli,
 )
 from tests.test_modals import waitlist
 

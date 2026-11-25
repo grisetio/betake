@@ -18,12 +18,10 @@ from betake.observation import ObservationEngine
 from betake.protocol import ProtocolError
 from betake.registry import REGISTRY, InputLane
 from betake.uploads import UploadFile
-from tests.broker_client import (
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    run_cli,
 )
 
 

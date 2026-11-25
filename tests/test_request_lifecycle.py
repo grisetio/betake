@@ -23,18 +23,16 @@ from betake.driver import (
 )
 from betake.protocol import encode_frame
 from betake.protocol import framing as protocol_framing
-from tests.broker_client import (
-    error_of,
-    open_command_request,
-    receive_message,
-    result_of,
-    run_cli,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    error_of,
+    open_command_request,
     open_initial_tab,
+    receive_message,
+    result_of,
+    run_cli,
 )
 
 

@@ -38,15 +38,13 @@ from betake.driver import (
 from betake.firefox_handoff import NOT_PASTED_DETAIL
 from betake.journal import SQLiteJournal
 from betake.protocol.errors import INVALID_TARGET, ProtocolError
-from tests.broker_client import (
-    open_command_request,
-    receive_message,
-    result_of,
-)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    open_command_request,
     open_initial_tab,
+    receive_message,
+    result_of,
 )
 from tests.handoff_viewer_support import wait_until
 from tests.phone_viewer_support import (

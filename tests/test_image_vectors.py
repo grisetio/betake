@@ -1564,6 +1564,8 @@ def decoded_json(data: bytes) -> Entry:
 
 
 def build_decode_vectors(assets: AssetStore) -> Entry:
+    pixel_limit = Image.MAX_IMAGE_PIXELS
+    assert pixel_limit is not None
     wide = (1, 128, 255, 256, 32768, 65535)
     rng = np.random.default_rng(41)
     frames = [textured_rgb(seed, 60, 40) for seed in (42, 43)]
@@ -1711,12 +1713,12 @@ def build_decode_vectors(assets: AssetStore) -> Entry:
         (
             "at-pixel-limit",
             "decode-at-limit.png",
-            raw_png((2 * Image.MAX_IMAGE_PIXELS, 1), 1, 0, []),
+            raw_png((2 * pixel_limit, 1), 1, 0, []),
         ),
         (
             "past-pixel-limit",
             "decode-past-limit.png",
-            raw_png((2 * Image.MAX_IMAGE_PIXELS + 1, 1), 1, 0, []),
+            raw_png((2 * pixel_limit + 1, 1), 1, 0, []),
         ),
         (
             "square-past-pixel-limit",
@@ -1741,7 +1743,7 @@ def build_decode_vectors(assets: AssetStore) -> Entry:
         ),
     )
     return {
-        "max_image_pixels": Image.MAX_IMAGE_PIXELS,
+        "max_image_pixels": pixel_limit,
         "cases": [
             {"name": name, "input": assets.put(asset, data), **decoded_json(data)}
             for name, asset, data in inputs

@@ -39,6 +39,7 @@ class _Pending:
     filename: str
     declared: str
     finished: asyncio.Future[Mapping[str, object]]
+    session: int
 
 
 class FirefoxDownloads:
@@ -56,6 +57,7 @@ class FirefoxDownloads:
     _downloads: dict[str, dict[str, _Pending]]
     _awaited: dict[str, _Pending]
     _discards: set[asyncio.Task[None]]
+    _download_session: int
     _download_started_handler: DownloadStartedHandler | None
 
     def set_download_started_handler(self, handler: DownloadStartedHandler) -> None:
@@ -110,7 +112,7 @@ class FirefoxDownloads:
             asyncio.get_running_loop().create_future()
         )
         pending[handle] = self._awaited[handle] = _Pending(
-            handle, filename, declared, finished
+            handle, filename, declared, finished, self._download_session
         )
         if self._download_started_handler is not None:
             self._download_started_handler(tab_id)
@@ -124,7 +126,8 @@ class FirefoxDownloads:
     async def _collect(self, pending: _Pending) -> DownloadedFile:
         name = download_name(pending.filename)
         mime_type = download_type(pending.declared, name)
-        self._awaited.pop(pending.handle, None)
+        if self._awaited.get(pending.handle) is pending:
+            del self._awaited[pending.handle]
         try:
             if pending.finished.cancelled():
                 return DownloadedFile(name, mime_type, failure=DownloadFailure.FAILED)
@@ -133,6 +136,8 @@ class FirefoxDownloads:
                 return DownloadedFile(
                     name, mime_type, failure=DownloadFailure.UNFINISHED
                 )
+            if pending.session != self._download_session:
+                return DownloadedFile(name, mime_type, failure=DownloadFailure.FAILED)
             outcome = pending.finished.result()
             failure = outcome.get("failure")
             if failure is not None:
@@ -150,8 +155,9 @@ class FirefoxDownloads:
         except (OSError, ValueError):
             return DownloadedFile(name, mime_type, failure=DownloadFailure.FAILED)
         finally:
-            with contextlib.suppress(Exception):
-                await self._call("download_discard", {"download": pending.handle})
+            if pending.session == self._download_session:
+                with contextlib.suppress(Exception):
+                    await self._call("download_discard", {"download": pending.handle})
 
     async def _read_download(self, reported: object) -> bytes | None:
         if not isinstance(reported, str):
@@ -185,6 +191,7 @@ class FirefoxDownloads:
                 download.finished.cancel()
         self._downloads.clear()
         self._awaited.clear()
+        self._download_session += 1
         tasks = tuple(self._discards)
         for task in tasks:
             task.cancel()

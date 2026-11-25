@@ -7,6 +7,12 @@ const INTEGER_DIGIT_LIMIT: usize = 4300;
 const NON_FINITE_LITERALS: [&str; 3] = ["NaN", "Infinity", "-Infinity"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuplicateKeys {
+    Refused,
+    LastWins,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameProblem {
     ShortPrefix,
     LengthMismatch,
@@ -50,10 +56,11 @@ impl Violation {
     }
 }
 
-pub(crate) fn parse_object(text: &str) -> Result<Object, Violation> {
+pub(crate) fn parse_object(text: &str, duplicates: DuplicateKeys) -> Result<Object, Violation> {
     let mut parser = Parser {
         bytes: text.as_bytes(),
         position: 0,
+        duplicates,
     };
     parser.skip_whitespace();
     let value = parser.value(0)?;
@@ -77,6 +84,7 @@ pub(crate) fn parse_object(text: &str) -> Result<Object, Violation> {
 struct Parser<'a> {
     bytes: &'a [u8],
     position: usize,
+    duplicates: DuplicateKeys,
 }
 
 impl Parser<'_> {
@@ -180,11 +188,22 @@ impl Parser<'_> {
                 Some(_) | None => return Err(self.malformed("',' delimiter")),
             }
         }
-        let mut seen = HashSet::new();
-        if let Some((key, _)) = pairs.iter().find(|(key, _)| !seen.insert(key)) {
-            return Err(Violation::DuplicateKey { key: key.clone() });
+        match self.duplicates {
+            DuplicateKeys::Refused => {
+                let mut seen = HashSet::new();
+                if let Some((key, _)) = pairs.iter().find(|(key, _)| !seen.insert(key)) {
+                    return Err(Violation::DuplicateKey { key: key.clone() });
+                }
+                Ok(Value::Object(Object::from_unique_pairs(pairs)))
+            }
+            DuplicateKeys::LastWins => {
+                let mut object = Object::new();
+                for (key, value) in pairs {
+                    object.insert(key, value);
+                }
+                Ok(Value::Object(object))
+            }
         }
-        Ok(Value::Object(Object::from_unique_pairs(pairs)))
     }
 
     fn array(&mut self, depth: usize) -> Result<Value, Violation> {
@@ -340,7 +359,12 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_NESTING, Violation, parse_object};
+    use super::{DuplicateKeys, MAX_NESTING, Violation, parse_object};
+    use crate::value::Value;
+
+    fn parse_strict(text: &str) -> Result<crate::value::Object, Violation> {
+        parse_object(text, DuplicateKeys::Refused)
+    }
 
     fn nested(depth: usize) -> String {
         let arrays = depth - 1;
@@ -349,18 +373,18 @@ mod tests {
 
     #[test]
     fn nesting_at_the_limit_parses() {
-        assert!(parse_object(&nested(MAX_NESTING)).is_ok());
+        assert!(parse_strict(&nested(MAX_NESTING)).is_ok());
     }
 
     #[test]
     fn nesting_past_the_limit_is_malformed() {
-        let refused = parse_object(&nested(MAX_NESTING + 1)).map_err(|error| error.reason());
+        let refused = parse_strict(&nested(MAX_NESTING + 1)).map_err(|error| error.reason());
         assert_eq!(Err("malformed_json"), refused);
     }
 
     #[test]
     fn every_reason_is_a_stable_protocol_code() {
-        let duplicate = parse_object(r#"{"a":1,"a":2}"#).err();
+        let duplicate = parse_strict(r#"{"a":1,"a":2}"#).err();
         assert_eq!(
             Some("duplicate_key"),
             duplicate.as_ref().map(Violation::reason)
@@ -369,5 +393,21 @@ mod tests {
             Some("duplicate object key \"a\"".to_owned()),
             duplicate.map(|error| error.to_string())
         );
+    }
+
+    #[test]
+    fn a_repeated_key_keeps_its_first_place_and_its_last_value_as_python_does() {
+        let object = parse_object(
+            r#"{"a":1,"b":2,"a":{"c":3,"c":true}}"#,
+            DuplicateKeys::LastWins,
+        )
+        .unwrap();
+        let keys: Vec<String> = object.iter().map(|(key, _)| key.to_string()).collect();
+        assert_eq!(vec!["a", "b"], keys);
+        let Some(Value::Object(nested)) = object.get("a") else {
+            panic!("a is not an object")
+        };
+        assert_eq!(Some(&Value::Bool(true)), nested.get("c"));
+        assert_eq!(1, nested.len());
     }
 }

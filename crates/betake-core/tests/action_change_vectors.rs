@@ -6,7 +6,7 @@ mod replay {
     use crate::vectors;
     use std::collections::BTreeMap;
 
-    use betake_core::action_changes::{Change, diff_elements};
+    use betake_core::action_changes::{Change, DiffError, diff_elements};
     use betake_observation::{
         DescribedElement, ElementDescriptor, ElementTarget, ObservedPage, PageSnapshot, PathStep,
         RefTable, Role, Scope, SnapshotDocument, SnapshotEntry, SnapshotFrame, SnapshotNode,
@@ -100,13 +100,13 @@ mod replay {
         }
     }
 
-    fn changes(changes: &[Change], elements: &[DescribedElement]) -> Value {
+    fn changes(changes: &[Change<'_>], elements: &[DescribedElement]) -> Value {
         changes
             .iter()
             .map(|change| {
                 let at = elements
                     .iter()
-                    .position(|element| *element == change.element)
+                    .position(|element| std::ptr::eq(element, change.element))
                     .unwrap();
                 json!({
                     "index": at,
@@ -136,6 +136,16 @@ mod replay {
                 .map(|pair| (index(&pair[0]), index(&pair[1])))
                 .collect();
             let diff = diff_elements(&before, &after, &same);
+            if case["raises"] == "IndexError" {
+                let outside = same
+                    .iter()
+                    .find(|&(&index, &matched)| index >= after.len() || matched >= before.len())
+                    .map(|(&after, &before)| DiffError::PairOutOfRange { after, before });
+                assert_eq!(diff.err(), outside, "{}", case["name"]);
+                assert!(outside.is_some(), "{}", case["name"]);
+                continue;
+            }
+            let diff = diff.unwrap();
             assert_eq!(
                 (
                     changes(&diff.appeared, &after),

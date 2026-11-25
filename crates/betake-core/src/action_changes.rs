@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 
 use betake_observation::{DescribedElement, Role};
+use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Identity<'a> {
@@ -18,17 +19,25 @@ impl<'a> Identity<'a> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Change {
-    pub element: DescribedElement,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change<'a> {
+    pub element: &'a DescribedElement,
     pub among: NonZeroUsize,
     pub restored: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ElementDiff {
-    pub appeared: Vec<Change>,
-    pub disappeared: Vec<Change>,
+pub struct ElementDiff<'a> {
+    pub appeared: Vec<Change<'a>>,
+    pub disappeared: Vec<Change<'a>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum DiffError {
+    #[error(
+        "element {after} after the action was paired with element {before} before it, outside the elements observed"
+    )]
+    PairOutOfRange { after: usize, before: usize },
 }
 
 fn reportable_counts(elements: &[DescribedElement]) -> HashMap<Identity<'_>, usize> {
@@ -82,22 +91,24 @@ fn among(count: usize) -> NonZeroUsize {
     NonZeroUsize::new(count).unwrap_or(NonZeroUsize::MIN)
 }
 
-pub fn diff_elements(
-    before: &[DescribedElement],
-    after: &[DescribedElement],
+pub fn diff_elements<'a>(
+    before: &'a [DescribedElement],
+    after: &'a [DescribedElement],
     same: &BTreeMap<usize, usize>,
-) -> ElementDiff {
+) -> Result<ElementDiff<'a>, DiffError> {
     let changed = changed_identities(before, after);
-    let continued: BTreeMap<usize, usize> = same
-        .iter()
-        .filter(
-            |&(&index, &matched)| match (before.get(matched), after.get(index)) {
-                (Some(earlier), Some(later)) => continues(earlier, later),
-                _ => false,
-            },
-        )
-        .map(|(&index, &matched)| (index, matched))
-        .collect();
+    let mut continued: BTreeMap<usize, usize> = BTreeMap::new();
+    for (&index, &matched) in same {
+        let (Some(earlier), Some(later)) = (before.get(matched), after.get(index)) else {
+            return Err(DiffError::PairOutOfRange {
+                after: index,
+                before: matched,
+            });
+        };
+        if continues(earlier, later) {
+            continued.insert(index, matched);
+        }
+    }
     let kept: BTreeSet<usize> = continued.values().copied().collect();
     let arrived = unmatched(after, &changed, &continued.keys().copied().collect());
     let left = unmatched(before, &changed, &kept);
@@ -128,11 +139,11 @@ pub fn diff_elements(
             disappeared.extend(gone[new.len()..].iter().map(|&index| (index, count)));
         }
     }
-    ElementDiff {
+    Ok(ElementDiff {
         appeared: appeared
             .into_iter()
             .map(|(index, among)| Change {
-                element: after[index].clone(),
+                element: &after[index],
                 among,
                 restored: restored_at.contains(&index),
             })
@@ -140,10 +151,10 @@ pub fn diff_elements(
         disappeared: disappeared
             .into_iter()
             .map(|(index, among)| Change {
-                element: before[index].clone(),
+                element: &before[index],
                 among,
                 restored: false,
             })
             .collect(),
-    }
+    })
 }

@@ -502,6 +502,127 @@
       ]
     },
     {
+      "name": "identical-targetless-elements-by-position",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_identical_elements_are_told_apart_by_position"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": null
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": null
+        },
+        {
+          "role": "button",
+          "name": "Edit",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": null
+        }
+      ],
+      "same": [
+        [
+          0,
+          0
+        ]
+      ],
+      "appeared": [
+        {
+          "index": 1,
+          "among": 1,
+          "restored": false
+        }
+      ],
+      "disappeared": []
+    },
+    {
+      "name": "a-pair-past-the-elements-after",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_a_pair_outside_either_list_is_an_error"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "same": [
+        [
+          1,
+          0
+        ]
+      ],
+      "raises": "IndexError"
+    },
+    {
+      "name": "a-pair-past-the-elements-before",
+      "covers": [
+        "tests.test_action_changes.DiffTests.test_a_pair_outside_either_list_is_an_error"
+      ],
+      "before": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "after": [
+        {
+          "role": "button",
+          "name": "Save",
+          "path": [],
+          "unique": true,
+          "reportable": true,
+          "states": [],
+          "target": "save"
+        }
+      ],
+      "same": [
+        [
+          0,
+          1
+        ]
+      ],
+      "raises": "IndexError"
+    },
+    {
       "name": "unreportable-elements-never-appear",
       "covers": [
         "tests.test_action_changes.DiffTests.test_unreportable_elements_never_appear_in_a_diff"

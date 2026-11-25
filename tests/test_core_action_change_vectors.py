@@ -36,7 +36,7 @@ DESCRIBED: Final = "tests.test_action_changes.DescribePageTests"
 class Element:
     role: str
     name: str | None
-    token: str
+    token: str | None
     reportable: bool = True
     path: tuple[tuple[str, str], ...] | None = ()
 
@@ -44,7 +44,7 @@ class Element:
 def described(element: Element) -> DescribedElement:
     return DescribedElement(
         ElementDescriptor(element.role, element.name, element.path, True),
-        Target(element.token),
+        None if element.token is None else Target(element.token),
         reportable=element.reportable,
     )
 
@@ -80,13 +80,19 @@ def diff_case(
         earlier[element] if isinstance(element, int) else described(element)
         for element in after
     ]
-    diff = diff_elements(earlier, later, same or {})
-    return {
+    recorded: Entry = {
         "name": name,
         "covers": [f"{DIFFS}.{covers}"],
         "before": [element_entry(element) for element in earlier],
         "after": [element_entry(element) for element in later],
         "same": [[index, match] for index, match in (same or {}).items()],
+    }
+    try:
+        diff = diff_elements(earlier, later, same or {})
+    except IndexError:
+        return {**recorded, "raises": "IndexError"}
+    return {
+        **recorded,
         "appeared": [
             {
                 "index": position(later, change),
@@ -179,6 +185,27 @@ def diff_cases() -> list[Entry]:
             [Element("button", "Go", "go")],
             [Element("button", "Stop", "go")],
             {0: 0},
+        ),
+        diff_case(
+            "identical-targetless-elements-by-position",
+            "test_identical_elements_are_told_apart_by_position",
+            [Element("button", "Edit", None)],
+            [Element("button", "Edit", None), Element("button", "Edit", None)],
+            {0: 0},
+        ),
+        diff_case(
+            "a-pair-past-the-elements-after",
+            "test_a_pair_outside_either_list_is_an_error",
+            [save],
+            [save],
+            {1: 0},
+        ),
+        diff_case(
+            "a-pair-past-the-elements-before",
+            "test_a_pair_outside_either_list_is_an_error",
+            [save],
+            [save],
+            {0: 1},
         ),
         diff_case(
             "unreportable-elements-never-appear",

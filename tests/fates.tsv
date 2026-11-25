@@ -15,6 +15,7 @@ tests.handoff_live_support	stays-python	stays	open	serves the live handoff cases
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
 tests.journal_scripts	journal	dropped	open	runs the journal scripts through the Python journal for fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
+tests.lab_adapter_fixtures	firefox-adapter	dropped	open	writes fixtures/lab-adapter from the Python driver's page scripts and constants for betake-lab-adapter (#663); the checked-in files stay as the Rust core's contract and the generator goes with the Python driver
 tests.live_engines	stays-python	stays	open	declares the live engines; needs the app layout, release and private browsing from the Firefox adapter; loses betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
 tests.live_support	stays-python	stays	open	serves the live suite; needs BETAKE_BIN and BETAKE_BROKER_BIN (#614) and the journal as its SQLite file; loses betake.broker, betake.journal, betake.registry, betake.security_hold
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence

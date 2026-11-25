@@ -25,6 +25,16 @@ impl Shared {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .unwrap_or_default()
     }
+
+    async fn lines(&self, count: usize) -> String {
+        loop {
+            let text = self.text();
+            if text.lines().count() >= count {
+                return text;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
 }
 
 impl Write for Shared {
@@ -189,7 +199,7 @@ fn a_refused_name_is_never_looked_up_and_an_admitted_name_is_looked_up_once() {
             "{\"host\":\"blocked.test\",\"port\":443,\"time_ms\":7}\n\
              {\"host\":\"blocked.test\",\"port\":80,\"time_ms\":7}\n\
              {\"host\":\"localhost\",\"port\":80,\"time_ms\":7}\n",
-            records.text()
+            records.lines(3).await
         );
 
         let mut client = TcpStream::connect(proxy).await.unwrap();
@@ -352,7 +362,11 @@ fn a_request_that_cannot_be_served_gets_its_status_and_only_a_refusal_is_recorde
                     "{{\"host\":\"{host}\",\"port\":{port},\"time_ms\":7}}\n"
                 ));
             }
-            assert_eq!(recorded, records.text(), "{request:?}");
+            assert_eq!(
+                recorded,
+                records.lines(recorded.lines().count()).await,
+                "{request:?}"
+            );
         }
         assert_eq!("", names.looked_up.text());
     })
@@ -416,9 +430,67 @@ fn the_proxy_serves_a_unix_socket_and_names_it_as_its_endpoint() {
         assert!(response.starts_with("HTTP/1.1 403 Forbidden\r\n"));
         assert_eq!(
             "{\"host\":\"blocked.test\",\"port\":443,\"time_ms\":7}\n",
-            records.text()
+            records.lines(1).await
         );
         std::fs::remove_file(&path).unwrap();
     })
     .unwrap();
+}
+
+struct Stalled(std::sync::mpsc::Receiver<()>);
+
+impl Write for Stalled {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        let _ = self.0.recv();
+        Err(io::Error::other("stalled"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Broken;
+
+impl Write for Broken {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_stalled_or_broken_record_sink_never_holds_up_answers_or_tunnels() {
+    let (release, stalled) = std::sync::mpsc::channel();
+    let sinks: [Box<dyn Write + Send>; 2] = [Box::new(Stalled(stalled)), Box::new(Broken)];
+    for sink in sinks {
+        within(async {
+            let (port, fixture) = fixture("pong").await.unwrap();
+            let listener = Listener::on_loopback().await.unwrap();
+            let proxy: SocketAddr = listener.endpoint().unwrap().parse().unwrap();
+            let targets = TargetSet::from_configuration(None).unwrap();
+            tokio::spawn(Proxy::run(listener, targets, Names::nowhere(), sink, || 7));
+            for _ in 0..3 {
+                let refused = exchange(proxy, "CONNECT blocked.test:443 HTTP/1.1\r\n\r\n")
+                    .await
+                    .unwrap();
+                assert!(
+                    refused.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+                    "{refused}"
+                );
+            }
+            let mut client = TcpStream::connect(proxy).await.unwrap();
+            let admitted = format!("CONNECT localhost:{port} HTTP/1.1\r\n\r\nping");
+            client.write_all(admitted.as_bytes()).await.unwrap();
+            expect(&mut client, ESTABLISHED).await.unwrap();
+            expect(&mut client, "pong").await.unwrap();
+            assert_eq!("", finish(client).await.unwrap());
+            assert_eq!("ping", fixture.received.text());
+        })
+        .unwrap();
+    }
+    drop(release);
 }

@@ -1,32 +1,48 @@
-use std::io::Write;
-use std::sync::Mutex;
+use std::io::{self, Write};
+use std::thread;
+use std::time::Duration;
 
 use betake_lab_targets::Host;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
 
 const INVALID: &str = "invalid";
 const MAX_NAME_LENGTH: usize = 253;
+const QUEUED_RECORDS: usize = 1024;
+const QUEUE_WAIT: Duration = Duration::from_secs(5);
 
 pub(crate) struct Refusals {
-    sink: Mutex<Box<dyn Write + Send>>,
+    queue: mpsc::Sender<String>,
     clock: fn() -> u64,
 }
 
 impl Refusals {
-    pub(crate) fn new(sink: Box<dyn Write + Send>, clock: fn() -> u64) -> Self {
-        Self {
-            sink: Mutex::new(sink),
-            clock,
-        }
+    pub(crate) fn new(sink: Box<dyn Write + Send>, clock: fn() -> u64) -> io::Result<Self> {
+        let (queue, lines) = mpsc::channel(QUEUED_RECORDS);
+        thread::Builder::new()
+            .name("betake-lab-proxy refusals".to_owned())
+            .spawn(move || write_records(sink, lines))?;
+        Ok(Self { queue, clock })
     }
 
-    pub(crate) fn record(&self, host: &str, port: u16) {
+    pub(crate) async fn record(&self, host: &str, port: u16) {
         let line = format!(
             "{{\"host\":\"{}\",\"port\":{port},\"time_ms\":{}}}\n",
             recorded_host(host),
             (self.clock)()
         );
-        if let Ok(mut sink) = self.sink.lock() {
-            let _ = sink.write_all(line.as_bytes()).and_then(|()| sink.flush());
+        let _ = timeout(QUEUE_WAIT, self.queue.send(line)).await;
+    }
+}
+
+fn write_records(mut sink: Box<dyn Write + Send>, mut lines: mpsc::Receiver<String>) {
+    while let Some(line) = lines.blocking_recv() {
+        if sink
+            .write_all(line.as_bytes())
+            .and_then(|()| sink.flush())
+            .is_err()
+        {
+            return;
         }
     }
 }

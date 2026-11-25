@@ -9,7 +9,7 @@ publish.workspace = true
 betake-lab-targets = { path = "../betake-lab-targets" }
 httparse = "1"
 thiserror.workspace = true
-tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

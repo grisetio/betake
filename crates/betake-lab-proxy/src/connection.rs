@@ -50,7 +50,7 @@ impl<R: Resolve> Proxy<R> {
         let proxy = Arc::new(Self {
             targets,
             resolver,
-            refusals: Refusals::new(records, clock),
+            refusals: Refusals::new(records, clock)?,
             own: listener.address()?,
         });
         loop {
@@ -110,7 +110,7 @@ impl<R: Resolve> Proxy<R> {
                 forward(client, upstream, &forwarded, &origin, &pending).await;
             }
             Err(Unserved::Refused) => {
-                self.refusals.record(&host, port.get());
+                self.refusals.record(&host, port.get()).await;
                 answer(
                     client,
                     "403 Forbidden",

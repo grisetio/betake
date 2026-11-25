@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -67,7 +68,25 @@ VALID_SUBTEST_OUTCOMES = frozenset({"failed", "error"})
 def _number(value: object, field_name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise TypeError(f"{field_name} must be a number")
-    return float(value)
+    try:
+        numeric = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{field_name} overflows float") from error
+    if not math.isfinite(numeric):
+        raise ValueError(f"{field_name} must be finite")
+    return numeric
+
+
+def _bool(value: object, field_name: str) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a boolean")
+    return value
+
+
+def _str(value: object, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
 
 
 @dataclass(frozen=True)
@@ -80,15 +99,13 @@ class SubtestProblem:
     def from_dict(cls, raw: object) -> SubtestProblem:
         if not isinstance(raw, Mapping):
             raise TypeError("subtest problem must be an object")
-        subtest = raw.get("subtest")
-        outcome = raw.get("outcome")
-        if not isinstance(subtest, str) or not subtest:
+        subtest = _str(raw.get("subtest"), "subtest")
+        if not subtest:
             raise ValueError("subtest name must be a non-empty string")
+        outcome = raw.get("outcome")
         if not isinstance(outcome, str) or outcome not in VALID_SUBTEST_OUTCOMES:
             raise ValueError(f"invalid subtest outcome: {outcome!r}")
-        detail = raw.get("detail", "")
-        if not isinstance(detail, str):
-            raise TypeError("subtest detail must be a string")
+        detail = _str(raw.get("detail", ""), "detail")
         return cls(
             subtest=subtest,
             outcome=cast("SubtestOutcome", outcome),
@@ -117,10 +134,10 @@ class GateOutcome:
     def from_dict(cls, raw: object) -> GateOutcome:
         if not isinstance(raw, Mapping):
             raise TypeError("gate outcome must be an object")
-        test = raw.get("test")
-        outcome = raw.get("outcome")
-        if not isinstance(test, str) or not test:
+        test = _str(raw.get("test"), "test")
+        if not test:
             raise ValueError("outcome test must be a non-empty string")
+        outcome = raw.get("outcome")
         if not isinstance(outcome, str) or outcome not in VALID_OUTCOMES:
             raise ValueError(f"invalid outcome: {outcome!r}")
         raw_subtests = raw.get("subtests", ())
@@ -131,17 +148,16 @@ class GateOutcome:
         if quarantine_raw is not None and (
             isinstance(quarantine_raw, bool) or not isinstance(quarantine_raw, int)
         ):
-            raise ValueError("quarantine must be an integer or null")
-        quarantine = quarantine_raw
+            raise TypeError("quarantine must be an integer or null")
         return cls(
             test=test,
             outcome=cast("Outcome", outcome),
-            declared_skip=bool(raw.get("declared_skip", False)),
-            detail=str(raw.get("detail", "")),
-            quarantine=quarantine,
-            alternative=str(raw.get("alternative", "")),
-            platforms=str(raw.get("platforms", "")),
-            display_asleep=bool(raw.get("display_asleep", False)),
+            declared_skip=_bool(raw.get("declared_skip", False), "declared_skip"),
+            detail=_str(raw.get("detail", ""), "detail"),
+            quarantine=quarantine_raw,
+            alternative=_str(raw.get("alternative", ""), "alternative"),
+            platforms=_str(raw.get("platforms", ""), "platforms"),
+            display_asleep=_bool(raw.get("display_asleep", False), "display_asleep"),
             duration_seconds=_number(
                 raw.get("duration_seconds", 0.0), "duration_seconds"
             ),
@@ -150,8 +166,10 @@ class GateOutcome:
                 raw.get("teardown_seconds", 0.0), "teardown_seconds"
             ),
             subtests=subtests,
-            fixture_error=bool(raw.get("fixture_error", False)),
-            undeclared_subtest_skip=bool(raw.get("undeclared_subtest_skip", False)),
+            fixture_error=_bool(raw.get("fixture_error", False), "fixture_error"),
+            undeclared_subtest_skip=_bool(
+                raw.get("undeclared_subtest_skip", False), "undeclared_subtest_skip"
+            ),
         )
 
 
@@ -344,10 +362,13 @@ class EngineResult:
             raise TypeError("engine report outcomes must be a list")
         outcomes = [GateOutcome.from_dict(item) for item in raw_outcomes]
         raw_expected = data.get("expected_tests")
-        if raw_expected is not None and not isinstance(raw_expected, list):
-            raise TypeError("expected_tests must be a list")
+        if raw_expected is not None and (
+            not isinstance(raw_expected, list)
+            or not all(isinstance(item, str) for item in raw_expected)
+        ):
+            raise TypeError("expected_tests must be a list of strings")
         expected = (
-            [str(item) for item in raw_expected]
+            list(raw_expected)
             if isinstance(raw_expected, list) and not expected_tests
             else list(expected_tests)
         )
@@ -355,13 +376,15 @@ class EngineResult:
         if isinstance(workers_raw, bool) or not isinstance(workers_raw, int):
             raise TypeError("workers must be an integer")
         duration = _number(data.get("duration_seconds", 0.0), "duration_seconds")
+        engine_name = _str(data.get("engine", engine), "engine")
+        binary = _str(data.get("binary", ""), "binary")
         return cls(
-            engine=str(data.get("engine", engine)),
+            engine=engine_name,
             outcomes=outcomes,
             exit_code=exit_code,
             workers=workers_raw,
             duration_seconds=duration,
-            binary=str(data.get("binary", "")),
+            binary=binary,
             expected_tests=expected,
         )
 
@@ -867,7 +890,14 @@ def _run_worker(
                 engine, payload, exit_code=returncode
             )
             outcomes = parsed.outcomes
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            OverflowError,
+        ):
             returncode = returncode if returncode not in {0, 1} else 2
             outcomes = []
     return returncode, outcomes

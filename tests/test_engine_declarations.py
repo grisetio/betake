@@ -1183,6 +1183,18 @@ class LaneDeclarationTests(unittest.TestCase):
         for bad in (
             {"outcomes": [None]},
             {"outcomes": [{"test": "a", "outcome": "bogus"}]},
+            {
+                "outcomes": [
+                    {"test": "a", "outcome": "skipped", "declared_skip": "false"}
+                ]
+            },
+            {"outcomes": [{"test": "a", "outcome": "passed", "detail": []}]},
+            {
+                "outcomes": [
+                    {"test": "a", "outcome": "passed", "duration_seconds": 10**400}
+                ]
+            },
+            {"outcomes": [], "expected_tests": [42]},
             {"outcomes": "not-a-list"},
             "not-an-object",
         ):

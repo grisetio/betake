@@ -320,8 +320,6 @@ class Argument:
 
     def validate_wire_value(self, value: object) -> None:
 
-        if has_lone_surrogate(value):
-            raise ValueError(f"{self.name} must be valid UTF-8")
         if self.max_items is not None:
             valid = (
                 isinstance(value, list)
@@ -330,9 +328,10 @@ class Argument:
             )
             if not valid:
                 raise ValueError(f"{self.name} has an invalid {self.kind.value} list")
-            return
-        if not self._is_valid_wire_item(value):
+        elif not self._is_valid_wire_item(value):
             raise ValueError(f"{self.name} has an invalid {self.kind.value} value")
+        if has_lone_surrogate(value):
+            raise ValueError(f"{self.name} must be valid UTF-8")
 
     def _is_valid_wire_item(self, value: object) -> bool:
         if self.kind is ArgumentType.TEXT:

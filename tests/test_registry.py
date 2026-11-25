@@ -482,6 +482,15 @@ class RegistryContractTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 timeout.parse_cli_value(text)
 
+    def test_a_deeply_nested_value_is_an_invalid_shape(self) -> None:
+        typed = registry.command_for_operation("page.type")
+        assert typed is not None
+        nested: list[object] = []
+        for _ in range(10_000):
+            nested = [nested]
+        with self.assertRaisesRegex(ValueError, "^text has an invalid text value$"):
+            typed.validate_wire_arguments({"ref": "@e1", "text": nested})
+
     def test_a_look_region_is_a_box_with_a_visible_area(self) -> None:
         look = registry.command_for_operation("page.look")
         assert look is not None

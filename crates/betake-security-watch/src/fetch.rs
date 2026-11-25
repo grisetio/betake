@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -5,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ureq::config::AutoHeaderValue;
+use ureq::http::Uri;
 use ureq::http::header::LOCATION;
 use ureq::http::uri::Authority;
-use ureq::http::{StatusCode, Uri};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_pem};
 use ureq::{Agent, Proxy};
 
@@ -17,7 +18,10 @@ pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RESPONSE_BYTES: usize = 4 << 20;
-const MAX_REDIRECTS: u32 = 10;
+const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
+const MAX_REPEATS: u32 = 4;
+const MAX_REDIRECTIONS: usize = 10;
+const URI: &str = "uri";
 #[cfg(target_os = "macos")]
 const DEFAULT_CERT_FILE: &str = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
 #[cfg(not(target_os = "macos"))]
@@ -269,27 +273,35 @@ impl Fetch for PublicFetch {
             return Err(refused);
         }
         let mut uri: Uri = url.parse().map_err(|_| refused)?;
-        let mut redirects = 0;
+        let mut visited: BTreeMap<String, u32> = BTreeMap::new();
         let response = loop {
             let host = uri.authority().map_or("", Authority::as_str);
             let agent = self.agent_for(host).ok_or(refused)?;
             let response = agent.get(&uri).call().map_err(|_| refused)?;
-            let status = response.status();
-            if !status.is_redirection() || status == StatusCode::NOT_MODIFIED {
+            let status = response.status().as_u16();
+            if !REDIRECT_STATUSES.contains(&status) {
                 break response;
             }
-            if redirects == MAX_REDIRECTS {
-                return Err(refused);
-            }
-            redirects += 1;
-            let location = response
-                .headers()
+            let declined = FetchError {
+                status: Some(status),
+            };
+            let headers = response.headers();
+            let location = headers
                 .get_all(LOCATION)
                 .iter()
-                .next_back()
-                .and_then(|value| value.to_str().ok())
-                .ok_or(refused)?;
-            uri = redirect_target(&uri, location).ok_or(refused)?;
+                .next()
+                .or_else(|| headers.get_all(URI).iter().next())
+                .ok_or(declined)?
+                .to_str()
+                .map_err(|_| refused)?;
+            let target = redirect_target(&uri, location).ok_or(refused)?;
+            let key = target.to_string();
+            let repeats = visited.get(&key).copied().unwrap_or(0);
+            if repeats >= MAX_REPEATS || visited.len() >= MAX_REDIRECTIONS {
+                return Err(declined);
+            }
+            visited.insert(key, repeats + 1);
+            uri = target;
         };
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
@@ -313,7 +325,9 @@ impl Fetch for PublicFetch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Environment, Fetch, PublicFetch, bypasses_proxy, hashed_name, redirect_target};
+    use super::{
+        Environment, Fetch, FetchError, PublicFetch, bypasses_proxy, hashed_name, redirect_target,
+    };
     use crate::proxy::{ProxySettings, SystemProxies};
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -370,6 +384,98 @@ mod tests {
             socket,
             b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
         )
+    }
+
+    fn direct_fetch() -> PublicFetch {
+        PublicFetch::new(&Environment {
+            proxies: ProxySettings::Environment {
+                https: None,
+                no_proxy: None,
+            },
+            cert_file: Some(tls_fixture("certificate.pem")),
+            cert_directory: None,
+        })
+    }
+
+    fn redirect(status: u16, location: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 {status} Moved\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes()
+    }
+
+    fn ok() -> Vec<u8> {
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_vec()
+    }
+
+    fn fetch_through(responses: Vec<Vec<u8>>) -> (Result<Vec<u8>, FetchError>, Vec<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            responses
+                .iter()
+                .map(|response| {
+                    let (socket, _) = listener.accept().unwrap();
+                    let head = serve_tls(socket, response);
+                    head.split(' ').nth(1).unwrap().to_owned()
+                })
+                .collect::<Vec<_>>()
+        });
+        let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}/start"));
+        (result, server.join().unwrap())
+    }
+
+    fn redirects_through(locations: &[&str]) -> (Result<Vec<u8>, FetchError>, Vec<String>) {
+        let mut responses: Vec<Vec<u8>> = locations
+            .iter()
+            .map(|location| redirect(302, location))
+            .collect();
+        responses.push(ok());
+        fetch_through(responses)
+    }
+
+    #[test]
+    fn only_the_redirects_urllib_follows_are_followed() {
+        for status in [301, 302, 303, 307, 308] {
+            let (result, paths) = fetch_through(vec![redirect(status, "/done"), ok()]);
+            assert_eq!(Ok(b"ok".to_vec()), result, "{status}");
+            assert_eq!(vec!["/start", "/done"], paths);
+        }
+        for status in [300, 304, 305, 306] {
+            let (result, paths) = fetch_through(vec![redirect(status, "/done")]);
+            assert_eq!(
+                Err(FetchError {
+                    status: Some(status)
+                }),
+                result
+            );
+            assert_eq!(vec!["/start"], paths);
+        }
+        let unplaced = b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (result, _) = fetch_through(vec![unplaced.to_vec()]);
+        assert_eq!(Err(FetchError { status: Some(302) }), result);
+    }
+
+    #[test]
+    fn redirects_stop_where_urllib_counts_its_visits() {
+        let ten = ["/1", "/2", "/3", "/4", "/5", "/6", "/7", "/8", "/9", "/10"];
+        let mut eleven_hops = vec!["/1"];
+        eleven_hops.extend(ten);
+        let (result, paths) = redirects_through(&eleven_hops);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(12, paths.len());
+
+        let mut eleventh_target: Vec<Vec<u8>> =
+            ten.iter().map(|location| redirect(302, location)).collect();
+        eleventh_target.push(redirect(302, "/11"));
+        let (result, paths) = fetch_through(eleventh_target);
+        assert_eq!(Err(FetchError { status: Some(302) }), result);
+        assert_eq!(11, paths.len());
+
+        let fifth_visit = vec![redirect(302, "/same"); 5];
+        let (result, paths) = fetch_through(fifth_visit);
+        assert_eq!(Err(FetchError { status: Some(302) }), result);
+        assert_eq!(vec!["/start", "/same", "/same", "/same", "/same"], paths);
     }
 
     #[test]

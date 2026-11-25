@@ -1,14 +1,25 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use betake_adapter_protocol::types::{Dialog, LaunchConfiguration, PageLoad, Point};
 use betake_adapter_protocol::{Event, TabId};
 use betake_core::{Monotonic, Span};
 
+const PAGE_LOADS_PER_TAB: usize = 16;
+const DIALOGS_PER_TAB: usize = 8;
+const EXTERNAL_APP_SCHEMES_PER_TAB: usize = 8;
+
+fn push_newest<T>(kept: &mut VecDeque<T>, item: T, limit: usize) {
+    if kept.len() == limit {
+        kept.pop_front();
+    }
+    kept.push_back(item);
+}
+
 #[derive(Debug, Default)]
 pub struct Mirrors {
     launch_configuration: Option<LaunchConfiguration>,
-    page_loads: Vec<(TabId, Vec<PageLoad>)>,
-    dialogs: BTreeMap<TabId, Vec<Dialog>>,
+    page_loads: Vec<(TabId, VecDeque<PageLoad>)>,
+    dialogs: BTreeMap<TabId, VecDeque<Dialog>>,
     open_dialogs: BTreeMap<TabId, Dialog>,
     file_choosers: BTreeSet<TabId>,
     external_apps: BTreeMap<TabId, Vec<String>>,
@@ -28,13 +39,13 @@ impl Mirrors {
 
     pub fn take_page_loads(&mut self, tab: &TabId) -> Vec<PageLoad> {
         match self.page_loads.iter().position(|(owner, _)| owner == tab) {
-            Some(index) => self.page_loads.remove(index).1,
+            Some(index) => self.page_loads.remove(index).1.into(),
             None => Vec::new(),
         }
     }
 
     pub fn take_dialogs(&mut self, tab: &TabId) -> Vec<Dialog> {
-        self.dialogs.remove(tab).unwrap_or_default()
+        self.dialogs.remove(tab).unwrap_or_default().into()
     }
 
     pub fn take_unanswered_file_chooser(&mut self, tab: &TabId) -> bool {
@@ -42,13 +53,7 @@ impl Mirrors {
     }
 
     pub fn take_external_app_requests(&mut self, tab: &TabId) -> Vec<String> {
-        let mut schemes = Vec::new();
-        for scheme in self.external_apps.remove(tab).unwrap_or_default() {
-            if !schemes.contains(&scheme) {
-                schemes.push(scheme);
-            }
-        }
-        schemes
+        self.external_apps.remove(tab).unwrap_or_default()
     }
 
     pub fn take_print_request(&mut self, tab: &TabId) -> bool {
@@ -85,14 +90,21 @@ impl Mirrors {
                 self.launch_configuration.clone_from(configuration);
             }
             Event::PageClosed { tab_id } => {
-                self.held_pointers.remove(tab_id);
+                self.page_loads.retain(|(tab, _)| tab != tab_id);
+                self.dialogs.remove(tab_id);
                 self.open_dialogs.remove(tab_id);
+                self.file_choosers.remove(tab_id);
+                self.external_apps.remove(tab_id);
+                self.prints.remove(tab_id);
+                self.held_pointers.remove(tab_id);
                 self.requests.remove(tab_id);
             }
             Event::PageLoaded { tab_id, load } => {
                 match self.page_loads.iter_mut().find(|(tab, _)| tab == tab_id) {
-                    Some((_, loads)) => loads.push(load.clone()),
-                    None => self.page_loads.push((tab_id.clone(), vec![load.clone()])),
+                    Some((_, loads)) => push_newest(loads, load.clone(), PAGE_LOADS_PER_TAB),
+                    None => self
+                        .page_loads
+                        .push((tab_id.clone(), VecDeque::from([load.clone()]))),
                 }
             }
             Event::NetworkRequestStarted { tab_id, request } => {
@@ -123,10 +135,11 @@ impl Mirrors {
                 if *held {
                     self.open_dialogs.insert(tab_id.clone(), dialog.clone());
                 } else {
-                    self.dialogs
-                        .entry(tab_id.clone())
-                        .or_default()
-                        .push(dialog.clone());
+                    push_newest(
+                        self.dialogs.entry(tab_id.clone()).or_default(),
+                        dialog.clone(),
+                        DIALOGS_PER_TAB,
+                    );
                 }
             }
             Event::DialogClosed { tab_id } => {
@@ -136,10 +149,10 @@ impl Mirrors {
                 self.file_choosers.insert(tab_id.clone());
             }
             Event::ExternalAppRequested { tab_id, scheme } => {
-                self.external_apps
-                    .entry(tab_id.clone())
-                    .or_default()
-                    .push(scheme.clone());
+                let schemes = self.external_apps.entry(tab_id.clone()).or_default();
+                if !schemes.contains(scheme) && schemes.len() < EXTERNAL_APP_SCHEMES_PER_TAB {
+                    schemes.push(scheme.clone());
+                }
             }
             Event::PrintRequested { tab_id } => {
                 self.prints.insert(tab_id.clone());
@@ -253,6 +266,87 @@ mod tests {
                 mirrors.requests_in_flight(&tab(), Span::from_secs(1), now),
             ),
             (None, None, 0)
+        );
+    }
+
+    fn load(index: usize) -> PageLoad {
+        PageLoad {
+            url: format!("https://example.test/{index}"),
+            status: None,
+        }
+    }
+
+    #[test]
+    fn each_tab_keeps_what_python_keeps_and_a_closed_page_forgets_all_of_it() {
+        let now = Monotonic::from_micros(0);
+        let mut mirrors = Mirrors::default();
+        for index in 0..20 {
+            for event in [
+                Event::PageLoaded {
+                    tab_id: tab(),
+                    load: load(index),
+                },
+                Event::DialogOpened {
+                    tab_id: tab(),
+                    dialog: dialog(&index.to_string()),
+                    held: false,
+                },
+                Event::ExternalAppRequested {
+                    tab_id: tab(),
+                    scheme: format!("app{}", index % 10),
+                },
+            ] {
+                mirrors.apply(&event, now);
+            }
+        }
+
+        assert_eq!(
+            (
+                mirrors.take_page_loads(&tab()),
+                mirrors.take_dialogs(&tab()),
+                mirrors.take_external_app_requests(&tab()),
+            ),
+            (
+                (4..20).map(load).collect::<Vec<_>>(),
+                (12..20)
+                    .map(|index| dialog(&index.to_string()))
+                    .collect::<Vec<_>>(),
+                (0..8)
+                    .map(|index| format!("app{index}"))
+                    .collect::<Vec<_>>(),
+            )
+        );
+
+        for event in [
+            Event::PageLoaded {
+                tab_id: tab(),
+                load: load(0),
+            },
+            Event::DialogOpened {
+                tab_id: tab(),
+                dialog: dialog("dismissed"),
+                held: false,
+            },
+            Event::FileChooserOpened { tab_id: tab() },
+            Event::ExternalAppRequested {
+                tab_id: tab(),
+                scheme: "mailto".into(),
+            },
+            Event::PrintRequested { tab_id: tab() },
+            Event::PageClosed { tab_id: tab() },
+        ] {
+            mirrors.apply(&event, now);
+        }
+
+        assert_eq!(
+            (
+                mirrors.page_load_tab_ids(),
+                mirrors.take_dialogs(&tab()),
+                mirrors.take_unanswered_file_chooser(&tab()),
+                mirrors.take_external_app_requests(&tab()),
+                mirrors.take_print_request(&tab()),
+            ),
+            (Vec::new(), Vec::new(), false, Vec::new(), false)
         );
     }
 

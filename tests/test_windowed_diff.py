@@ -612,10 +612,13 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(checked_out(directory), Path(directory).resolve())
 
 
+OUTLASTING_THE_HANG_GUARD = round(2 * HANG_GUARD_SECONDS)
+
+
 @unittest.skipUnless(sys.platform == "darwin", "the watchdog runs macOS tool paths")
 class WatchdogTests(unittest.TestCase):
     def group(self) -> int:
-        outlasting = f"/bin/sleep {2 * HANG_GUARD_SECONDS:.0f}"
+        outlasting = f"/bin/sleep {OUTLASTING_THE_HANG_GUARD}"
         leader = subprocess.Popen(
             ["/bin/sh", "-c", f"{outlasting} & {outlasting} &"],
             start_new_session=True,
@@ -671,7 +674,7 @@ class WatchdogTests(unittest.TestCase):
         browser = self.group()
         scratch = self.scratch("betake-windowed-abc")
 
-        self.watch(self.dead_pid(), browser, 60, scratch)
+        self.watch(self.dead_pid(), browser, OUTLASTING_THE_HANG_GUARD, scratch)
 
         self.assertFalse(self.alive(browser))
         self.assertFalse(scratch.exists())
@@ -689,7 +692,7 @@ class WatchdogTests(unittest.TestCase):
         browser = self.group()
         scratch = self.scratch("profile-of-someone")
 
-        self.watch(self.dead_pid(), browser, 60, scratch)
+        self.watch(self.dead_pid(), browser, OUTLASTING_THE_HANG_GUARD, scratch)
 
         self.assertTrue(scratch.exists())
 

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
 
 pub const INTEGER_DIGIT_LIMIT: usize = 4300;
@@ -245,9 +247,31 @@ pub fn loads_utf8(bytes: &[u8]) -> Result<JsonValue, JsonError> {
     Parser::new(&units).document()
 }
 
+#[derive(Default)]
+struct OpenObject {
+    pairs: Vec<(PyStr, JsonValue)>,
+    positions: HashMap<PyStr, usize>,
+}
+
+impl OpenObject {
+    fn insert(&mut self, key: PyStr, value: JsonValue) {
+        match self.positions.entry(key) {
+            Entry::Occupied(position) => {
+                if let Some((_, existing)) = self.pairs.get_mut(*position.get()) {
+                    *existing = value;
+                }
+            }
+            Entry::Vacant(position) => {
+                self.pairs.push((position.key().clone(), value));
+                position.insert(self.pairs.len() - 1);
+            }
+        }
+    }
+}
+
 enum Frame {
     List(Vec<JsonValue>),
-    Object(Vec<(PyStr, JsonValue)>, PyStr),
+    Object(OpenObject, PyStr),
 }
 
 struct Parser<'a> {
@@ -263,13 +287,6 @@ fn hex_value(unit: u16) -> Option<u16> {
     char::from_u32(u32::from(unit))?
         .to_digit(16)
         .and_then(|value| u16::try_from(value).ok())
-}
-
-fn insert(pairs: &mut Vec<(PyStr, JsonValue)>, key: PyStr, value: JsonValue) {
-    match pairs.iter_mut().find(|(name, _)| *name == key) {
-        Some((_, existing)) => *existing = value,
-        None => pairs.push((key, value)),
-    }
 }
 
 impl<'a> Parser<'a> {
@@ -346,18 +363,18 @@ impl<'a> Parser<'a> {
                         }
                         finished = JsonValue::List(items);
                     }
-                    Frame::Object(mut pairs, key) => {
-                        insert(&mut pairs, key, finished);
+                    Frame::Object(mut object, key) => {
+                        object.insert(key, finished);
                         if self.eat(b',') {
                             self.skip_whitespace();
                             let key = self.key()?;
-                            stack.push(Frame::Object(pairs, key));
+                            stack.push(Frame::Object(object, key));
                             break;
                         }
                         if !self.eat(b'}') {
                             return Err(JsonError::Malformed);
                         }
-                        finished = JsonValue::Object(pairs);
+                        finished = JsonValue::Object(object.pairs);
                     }
                 }
             }
@@ -397,7 +414,7 @@ impl<'a> Parser<'a> {
                     return Ok(Some(JsonValue::Object(Vec::new())));
                 }
                 let key = self.key()?;
-                stack.push(Frame::Object(Vec::new(), key));
+                stack.push(Frame::Object(OpenObject::default(), key));
             }
             return Ok(None);
         }
@@ -633,6 +650,14 @@ mod tests {
         assert_eq!(Some(&JsonValue::Int("2".to_owned())), value.get("a"));
         assert_eq!(Some(&JsonValue::Float(f64::NEG_INFINITY)), value.get("b"));
         assert_eq!(Some(&JsonValue::Float(f64::INFINITY)), value.get("c"));
+        let JsonValue::Object(pairs) = value else {
+            panic!("{value:?}");
+        };
+        let keys: Vec<&PyStr> = pairs.iter().map(|(key, _)| key).collect();
+        assert_eq!(
+            vec![&PyStr::from("a"), &PyStr::from("b"), &PyStr::from("c")],
+            keys
+        );
     }
 
     #[test]

@@ -683,6 +683,98 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
         await _ticks()
         self.assertIsNone(wire.results()[7].error)
 
+    async def test_a_recover_sent_while_stop_closes_streams_runs_after_the_stop(
+        self,
+    ) -> None:
+        driver = _GatedStream("https://example.test/")
+        wire = self.wire(driver)
+        wire.server.feed(wire.request(1, "start", {}))
+        wire.server.feed(wire.request(2, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+        driver.cleaned.clear()
+
+        wire.server.feed(wire.request(3, "stop", {}))
+        await _ticks()
+        wire.server.feed(wire.request(4, "recover", {}))
+        await _ticks()
+        wire.server.feed(wire.request(5, "stream_frames_open", {"tab_id": "tab-2"}))
+        await _ticks()
+        answered_early = sorted(wire.results())
+        driver.cleaned.set()
+        await _ticks()
+        wire.server.feed(wire.request(6, "stream_frames_open", {"tab_id": "tab-2"}))
+        await _ticks()
+
+        self.assertEqual(answered_early, [1, 2, 5])
+        error = wire.results()[5].error
+        self.assertIsInstance(error, ProtocolError)
+        self.assertEqual(cast("ProtocolError", error).code, BROWSER_CRASHED)
+        self.assertEqual(
+            [
+                entry
+                for entry in wire.since_welcome()
+                if entry in ("result 3", "result 4")
+            ],
+            ["result 3", "result 4"],
+        )
+        self.assertEqual((driver.stop_calls, driver.recover_calls), ([None], [None]))
+        self.assertIsNone(wire.results()[6].error)
+
+    async def test_a_stop_cancelled_while_streams_close_leaves_the_engine_open(
+        self,
+    ) -> None:
+        driver = _GatedStream("https://example.test/")
+        wire = self.wire(driver)
+        wire.server.feed(wire.request(1, "start", {}))
+        wire.server.feed(wire.request(2, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+        driver.cleaned.clear()
+
+        wire.server.feed(wire.request(3, "stop", {}))
+        await _ticks()
+        wire.server.feed(wire.cancel(3))
+        await _ticks()
+        driver.cleaned.set()
+        await _ticks()
+        wire.server.feed(wire.request(4, "stream_frames_open", {"tab_id": "tab-2"}))
+        await _ticks()
+
+        self.assertIsInstance(wire.results()[3].error, asyncio.CancelledError)
+        self.assertEqual(driver.stop_calls, [])
+        self.assertIsNone(wire.results()[4].error)
+
+    async def test_a_stop_cancelled_while_the_driver_stops_still_stops_the_engine(
+        self,
+    ) -> None:
+        driver = _GatedStream("https://example.test/")
+        wire = self.wire(driver)
+        wire.server.feed(wire.request(1, "start", {}))
+        await _ticks()
+        gate = driver.block_stop()
+
+        wire.server.feed(wire.request(2, "stop", {}))
+        await _ticks()
+        wire.server.feed(wire.cancel(2))
+        await _ticks()
+        wire.server.feed(wire.request(3, "recover", {}))
+        wire.server.feed(wire.request(4, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+        answered_early = sorted(wire.results())
+        gate.release()
+        driver.stop_gate = None
+        await _ticks()
+        wire.server.feed(wire.request(5, "stream_frames_open", {"tab_id": "tab-1"}))
+        await _ticks()
+
+        self.assertEqual(answered_early, [1, 2, 4])
+        self.assertIsInstance(wire.results()[2].error, asyncio.CancelledError)
+        error = wire.results()[4].error
+        self.assertIsInstance(error, ProtocolError)
+        self.assertEqual(cast("ProtocolError", error).code, BROWSER_CRASHED)
+        self.assertEqual((driver.stop_calls, driver.recover_calls), ([None], [None]))
+        self.assertIsNone(wire.results()[3].error)
+        self.assertIsNone(wire.results()[5].error)
+
     async def test_a_stream_still_opening_when_its_tab_or_engine_goes_fails_unopened(
         self,
     ) -> None:

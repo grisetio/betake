@@ -209,6 +209,7 @@ class AdapterServer:
         self._configuration: LaunchConfiguration | None = None
         self._started = False
         self._stopped = False
+        self._lifecycle = asyncio.Lock()
         self._members = {
             cast("str", spec.spec[key]): (name, key)
             for name, spec in self._schema.seam.items()
@@ -473,11 +474,7 @@ class AdapterServer:
         if operation in ("start", "recover"):
             return await self._launch_engine(operation)
         if operation == "stop":
-            self._stopped = True
-            self._tabs.clear()
-            await self._close_streams(self._end_streams("engine_stopped"))
-            await self._driver.stop()
-            self._started = False
+            await self._stop_engine()
             return None
         member, key = self._members[operation]
         if key == "open":
@@ -510,7 +507,40 @@ class AdapterServer:
             self._tabs.pop(cast("str", arguments["tab_id"]), None)
         return value
 
+    async def _stop_engine(self) -> None:
+        await self._lifecycle.acquire()
+        stopped = self._stopped
+        self._stopped = True
+        try:
+            await self._close_streams(self._end_streams("engine_stopped"))
+        except BaseException:
+            self._stopped = stopped
+            self._lifecycle.release()
+            raise
+        self._tabs.clear()
+        stopping = self._track(self._stop_driver())
+        try:
+            await asyncio.shield(stopping)
+        finally:
+            if stopping.done():
+                self._lifecycle.release()
+            else:
+                stopping.add_done_callback(self._stopped_unawaited)
+
+    def _stopped_unawaited(self, stopping: asyncio.Task[None]) -> None:
+        if not stopping.cancelled():
+            stopping.exception()
+        self._lifecycle.release()
+
+    async def _stop_driver(self) -> None:
+        await self._driver.stop()
+        self._started = False
+
     async def _launch_engine(self, operation: str) -> None:
+        async with self._lifecycle:
+            await self._launch_locked(operation)
+
+    async def _launch_locked(self, operation: str) -> None:
         self._tabs.clear()
         await self._close_streams(self._end_streams("engine_stopped"))
         try:

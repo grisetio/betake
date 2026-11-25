@@ -1,8 +1,9 @@
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use betake_adapter_protocol::types::{Dialog, Tab};
 use betake_adapter_protocol::{HoldId, StreamId, TabId};
-use tokio::sync::watch;
+use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
 use crate::backend::{FrameInfo, FrameKey, PageKey};
@@ -22,6 +23,7 @@ pub(crate) struct FrameRow {
 pub(crate) struct FrameTable {
     minted: u32,
     indices: HashMap<FrameKey, u32>,
+    installs: HashMap<FrameKey, Arc<Mutex<()>>>,
 }
 
 impl FrameTable {
@@ -54,7 +56,13 @@ impl FrameTable {
             })
             .collect();
         self.indices = indices;
+        self.installs
+            .retain(|frame, _| self.indices.contains_key(frame));
         rows
+    }
+
+    pub(crate) fn install(&mut self, frame: &FrameKey) -> Arc<Mutex<()>> {
+        Arc::clone(self.installs.entry(frame.clone()).or_default())
     }
 }
 

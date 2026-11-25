@@ -37,7 +37,7 @@ const CHILD: &str = "child";
 struct FakePage {
     url: String,
     title: String,
-    installed: HashSet<FrameKey>,
+    installed: HashMap<FrameKey, u32>,
 }
 
 #[derive(Debug, Default)]
@@ -261,11 +261,11 @@ impl FakeBackend {
         Ok(())
     }
 
-    fn observed(&self, page: PageKey, frame: &FrameKey, argument: &Value) -> Value {
+    fn observed(&self, page: PageKey, frame: &FrameKey, argument: &Value, document: &str) -> Value {
         if frame.as_str() == CHILD {
             return json!({
                 "ready": true,
-                "document": "inner",
+                "document": document,
                 "url": INNER,
                 "entries": [
                     {"depth": 0, "role": "document"},
@@ -290,18 +290,25 @@ impl FakeBackend {
         if let Some(child) = argument.pointer("/frames/0") {
             entries.push(json!({"depth": 1, "role": "iframe", "ref": "e4", "frame": child}));
         }
-        json!({"ready": true, "document": "main", "url": url, "entries": entries})
+        json!({"ready": true, "document": document, "url": url, "entries": entries})
     }
 
-    fn ran(&self, page: PageKey, frame: &FrameKey, source: &str, argument: &Value) -> Value {
+    fn ran(
+        &self,
+        page: PageKey,
+        frame: &FrameKey,
+        source: &str,
+        argument: &Value,
+        document: &str,
+    ) -> Value {
         let receiver = argument
             .pointer("/receiver/$document")
             .and_then(Value::as_str);
-        if receiver.is_some_and(|document| document != "main" && document != "inner") {
+        if receiver.is_some_and(|receiver| receiver != document) {
             return json!({"stale": true});
         }
         let value = if source == scripts::OBSERVE {
-            self.observed(page, frame, argument)
+            self.observed(page, frame, argument, document)
         } else if source == scripts::RENDERED_BODY {
             json!({"frames": [], "parts": [{"text": "Fake page\n"}]})
         } else if source == scripts::CONNECTED || source == scripts::VISIBILITY {
@@ -455,16 +462,19 @@ impl Backend for FakeBackend {
         frame: &FrameKey,
         evaluation: Evaluation,
     ) -> Result<Value, EvaluateFailure> {
+        tokio::task::yield_now().await;
         let installing = evaluation.function == scripts::install();
         let installed = {
             let mut state = self.state();
             let shown = state.pages.get_mut(&page).ok_or(Failure::Gone)?;
-            let installed = shown.installed.contains(frame);
             if installing {
-                shown.installed.insert(frame.clone());
+                *shown.installed.entry(frame.clone()).or_default() += 1;
                 state.calls.push(format!("install {}", frame.as_str()));
             }
-            installed
+            state
+                .pages
+                .get(&page)
+                .and_then(|shown| shown.installed.get(frame).copied())
         };
         if installing {
             return Ok(json!({"installed": true}));
@@ -474,10 +484,20 @@ impl Backend for FakeBackend {
                 "the fake page runs only the adapter's calls".to_owned(),
             ));
         };
-        if !installed {
+        let Some(installs) = installed else {
             return Ok(json!({"missing": true}));
-        }
-        Ok(self.ran(page, frame, source, &evaluation.argument))
+        };
+        let base = if frame.as_str() == CHILD {
+            "inner"
+        } else {
+            "main"
+        };
+        let document = if installs == 1 {
+            base.to_owned()
+        } else {
+            format!("{base}-{installs}")
+        };
+        Ok(self.ran(page, frame, source, &evaluation.argument, &document))
     }
 
     async fn shown_document(&self, page: PageKey) -> Result<ShownDocument, Failure> {

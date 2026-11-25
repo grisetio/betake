@@ -380,6 +380,49 @@ async fn a_snapshot_reads_the_page_and_its_frames_through_the_injected_code() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn concurrent_first_reads_install_the_page_code_once_and_keep_each_others_refs() {
+    let mut lab = Lab::started().await;
+    lab.navigate(PAGE).await.1.unwrap();
+    let capture = |token: Option<&str>| ops::Capture {
+        tab_id: tab(),
+        target: token.and_then(target),
+    };
+
+    let tickets = [
+        lab.send(capture(None), 30_000),
+        lab.send(capture(None), 30_000),
+    ];
+    lab.flush().await;
+    let mut captured = Vec::new();
+    while captured.len() < tickets.len() {
+        if let FromAdapter::Completed(completion) = lab.next().await {
+            let claimed = tickets[0]
+                .claim(completion)
+                .or_else(|completion| tickets[1].claim(completion))
+                .unwrap_or_else(|other| panic!("a result for request {}", other.id()));
+            captured.push(claimed.unwrap());
+        }
+    }
+    let [first, second] = captured.as_slice() else {
+        unreachable!();
+    };
+
+    assert_eq!(first.document.entries, second.document.entries);
+    assert_eq!(
+        first.document.entries.entries()[2],
+        node(1, "link", Some("More"), Some("0:main:e2"))
+    );
+    assert!(lab.call(capture(Some("0:main:e2"))).await.1.is_ok());
+    let installs: Vec<String> = lab
+        .backend
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("install"))
+        .collect();
+    assert_eq!(installs, ["install top"]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn page_reads_answer_from_the_page_and_waits_keep_their_own_budgets() {
     let mut lab = Lab::started().await;
     lab.navigate(PAGE).await.1.unwrap();

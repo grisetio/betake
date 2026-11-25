@@ -6,13 +6,14 @@ use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTi
 use crate::fetch::REDIRECT_STATUSES;
 
 const CONTINUE: u16 = 100;
+const HOST_FIELD: &[u8] = b"host: ";
 const FRAMING_HEADERS: [&str; 2] = ["transfer-encoding", "content-length"];
 const HIDDEN_HEADER_START: u8 = b'X';
 const SPARE_INPUT_BYTES: usize = 10 * 1024;
 
 #[derive(Debug, Default)]
 struct Exchange {
-    target: Option<Vec<u8>>,
+    request: Option<(Vec<u8>, Vec<u8>)>,
     head: Vec<u8>,
     head_read: bool,
 }
@@ -25,9 +26,9 @@ impl Wire {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn send_target(&self, target: &str) {
+    pub fn send_request(&self, target: &str, host: Vec<u8>) {
         let mut exchange = self.exchange();
-        exchange.target = Some(target.as_bytes().to_vec());
+        exchange.request = Some((target.as_bytes().to_vec(), host));
         exchange.head.clear();
         exchange.head_read = false;
     }
@@ -106,11 +107,27 @@ pub struct WireTransport {
     spare: Vec<u8>,
 }
 
-fn with_target(prelude: &[u8], target: &[u8]) -> Option<Vec<u8>> {
+fn with_request(prelude: &[u8], target: &[u8], host: &[u8]) -> Option<Vec<u8>> {
     let method = prelude.iter().position(|byte| *byte == b' ')? + 1;
     let (start, rest) = prelude.split_at_checked(method)?;
     let version = rest.iter().position(|byte| *byte == b' ')?;
-    Some([start, target, rest.get(version..)?].concat())
+    let rest = rest.get(version..)?;
+    let line_end = rest.iter().position(|byte| *byte == b'\n')? + 1;
+    let (version, headers) = rest.split_at_checked(line_end)?;
+    let mut written = [start, target, version].concat();
+    let mut host_written = false;
+    for line in headers.split_inclusive(|byte| *byte == b'\n') {
+        let host_line = line
+            .get(..HOST_FIELD.len())
+            .is_some_and(|field| field.eq_ignore_ascii_case(HOST_FIELD));
+        if host_line && !host_written {
+            written.extend_from_slice(&[HOST_FIELD, host, b"\r\n"].concat());
+            host_written = true;
+        } else {
+            written.extend_from_slice(line);
+        }
+    }
+    host_written.then_some(written)
 }
 
 fn head_length(input: &[u8]) -> Option<usize> {
@@ -225,18 +242,18 @@ impl Transport for WireTransport {
     }
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
-        let Some(target) = self.wire.exchange().target.take() else {
+        let Some((target, host)) = self.wire.exchange().request.take() else {
             return self.inner.transmit_output(amount, timeout);
         };
         let unwritable = || {
             ureq::Error::Io(io::Error::other(
-                "the request target does not fit the output",
+                "the request target and host do not fit the output",
             ))
         };
         let output = self.inner.buffers().output();
         let prelude = output
             .get(..amount)
-            .and_then(|prelude| with_target(prelude, &target))
+            .and_then(|prelude| with_request(prelude, &target, &host))
             .ok_or_else(unwritable)?;
         output
             .get_mut(..prelude.len())
@@ -268,15 +285,23 @@ impl Transport for WireTransport {
 
 #[cfg(test)]
 mod tests {
-    use super::{Exchange, head_length, hide_framing, raw_header, status_code, with_target};
+    use super::{Exchange, head_length, hide_framing, raw_header, status_code, with_request};
 
     #[test]
-    fn the_request_line_carries_the_target_urllib_sends() {
+    fn the_request_carries_the_target_and_host_urllib_sends() {
         assert_eq!(
-            Some(b"GET /ok#a HTTP/1.1\r\nhost: h\r\n\r\n".to_vec()),
-            with_target(b"GET / HTTP/1.1\r\nhost: h\r\n\r\n", b"/ok#a")
+            Some(b"GET /ok#a HTTP/1.1\r\nuser-agent: b\r\nhost: h\xa0:1\r\n\r\n".to_vec()),
+            with_request(
+                b"GET / HTTP/1.1\r\nuser-agent: b\r\nhost: x\r\n\r\n",
+                b"/ok#a",
+                b"h\xa0:1"
+            )
         );
-        assert_eq!(None, with_target(b"GET", b"/"));
+        assert_eq!(None, with_request(b"GET", b"/", b"h"));
+        assert_eq!(
+            None,
+            with_request(b"GET / HTTP/1.1\r\nuser-agent: b\r\n\r\n", b"/", b"h")
+        );
     }
 
     #[test]

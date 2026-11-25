@@ -30,6 +30,7 @@ pub const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REPEATS: u32 = 4;
 const MAX_REDIRECTIONS: usize = 10;
 const HTTPS_PORT: u16 = 443;
+const HOST_PLACEHOLDER: &str = "host.invalid";
 const LOCATION: &str = "location";
 const URI: &str = "uri";
 const TRANSFER_ENCODING: &str = "transfer-encoding";
@@ -203,6 +204,30 @@ fn request_uri(endpoint: Endpoint<'_>) -> Option<Uri> {
     carried.then_some(uri)
 }
 
+fn illegal_header_value(value: &[u8]) -> bool {
+    value.iter().enumerate().any(|(index, byte)| {
+        let next = value.get(index + 1);
+        match byte {
+            b'\n' => !matches!(next, Some(b' ' | b'\t')),
+            b'\r' => !matches!(next, Some(b' ' | b'\t' | b'\n')),
+            _ => false,
+        }
+    })
+}
+
+fn host_header(host: &str) -> Result<Vec<u8>, FetchError> {
+    let refused = FetchError::Refused { status: None };
+    let latin1: Vec<u8> = host
+        .chars()
+        .map(|character| u8::try_from(u32::from(character)).ok())
+        .collect::<Option<_>>()
+        .ok_or(refused)?;
+    if illegal_header_value(&latin1) {
+        return Err(refused);
+    }
+    Ok(latin1)
+}
+
 pub struct PublicFetch {
     agent: Option<Agent>,
     no_proxy_agent: Agent,
@@ -292,10 +317,10 @@ impl Fetch for PublicFetch {
             }
             let target = request_target(&request.selector)?;
             let uri = request_uri(endpoint).ok_or(refused)?;
-            self.wire.send_target(target);
+            self.wire.send_request(target, host_header(&host)?);
             let response = agent
                 .get(&uri)
-                .header(HOST, &host)
+                .header(HOST, HOST_PLACEHOLDER)
                 .call()
                 .map_err(|_| refused)?;
             let status = match self.wire.status() {
@@ -355,7 +380,10 @@ impl Fetch for PublicFetch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Environment, Fetch, FetchError, PublicFetch, bypasses_proxy, hashed_name};
+    use super::{
+        Environment, Fetch, FetchError, PublicFetch, bypasses_proxy, hashed_name,
+        illegal_header_value,
+    };
     use crate::crash::Crash;
     use crate::proxy::{ProxySettings, SystemProxies};
     use rustls::pki_types::pem::PemObject;
@@ -381,7 +409,7 @@ mod tests {
             stream.read_exact(&mut byte).unwrap();
             head.push(byte[0]);
         }
-        String::from_utf8(head).unwrap()
+        head.into_iter().map(char::from).collect()
     }
 
     fn serve_tls(socket: TcpStream, response: &[u8]) -> String {
@@ -496,7 +524,19 @@ mod tests {
             ]
         });
         assert_eq!(Ok(b"ok".to_vec()), result);
-        let hosts: Vec<String> = heads
+        assert_eq!(
+            vec![
+                format!("127.0.0.1:{}", underscored(port)),
+                format!("127.0.0.1:+{port}")
+            ],
+            hosts(&heads)
+        );
+        let (result, _) = fetch_through(vec![redirect(302, "https://127.0.0.1:65536/x")]);
+        assert_eq!(Err(FetchError::Refused { status: None }), result);
+    }
+
+    fn hosts(heads: &[String]) -> Vec<String> {
+        heads
             .iter()
             .map(|head| {
                 head.lines()
@@ -504,16 +544,39 @@ mod tests {
                     .unwrap()
                     .to_owned()
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn the_host_header_is_encoded_as_urllib_encodes_it() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("https://127.0.0.1:{port}/start");
+        let (result, heads) = fetch_heads(listener, &url, |port| {
+            vec![
+                redirect(302, &format!("https://127.0.0.1:%C2%A0{port}/done")),
+                ok(),
+            ]
+        });
+        assert_eq!(Ok(b"ok".to_vec()), result);
         assert_eq!(
             vec![
-                format!("127.0.0.1:{}", underscored(port)),
-                format!("127.0.0.1:+{port}")
+                format!("127.0.0.1:{port}"),
+                format!("127.0.0.1:\u{a0}{port}")
             ],
-            hosts
+            hosts(&heads)
         );
-        let (result, _) = fetch_through(vec![redirect(302, "https://127.0.0.1:65536/x")]);
+        let fullwidth: String = port
+            .to_string()
+            .bytes()
+            .map(|digit| format!("%EF%BC%{:X}", 0x90 + digit - b'0'))
+            .collect();
+        let (result, paths) = fetch_through(vec![redirect(
+            302,
+            &format!("https://127.0.0.1:{fullwidth}/done"),
+        )]);
         assert_eq!(Err(FetchError::Refused { status: None }), result);
+        assert_eq!(vec!["/start"], paths);
     }
 
     fn redirects_through(locations: &[&str]) -> (Result<Vec<u8>, FetchError>, Vec<String>) {
@@ -741,6 +804,14 @@ mod tests {
             },
             no_proxy_only.proxies
         );
+    }
+
+    #[test]
+    fn a_header_value_is_refused_where_http_client_refuses_it() {
+        assert!(!illegal_header_value(b"a\r\n b\r\tc\n\td\x0b"));
+        assert!(illegal_header_value(b"a\nb"));
+        assert!(illegal_header_value(b"a\rb"));
+        assert!(illegal_header_value(b"a\r\n"));
     }
 
     #[test]

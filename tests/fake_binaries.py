@@ -4,6 +4,7 @@ import json
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TypedDict
 
 from benchmark.binaries import BROKER_NAME, CLI_NAME, Binaries
 
@@ -70,6 +71,11 @@ sys.exit(0 if reply["status"] == "succeeded" else 1)
 """
 
 
+class Issued(TypedDict):
+    argv: list[str]
+    session: str | None
+
+
 def span_ms(issued: int) -> float:
     return (QUEUE_US + issued * EXECUTION_STEP_US) / 1000
 
@@ -85,7 +91,7 @@ def write_fake_binaries(
     return chosen
 
 
-def issued(directory: Path) -> list[dict[str, object]]:
+def issued(directory: Path) -> list[Issued]:
     return [
         json.loads(line) for line in (directory / ISSUED_FILE).read_text().splitlines()
     ]

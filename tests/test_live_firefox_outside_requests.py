@@ -11,7 +11,7 @@ from typing import Final, cast
 
 from betake.browser_processes import PsProcessTable
 from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, serial_live
 from tests.live_support import LiveHarness, snapshot_ref
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 from tests.test_live_native_windows import (
@@ -78,6 +78,7 @@ def application_processes() -> dict[int, str]:
     }
 
 
+@serial_live("diffs host on-screen windows")
 @engine_neutral
 class FirefoxOutsideRequestTests(LiveHarness, unittest.TestCase):
     @contextmanager

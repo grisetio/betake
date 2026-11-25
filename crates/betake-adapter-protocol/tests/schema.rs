@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use betake_adapter_protocol::types::Capability;
 use betake_adapter_protocol::{
-    Bytes, Definition, EventName, FiniteF64, Json, MAJOR, MAX_FRAME_BYTES, MINORS, Object,
-    Operation, Shape, Value, Wire, envelope_fields, handshake_fields, reflect,
+    Bytes, Definition, EventName, FiniteF64, Json, MAJOR, MAX_FRAME_BYTES, MAX_MESSAGE_BYTES,
+    MINORS, Object, Operation, Shape, Value, Wire, envelope_fields, handshake_fields, reflect,
 };
 use support::{get, list, load, object, repository, text};
 
@@ -236,5 +236,9 @@ fn the_capabilities_handshake_and_envelopes_are_the_schema_ones() {
     assert_eq!(
         get(frame, "max_frame_bytes"),
         &Value::Integer(i64::try_from(MAX_FRAME_BYTES).unwrap().into())
+    );
+    assert_eq!(
+        get(frame, "max_message_bytes"),
+        &Value::Integer(i64::try_from(MAX_MESSAGE_BYTES).unwrap().into())
     );
 }

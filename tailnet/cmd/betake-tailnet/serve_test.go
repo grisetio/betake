@@ -18,11 +18,13 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"tailscale.com/envknob"
 	"tailscale.com/logtail"
+	"tailscale.com/net/netns"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
@@ -352,4 +354,112 @@ func TestLogUploadChild(t *testing.T) {
 	uploader.Shutdown(ctx)
 	keys := os.Getenv("TS_AUTHKEY") != "" || os.Getenv("TSNET_FORCE_LOGIN") != "" || os.Getenv("TS_CLIENT_SECRET") != ""
 	fmt.Printf("uploads=%v no_logs=%v keys=%v\n", uploads.Load() > 0, envknob.NoLogsNoSupport(), keys)
+}
+
+const (
+	pipeChildControl = "BETAKE_TAILNET_PIPE_CHILD_CONTROL"
+	pipeChildState   = "BETAKE_TAILNET_PIPE_CHILD_STATE"
+	pipeChildFD      = "BETAKE_TAILNET_PIPE_CHILD_FD"
+)
+
+func servePipeChild(t *testing.T, control string) {
+	fd, err := strconv.Atoi(os.Getenv(pipeChildFD))
+	if err != nil {
+		t.Fatal(err)
+	}
+	netns.SetEnabled(false)
+	err = serveOnPipe(os.Getenv(pipeChildState), fd, func(dir string) *tsnet.Server {
+		node := quietNode(dir, "view")
+		node.ControlURL = control
+		ctx, cancel := context.WithTimeout(context.Background(), serveWait)
+		defer cancel()
+		if _, err := node.Up(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return node
+	}, servePolicy{UDPPort: viewUDPPort, Poll: servePoll, Logf: log.Printf})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServeExchangesFramesOnStandardInputOrAnInheritedDescriptor(t *testing.T) {
+	if control := os.Getenv(pipeChildControl); control != "" {
+		servePipeChild(t, control)
+		return
+	}
+	for _, fd := range []int{-1, 1, 2} {
+		if err := serveOnPipe(t.TempDir(), fd, nil, servePolicy{}); err == nil || !strings.Contains(err.Error(), "-pipe-fd") {
+			t.Fatalf("-pipe-fd %d: %v", fd, err)
+		}
+	}
+	if testing.Short() {
+		t.Skip("starts a tsnet node")
+	}
+	for _, fd := range []int{0, 3} {
+		t.Run(strconv.Itoa(fd), func(t *testing.T) {
+			control := servetest.StartControl(t, nil)
+			pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			syscall.CloseOnExec(pair[0])
+			syscall.CloseOnExec(pair[1])
+			if err := syscall.SetNonblock(pair[1], true); err != nil {
+				t.Fatal(err)
+			}
+			ours, theirs := os.NewFile(uintptr(pair[0]), "broker"), os.NewFile(uintptr(pair[1]), "helper")
+			conn, err := net.FileConn(ours)
+			ours.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+
+			var output bytes.Buffer
+			child := exec.Command(os.Args[0], "-test.run=^TestServeExchangesFramesOnStandardInputOrAnInheritedDescriptor$", "-test.count=1")
+			child.Env = append(os.Environ(),
+				pipeChildControl+"="+control.HTTPTestServer.URL,
+				pipeChildState+"="+filepath.Join(t.TempDir(), "tailnet"),
+				pipeChildFD+"="+strconv.Itoa(fd))
+			child.Stdout, child.Stderr = &output, &output
+			if fd == 0 {
+				child.Stdin = theirs
+			} else {
+				child.ExtraFiles = []*os.File{theirs}
+			}
+			err = child.Start()
+			theirs.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			broker := pipe.New(conn)
+			frames, _ := serve.Receive(broker)
+			s := &serving{broker: broker, frames: frames, done: make(chan error, 1)}
+			go func() { s.done <- child.Wait() }()
+			t.Cleanup(func() {
+				child.Process.Kill()
+				select {
+				case <-s.done:
+				case <-time.After(serveWait):
+				}
+				if t.Failed() {
+					t.Logf("helper output:\n%s", output.String())
+				}
+			})
+
+			s.await(t, "ready", nil)
+			if err := broker.Send(map[string]string{"type": "unheard-of"}); err != nil {
+				t.Fatal(err)
+			}
+			refused := s.await(t, "refused", nil)
+			if refused["detail"] != "unknown broker message unheard-of" {
+				t.Fatalf("refused = %v", refused)
+			}
+			if err := conn.(*net.UnixConn).CloseWrite(); err != nil {
+				t.Fatal(err)
+			}
+			s.exited(t)
+		})
+	}
 }

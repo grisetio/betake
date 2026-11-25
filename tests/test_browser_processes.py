@@ -10,6 +10,7 @@ import time
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
+from unittest import mock
 
 from betake.browser_processes import (
     BrowserProcesses,
@@ -56,7 +57,13 @@ class BrowserExitTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         table = browser_tree()
-        processes = fake_processes(table)
+        policy = ShutdownPolicy(
+            graceful_timeout=2.0,
+            terminate_timeout=FAST.terminate_timeout,
+            kill_timeout=FAST.kill_timeout,
+            poll_interval=FAST.poll_interval,
+        )
+        processes = fake_processes(table, policy=policy)
         await processes.adopt()
 
         async def shutdown() -> None:
@@ -513,6 +520,10 @@ class ProcessTableParsingTests(unittest.TestCase):
         self.assertEqual([False, False, False], [record.defunct for record in records])
 
 
+PORTABLE_LOCALE = {"LANG": "C", "LC_ALL": "C"}
+FRENCH_LOCALE = {"LANG": "fr_FR.UTF-8", "LC_ALL": "fr_FR.UTF-8"}
+
+
 class RealProcessTests(unittest.IsolatedAsyncioTestCase):
     def spawn(self, profile: Path, program: str) -> subprocess.Popen[bytes]:
         process = subprocess.Popen(
@@ -567,6 +578,43 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first.started, second.started)
         self.assertEqual(os.getppid(), first.parent_pid)
         self.assertFalse(first.defunct)
+
+    async def test_process_table_reads_the_same_start_under_a_french_locale(
+        self,
+    ) -> None:
+        table = PsProcessTable()
+
+        with mock.patch.dict(os.environ, PORTABLE_LOCALE):
+            portable = {item.pid: item for item in table.snapshot()}[os.getpid()]
+        with mock.patch.dict(os.environ, FRENCH_LOCALE):
+            french = {item.pid: item for item in table.snapshot()}[os.getpid()]
+
+        self.assertEqual(portable.started, french.started)
+
+    @unittest.skipUnless(sys.platform == "darwin", "pins how the macOS ps prints")
+    async def test_a_profile_outside_ascii_is_recognised_only_under_a_utf8_locale(
+        self,
+    ) -> None:
+        sleeper = "import time; print('ready', flush=True); time.sleep(60)"
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / "profil\u00e9"
+            browser = self.spawn(profile, sleeper)
+
+            with mock.patch.dict(os.environ, PORTABLE_LOCALE):
+                unseen = await asyncio.wait_for(
+                    BrowserProcesses(profile, policy=FAST).close(None), 10
+                )
+
+            self.assertTrue(unseen.exited)
+            self.assertIsNone(browser.poll())
+
+            with mock.patch.dict(os.environ, FRENCH_LOCALE):
+                seen = await asyncio.wait_for(
+                    BrowserProcesses(profile, policy=FAST).close(None), 10
+                )
+
+            self.assertTrue(seen.exited)
+            self.assertEqual(-signal.SIGTERM, browser.wait(timeout=5))
 
 
 ORPHAN_LAUNCHER = (

@@ -17,13 +17,12 @@ from .firefox_releases import (
     running_branch,
 )
 from .protected_fs import replace_private_file
-from .protocol.errors import SECURITY_UPDATE_PENDING, ProtocolError
+from .protocol.warning_codes import SECURITY_UPDATE_PENDING
 
 WATCH_STATE_NAME: Final = "security-watch.json"
 WATCH_STATE_FORMAT: Final = 1
 TOLERANCE: Final = timedelta(days=7)
 RELEASES_STALE_AFTER: Final = timedelta(hours=24)
-RETRY_HINT_MINUTES: Final = 60
 MAX_WATCH_STATE_BYTES: Final = 1 << 20
 
 
@@ -33,7 +32,7 @@ class AdvisoryVerdict(StrEnum):
     UNKNOWN = "unknown"
 
 
-class PauseReason(StrEnum):
+class WarningReason(StrEnum):
     EXPLOITED_IN_THE_WILD = "exploited_in_the_wild"
     TOLERANCE_SPENT = "tolerance_spent"
 
@@ -44,11 +43,11 @@ class UnknownSource(StrEnum):
     ADVISORIES = "advisories"
 
 
-_PAUSE_DETAILS: Final = {
-    PauseReason.EXPLOITED_IN_THE_WILD: (
+_WARNING_DETAILS: Final = {
+    WarningReason.EXPLOITED_IN_THE_WILD: (
         "Mozilla reports a flaw it fixes as exploited in the wild"
     ),
-    PauseReason.TOLERANCE_SPENT: (
+    WarningReason.TOLERANCE_SPENT: (
         f"the running build has been behind for {TOLERANCE.days} days"
     ),
 }
@@ -202,13 +201,13 @@ class SecurityStanding:
     newest: FirefoxVersion | None = None
     behind_since: datetime | None = None
     checked_at: datetime | None = None
-    pause: PauseReason | None = None
+    warning_reason: WarningReason | None = None
     exploited: tuple[str, ...] = ()
     unknown: frozenset[UnknownSource] = frozenset()
 
     @property
-    def paused(self) -> bool:
-        return self.pause is not None
+    def warning_active(self) -> bool:
+        return self.warning_reason is not None
 
     @property
     def behind(self) -> timedelta | None:
@@ -232,22 +231,27 @@ class SecurityStanding:
             "behind_since": _instant_text(self.behind_since),
             "hours_behind": None if behind is None else _hours(behind),
             "tolerance_hours_left": None if left is None else _hours(left),
-            "paused": self.paused,
-            "pause_reason": None if self.pause is None else self.pause.value,
+            "warning": self.warning_active,
+            "warning_reason": (
+                None if self.warning_reason is None else self.warning_reason.value
+            ),
             "exploited": list(self.exploited),
             "unknown": sorted(source.value for source in self.unknown),
             "checked_at": _instant_text(self.checked_at),
         }
 
-    def error(self) -> ProtocolError:
-        if self.pause is None:
-            raise ValueError("a standing that is not paused raises no error")
-        return ProtocolError(
-            SECURITY_UPDATE_PENDING,
-            f"the browser is waiting for a security update to Firefox {self.newest} "
-            f"because {_PAUSE_DETAILS[self.pause]}; "
-            f"retry in about {RETRY_HINT_MINUTES} minutes",
-        )
+    def warning(self) -> dict[str, object]:
+        if self.warning_reason is None:
+            raise ValueError("a standing without a pending update emits no warning")
+        return {
+            "code": SECURITY_UPDATE_PENDING,
+            "detail": (
+                f"a security update to Firefox {self.newest} is pending "
+                f"(running {self.running}) because "
+                f"{_WARNING_DETAILS[self.warning_reason]}; "
+                "betake security status shows it"
+            ),
+        }
 
 
 def _hours(span: timedelta) -> float:
@@ -278,10 +282,10 @@ def evaluate(
         (watched.release.published_at for watched in newer), default=None
     )
     exploited = tuple(flaw for watched in newer for flaw in watched.exploited)
-    pause = (
-        PauseReason.EXPLOITED_IN_THE_WILD
+    warning_reason = (
+        WarningReason.EXPLOITED_IN_THE_WILD
         if exploited
-        else PauseReason.TOLERANCE_SPENT
+        else WarningReason.TOLERANCE_SPENT
         if behind_since is not None and now - behind_since >= TOLERANCE
         else None
     )
@@ -307,7 +311,7 @@ def evaluate(
         newest=branch.newest,
         behind_since=behind_since,
         checked_at=checked_at,
-        pause=pause,
+        warning_reason=warning_reason,
         exploited=exploited,
         unknown=frozenset(unknown),
     )

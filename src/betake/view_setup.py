@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Final
 
 from .session import SESSION_ENVIRONMENT_VARIABLE
@@ -17,6 +18,14 @@ NO_HELPER: Final = (
     f"gives no link. Set {TAILNET_HELPER_ENV} to betake's tailnet helper in "
     "this installation, then run betake setup again."
 )
+
+
+def unrunnable_helper(helper: Path, error: OSError) -> str:
+    return (
+        f"The tailnet helper {helper} cannot run: {error.strerror}. Set "
+        f"{TAILNET_HELPER_ENV} to betake's tailnet helper in this installation, "
+        "then run betake setup again."
+    )
 
 
 def interactive_refusal(

@@ -410,7 +410,7 @@ fn both_wires_carry_requests_events_and_a_cancel_with_its_cleanup() {
     });
     assert_eq!(adapter.call(ops::Sync {}), Ok(()));
     assert_eq!(adapter.call(ops::Sync {}), Ok(()));
-    assert!(adapter.session.cancel(stuck.id()).unwrap());
+    assert!(adapter.session.cancel(&stuck).unwrap());
     adapter.flush();
     assert_eq!(adapter.result(&stuck), Err(AdapterError::Cancelled));
     assert_eq!(adapter.call(ops::Sync {}), Ok(()));

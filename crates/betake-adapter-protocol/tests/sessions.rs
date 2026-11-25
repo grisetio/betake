@@ -1,13 +1,13 @@
 #![cfg(test)]
 
 use betake_adapter_protocol::types::{
-    AdapterError, Capabilities, Capability, EngineInfo, ErrorCode, Frame, LoadState, PlainFailure,
-    Tab,
+    AdapterError, Capabilities, Capability, EngineInfo, ErrorCode, Frame, JsonResponse, LoadState,
+    PageData, PlainFailure, StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{
     AdapterMessage, AdapterSession, BrokerMessage, BrokerSession, Bytes, Completion, DeadlineMs,
-    Event, FromAdapter, FromBroker, MINORS, Operation, Received, Reply, Request, RequestId,
-    SendError, StreamId, TabId, ops,
+    Event, FromAdapter, FromBroker, MAX_FRAME_BYTES, MINORS, MonotonicMs, Operation, Received,
+    Reply, Request, RequestId, SendError, StreamId, TabId, Violation, ops,
 };
 
 fn deadline() -> DeadlineMs {
@@ -95,8 +95,8 @@ fn events_precede_the_result_they_belong_to_and_streams_cancels_and_sync_keep_or
             deadline(),
         )
         .unwrap();
-    assert_eq!(broker.cancel(settle.id()), Ok(true));
-    assert_eq!(broker.cancel(settle.id()), Ok(false));
+    assert_eq!(broker.cancel(&settle), Ok(true));
+    assert_eq!(broker.cancel(&settle), Ok(false));
     let sync = broker.send(ops::Sync {}, deadline()).unwrap();
     to_adapter(&mut broker, &mut adapter);
 
@@ -189,7 +189,7 @@ fn a_cancelled_stream_open_leaves_no_stream_behind() {
     let open = broker
         .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
         .unwrap();
-    broker.cancel(open.id()).unwrap();
+    broker.cancel(&open).unwrap();
     to_adapter(&mut broker, &mut adapter);
     let mut messages = received(&mut adapter).into_iter();
     let Some(FromBroker::Call(Received::StreamFramesOpen(incoming))) = messages.next() else {
@@ -206,6 +206,421 @@ fn a_cancelled_stream_open_leaves_no_stream_behind() {
         Ok(Err(AdapterError::Cancelled))
     );
     assert!(!broker.is_stream_open(StreamId::from(open.id())));
+}
+
+fn frame(stream: StreamId) -> Event {
+    Event::StreamFrame {
+        stream,
+        frame: Frame {
+            jpeg: Bytes::from_static(b"\xff\xd8\xff\xe0frame"),
+            width: 1,
+            height: 1,
+        },
+    }
+}
+
+#[test]
+fn a_stream_open_that_succeeds_across_its_cancel_is_cancelled_and_closed_by_the_broker() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let framing = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    let ending = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    let (framed, ended) = (StreamId::from(framing.id()), StreamId::from(ending.id()));
+    to_adapter(&mut broker, &mut adapter);
+    for message in received(&mut adapter) {
+        let FromBroker::Call(Received::StreamFramesOpen(incoming)) = message else {
+            panic!("unexpected {message:?}");
+        };
+        adapter.answer(incoming.responder, Ok(())).unwrap();
+    }
+    assert_eq!(broker.cancel(&framing), Ok(true));
+    assert_eq!(broker.cancel(&ending), Ok(true));
+    adapter.event(frame(framed)).unwrap();
+    adapter
+        .event(Event::StreamEnded {
+            stream: ended,
+            reason: StreamEndReason::TabClosed,
+        })
+        .unwrap();
+
+    let [first, second] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert_eq!(
+        framing.claim(completion(first)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+    assert_eq!(
+        ending.claim(completion(second)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+    assert!(!broker.is_stream_open(framed) && !broker.is_stream_open(ended));
+
+    to_adapter(&mut broker, &mut adapter);
+    let closes: Vec<_> = received(&mut adapter)
+        .into_iter()
+        .map(|message| {
+            let FromBroker::Call(Received::StreamClose(incoming)) = message else {
+                panic!("unexpected {message:?}");
+            };
+            incoming
+        })
+        .collect();
+    assert_eq!(
+        closes
+            .iter()
+            .map(|close| close.call.stream)
+            .collect::<Vec<_>>(),
+        vec![framed, ended]
+    );
+    adapter.event(frame(framed)).unwrap();
+    for close in closes {
+        adapter.answer(close.responder, Ok(())).unwrap();
+    }
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+    assert!(!adapter.is_stream_open(framed));
+
+    broker.extend(&frame(framed).encode().unwrap().to_vec());
+    assert_eq!(
+        broker
+            .poll_message()
+            .map_err(|violation| violation.reason()),
+        Err("invalid_message")
+    );
+    let lost = broker.connection_lost();
+    assert!(lost.requests.is_empty() && lost.streams.is_empty());
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Consumed {
+    Claimed,
+    TakenAsOutcome,
+}
+
+fn cancelled_across_its_open(
+    broker: &mut BrokerSession,
+    adapter: &mut AdapterSession,
+    consumed: Consumed,
+) -> (StreamId, ops::Incoming<ops::StreamClose>) {
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    to_adapter(broker, adapter);
+    let Ok([FromBroker::Call(Received::StreamFramesOpen(incoming))]) =
+        <[_; 1]>::try_from(received(adapter))
+    else {
+        panic!("no stream open");
+    };
+    adapter.answer(incoming.responder, Ok(())).unwrap();
+    assert_eq!(broker.cancel(&open), Ok(true));
+    let [answer] = to_broker(adapter, broker).try_into().unwrap();
+    let answer = completion(answer);
+    match consumed {
+        Consumed::Claimed => assert_eq!(open.claim(answer), Ok(Err(AdapterError::Cancelled))),
+        Consumed::TakenAsOutcome => assert_eq!(
+            answer.into_outcome(),
+            Operation::StreamFramesOpen.failed(AdapterError::Cancelled)
+        ),
+    }
+    to_adapter(broker, adapter);
+    let Ok([FromBroker::Call(Received::StreamClose(close))]) =
+        <[_; 1]>::try_from(received(adapter))
+    else {
+        panic!("no stream close");
+    };
+    (StreamId::from(open.id()), close)
+}
+
+fn at(deadline: DeadlineMs, from: MonotonicMs) -> MonotonicMs {
+    MonotonicMs(from.0 + deadline.get())
+}
+
+fn unanswered(close: &ops::Incoming<ops::StreamClose>) -> Violation {
+    Violation::Unanswered {
+        request: close.responder.id(),
+        operation: Operation::StreamClose,
+    }
+}
+
+#[test]
+fn a_cleanup_expires_through_the_session_however_its_open_was_consumed() {
+    for consumed in [Consumed::Claimed, Consumed::TakenAsOutcome] {
+        let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+        let (_, close) = cancelled_across_its_open(&mut broker, &mut adapter, consumed);
+        let started = MonotonicMs(1_000);
+        let due = at(deadline(), started);
+        assert_eq!(broker.poll_deadline(started), Some(due), "{consumed:?}");
+        assert_eq!(
+            broker.expire_due(due),
+            Err(unanswered(&close)),
+            "{consumed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cleanup_the_adapter_leaves_unanswered_closes_the_connection_at_its_deadline_and_not_before() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let (stream, close) = cancelled_across_its_open(&mut broker, &mut adapter, Consumed::Claimed);
+    assert_eq!(close.responder.deadline(), deadline());
+    assert_eq!(close.call.stream, stream);
+    let started = MonotonicMs(1_000);
+    let due = at(deadline(), started);
+    assert_eq!(broker.poll_deadline(started), Some(due));
+    adapter.event(frame(stream)).unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+
+    assert_eq!(broker.expire_due(MonotonicMs(due.0 - 1)), Ok(()));
+    assert!(broker.poll_transmit().is_none());
+    assert_eq!(broker.poll_deadline(MonotonicMs(due.0 - 1)), Some(due));
+    assert!(broker.send(ops::Sync {}, deadline()).is_ok());
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::Sync(_))]) = <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no sync");
+    };
+
+    assert_eq!(broker.expire_due(due), Err(unanswered(&close)));
+    assert_eq!(
+        broker
+            .poll_message()
+            .map_err(|violation| violation.reason()),
+        Err("unanswered_request")
+    );
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Violation(notice)]) = <[_; 1]>::try_from(received(&mut adapter)) else {
+        panic!("no violation");
+    };
+    assert_eq!(notice.reason, "unanswered_request");
+    assert_eq!(
+        broker
+            .send(ops::Sync {}, deadline())
+            .map(|ticket| ticket.id()),
+        Err(SendError::Closed)
+    );
+    assert_eq!(broker.expire_due(due), Ok(()));
+    assert_eq!(broker.poll_deadline(due), None);
+    let lost = broker.connection_lost();
+    assert_eq!(lost.requests.len(), 1);
+    assert!(lost.streams.is_empty());
+    assert_eq!(broker.pending_requests(), 0);
+}
+
+#[test]
+fn a_cleanup_deadline_counts_from_the_first_time_the_session_is_given_after_the_close() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let (_, close) = cancelled_across_its_open(&mut broker, &mut adapter, Consumed::Claimed);
+    let late = MonotonicMs(1_000_000);
+    assert_eq!(broker.expire_due(late), Ok(()));
+    assert_eq!(
+        broker.poll_deadline(MonotonicMs(2_000_000)),
+        Some(at(deadline(), late))
+    );
+    assert_eq!(
+        broker.expire_due(at(deadline(), late)),
+        Err(unanswered(&close))
+    );
+}
+
+#[test]
+fn a_cleanup_does_not_arm_while_its_close_stays_in_the_outbox() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::StreamFramesOpen(incoming))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream open");
+    };
+    adapter.answer(incoming.responder, Ok(())).unwrap();
+    assert_eq!(broker.cancel(&open), Ok(true));
+    let [answer] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert_eq!(
+        open.claim(completion(answer)),
+        Ok(Err(AdapterError::Cancelled))
+    );
+
+    let stalled = MonotonicMs(1_000);
+    let past_budget = at(deadline(), stalled);
+    assert_eq!(broker.poll_deadline(stalled), None);
+    assert_eq!(broker.expire_due(past_budget), Ok(()));
+    assert_eq!(broker.poll_deadline(past_budget), None);
+
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::StreamClose(close))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream close");
+    };
+    let sent = MonotonicMs(past_budget.0 + 500);
+    let due = at(deadline(), sent);
+    assert_eq!(broker.poll_deadline(sent), Some(due));
+    assert_eq!(broker.expire_due(MonotonicMs(due.0 - 1)), Ok(()));
+    assert_eq!(broker.expire_due(due), Err(unanswered(&close)));
+}
+
+#[test]
+fn an_answered_or_error_answered_cleanup_leaves_no_deadline() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let (_, answered) = cancelled_across_its_open(&mut broker, &mut adapter, Consumed::Claimed);
+    let (_, refused) =
+        cancelled_across_its_open(&mut broker, &mut adapter, Consumed::TakenAsOutcome);
+    let started = MonotonicMs(1_000);
+    assert_eq!(broker.poll_deadline(started), Some(at(deadline(), started)));
+    adapter.answer(answered.responder, Ok(())).unwrap();
+    adapter
+        .answer(
+            refused.responder,
+            Err(AdapterError::Failed(PlainFailure {
+                code: ErrorCode::UnsupportedOperation,
+                detail: "the stream is already closed".into(),
+            })),
+        )
+        .unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+
+    assert_eq!(broker.poll_deadline(started), None);
+    assert_eq!(broker.expire_due(MonotonicMs(i64::MAX)), Ok(()));
+    assert_eq!(broker.pending_requests(), 0);
+    assert!(broker.send(ops::Sync {}, deadline()).is_ok());
+}
+
+#[test]
+fn cancelled_stream_opens_hold_only_their_cleanups_in_flight() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let rounds = 200;
+    let mut withheld = Vec::new();
+    for round in 0..rounds {
+        let (stream, close) =
+            cancelled_across_its_open(&mut broker, &mut adapter, Consumed::Claimed);
+        let now = MonotonicMs(round);
+        broker.poll_deadline(now);
+        if round % 2 == 0 {
+            adapter.answer(close.responder, Ok(())).unwrap();
+            assert!(to_broker(&mut adapter, &mut broker).is_empty());
+        } else {
+            adapter.event(frame(stream)).unwrap();
+            assert!(to_broker(&mut adapter, &mut broker).is_empty());
+            withheld.push((stream, now, close));
+        }
+        assert_eq!(broker.pending_requests(), withheld.len());
+    }
+    let now = MonotonicMs(rounds);
+    assert_eq!(
+        broker.poll_deadline(now),
+        Some(at(deadline(), withheld[0].1))
+    );
+    assert_eq!(broker.poll_message(), Ok(None));
+
+    let (stream, _, close) = withheld.remove(0);
+    adapter
+        .event(Event::StreamEnded {
+            stream,
+            reason: StreamEndReason::TabClosed,
+        })
+        .unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+    assert_eq!(broker.pending_requests(), withheld.len() + 1);
+    adapter.answer(close.responder, Ok(())).unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+    assert_eq!(broker.pending_requests(), withheld.len());
+
+    let (_, issued, oldest) = &withheld[0];
+    let due = at(deadline(), *issued);
+    assert_eq!(broker.poll_deadline(now), Some(due));
+    assert_eq!(broker.expire_due(MonotonicMs(due.0 - 1)), Ok(()));
+    assert_eq!(
+        broker.expire_due(MonotonicMs(i64::MAX)),
+        Err(unanswered(oldest))
+    );
+    broker.connection_lost();
+    assert_eq!(broker.pending_requests(), 0);
+}
+
+#[test]
+fn a_result_whose_attachments_pass_the_message_limit_is_answered_as_too_large() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::PageData]);
+    let ticket = broker
+        .send(ops::PageData { tab_id: tab() }, deadline())
+        .unwrap();
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::PageData(incoming))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no page data request");
+    };
+    let content = Bytes::from(vec![b'0'; MAX_FRAME_BYTES]);
+    let page = PageData {
+        responses: (0..4)
+            .map(|sequence| JsonResponse {
+                sequence,
+                url: "https://example.test/data.json".into(),
+                size: i64::try_from(MAX_FRAME_BYTES).unwrap(),
+                content: content.clone(),
+            })
+            .collect(),
+        embedded: Vec::new(),
+        loading: 0,
+        meta: Vec::new(),
+    };
+    assert_eq!(
+        adapter
+            .answer(incoming.responder, Ok(page))
+            .map_err(|error| error.reason()),
+        Err("output_too_large")
+    );
+    let [answer] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    assert!(matches!(
+        ticket.claim(completion(answer)),
+        Ok(Err(AdapterError::Failed(PlainFailure {
+            code: ErrorCode::OutputTooLarge,
+            ..
+        })))
+    ));
+}
+
+#[test]
+fn a_responder_or_ticket_from_another_session_leaves_the_pending_request_in_place() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core]);
+    let (mut other_broker, mut other_adapter) = connected(&[Capability::Core]);
+    let sync = broker.send(ops::Sync {}, deadline()).unwrap();
+    let other_sync = other_broker.send(ops::Sync {}, deadline()).unwrap();
+    assert_eq!(sync.id(), other_sync.id());
+    to_adapter(&mut broker, &mut adapter);
+    to_adapter(&mut other_broker, &mut other_adapter);
+    let Ok([FromBroker::Call(Received::Sync(incoming))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no sync");
+    };
+    let Ok([FromBroker::Call(Received::Sync(other_incoming))]) =
+        <[_; 1]>::try_from(received(&mut other_adapter))
+    else {
+        panic!("no sync");
+    };
+
+    assert_eq!(
+        other_adapter.answer(incoming.responder, Ok(())),
+        Err(SendError::ForeignSession(sync.id()))
+    );
+    assert!(other_adapter.poll_transmit().is_none());
+    assert_eq!(
+        other_broker.cancel(&sync),
+        Err(SendError::ForeignSession(sync.id()))
+    );
+    assert!(other_broker.poll_transmit().is_none());
+
+    other_adapter
+        .answer(other_incoming.responder, Ok(()))
+        .unwrap();
+    let [answer] = to_broker(&mut other_adapter, &mut other_broker)
+        .try_into()
+        .unwrap();
+    let answer = sync.claim(completion(answer)).unwrap_err();
+    assert_eq!(other_sync.claim(answer), Ok(Ok(())));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use alloc::boxed::Box;
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::format;
 use alloc::vec::Vec;
 use core::marker::PhantomData;
@@ -9,17 +9,18 @@ use bytes::BytesMut;
 use crate::error::{SendError, Violation, invalid};
 use crate::events::Event;
 use crate::framing::{Encoded, FrameReader};
-use crate::ids::{DeadlineMs, HoldId, RequestId, StreamId, TabId};
+use crate::ids::{DeadlineMs, HoldId, RequestId, SessionKey, StreamId, TabId};
 use crate::message::{
     AdapterMessage, BrokerMessage, Cancel, Hello, MAJOR, Refused, Reply, Request, ViolationNotice,
     Welcome, decode_from_adapter,
 };
-use crate::ops::{AnyOutcome, Call, Operation, Outcome, SessionEffect};
-use crate::types::{Capabilities, EngineInfo};
+use crate::ops::{self, AnyOutcome, Call, Operation, Outcome, SessionEffect};
+use crate::types::{AdapterError, Capabilities, EngineInfo};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Completion {
     id: RequestId,
+    session: SessionKey,
     outcome: Box<AnyOutcome>,
 }
 
@@ -40,6 +41,7 @@ impl Completion {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Ticket<C> {
     id: RequestId,
+    session: SessionKey,
     call: PhantomData<fn() -> C>,
 }
 
@@ -49,13 +51,23 @@ impl<C: Call> Ticket<C> {
     }
 
     pub fn claim(&self, completion: Completion) -> Result<Outcome<C::Output>, Completion> {
-        if completion.id != self.id {
+        if completion.id != self.id || completion.session != self.session {
             return Err(completion);
         }
         C::claim(completion.outcome).map_err(|outcome| Completion {
             id: completion.id,
+            session: completion.session,
             outcome,
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MonotonicMs(pub i64);
+
+impl MonotonicMs {
+    fn after(self, deadline: DeadlineMs) -> Self {
+        Self(self.0.saturating_add(deadline.get()))
     }
 }
 
@@ -75,10 +87,39 @@ pub struct Lost {
     pub holds: Vec<HoldId>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Timer {
+    Queued(DeadlineMs),
+    Unarmed(DeadlineMs),
+    Due(MonotonicMs),
+}
+
+impl Timer {
+    fn arm(&mut self, now: MonotonicMs) -> Option<MonotonicMs> {
+        match *self {
+            Self::Queued(_) => None,
+            Self::Unarmed(deadline) => {
+                let due = now.after(deadline);
+                *self = Self::Due(due);
+                Some(due)
+            }
+            Self::Due(due) => Some(due),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Caller,
+    Session(Timer),
+}
+
 #[derive(Debug)]
 struct Pending {
     operation: Operation,
     effect: SessionEffect,
+    deadline: DeadlineMs,
+    origin: Origin,
     cancelled: bool,
 }
 
@@ -95,13 +136,15 @@ enum State {
 
 #[derive(Debug)]
 pub struct BrokerSession {
+    key: SessionKey,
     reader: FrameReader,
-    outbox: VecDeque<Encoded>,
+    outbox: VecDeque<(Option<RequestId>, Encoded)>,
     offered: Vec<i64>,
     state: State,
     last_id: Option<RequestId>,
     pending: BTreeMap<RequestId, Pending>,
     streams: BTreeMap<StreamId, TabId>,
+    closing: BTreeSet<StreamId>,
     holds: BTreeMap<HoldId, TabId>,
 }
 
@@ -109,13 +152,15 @@ impl BrokerSession {
     pub fn new(minors: Vec<i64>) -> Result<Self, SendError> {
         let hello = BrokerMessage::Hello(Hello::new(minors.clone())).encode()?;
         Ok(Self {
+            key: SessionKey::fresh(),
             reader: FrameReader::default(),
-            outbox: VecDeque::from([hello]),
+            outbox: VecDeque::from([(None, hello)]),
             offered: minors,
             state: State::AwaitingWelcome,
             last_id: None,
             pending: BTreeMap::new(),
             streams: BTreeMap::new(),
+            closing: BTreeSet::new(),
             holds: BTreeMap::new(),
         })
     }
@@ -129,7 +174,14 @@ impl BrokerSession {
     }
 
     pub fn poll_transmit(&mut self) -> Option<Encoded> {
-        self.outbox.pop_front()
+        let (cleanup, frame) = self.outbox.pop_front()?;
+        if let Some(id) = cleanup
+            && let Some(pending) = self.pending.get_mut(&id)
+            && let Origin::Session(Timer::Queued(deadline)) = pending.origin
+        {
+            pending.origin = Origin::Session(Timer::Unarmed(deadline));
+        }
+        Some(frame)
     }
 
     pub fn capabilities(&self) -> Option<Capabilities> {
@@ -154,6 +206,10 @@ impl BrokerSession {
         self.holds.values().any(|held| held == tab)
     }
 
+    pub fn pending_requests(&self) -> usize {
+        self.pending.len()
+    }
+
     pub fn send<C: Call>(&mut self, call: C, deadline: DeadlineMs) -> Result<Ticket<C>, SendError> {
         let capabilities = match &self.state {
             State::Ready { capabilities, .. } => *capabilities,
@@ -163,6 +219,20 @@ impl BrokerSession {
         if !capabilities.any_of(C::OPERATION.capabilities()) {
             return Err(SendError::Unsupported(C::OPERATION));
         }
+        let id = self.issue(call, deadline, Origin::Caller)?;
+        Ok(Ticket {
+            id,
+            session: self.key,
+            call: PhantomData,
+        })
+    }
+
+    fn issue<C: Call>(
+        &mut self,
+        call: C,
+        deadline: DeadlineMs,
+        origin: Origin,
+    ) -> Result<RequestId, SendError> {
         let id = match self.last_id {
             None => RequestId::MIN,
             Some(last) => last.next().ok_or(SendError::RequestIdsExhausted)?,
@@ -174,7 +244,8 @@ impl BrokerSession {
             call: call.into_any(),
         }
         .encode()?;
-        self.outbox.push_back(encoded);
+        let cleanup = matches!(origin, Origin::Session(_)).then_some(id);
+        self.outbox.push_back((cleanup, encoded));
         self.last_id = Some(id);
         match &effect {
             SessionEffect::OpensHold(tab) => {
@@ -192,53 +263,87 @@ impl BrokerSession {
             Pending {
                 operation: C::OPERATION,
                 effect,
+                deadline,
+                origin,
                 cancelled: false,
             },
         );
-        Ok(Ticket {
-            id,
-            call: PhantomData,
-        })
+        Ok(id)
     }
 
-    pub fn cancel(&mut self, id: RequestId) -> Result<bool, SendError> {
+    pub fn cancel<C: Call>(&mut self, ticket: &Ticket<C>) -> Result<bool, SendError> {
+        let id = ticket.id;
+        if ticket.session != self.key {
+            return Err(SendError::ForeignSession(id));
+        }
         let Some(pending) = self
             .pending
             .get_mut(&id)
-            .filter(|pending| !pending.cancelled)
+            .filter(|pending| pending.origin == Origin::Caller && !pending.cancelled)
         else {
             return Ok(false);
         };
         let encoded = BrokerMessage::Cancel(Cancel { request_id: id }).encode()?;
         pending.cancelled = true;
-        self.outbox.push_back(encoded);
+        self.outbox.push_back((None, encoded));
         Ok(true)
+    }
+
+    fn arm_cleanups(&mut self, now: MonotonicMs) -> Option<(MonotonicMs, RequestId, Operation)> {
+        if matches!(self.state, State::Closed(_)) {
+            return None;
+        }
+        self.pending
+            .iter_mut()
+            .filter_map(|(id, pending)| match &mut pending.origin {
+                Origin::Session(timer) => timer.arm(now).map(|due| (due, *id, pending.operation)),
+                Origin::Caller => None,
+            })
+            .min_by_key(|(due, id, _)| (*due, *id))
+    }
+
+    pub fn poll_deadline(&mut self, now: MonotonicMs) -> Option<MonotonicMs> {
+        self.arm_cleanups(now).map(|(due, _, _)| due)
+    }
+
+    pub fn expire_due(&mut self, now: MonotonicMs) -> Result<(), Violation> {
+        let Some((_, request, operation)) =
+            self.arm_cleanups(now).filter(|(due, _, _)| *due <= now)
+        else {
+            return Ok(());
+        };
+        let violation = Violation::Unanswered { request, operation };
+        self.refuse(&violation);
+        Err(violation)
     }
 
     pub fn poll_message(&mut self) -> Result<Option<FromAdapter>, Violation> {
         if let State::Closed(Some(violation)) = &self.state {
             return Err(violation.clone());
         }
-        self.read().inspect_err(|violation| {
-            if let Ok(notice) = BrokerMessage::Violation(ViolationNotice::from(violation)).encode()
-            {
-                self.outbox.push_back(notice);
-            }
-            self.close(Some(violation.clone()));
-        })
+        self.read().inspect_err(|violation| self.refuse(violation))
+    }
+
+    fn refuse(&mut self, violation: &Violation) {
+        if let Ok(notice) = BrokerMessage::Violation(ViolationNotice::from(violation)).encode() {
+            self.outbox.push_back((None, notice));
+        }
+        self.close(Some(violation.clone()));
     }
 
     fn read(&mut self) -> Result<Option<FromAdapter>, Violation> {
-        let Some(raw) = self.reader.next_message()? else {
-            return Ok(None);
-        };
-        let message = decode_from_adapter(&raw, |id| {
-            self.pending.get(&id).map(|pending| pending.operation)
-        })?;
-        self.apply(message).map(Some)
+        while let Some(raw) = self.reader.next_message()? {
+            let message = decode_from_adapter(&raw, |id| {
+                self.pending.get(&id).map(|pending| pending.operation)
+            })?;
+            if let Some(surfaced) = self.apply(message)? {
+                return Ok(Some(surfaced));
+            }
+        }
+        Ok(None)
     }
 
-    fn apply(&mut self, message: AdapterMessage) -> Result<FromAdapter, Violation> {
+    fn apply(&mut self, message: AdapterMessage) -> Result<Option<FromAdapter>, Violation> {
         let capabilities = match (&self.state, &message) {
             (State::AwaitingWelcome, AdapterMessage::Welcome(welcome)) => {
                 let protocol = &welcome.protocol;
@@ -255,12 +360,12 @@ impl BrokerSession {
                     engine: welcome.engine.clone(),
                     minor: protocol.minor,
                 };
-                return Ok(FromAdapter::Welcomed(welcome.clone()));
+                return Ok(Some(FromAdapter::Welcomed(welcome.clone())));
             }
             (State::AwaitingWelcome, AdapterMessage::Refused(refused)) => {
                 let refused = refused.clone();
                 self.close(None);
-                return Ok(FromAdapter::Refused(refused));
+                return Ok(Some(FromAdapter::Refused(refused)));
             }
             (
                 State::AwaitingWelcome | State::Ready { .. } | State::Closed(_),
@@ -268,7 +373,7 @@ impl BrokerSession {
             ) => {
                 let notice = notice.clone();
                 self.close(None);
-                return Ok(FromAdapter::Violation(notice));
+                return Ok(Some(FromAdapter::Violation(notice)));
             }
             (
                 State::Ready { capabilities, .. },
@@ -287,10 +392,10 @@ impl BrokerSession {
             }
         };
         match message {
-            AdapterMessage::Reply(reply) => self.complete(reply).map(FromAdapter::Completed),
-            AdapterMessage::Event(event) => self
-                .observe(capabilities, &event)
-                .map(|()| FromAdapter::Event(event)),
+            AdapterMessage::Reply(reply) => Ok(self.complete(reply)?.map(FromAdapter::Completed)),
+            AdapterMessage::Event(event) => Ok(self
+                .observe(capabilities, &event)?
+                .then_some(FromAdapter::Event(event))),
             AdapterMessage::Welcome(_)
             | AdapterMessage::Refused(_)
             | AdapterMessage::Violation(_) => Err(invalid(
@@ -299,20 +404,34 @@ impl BrokerSession {
         }
     }
 
-    fn complete(&mut self, reply: Reply) -> Result<Completion, Violation> {
+    fn complete(&mut self, reply: Reply) -> Result<Option<Completion>, Violation> {
         let pending = self.pending.remove(&reply.id).ok_or_else(|| {
             invalid(format!(
                 "result for request {}, which is not pending",
                 reply.id
             ))
         })?;
-        if reply.outcome.failure().is_none() {
+        let mut outcome = reply.outcome;
+        if let (SessionEffect::ClosesStream(stream), Origin::Session(_)) =
+            (&pending.effect, pending.origin)
+        {
+            self.closing.remove(stream);
+        }
+        if outcome.failure().is_none() {
             match pending.effect {
                 SessionEffect::OpensStream(_) if pending.cancelled => {
-                    return Err(invalid(format!(
-                        "stream open {} succeeded after its cancel",
-                        reply.id
-                    )));
+                    let stream = StreamId::from(reply.id);
+                    if self
+                        .issue(
+                            ops::StreamClose { stream },
+                            pending.deadline,
+                            Origin::Session(Timer::Queued(pending.deadline)),
+                        )
+                        .is_ok()
+                    {
+                        self.closing.insert(stream);
+                    }
+                    outcome = pending.operation.failed(AdapterError::Cancelled);
                 }
                 SessionEffect::OpensStream(tab) => {
                     self.streams.insert(StreamId::from(reply.id), tab);
@@ -325,13 +444,14 @@ impl BrokerSession {
                 | SessionEffect::ReleasesHold(_) => {}
             }
         }
-        Ok(Completion {
+        Ok((pending.origin == Origin::Caller).then(|| Completion {
             id: reply.id,
-            outcome: Box::new(reply.outcome),
-        })
+            session: self.key,
+            outcome: Box::new(outcome),
+        }))
     }
 
-    fn observe(&mut self, capabilities: Capabilities, event: &Event) -> Result<(), Violation> {
+    fn observe(&mut self, capabilities: Capabilities, event: &Event) -> Result<bool, Violation> {
         let name = event.name();
         if !capabilities.any_of(name.capabilities()) {
             return Err(invalid(format!(
@@ -339,6 +459,14 @@ impl BrokerSession {
             )));
         }
         match event {
+            Event::StreamFrame { stream, .. } | Event::StreamEncoded { stream, .. }
+                if self.closing.contains(stream) =>
+            {
+                return Ok(false);
+            }
+            Event::StreamEnded { stream, .. } if self.closing.remove(stream) => {
+                return Ok(false);
+            }
             Event::StreamFrame { stream, .. } | Event::StreamEncoded { stream, .. } => {
                 if !self.streams.contains_key(stream) {
                     return Err(invalid(format!(
@@ -375,7 +503,7 @@ impl BrokerSession {
             | Event::ExternalAppRequested { .. }
             | Event::PrintRequested { .. } => {}
         }
-        Ok(())
+        Ok(true)
     }
 
     fn close(&mut self, violation: Option<Violation>) {
@@ -389,9 +517,13 @@ impl BrokerSession {
         Lost {
             requests: core::mem::take(&mut self.pending)
                 .into_iter()
+                .filter(|(_, pending)| pending.origin == Origin::Caller)
                 .map(|(id, pending)| (id, pending.operation))
                 .collect(),
-            streams: core::mem::take(&mut self.streams).into_keys().collect(),
+            streams: {
+                self.closing.clear();
+                core::mem::take(&mut self.streams).into_keys().collect()
+            },
             holds: core::mem::take(&mut self.holds).into_keys().collect(),
         }
     }

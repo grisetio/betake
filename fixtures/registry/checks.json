@@ -1,0 +1,806 @@
+{
+ "decimal": [
+  [
+   48,
+   57
+  ],
+  [
+   1632,
+   1641
+  ],
+  [
+   1776,
+   1785
+  ],
+  [
+   1984,
+   1993
+  ],
+  [
+   2406,
+   2415
+  ],
+  [
+   2534,
+   2543
+  ],
+  [
+   2662,
+   2671
+  ],
+  [
+   2790,
+   2799
+  ],
+  [
+   2918,
+   2927
+  ],
+  [
+   3046,
+   3055
+  ],
+  [
+   3174,
+   3183
+  ],
+  [
+   3302,
+   3311
+  ],
+  [
+   3430,
+   3439
+  ],
+  [
+   3558,
+   3567
+  ],
+  [
+   3664,
+   3673
+  ],
+  [
+   3792,
+   3801
+  ],
+  [
+   3872,
+   3881
+  ],
+  [
+   4160,
+   4169
+  ],
+  [
+   4240,
+   4249
+  ],
+  [
+   6112,
+   6121
+  ],
+  [
+   6160,
+   6169
+  ],
+  [
+   6470,
+   6479
+  ],
+  [
+   6608,
+   6617
+  ],
+  [
+   6784,
+   6793
+  ],
+  [
+   6800,
+   6809
+  ],
+  [
+   6992,
+   7001
+  ],
+  [
+   7088,
+   7097
+  ],
+  [
+   7232,
+   7241
+  ],
+  [
+   7248,
+   7257
+  ],
+  [
+   42528,
+   42537
+  ],
+  [
+   43216,
+   43225
+  ],
+  [
+   43264,
+   43273
+  ],
+  [
+   43472,
+   43481
+  ],
+  [
+   43504,
+   43513
+  ],
+  [
+   43600,
+   43609
+  ],
+  [
+   44016,
+   44025
+  ],
+  [
+   65296,
+   65305
+  ],
+  [
+   66720,
+   66729
+  ],
+  [
+   68912,
+   68921
+  ],
+  [
+   69734,
+   69743
+  ],
+  [
+   69872,
+   69881
+  ],
+  [
+   69942,
+   69951
+  ],
+  [
+   70096,
+   70105
+  ],
+  [
+   70384,
+   70393
+  ],
+  [
+   70736,
+   70745
+  ],
+  [
+   70864,
+   70873
+  ],
+  [
+   71248,
+   71257
+  ],
+  [
+   71360,
+   71369
+  ],
+  [
+   71472,
+   71481
+  ],
+  [
+   71904,
+   71913
+  ],
+  [
+   72016,
+   72025
+  ],
+  [
+   72784,
+   72793
+  ],
+  [
+   73040,
+   73049
+  ],
+  [
+   73120,
+   73129
+  ],
+  [
+   73552,
+   73561
+  ],
+  [
+   92768,
+   92777
+  ],
+  [
+   92864,
+   92873
+  ],
+  [
+   93008,
+   93017
+  ],
+  [
+   120782,
+   120831
+  ],
+  [
+   123200,
+   123209
+  ],
+  [
+   123632,
+   123641
+  ],
+  [
+   124144,
+   124153
+  ],
+  [
+   125264,
+   125273
+  ],
+  [
+   130032,
+   130041
+  ]
+ ],
+ "space": [
+  [
+   9,
+   13
+  ],
+  [
+   28,
+   32
+  ],
+  [
+   133,
+   133
+  ],
+  [
+   160,
+   160
+  ],
+  [
+   5760,
+   5760
+  ],
+  [
+   8192,
+   8202
+  ],
+  [
+   8232,
+   8233
+  ],
+  [
+   8239,
+   8239
+  ],
+  [
+   8287,
+   8287
+  ],
+  [
+   12288,
+   12288
+  ]
+ ],
+ "cases": [
+  {
+   "operation": "page.data",
+   "arguments": {
+    "find": "a",
+    "path": "$!"
+   },
+   "refusal": "arguments are mutually exclusive: find, path"
+  },
+  {
+   "operation": "page.data",
+   "arguments": {
+    "find": "a",
+    "path": "$.a",
+    "full": false
+   },
+   "refusal": "arguments are mutually exclusive: find, path"
+  },
+  {
+   "operation": "page.data",
+   "arguments": {
+    "path": "$!"
+   },
+   "refusal": "--path needs a SOURCE"
+  },
+  {
+   "operation": "page.data",
+   "arguments": {
+    "path": "$.a",
+    "source": "s1"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.data",
+   "arguments": {
+    "find": "a",
+    "source": "s1"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "button",
+    "with_url": true
+   },
+   "refusal": "--with-url requires ROLE to be link"
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "link",
+    "with_url": true
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "button",
+    "with_url": false
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "link",
+    "limit": 5,
+    "full": true
+   },
+   "refusal": "arguments are mutually exclusive: full, limit"
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "link",
+    "limit": 5,
+    "full": false
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.find_role",
+   "arguments": {
+    "role": "button",
+    "with_url": true,
+    "limit": 5,
+    "full": true
+   },
+   "refusal": "arguments are mutually exclusive: full, limit"
+  },
+  {
+   "operation": "page.find_text",
+   "arguments": {
+    "text": "a",
+    "limit": 5,
+    "full": true
+   },
+   "refusal": "arguments are mutually exclusive: full, limit"
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "sign in"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": ""
+   },
+   "refusal": "REASON must be 1 to 200 characters"
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": " \t\u001c\u0085\u3000"
+   },
+   "refusal": "REASON must be 1 to 200 characters"
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "\u200b"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "\ud800"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "refusal": "REASON must be 1 to 200 characters"
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+   },
+   "refusal": "REASON must be 1 to 200 characters"
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "a",
+    "timeout_ms": 3600000
+   },
+   "refusal": null
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "a",
+    "timeout_ms": 3600001
+   },
+   "refusal": "--timeout must not exceed 60 minutes for a handoff"
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "a",
+    "timeout_ms": 1000000000000000000000000000000
+   },
+   "refusal": "--timeout must not exceed 60 minutes for a handoff"
+  },
+  {
+   "operation": "tab.handoff",
+   "arguments": {
+    "reason": "",
+    "timeout_ms": 3600001
+   },
+   "refusal": "REASON must be 1 to 200 characters"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {},
+   "refusal": "click needs a @REF or --at X,Y"
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "ref": "@e1"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.click",
+   "arguments": {
+    "at": [
+     4,
+     2
+    ]
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "Enter"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e1"
+   },
+   "refusal": "KEY is missing after @REF"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e12"
+   },
+   "refusal": "KEY is missing after @REF"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e0"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e1x"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e1\u0663"
+   },
+   "refusal": "KEY is missing after @REF"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e\u0661"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e1\ud835\udfce"
+   },
+   "refusal": "KEY is missing after @REF"
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e1\u00b2"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@E1"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "ref": "@e1",
+    "key": "Enter"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "release": true
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "release": true,
+    "hold": true
+   },
+   "refusal": "drag --release takes no ref, point, offset or --hold"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "release": true,
+    "hold": false
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "release": true,
+    "measure": [
+     0,
+     0,
+     8,
+     8
+    ]
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "release": true,
+    "by": [
+     -4,
+     0
+    ]
+   },
+   "refusal": "drag --release takes no ref, point, offset or --hold"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "release": true,
+    "from_point": [
+     4,
+     2
+    ]
+   },
+   "refusal": "drag --release takes no ref, point, offset or --hold"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "release": false,
+    "ref": "@e1",
+    "to_ref": "@e2"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {},
+   "refusal": "drag without a @REF needs --to X,Y or --by DX,DY, from --from X,Y or from where drag --hold holds the button"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "to_point": [
+     4,
+     2
+    ]
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "by": [
+     -4,
+     0
+    ]
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "to_point": [
+     4,
+     2
+    ],
+    "by": [
+     -4,
+     0
+    ]
+   },
+   "refusal": "drag without a @REF needs --to X,Y or --by DX,DY, from --from X,Y or from where drag --hold holds the button"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "to_ref": "@e2",
+    "by": [
+     -4,
+     0
+    ]
+   },
+   "refusal": "drag without a @REF needs --to X,Y or --by DX,DY, from --from X,Y or from where drag --hold holds the button"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "from_point": [
+     4,
+     2
+    ],
+    "to_point": [
+     4,
+     2
+    ],
+    "hold": true
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "ref": "@e1"
+   },
+   "refusal": "drag needs a destination @REF or --by, not both"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "ref": "@e1",
+    "to_ref": "@e2"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "ref": "@e1",
+    "by": [
+     -4,
+     0
+    ]
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "ref": "@e1",
+    "to_ref": "@e2",
+    "by": [
+     -4,
+     0
+    ]
+   },
+   "refusal": "drag needs a destination @REF or --by, not both"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "ref": "@e1",
+    "by": [
+     -4,
+     0
+    ],
+    "to_point": [
+     4,
+     2
+    ]
+   },
+   "refusal": "--to needs a destination @REF"
+  },
+  {
+   "operation": "page.drag",
+   "arguments": {
+    "ref": "@e1",
+    "to_ref": "@e2",
+    "to_point": [
+     4,
+     2
+    ]
+   },
+   "refusal": null
+  },
+  {
+   "operation": "web.fetch",
+   "arguments": {
+    "urls": [
+     "https://example.com/"
+    ]
+   },
+   "refusal": null
+  }
+ ]
+}

@@ -11,8 +11,7 @@ from typing import Final, TypedDict, cast
 from urllib.parse import parse_qs, quote, urlparse
 
 from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
-from tests.broker_test_support import RunningBroker
-from tests.live_engines import engine_neutral
+from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import LiveHarness
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
@@ -233,6 +232,10 @@ class SearchFetchPages:
             return 200, article_page(f"Slow Article {path.removeprefix('/slow/')}", 8)
         return 404, b"not found"
 
+    def reset(self) -> None:
+        with self._lock:
+            self.peak_in_flight = 0
+
     def url(self, path: str) -> str:
         return f"{self.origin}{path}"
 
@@ -242,12 +245,22 @@ class SearchFetchPages:
         self._thread.join(5)
 
 
+@parallel_live
 @engine_neutral
 class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
+    shared_broker = True
+    _shared_web: SearchFetchPages
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._shared_web = SearchFetchPages()
+        cls.addClassCleanup(cls._shared_web.close)
+
     def setUp(self) -> None:
         super().setUp()
-        self.web = SearchFetchPages()
-        self.addCleanup(self.web.close)
+        self.web = type(self)._shared_web
+        self.web.reset()
         self.search_engines = tuple(
             replace(
                 engine,
@@ -256,13 +269,7 @@ class LiveSearchFetchTests(LiveHarness, unittest.TestCase):
             )
             for engine in SEARCH_ENGINES
         )
-        self.running = RunningBroker(self.broker(), start_browser=False)
-        self.running.__enter__()
-        self.start_browser()
-
-    def tearDown(self) -> None:
-        self.running.__exit__(None, None, None)
-        super().tearDown()
+        self.enterContext(self.running_broker())
 
     def test_each_engine_is_parsed_with_redirects_decoded(self) -> None:
         session = self.session_name()

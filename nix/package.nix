@@ -50,6 +50,10 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = ../Cargo.lock;
 
+  env = lib.optionalAttrs host.isDarwin {
+    RUSTFLAGS = "-C link-arg=-Wl,-dead_strip_dylibs";
+  };
+
   doCheck = false;
 
   doInstallCheck = true;

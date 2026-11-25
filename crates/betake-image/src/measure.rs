@@ -6,7 +6,7 @@ use crate::codec::{decode_gray, decode_rgb};
 use crate::error::ImageError;
 use crate::fft::{ColumnSpectrum, FftContext, fftfreq, hanning, rfftfreq};
 use crate::look_image::MEASURE_MIN_SIDE;
-use crate::python::numpy_argsort;
+use crate::python::{numpy_argsort, python_sum};
 use crate::resample::{
     ResampleFilter, resample_gray, resample_rgb, round_half_even_i64, round_positive_u32,
 };
@@ -1035,10 +1035,15 @@ pub fn distinct_picks<T: ScoredBox>(candidates: &[Vec<T>]) -> Option<Vec<usize>>
         candidates: &[Vec<T>],
         depth: usize,
         current: &mut Vec<usize>,
-        total: f64,
         best: &mut Option<(f64, Vec<usize>)>,
     ) {
         if depth == candidates.len() {
+            let scores: Vec<f64> = current
+                .iter()
+                .enumerate()
+                .map(|(found, &index)| candidates[found][index].score())
+                .collect();
+            let total = python_sum(&scores);
             if best
                 .as_ref()
                 .is_none_or(|(best_total, _)| total > *best_total)
@@ -1055,14 +1060,14 @@ pub fn distinct_picks<T: ScoredBox>(candidates: &[Vec<T>]) -> Option<Vec<usize>>
                 continue;
             }
             current.push(index);
-            search(candidates, depth + 1, current, total + item.score(), best);
+            search(candidates, depth + 1, current, best);
             current.pop();
         }
     }
 
     let mut current = Vec::with_capacity(candidates.len());
     let mut best = None;
-    search(candidates, 0, &mut current, 0.0, &mut best);
+    search(candidates, 0, &mut current, &mut best);
     best.map(|(_, picks)| picks)
 }
 

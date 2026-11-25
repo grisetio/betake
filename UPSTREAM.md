@@ -439,3 +439,14 @@ with its license, source repository, pinned version, and local changes.
   SIMD sort is dispatched, so keys at equal distance keep NumPy's order.
 - Local changes: indices and the partition stack are Rust values instead of
   pointers.
+
+## python/cpython float sum
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. It is not included
+  in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-image/src/python.rs`: `python_sum` from the
+  float path of `builtin_sum_impl` in `Python/bltinmodule.c`, Neumaier's
+  compensated summation after the integer start `0`.
+- Local changes: it sums only floats.

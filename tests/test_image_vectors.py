@@ -846,6 +846,17 @@ def build_match_vectors(assets: AssetStore) -> Entry:
             ),
         ),
         (
+            "equal-sums-keep-first-choice",
+            (
+                (Match(PixelBox(0, 0, 20, 20), 0.05),),
+                (Match(PixelBox(100, 0, 20, 20), 0.1),),
+                (
+                    Match(PixelBox(200, 0, 20, 20), 0.05),
+                    Match(PixelBox(300, 0, 20, 20), 0.05000000000000001),
+                ),
+            ),
+        ),
+        (
             "all-overlapping-returns-none",
             (
                 (Match(PixelBox(10, 10, 20, 20), 0.9),),

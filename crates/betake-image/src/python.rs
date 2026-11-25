@@ -1,5 +1,26 @@
 const SMALL_QUICKSORT: usize = 15;
 
+pub(crate) fn python_sum(values: &[f64]) -> f64 {
+    let Some((&first, rest)) = values.split_first() else {
+        return 0.0;
+    };
+    let mut total = 0.0 + first;
+    let mut compensation = 0.0;
+    for &value in rest {
+        let next = total + value;
+        if total.abs() >= value.abs() {
+            compensation += (total - next) + value;
+        } else {
+            compensation += (value - next) + total;
+        }
+        total = next;
+    }
+    if compensation != 0.0 && compensation.is_finite() {
+        total += compensation;
+    }
+    total
+}
+
 fn less(first: f64, second: f64) -> bool {
     first < second || (second.is_nan() && !first.is_nan())
 }
@@ -134,7 +155,7 @@ pub(crate) fn numpy_argsort(values: &[f64]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::numpy_argsort;
+    use super::{numpy_argsort, python_sum};
 
     #[test]
     fn tied_keys_keep_numpy_quicksort_order() {
@@ -146,5 +167,12 @@ mod tests {
             ],
             numpy_argsort(&values)
         );
+    }
+
+    #[test]
+    fn sum_compensates_like_cpython() {
+        assert_eq!(0.2, python_sum(&[0.05, 0.1, 0.05000000000000001]));
+        assert_eq!(0.0, python_sum(&[]));
+        assert_eq!(1.0, python_sum(&[1e100, 1.0, -1e100]));
     }
 }

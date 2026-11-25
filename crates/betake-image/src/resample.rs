@@ -1,5 +1,6 @@
 use std::f64::consts::PI;
 
+use crate::buffer::{filled, product, reserved};
 use crate::error::ImageError;
 use crate::types::{GrayBuffer, RgbBuffer};
 
@@ -75,35 +76,45 @@ pub(crate) fn round_positive_u32(value: f64) -> Result<u32, ImageError> {
     u32::try_from(rounded).map_err(|_| ImageError::InvalidDimensions)
 }
 
+const PRECISION_BITS: u32 = 32 - 8 - 2;
+const COEFFICIENT_BYTES: usize = 8;
+
 struct Coeffs {
     bounds: Vec<(usize, usize)>,
     weights: Vec<i64>,
     ksize: usize,
-    precision_bits: u32,
 }
 
 fn precompute_coeffs(
     in_size: usize,
-    box_min: f64,
-    box_max: f64,
+    box_min: f32,
+    box_max: f32,
     out_size: usize,
     filter: ResampleFilter,
-) -> Coeffs {
-    let scale = (box_max - box_min) / out_size as f64;
+) -> Result<Coeffs, ImageError> {
+    let scale = f64::from(box_max - box_min) / out_size as f64;
     let filter_scale = scale.max(1.0);
     let support = filter.support() * filter_scale;
-    let ksize = (support.ceil() as usize) * 2 + 1;
+    let ksize = (support.ceil() as usize)
+        .checked_mul(2)
+        .and_then(|doubled| doubled.checked_add(1))
+        .ok_or(ImageError::TooLarge)?;
+    let row_bytes = ksize
+        .checked_mul(COEFFICIENT_BYTES)
+        .filter(|&bytes| bytes <= i32::MAX as usize)
+        .ok_or(ImageError::TooLarge)?;
+    if out_size > i32::MAX as usize / row_bytes {
+        return Err(ImageError::TooLarge);
+    }
     let inv_filter_scale = 1.0 / filter_scale;
 
-    let mut bounds = Vec::with_capacity(out_size);
-    let mut float_weights = vec![0.0_f64; out_size * ksize];
+    let mut bounds = reserved(out_size)?;
+    let mut float_weights = filled(out_size * ksize, 0.0_f64)?;
 
     for xx in 0..out_size {
-        let center = box_min + (xx as f64 + 0.5) * scale;
-        let xmin_raw = (center - support + 0.5).trunc() as isize;
-        let xmin = xmin_raw.max(0) as usize;
-        let xmax_raw = (center + support + 0.5).trunc() as isize;
-        let xmax = xmax_raw.clamp(0, in_size as isize) as usize;
+        let center = f64::from(box_min) + (xx as f64 + 0.5) * scale;
+        let xmin = ((center - support + 0.5) as i64).max(0) as usize;
+        let xmax = ((center + support + 0.5) as i64).clamp(0, in_size as i64) as usize;
         let count = xmax.saturating_sub(xmin);
         let row = &mut float_weights[xx * ksize..xx * ksize + count];
         let mut weight_sum = 0.0;
@@ -121,55 +132,34 @@ fn precompute_coeffs(
         bounds.push((xmin, count));
     }
 
-    let mut max_sum = 0.0_f64;
-    for (xx, &(_, count)) in bounds.iter().enumerate() {
-        let sum: f64 = float_weights[xx * ksize..xx * ksize + count]
-            .iter()
-            .map(|v| v.abs())
-            .sum();
-        if sum > max_sum {
-            max_sum = sum;
+    let scale_fp = f64::from(1_u32 << PRECISION_BITS);
+    let mut weights = reserved(float_weights.len())?;
+    weights.extend(float_weights.into_iter().map(|v| {
+        if v < 0.0 {
+            (-0.5 + v * scale_fp) as i64
+        } else {
+            (0.5 + v * scale_fp) as i64
         }
-    }
+    }));
 
-    let mut precision_bits: u32 = 22;
-    while precision_bits > 0
-        && max_sum * 255.0 * f64::from(1_u32 << precision_bits) >= 2_147_483_648.0
-    {
-        precision_bits -= 1;
-    }
-
-    let scale_fp = f64::from(1_u32 << precision_bits);
-    let weights = float_weights
-        .into_iter()
-        .map(|v| {
-            if v < 0.0 {
-                (-0.5 + v * scale_fp) as i64
-            } else {
-                (0.5 + v * scale_fp) as i64
-            }
-        })
-        .collect();
-
-    Coeffs {
+    Ok(Coeffs {
         bounds,
         weights,
         ksize,
-        precision_bits,
-    }
+    })
 }
 
 fn resample_horizontal<const C: usize>(
     src: &[u8],
     width: usize,
-    height: usize,
+    rows: std::ops::Range<usize>,
     coeffs: &Coeffs,
-) -> Vec<u8> {
+) -> Result<Vec<u8>, ImageError> {
     let out_width = coeffs.bounds.len();
-    let half = 1_i64 << (coeffs.precision_bits - 1);
-    let mut out = vec![0_u8; height * out_width * C];
-    for y in 0..height {
-        let src_row = &src[y * width * C..(y + 1) * width * C];
+    let half = 1_i64 << (PRECISION_BITS - 1);
+    let mut out = filled(product(&[rows.len(), out_width, C])?, 0_u8)?;
+    for (y, source_row) in rows.enumerate() {
+        let src_row = &src[source_row * width * C..(source_row + 1) * width * C];
         let dst_row = &mut out[y * out_width * C..(y + 1) * out_width * C];
         for (xx, &(xmin, count)) in coeffs.bounds.iter().enumerate() {
             let weights = &coeffs.weights[xx * coeffs.ksize..xx * coeffs.ksize + count];
@@ -182,31 +172,57 @@ fn resample_horizontal<const C: usize>(
             }
             let dst_base = xx * C;
             for channel in 0..C {
-                dst_row[dst_base + channel] =
-                    (acc[channel] >> coeffs.precision_bits).clamp(0, 255) as u8;
+                dst_row[dst_base + channel] = (acc[channel] >> PRECISION_BITS).clamp(0, 255) as u8;
             }
         }
     }
-    out
+    Ok(out)
 }
 
-fn resample_vertical<const C: usize>(src: &[u8], width: usize, coeffs: &Coeffs) -> Vec<u8> {
+fn resample_vertical<const C: usize>(
+    src: &[u8],
+    width: usize,
+    first_row: usize,
+    coeffs: &Coeffs,
+) -> Result<Vec<u8>, ImageError> {
     let out_height = coeffs.bounds.len();
-    let half = 1_i64 << (coeffs.precision_bits - 1);
+    let half = 1_i64 << (PRECISION_BITS - 1);
     let row_len = width * C;
-    let mut out = vec![0_u8; out_height * row_len];
+    let mut out = filled(product(&[out_height, row_len])?, 0_u8)?;
     for (yy, &(ymin, count)) in coeffs.bounds.iter().enumerate() {
         let weights = &coeffs.weights[yy * coeffs.ksize..yy * coeffs.ksize + count];
         let dst_row = &mut out[yy * row_len..(yy + 1) * row_len];
+        let start = ymin - first_row;
         for col in 0..row_len {
             let mut acc = half;
             for (offset, &weight) in weights.iter().enumerate() {
-                acc += i64::from(src[(ymin + offset) * row_len + col]) * weight;
+                acc += i64::from(src[(start + offset) * row_len + col]) * weight;
             }
-            dst_row[col] = (acc >> coeffs.precision_bits).clamp(0, 255) as u8;
+            dst_row[col] = (acc >> PRECISION_BITS).clamp(0, 255) as u8;
         }
     }
-    out
+    Ok(out)
+}
+
+fn cropped<const C: usize>(
+    src: &[u8],
+    width: usize,
+    left: usize,
+    top: usize,
+    out_width: usize,
+    out_height: usize,
+) -> Result<Vec<u8>, ImageError> {
+    let mut out = reserved(product(&[out_width, out_height, C])?)?;
+    for row in top..top + out_height {
+        out.extend_from_slice(&src[(row * width + left) * C..(row * width + left + out_width) * C]);
+    }
+    Ok(out)
+}
+
+fn copied(src: &[u8]) -> Result<Vec<u8>, ImageError> {
+    let mut copy = reserved(src.len())?;
+    copy.extend_from_slice(src);
+    Ok(copy)
 }
 
 fn resample_channels<const C: usize>(
@@ -223,38 +239,63 @@ fn resample_channels<const C: usize>(
     }
     let width = in_width as usize;
     let height = in_height as usize;
-    let [left, top, right, bottom] =
-        crop.unwrap_or([0.0, 0.0, f64::from(in_width), f64::from(in_height)]);
-    if !left.is_finite()
-        || !top.is_finite()
-        || !right.is_finite()
-        || !bottom.is_finite()
-        || left < 0.0
+    let whole = [0.0, 0.0, f64::from(in_width), f64::from(in_height)];
+    let requested = crop.unwrap_or(whole);
+    if requested.iter().any(|value| !value.is_finite()) {
+        return Err(ImageError::InvalidCrop);
+    }
+    if (out_width, out_height) == (in_width, in_height) && requested == whole {
+        return copied(src);
+    }
+    let [left, top, right, bottom] = requested.map(|value| value as f32);
+    if left < 0.0
         || top < 0.0
-        || right > f64::from(in_width)
-        || bottom > f64::from(in_height)
-        || left > right
-        || top > bottom
+        || right > in_width as f32
+        || bottom > in_height as f32
+        || right - left < 0.0
+        || bottom - top < 0.0
     {
         return Err(ImageError::InvalidCrop);
     }
 
-    let need_x = out_width != in_width || left != 0.0 || right != f64::from(in_width);
-    let need_y = out_height != in_height || top != 0.0 || bottom != f64::from(in_height);
-
-    let (current, current_width) = if need_x {
-        let coeffs = precompute_coeffs(width, left, right, out_width as usize, filter);
-        (
-            resample_horizontal::<C>(src, width, height, &coeffs),
+    if left - left.trunc() == 0.0
+        && right - left == out_width as f32
+        && top - top.trunc() == 0.0
+        && bottom - top == out_height as f32
+    {
+        return cropped::<C>(
+            src,
+            width,
+            left as usize,
+            top as usize,
             out_width as usize,
+            out_height as usize,
+        );
+    }
+
+    let need_x = out_width != in_width || left != 0.0 || right != out_width as f32;
+    let need_y = out_height != in_height || top != 0.0 || bottom != out_height as f32;
+
+    let horizontal = precompute_coeffs(width, left, right, out_width as usize, filter)?;
+    let vertical = precompute_coeffs(height, top, bottom, out_height as usize, filter)?;
+    let first_row = vertical.bounds.first().map_or(0, |&(ymin, _)| ymin);
+    let last_row = vertical
+        .bounds
+        .last()
+        .map_or(height, |&(ymin, count)| ymin + count);
+
+    let (current, current_width, current_first_row) = if need_x {
+        (
+            resample_horizontal::<C>(src, width, first_row..last_row, &horizontal)?,
+            out_width as usize,
+            first_row,
         )
     } else {
-        (src.to_vec(), width)
+        (copied(src)?, width, 0)
     };
 
     if need_y {
-        let coeffs = precompute_coeffs(height, top, bottom, out_height as usize, filter);
-        Ok(resample_vertical::<C>(&current, current_width, &coeffs))
+        resample_vertical::<C>(&current, current_width, current_first_row, &vertical)
     } else {
         Ok(current)
     }

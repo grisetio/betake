@@ -33,6 +33,7 @@ from betake.image_measure import (
     change_between,
     change_of_pixels,
     distinct_picks,
+    gray_crop,
     ink_weight,
     loose_matches,
     matches_in,
@@ -1025,6 +1026,57 @@ def build_change_vectors(assets: AssetStore) -> Entry:
             }
         )
 
+    wide_scale = 1547 / 1280
+    wide_strip = optimize_png(textured_rgb(44, 1280, 8).convert("L"))
+    edge = np.zeros((1, 10), dtype=np.uint8)
+    edge[0, :5] = 255
+    edge_png = optimize_png(Image.fromarray(edge, "L"))
+    crop_inputs: tuple[
+        tuple[str, str, bytes, tuple[float, ...], tuple[int, int]], ...
+    ] = (
+        (
+            "float32-box-meets-right-edge-crops",
+            "crop-wide-strip.png",
+            wide_strip,
+            (425 * wide_scale / wide_scale, 0.0, 855 * wide_scale / wide_scale, 8.0),
+            (855, 8),
+        ),
+        (
+            "float32-box-meets-right-edge-resamples",
+            "crop-wide-strip.png",
+            wide_strip,
+            (425 * wide_scale / wide_scale, 0.0, 855 * wide_scale / wide_scale, 8.0),
+            (400, 8),
+        ),
+        (
+            "float32-box-start-rounds-to-half",
+            "crop-edge-10x1.png",
+            edge_png,
+            (4.50000015, 0.0, 1.0, 1.0),
+            (1, 1),
+        ),
+    )
+    crop_cases: list[Entry] = []
+    for name, asset, data, crop_area, size in crop_inputs:
+        cropped = gray_crop(
+            data,
+            (crop_area[0], crop_area[1], crop_area[2], crop_area[3]),
+            size,
+        ).astype(np.uint8)
+        crop_cases.append(
+            {
+                "name": name,
+                "input": assets.put(asset, data),
+                "area": list(crop_area),
+                "size": list(size),
+                "expected": (
+                    cropped.ravel().tolist()
+                    if cropped.size <= 8
+                    else hashlib.sha256(cropped.tobytes()).hexdigest()
+                ),
+            }
+        )
+
     return {
         "tolerances": {
             "dx": 1e-10,
@@ -1036,6 +1088,7 @@ def build_change_vectors(assets: AssetStore) -> Entry:
         "change_between": between_cases,
         "change_across": across_cases,
         "change_of_pixels": pixels_cases,
+        "gray_crop": crop_cases,
     }
 
 

@@ -406,9 +406,11 @@ with its license, source repository, pinned version, and local changes.
 - Pinned version: 13.0.0, the release `pyproject.toml` pins
 - Adapted into `crates/betake-image/src/resample.rs`: separable horizontal and
   vertical resampling (`ResampleFilter::Bilinear`, `ResampleFilter::Bicubic`,
-  `ResampleFilter::Lanczos`) with floating-point crop boxes and 22-bit
-  fixed-point coefficients from `src/libImaging/Resample.c`, so `scale_view`,
-  `gray_crop`, and loose-match resampling decode to the same pixels as Pillow.
+  `ResampleFilter::Lanczos`) with 22-bit fixed-point coefficients from
+  `src/libImaging/Resample.c`, and the box handling of `_resize` in
+  `src/_imaging.c`: the box is converted to `float` before it is checked, a
+  whole-pixel box of the output's size is a plain crop, and a coefficient table
+  over `INT_MAX` bytes fails as Pillow's `MemoryError` does.
 - Adapted into `crates/betake-image/src/codec.rs`: `rgb_to_luma` uses Pillow's
   ITU-R 601-2 fixed-point weights `(19595 * R + 38470 * G + 7471 * B + 32768) >> 16`
   from `src/libImaging/Convert.c`; `MAX_IMAGE_PIXELS` and the
@@ -421,5 +423,6 @@ with its license, source repository, pinned version, and local changes.
     buffers with no `reducing_gap` pre-reduction and no SIMD/unsafe paths.
   - Only the three filters used by `betake` (bilinear, bicubic with `a = -0.5`,
     Lanczos-3) are implemented.
-  - Decoded buffers fail as `ImageError::TooLarge` when they cannot be
+  - The horizontal pass covers every row the vertical pass reads, as Pillow's
+    does; other buffers fail as `ImageError::TooLarge` when they cannot be
     allocated, where Python raises `MemoryError`.

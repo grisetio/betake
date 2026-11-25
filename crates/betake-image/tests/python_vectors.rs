@@ -7,7 +7,8 @@ use betake_image::{
     Change, Clickable, CropArea, ImageError, LookPlan, LookScope, LooseMatch, MAX_IMAGE_PIXELS,
     Match, PixelBox, Point, ROUND_CLEAR_LEAD, ScaleOptions, View, ViewBox, change_across,
     change_between, change_of_pixels, colour_plane, decode_gray, decode_rgb, distinct_picks,
-    gray_plane, ink_weight, look_zoom, loose_matches, matches_in, round_part, scale_view,
+    gray_crop, gray_plane, ink_weight, look_zoom, loose_matches, matches_in, round_part,
+    scale_view,
 };
 use betake_observation::{
     DEFAULT_CONTENT_BYTES, ElementTarget, Extent, HeldRefs, Mode, ObservedPage, PageSnapshot, Ref,
@@ -1084,6 +1085,36 @@ fn change_vectors() -> Result<(), String> {
         }
     }
 
+    for case in as_array(field(&data, "gray_crop")?, "gray_crop")? {
+        let name = as_str(field(case, "name")?, "gray_crop.name")?;
+        let bytes = read_input(as_str(field(case, "input")?, name)?)?;
+        let area = parse_crop_area(field(case, "area")?, name)?;
+        let size = as_array(field(case, "size")?, name)?;
+        if size.len() != 2 {
+            return Err(format!("{name}: expected 2 items in size"));
+        }
+        let plane = gray_crop(
+            &bytes,
+            area,
+            (as_u32(&size[0], name)?, as_u32(&size[1], name)?),
+        )
+        .map_err(|e| format!("{name}: {e}"))?;
+        let pixels: Vec<u8> = plane.data.iter().map(|&value| value as u8).collect();
+        let expected = field(case, "expected")?;
+        let matches = match expected.as_str() {
+            Some(hash) => sha256_hex(&pixels) == hash,
+            None => {
+                let listed: Vec<u64> = as_array(expected, name)?
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .collect();
+                listed == pixels.iter().map(|&p| u64::from(p)).collect::<Vec<_>>()
+            }
+        };
+        if !matches {
+            return Err(format!("{name}: cropped pixels differ from Pillow's"));
+        }
+    }
     Ok(())
 }
 

@@ -191,5 +191,54 @@
     "turn_score": 1.0000000000000002
    }
   }
+ ],
+ "gray_crop": [
+  {
+   "name": "float32-box-meets-right-edge-crops",
+   "input": "crop-wide-strip.png",
+   "area": [
+    425.00000000000006,
+    0.0,
+    855.0000000000001,
+    8.0
+   ],
+   "size": [
+    855,
+    8
+   ],
+   "expected": "ba25c1164cd1d77bdef8209e6c706eef40c69387206f813909cdf8a0e898c109"
+  },
+  {
+   "name": "float32-box-meets-right-edge-resamples",
+   "input": "crop-wide-strip.png",
+   "area": [
+    425.00000000000006,
+    0.0,
+    855.0000000000001,
+    8.0
+   ],
+   "size": [
+    400,
+    8
+   ],
+   "expected": "73866c1c5d3d18f8e91729a2aa3c697d7955943600b1597fff9fbcd15b0ce8a4"
+  },
+  {
+   "name": "float32-box-start-rounds-to-half",
+   "input": "crop-edge-10x1.png",
+   "area": [
+    4.50000015,
+    0.0,
+    1.0,
+    1.0
+   ],
+   "size": [
+    1,
+    1
+   ],
+   "expected": [
+    128
+   ]
+  }
  ]
 }

@@ -5,8 +5,10 @@
     { self }:
     let
       devenvLock = builtins.fromJSON (builtins.readFile ./devenv.lock);
-      devenvInputs = devenvLock.nodes.${devenvLock.root}.inputs;
-      nixpkgs = builtins.fetchTree devenvLock.nodes.${devenvInputs.nixpkgs}.locked;
+      lockNode = name: devenvLock.nodes.${name};
+      devenvNixpkgs = lockNode (lockNode devenvLock.root).inputs.nixpkgs;
+      nixpkgs = builtins.fetchTree (lockNode devenvNixpkgs.inputs.nixpkgs-src).locked;
+      devenvOverlays = import (builtins.fetchTree devenvNixpkgs.locked + "/overlays");
 
       systems = [
         "aarch64-darwin"
@@ -17,7 +19,10 @@
       packagesFor =
         system:
         let
-          pkgs = import nixpkgs { inherit system; };
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = devenvOverlays;
+          };
           betake = pkgs.callPackage ./nix/package.nix { };
         in
         {

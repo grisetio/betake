@@ -46,7 +46,7 @@ rust-test)
   cargo nextest run --locked --cargo-quiet --status-level fail "$@"
   ;;
 package)
-  out=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths "$@" .#default)
+  out=$(nix --extra-experimental-features 'nix-command flakes' build --option allow-import-from-derivation false --no-link --print-out-paths "$@" .#default)
   binaries=$(
     cargo metadata --locked --no-deps --format-version 1 |
       python -c 'import json, sys

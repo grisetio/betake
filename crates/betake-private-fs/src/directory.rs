@@ -54,11 +54,19 @@ impl PrivateDir {
         create_directory(&path, DIRECTORY_MODE)?;
         let os = |errno| PrivateFsError::os(errno, &path);
         let descriptor = match open_directory(&path) {
-            Ok(descriptor) => descriptor,
+            Ok(descriptor) => {
+                if !owned(&fstat(&descriptor).map_err(os)?) {
+                    return Err(PrivateFsError::DirectoryNotPrivate(path));
+                }
+                descriptor
+            }
             Err(_) => {
                 let found = lstat(&path).map_err(os)?;
                 if FileType::from_raw_mode(found.st_mode) != FileType::Directory {
                     return Err(PrivateFsError::NotADirectory(path));
+                }
+                if !owned(&found) {
+                    return Err(PrivateFsError::DirectoryNotPrivate(path));
                 }
                 chmod_unfollowed(&path, DIRECTORY_MODE).map_err(os)?;
                 open_directory(&path).map_err(os)?
@@ -233,10 +241,14 @@ fn chmod_unfollowed(path: &Path, mode: Mode) -> Result<(), Errno> {
     rustix::fs::chmodat(rustix::fs::CWD, path, mode, AtFlags::SYMLINK_NOFOLLOW)
 }
 
+fn owned(found: &Stat) -> bool {
+    found.st_uid == geteuid().as_raw()
+}
+
 fn is_private(found: &Stat, kind: FileType, mode: Mode) -> bool {
     FileType::from_raw_mode(found.st_mode) == kind
         && Mode::from_raw_mode(found.st_mode) == mode
-        && found.st_uid == geteuid().as_raw()
+        && owned(found)
 }
 
 fn file_name(name: &Path) -> Result<&OsStr, PrivateFsError> {

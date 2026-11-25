@@ -296,6 +296,30 @@ fn a_trailing_separator_or_dot_does_not_follow_a_directory_symlink() {
 }
 
 #[test]
+fn a_directory_another_user_owns_is_refused_before_its_mode_changes() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let foreign: Vec<&Path> = ["/", "/root", "/private/var/root"]
+        .map(Path::new)
+        .into_iter()
+        .filter(|path| fs::symlink_metadata(path).is_ok_and(|found| found.is_dir()))
+        .collect();
+    assert!(!foreign.is_empty());
+    for path in foreign {
+        let before = fs::symlink_metadata(path).unwrap().mode();
+        let ensured = PrivateDir::ensure(path);
+        let after = fs::symlink_metadata(path).unwrap().mode();
+        assert!(
+            matches!(&ensured, Err(PrivateFsError::DirectoryNotPrivate(found)) if found == path),
+            "{}: {ensured:?}",
+            path.display()
+        );
+        assert_eq!(before, after, "{}", path.display());
+    }
+}
+
+#[test]
 fn one_of_many_racing_writers_installs_and_the_rest_keep_its_bytes() {
     let vectors = vectors().unwrap();
     use_recorded_umask(&vectors).unwrap();

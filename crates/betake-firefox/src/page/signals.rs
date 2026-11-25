@@ -11,6 +11,8 @@ use super::target::TOP_FRAME;
 use super::{Host, Page};
 use crate::scripts::PAGE_SIGNALS_SOURCE;
 use crate::wire::command::{AbckCookie, Command};
+use crate::wire::event::Event;
+use crate::wire::ids::TabHandle;
 use crate::wire::json::{Json, Object};
 
 pub const BODY_PREFIX_LIMIT: u64 = 8192;
@@ -159,6 +161,33 @@ impl PageLoads {
         else {
             return;
         };
+        self.push(tab, url, status);
+    }
+
+    pub fn route(&mut self, event: &Event, tab_id: impl FnOnce(&TabHandle) -> Option<TabId>) {
+        let Some(tab) = tab_id(event.tab()) else {
+            return;
+        };
+        match event {
+            Event::PageLoad { url, status, .. } => self.push(&tab, url, *status),
+            Event::TabClosed { .. } => self.forget(&tab),
+            Event::TabOpened { .. }
+            | Event::TabNavigated { .. }
+            | Event::FileChooserOpened { .. }
+            | Event::PrintRequested { .. }
+            | Event::ExternalAppRequested { .. }
+            | Event::DataRequest { .. }
+            | Event::DataRequestEnded { .. }
+            | Event::DataResponse { .. }
+            | Event::DataBody { .. }
+            | Event::DialogOpened { .. }
+            | Event::DialogClosed { .. }
+            | Event::DownloadStarted { .. }
+            | Event::DownloadFinished { .. } => {}
+        }
+    }
+
+    fn push(&mut self, tab: &TabId, url: &str, status: i64) {
         let load = PageLoad {
             url: url.to_owned(),
             status: Some(status),

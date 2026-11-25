@@ -132,7 +132,7 @@ tests.test_firefox_patchset	stays-python	stays	open	tests the engine/ patch seri
 tests.test_firefox_release_lines	stays-python	stays	done	tests engine/firefox/release_lines.py, which reads releases and advisories through engine/firefox/release_data.py; needs nothing from the binaries
 tests.test_firefox_releases	security-watch	rust-unit	open	
 tests.test_firefox_signals.CookieChannelTests	firefox-adapter	rust-unit	open	covered by fixtures/firefox/page, which crates/betake-firefox/tests/page replays, with the cookie pattern check as a test there
-tests.test_firefox_signals.DriverPageLoadEventTests	firefox-adapter	rust-unit	open	needs the Rust Firefox driver to route page_load and tab_closed events into the PageLoads of crates/betake-firefox, which has no event loop yet
+tests.test_firefox_signals.DriverPageLoadEventTests	firefox-adapter	rust-unit	open	covered by tests that crates/betake-firefox/tests/page holds, which route page_load and tab_closed events into PageLoads
 tests.test_firefox_signals.ExperimentManifestTests	firefox-adapter	rust-unit	open	needs a Rust test that reads the manifest of the extension files crates/betake-firefox embeds
 tests.test_firefox_signals.PageLoadTests	firefox-adapter	rust-unit	open	covered by tests that crates/betake-firefox/tests/page holds
 tests.test_firefox_signals.SignalReadTests	firefox-adapter	rust-unit	open	covered by fixtures/firefox/page, which crates/betake-firefox/tests/page replays

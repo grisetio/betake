@@ -8,6 +8,7 @@ use betake_firefox::page::{
     HARD_OUTPUT_BYTES, Host, MAX_PENDING_LOADS_PER_TAB, PROTECTION_COOKIE_PATTERNS, PageLoads,
     REPLACEMENT_POLL_MS, TARGETS_TOO_LARGE_DETAIL, WAIT_POLL_MS,
 };
+use betake_firefox::wire::event::Event;
 use betake_firefox::wire::ids::TabHandle;
 use betake_firefox::wire::json::Object;
 use serde_json::{Value, json};
@@ -205,6 +206,50 @@ fn a_page_script_returns_the_value_it_was_given() {
             &sent["arg"]["rows"]
         )
     );
+}
+
+fn event(message: Value) -> Event {
+    let message = betake_firefox::wire::json::Json::parse(&message.to_string())
+        .unwrap()
+        .into_object()
+        .unwrap();
+    Event::decode(&message).unwrap()
+}
+
+fn known_tab(handle: &TabHandle) -> Option<TabId> {
+    (handle.as_str() == "1").then(|| TabId::new("tab-1"))
+}
+
+#[test]
+fn a_page_load_event_reaches_its_tab() {
+    let mut loads = PageLoads::default();
+    for message in [
+        json!({"name": "page_load", "tab": "1", "url": URL, "status": 403}),
+        json!({"name": "page_load", "tab": "9", "url": URL, "status": 200}),
+    ] {
+        loads.route(&event(message), known_tab);
+    }
+    let tab = TabId::new("tab-1");
+    assert_eq!(vec![tab.clone()], loads.tab_ids());
+    assert_eq!(
+        vec![PageLoad {
+            url: URL.to_owned(),
+            status: Some(403)
+        }],
+        loads.take(&tab)
+    );
+}
+
+#[test]
+fn a_closed_tab_drops_its_loads() {
+    let mut loads = PageLoads::default();
+    for message in [
+        json!({"name": "page_load", "tab": "1", "url": URL, "status": 200}),
+        json!({"name": "tab_closed", "tab": "1"}),
+    ] {
+        loads.route(&event(message), known_tab);
+    }
+    assert!(loads.tab_ids().is_empty());
 }
 
 fn load(url: &str, status: impl Into<betake_firefox::wire::json::Json>) -> Object {

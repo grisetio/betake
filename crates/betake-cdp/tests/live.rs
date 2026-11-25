@@ -34,8 +34,8 @@ mod live {
     }
 
     impl Site {
-        async fn start() -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        async fn start(address: &str) -> Self {
+            let listener = TcpListener::bind(address).await.unwrap();
             let origin = format!("http://{}", listener.local_addr().unwrap());
             let paths = Arc::new(Mutex::new(Vec::new()));
             let seen = Arc::clone(&paths);
@@ -153,7 +153,8 @@ mod live {
             eprintln!("skipped: {EXECUTABLE_VARIABLE} names no browser");
             return;
         };
-        let site = Site::start().await;
+        let site = Site::start("127.0.0.1:0").await;
+        let site_v6 = Site::start("[::1]:0").await;
         let mut browser = Browser::launch(&executable).await.unwrap();
         assert!(browser.version().product.starts_with("Chrome/"));
         browser
@@ -294,6 +295,15 @@ mod live {
         let mut served = site.paths.lock().unwrap().clone();
         served.retain(|path| path != "/favicon.ico");
         assert_eq!(vec!["/", "/style.css", "/count.json?n=1"], served);
+
+        let navigated = page
+            .call(Navigate {
+                url: format!("{}/", site_v6.origin),
+            })
+            .await
+            .unwrap();
+        assert_eq!(None, navigated.error_text);
+        assert!(site_v6.paths.lock().unwrap().iter().any(|path| path == "/"));
 
         browser
             .call(CloseTarget {

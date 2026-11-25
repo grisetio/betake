@@ -36,7 +36,7 @@ pub const LAUNCH_FLAGS: &[&str] = &[
     "--password-store=basic",
     "--mute-audio",
     "--proxy-server=127.0.0.1:0",
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]",
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--disable-features=MediaRouter,DialMediaRouteProvider",
 ];
@@ -212,4 +212,22 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
         group,
         profile: path,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LAUNCH_FLAGS;
+
+    #[test]
+    fn loopback_hosts_are_excluded_from_the_resolver_block_without_brackets() {
+        let rules = LAUNCH_FLAGS
+            .iter()
+            .find_map(|flag| flag.strip_prefix("--host-resolver-rules="))
+            .unwrap();
+        let excluded: Vec<&str> = rules
+            .split(", ")
+            .filter_map(|rule| rule.strip_prefix("EXCLUDE "))
+            .collect();
+        assert_eq!(vec!["localhost", "127.0.0.1", "::1"], excluded);
+    }
 }

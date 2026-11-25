@@ -129,7 +129,7 @@ impl Peer for Instance {
     }
 
     fn lingering(&self) -> bool {
-        self.profile.is_some() && test_kill_process_group(self.leader).is_ok()
+        self.profile.is_some() && group_alive(self.leader)
     }
 
     fn clean(&mut self) {
@@ -137,6 +137,37 @@ impl Peer for Instance {
             profile.remove();
         }
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn group_alive(leader: Pid) -> bool {
+    test_kill_process_group(leader).is_ok()
+}
+
+#[cfg(target_os = "linux")]
+fn group_alive(leader: Pid) -> bool {
+    if test_kill_process_group(leader).is_err() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return true;
+    };
+    let group = leader.as_raw_nonzero().get();
+    entries.flatten().any(|entry| {
+        std::fs::read_to_string(entry.path().join("stat"))
+            .ok()
+            .and_then(|stat| live_group(&stat))
+            .is_some_and(|member| member == group)
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn live_group(stat: &str) -> Option<i32> {
+    let (_, after_name) = stat.rsplit_once(')')?;
+    let mut fields = after_name.split_ascii_whitespace();
+    let state = fields.next()?;
+    let group = fields.nth(1)?.parse().ok()?;
+    (!matches!(state, "Z" | "X" | "x")).then_some(group)
 }
 
 #[derive(Debug)]
@@ -216,7 +247,7 @@ pub(crate) fn launch(executable: &Executable) -> Result<Launched, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::LAUNCH_FLAGS;
+    use super::{LAUNCH_FLAGS, live_group};
 
     #[test]
     fn loopback_hosts_are_excluded_from_the_resolver_block_without_brackets() {
@@ -229,5 +260,17 @@ mod tests {
             .filter_map(|rule| rule.strip_prefix("EXCLUDE "))
             .collect();
         assert_eq!(vec!["localhost", "127.0.0.1", "::1"], excluded);
+    }
+
+    #[test]
+    fn a_proc_stat_line_names_the_group_of_a_live_process_and_none_for_a_zombie() {
+        assert_eq!(
+            Some(4242),
+            live_group("4243 (chrome (gpu) ) S 1 4242 4242 0 -1 4194560 0 0")
+        );
+        assert_eq!(Some(7), live_group("8 (a) b) R 7 7 7 0 -1"));
+        assert_eq!(None, live_group("4243 (chrome) Z 1 4242 4242 0 -1"));
+        assert_eq!(None, live_group("4243 (chrome) X 1 4242 4242 0 -1"));
+        assert_eq!(None, live_group("4243 (chrome"));
     }
 }

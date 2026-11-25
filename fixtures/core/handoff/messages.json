@@ -215,7 +215,8 @@
 {"name": "number-type", "payload": "{\"type\":1,\"x\":1,\"y\":2}", "input": null, "area": null, "loopback": null},
 {"name": "nesting-in-extra-key", "nested_depth": 8000, "input": {"forward": {"kind": "pointer_move", "point": {"x": 1.0, "y": 2.0}}}, "area": null, "loopback": {"forward": {"kind": "pointer_move", "point": {"x": 1.0, "y": 2.0}}}, "moves_focus": false, "answers_press": false},
 {"name": "nesting-python-always-reads", "nested_depth": 9900, "input": {"forward": {"kind": "pointer_move", "point": {"x": 1.0, "y": 2.0}}}, "area": null, "loopback": {"forward": {"kind": "pointer_move", "point": {"x": 1.0, "y": 2.0}}}, "moves_focus": false, "answers_press": false},
-{"name": "nesting-python-never-reads", "nested_depth": 10000, "input": {"raises": "RecursionError"}, "area": {"raises": "RecursionError"}, "loopback": {"raises": "RecursionError"}}
+{"name": "nesting-python-never-reads", "nested_depth": 10000, "input": {"raises": "RecursionError"}, "area": {"raises": "RecursionError"}, "loopback": {"raises": "RecursionError"}},
+{"name": "nesting-cut-off-past-reliable-depth", "nested_depth": 9902, "closed": false, "input": null, "area": null, "loopback": null}
 ],
 "field_messages": [
 {"field": {"editable": false, "password": false, "box": null, "caret": null, "login": "none", "paired": false}, "message": {"type": "field", "editable": false, "password": false, "rect": null, "caret": null, "login": "none", "paired": false}},

@@ -239,11 +239,14 @@ mod vectors {
             return text(field(entry, "payload"));
         }
         let arrays = usize::try_from(integer(depth)).unwrap() - 1;
-        format!(
-            "{{\"type\":\"move\",\"x\":1,\"y\":2,\"z\":{}{}}}",
-            "[".repeat(arrays),
-            "]".repeat(arrays)
-        )
+        let opened = format!(
+            "{{\"type\":\"move\",\"x\":1,\"y\":2,\"z\":{}",
+            "[".repeat(arrays)
+        );
+        if *field(entry, "closed") == Value::Bool(false) {
+            return opened;
+        }
+        format!("{opened}{}}}", "]".repeat(arrays))
     }
 
     #[test]

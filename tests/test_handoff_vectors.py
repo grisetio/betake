@@ -103,8 +103,9 @@ KINDS: dict[type, str] = {
 LIMIT = POINTER_COORDINATE_LIMIT
 
 
-def nested(depth: int) -> str:
-    return NESTING_PREFIX + "[" * (depth - 1) + "]" * (depth - 1) + "}"
+def nested(depth: int, *, closed: bool = True) -> str:
+    opened = NESTING_PREFIX + "[" * (depth - 1)
+    return opened + "]" * (depth - 1) + "}" if closed else opened
 
 
 def message(**fields: object) -> str:
@@ -391,6 +392,7 @@ NESTED: tuple[tuple[str, int], ...] = (
     ("nesting-python-always-reads", 9900),
     ("nesting-python-never-reads", 10000),
 )
+CUT_OFF: tuple[tuple[str, int], ...] = (("nesting-cut-off-past-reliable-depth", 9902),)
 
 
 def plain(value: object) -> object:
@@ -442,10 +444,12 @@ def outcome(read: Callable[[], object]) -> object:
         return {"raises": type(error).__name__}
 
 
-def parsed(name: str, payload: str, depth: int | None = None) -> dict[str, object]:
+def parsed(
+    name: str, payload: str, nesting: dict[str, object] | None = None
+) -> dict[str, object]:
     return {
         "name": name,
-        **({"payload": payload} if depth is None else {"nested_depth": depth}),
+        **({"payload": payload} if nesting is None else nesting),
         "input": outcome(lambda: event_outcome(parse_viewer_message(payload))),
         "area": outcome(lambda: area_outcome(parse_viewer_report(payload))),
         "loopback": outcome(lambda: loopback(payload)),
@@ -504,7 +508,18 @@ def messages() -> dict[str, object]:
         },
         "parse": [
             *(parsed(name, payload) for name, payload in PARSED),
-            *(parsed(name, nested(depth), depth) for name, depth in NESTED),
+            *(
+                parsed(name, nested(depth), {"nested_depth": depth})
+                for name, depth in NESTED
+            ),
+            *(
+                parsed(
+                    name,
+                    nested(depth, closed=False),
+                    {"nested_depth": depth, "closed": False},
+                )
+                for name, depth in CUT_OFF
+            ),
         ],
         "field_messages": [
             {"field": plain(field), "message": field_message(field)} for field in FIELDS
@@ -841,7 +856,7 @@ class HandoffVectorTests(unittest.TestCase):
 
     def test_names_are_unique(self) -> None:
         for name, entries in (
-            ("parse", [*PARSED, *NESTED]),
+            ("parse", [*PARSED, *NESTED, *CUT_OFF]),
             ("merges", [*MERGED, *random_queues()]),
         ):
             with self.subTest(section=name):

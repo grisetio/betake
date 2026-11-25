@@ -1,4 +1,5 @@
-pub(crate) const PYTHON_NESTING_LIMIT: usize = 9_900;
+const PYTHON_ALWAYS_READS_NESTING: usize = 9_900;
+const PYTHON_NEVER_READS_NESTING: usize = 10_000;
 const INTEGER_DIGIT_LIMIT: usize = 4_300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,11 +107,12 @@ pub(crate) fn loads(text: &str) -> Result<Json, LoadError> {
         position: 0,
     };
     let mut open: Vec<Open> = Vec::new();
+    let mut past_reliable_nesting = false;
     reader.skip_whitespace();
     loop {
         let mut value = match reader.peek() {
             Some(b'[') => {
-                reader.enter(open.len())?;
+                past_reliable_nesting |= reader.enter(open.len())?;
                 reader.position += 1;
                 reader.skip_whitespace();
                 if reader.peek() == Some(b']') {
@@ -122,7 +124,7 @@ pub(crate) fn loads(text: &str) -> Result<Json, LoadError> {
                 }
             }
             Some(b'{') => {
-                reader.enter(open.len())?;
+                past_reliable_nesting |= reader.enter(open.len())?;
                 reader.position += 1;
                 reader.skip_whitespace();
                 if reader.peek() == Some(b'}') {
@@ -140,10 +142,12 @@ pub(crate) fn loads(text: &str) -> Result<Json, LoadError> {
             reader.skip_whitespace();
             match open.pop() {
                 None => {
-                    return if reader.position == reader.bytes.len() {
-                        Ok(value)
-                    } else {
+                    return if reader.position != reader.bytes.len() {
                         Err(LoadError::Malformed)
+                    } else if past_reliable_nesting {
+                        Err(LoadError::TooDeep)
+                    } else {
+                        Ok(value)
                     };
                 }
                 Some(Open::Array(mut items)) => {
@@ -204,12 +208,12 @@ impl Reader<'_> {
         }
     }
 
-    fn enter(&self, depth: usize) -> Result<(), LoadError> {
-        if depth < PYTHON_NESTING_LIMIT {
-            Ok(())
-        } else {
-            Err(LoadError::TooDeep)
+    fn enter(&self, open: usize) -> Result<bool, LoadError> {
+        let nesting = open + 1;
+        if nesting >= PYTHON_NEVER_READS_NESTING {
+            return Err(LoadError::TooDeep);
         }
+        Ok(nesting > PYTHON_ALWAYS_READS_NESTING)
     }
 
     fn key(&mut self) -> Result<Vec<u16>, LoadError> {

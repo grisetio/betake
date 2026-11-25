@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from betake.adapter.bindings import PYTHON_BINDINGS
+from betake.adapter.bindings import BROWSER_UNAVAILABLE_DETAIL, PYTHON_BINDINGS
 from betake.adapter.codec import (
     AdapterCodec,
     AdapterMessage,
@@ -315,7 +315,7 @@ class AdapterFailureTests(unittest.IsolatedAsyncioTestCase):
             (OUTPUT_TOO_LARGE, FRAME_OUTPUT_TOO_LARGE_DETAIL),
         )
 
-    async def test_a_private_browser_in_backoff_stays_unavailable_with_its_retry_hint(
+    async def test_a_private_browser_in_backoff_stays_unavailable(
         self,
     ) -> None:
         routing = test_private_browsing.Routing(
@@ -331,8 +331,10 @@ class AdapterFailureTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError) as unavailable:
             await proxy.create_tab(jar="session-1")
 
-        self.assertEqual(unavailable.exception.code, BROWSER_UNAVAILABLE)
-        self.assertRegex(unavailable.exception.detail, r"retry in about \d+ seconds$")
+        self.assertEqual(
+            (unavailable.exception.code, unavailable.exception.detail),
+            (BROWSER_UNAVAILABLE, BROWSER_UNAVAILABLE_DETAIL),
+        )
 
     async def test_the_applied_crop_comes_back_as_the_driver_returned_it(
         self,

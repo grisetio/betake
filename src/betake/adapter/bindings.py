@@ -96,10 +96,12 @@ from ..observation import (
     ObservationPage,
 )
 from ..page_classifier import AbckState, PageSignals
-from ..protocol.errors import IDENTITY_INCOMPATIBLE, ProtocolError
+from ..protocol.errors import BROWSER_UNAVAILABLE, IDENTITY_INCOMPATIBLE, ProtocolError
 from ..shown_documents import ViewerShown
 from ..uploads import UploadFile
 from .schema import EnumDef, load_schema
+
+BROWSER_UNAVAILABLE_DETAIL: Final = "the browser is unavailable; retry shortly"
 
 
 @dataclass(frozen=True)
@@ -358,7 +360,10 @@ def _join_error(tag: str, value: object) -> object:
         return DeadlineExpired()
     if tag == "cancelled":
         return asyncio.CancelledError()
-    return AdapterUnexpectedError(cast("str", fields["detail"]))
+    detail = cast("str", fields["detail"])
+    if detail == BROWSER_UNAVAILABLE:
+        return ProtocolError(BROWSER_UNAVAILABLE, BROWSER_UNAVAILABLE_DETAIL)
+    return AdapterUnexpectedError(detail)
 
 
 DATACLASSES: Final[Mapping[str, type]] = MappingProxyType(

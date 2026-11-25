@@ -17,7 +17,7 @@ from betake.adapter import (
     Result,
     load_schema,
 )
-from betake.adapter.bindings import StructBinding
+from betake.adapter.bindings import BROWSER_UNAVAILABLE_DETAIL, StructBinding
 from betake.adapter.schema import EnumDef, Ref
 from betake.deadlines import DeadlineExpired
 from betake.diagnostics import DiagnosticStage, SanitizedCause
@@ -41,7 +41,11 @@ from betake.protocol import (
     ProtocolError,
     ProtocolViolation,
 )
-from betake.protocol.errors import IDENTITY_INCOMPATIBLE, STALE_REF
+from betake.protocol.errors import (
+    BROWSER_UNAVAILABLE,
+    IDENTITY_INCOMPATIBLE,
+    STALE_REF,
+)
 from betake.shown_documents import ViewerShown
 from tests.adapter_vectors import FIXTURE_ROOT, REGENERATE, fixtures, render
 
@@ -189,6 +193,33 @@ class AdapterProtocolTests(unittest.TestCase):
         assert isinstance(result, Result)
         self.assertIsInstance(result.error, AdapterUnexpectedError)
         self.assertEqual(str(result.error), "RuntimeError")
+
+    def test_an_unavailable_browser_crosses_as_a_failure_version_1_0_reads(
+        self,
+    ) -> None:
+        data = CODEC.encode(
+            Result(
+                5,
+                "create_tab",
+                error=ProtocolError(
+                    BROWSER_UNAVAILABLE,
+                    "the private browser failed to start; retry in about 3 seconds",
+                ),
+            )
+        )
+        [raw] = AdapterFrameDecoder().feed(data)
+        result = decode_one(data, {5: "create_tab"})
+        assert isinstance(result, Result)
+
+        self.assertEqual(
+            raw.message["error"], {"kind": "unexpected", "detail": BROWSER_UNAVAILABLE}
+        )
+        self.assertIsInstance(result.error, ProtocolError)
+        error = cast("ProtocolError", result.error)
+        self.assertEqual(
+            (error.code, error.detail),
+            (BROWSER_UNAVAILABLE, BROWSER_UNAVAILABLE_DETAIL),
+        )
 
     def test_page_text_with_a_lone_surrogate_arrives_as_a_replacement(self) -> None:
         opened = DriverPageOpened(DriverTab("tab-1", "about:blank", "a\ud800b"), None)

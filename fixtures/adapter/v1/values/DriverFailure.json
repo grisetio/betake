@@ -32,7 +32,7 @@
       "value": {
         "stage": "element_ref_resolution",
         "cause": "missing_frame_ref",
-        "code": "browser_unavailable",
+        "code": "identity_incompatible",
         "detail": "é ✓"
       },
       "attachments_hex": []
@@ -41,7 +41,7 @@
       "value": {
         "stage": "transport",
         "cause": "unresolved_frame",
-        "code": "identity_incompatible",
+        "code": "invalid_target",
         "detail": "text"
       },
       "attachments_hex": []
@@ -50,7 +50,7 @@
       "value": {
         "stage": "request_output_bounding",
         "cause": "unresolved_target",
-        "code": "invalid_target",
+        "code": "navigation_failed",
         "detail": "é ✓"
       },
       "attachments_hex": []
@@ -59,7 +59,7 @@
       "value": {
         "stage": "browser_recovery",
         "cause": "engine_transport_failure",
-        "code": "navigation_failed",
+        "code": "not_found",
         "detail": "text"
       },
       "attachments_hex": []
@@ -68,7 +68,7 @@
       "value": {
         "stage": "navigation",
         "cause": "engine_page_failure",
-        "code": "not_found",
+        "code": "observation_failed",
         "detail": "é ✓"
       },
       "attachments_hex": []
@@ -77,7 +77,7 @@
       "value": {
         "stage": "target_validation",
         "cause": "navigation_failure",
-        "code": "observation_failed",
+        "code": "output_too_large",
         "detail": "text"
       },
       "attachments_hex": []
@@ -86,7 +86,7 @@
       "value": {
         "stage": "deadline",
         "cause": "invalid_target",
-        "code": "output_too_large",
+        "code": "profile_in_use",
         "detail": "é ✓"
       },
       "attachments_hex": []
@@ -95,7 +95,7 @@
       "value": {
         "stage": "snapshot_capture",
         "cause": "deadline_expired",
-        "code": "profile_in_use",
+        "code": "security_update_pending",
         "detail": "text"
       },
       "attachments_hex": []
@@ -104,7 +104,7 @@
       "value": {
         "stage": "parsing",
         "cause": "output_limit_exceeded",
-        "code": "security_update_pending",
+        "code": "stale_ref",
         "detail": "é ✓"
       },
       "attachments_hex": []
@@ -113,7 +113,7 @@
       "value": {
         "stage": "frame_resolution",
         "cause": "recovery_failure",
-        "code": "stale_ref",
+        "code": "unsupported_operation",
         "detail": "text"
       },
       "attachments_hex": []
@@ -122,17 +122,8 @@
       "value": {
         "stage": "element_ref_resolution",
         "cause": "invalid_line_shape",
-        "code": "unsupported_operation",
-        "detail": "é ✓"
-      },
-      "attachments_hex": []
-    },
-    {
-      "value": {
-        "stage": "transport",
-        "cause": "invalid_string_escape",
         "code": "wait_timeout",
-        "detail": "text"
+        "detail": "é ✓"
       },
       "attachments_hex": []
     }

@@ -1,12 +1,21 @@
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
+use crate::authority::{Authority, ProfileLease};
+use crate::clock::Clock;
+use crate::error::ProfileGuardError;
 use crate::probe::{ProcessProbe, SystemProbe};
+use crate::processes::{BrowserProcesses, CloseOutcome, ShutdownPolicy};
+use crate::proof::ExitProof;
 use crate::python::resolve;
+use crate::table::{ProcessKey, ProcessRecord, ProcessTable, ProcessTableError, Signal};
 
 static NEXT_ROOT: AtomicUsize = AtomicUsize::new(0);
 const READY: &str = "ready\n";
@@ -125,11 +134,138 @@ impl Holder {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
     }
+
+    pub(crate) fn close_input(&mut self) {
+        drop(self.child.stdin.take());
+    }
+
+    pub(crate) fn exit(&mut self) -> ExitStatus {
+        self.child.wait().unwrap()
+    }
+
+    pub(crate) fn is_running(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_none()
+    }
 }
 
 impl Drop for Holder {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+pub(crate) fn fast_policy() -> ShutdownPolicy {
+    ShutdownPolicy::new(
+        Duration::from_millis(150),
+        Duration::from_millis(150),
+        Duration::from_millis(150),
+        Duration::from_millis(10),
+    )
+    .unwrap()
+}
+
+#[derive(Default)]
+pub(crate) struct FakeClock {
+    now: Cell<Duration>,
+}
+
+impl FakeClock {
+    pub(crate) fn advance(&self, duration: Duration) {
+        self.now.set(self.now.get() + duration);
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> Duration {
+        self.now.get()
+    }
+
+    fn sleep(&self, duration: Duration) {
+        self.advance(duration);
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct FakeTable {
+    pub(crate) records: RefCell<BTreeMap<i64, ProcessRecord>>,
+    pub(crate) sent: RefCell<Vec<(i64, Signal)>>,
+    pub(crate) immune: RefCell<BTreeSet<(i64, Signal)>>,
+    pub(crate) exits_after_snapshots: RefCell<BTreeMap<i64, u64>>,
+    pub(crate) put_after_snapshot: RefCell<BTreeMap<u64, Vec<ProcessRecord>>>,
+    pub(crate) snapshots: Cell<u64>,
+    pub(crate) failing: Cell<bool>,
+}
+
+impl FakeTable {
+    pub(crate) fn put(&self, records: impl IntoIterator<Item = ProcessRecord>) {
+        let mut known = self.records.borrow_mut();
+        for record in records {
+            known.insert(record.pid, record);
+        }
+    }
+
+    pub(crate) fn remove(&self, pids: impl IntoIterator<Item = i64>) {
+        let mut known = self.records.borrow_mut();
+        for pid in pids {
+            known.remove(&pid);
+        }
+    }
+}
+
+impl ProcessTable for FakeTable {
+    fn snapshot(&self) -> Result<Vec<ProcessRecord>, ProcessTableError> {
+        if self.failing.get() {
+            return Err(ProcessTableError);
+        }
+        let taken = self.snapshots.get() + 1;
+        self.snapshots.set(taken);
+        let due: Vec<i64> = self
+            .exits_after_snapshots
+            .borrow()
+            .iter()
+            .filter(|(_, limit)| taken >= **limit)
+            .map(|(pid, _)| *pid)
+            .collect();
+        for pid in &due {
+            self.exits_after_snapshots.borrow_mut().remove(pid);
+        }
+        self.remove(due);
+        let records = self.records.borrow().values().cloned().collect();
+        let late = self.put_after_snapshot.borrow_mut().remove(&taken);
+        self.put(late.into_iter().flatten());
+        Ok(records)
+    }
+
+    fn send(&self, process: &ProcessKey, signal: Signal) {
+        self.sent.borrow_mut().push((process.pid(), signal));
+        if !self.immune.borrow().contains(&(process.pid(), signal)) {
+            self.remove([process.pid()]);
+        }
+    }
+}
+
+pub(crate) fn acquire(
+    space: &Workspace,
+    probe: &impl ProcessProbe,
+) -> Result<ProfileLease, ProfileGuardError> {
+    let authority = Authority::claim(&space.profile_dir, &space.authority_path, probe)?;
+    let leftovers = processes_of(&space.profile_dir).reap_leftovers(
+        &authority,
+        &space.root.join("firefox"),
+        &FakeTable::default(),
+        &FakeClock::default(),
+    )?;
+    authority.verify(leftovers, probe)
+}
+
+pub(crate) fn processes_of(profile_dir: &Path) -> BrowserProcesses {
+    BrowserProcesses::new(profile_dir, std::process::id(), fast_policy())
+}
+
+pub(crate) fn exit_proof(profile_dir: &Path) -> ExitProof {
+    match processes_of(profile_dir).close(&FakeTable::default(), &FakeClock::default()) {
+        CloseOutcome::Exited { proof, .. } => proof,
+        CloseOutcome::Stuck => panic!("an empty process table left the close stuck"),
     }
 }

@@ -8,7 +8,7 @@ use crate::host::hostname;
 use crate::native_lock::native_lock_is_safe;
 use crate::private::{ensure_private_directory, verify_private_file};
 use crate::probe::ProcessProbe;
-use crate::proof::ExitProof;
+use crate::proof::{ExitProof, LeftoversCleared};
 use crate::python::resolve;
 use crate::record::AuthorityRecord;
 
@@ -112,9 +112,16 @@ impl Authority {
         self.claim.as_ref().is_some_and(Claim::held)
     }
 
-    pub fn verify(mut self, probe: &impl ProcessProbe) -> Result<ProfileLease, ProfileGuardError> {
+    pub fn verify(
+        mut self,
+        leftovers: LeftoversCleared,
+        probe: &impl ProcessProbe,
+    ) -> Result<ProfileLease, ProfileGuardError> {
         let claim = self.claim.take().ok_or(ProfileGuardError::ProfileInUse)?;
-        if claim.held() && native_lock_is_safe(&claim.profile_dir, probe) {
+        if leftovers.covers(&claim.profile)
+            && claim.held()
+            && native_lock_is_safe(&claim.profile_dir, probe)
+        {
             Ok(ProfileLease { claim })
         } else {
             claim.unlink();

@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 
 const MAX_SYMLINKS: usize = 40;
+const ALTERNATE_ROOT_PREFIX: char = '/';
 
 pub(crate) fn is_space(character: char) -> bool {
     character.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&character)
@@ -99,4 +100,86 @@ fn push_components(pending: &mut Vec<OsString>, path: &Path) {
             Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
         }
     }
+}
+
+pub(crate) fn split_lines(text: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut characters = text.char_indices().peekable();
+    while let Some((index, character)) = characters.next() {
+        if !is_line_boundary(character) {
+            continue;
+        }
+        lines.push(text.get(start..index).unwrap_or_default());
+        start = index + character.len_utf8();
+        if character == '\r'
+            && let Some((_, '\n')) = characters.peek()
+        {
+            characters.next();
+            start += 1;
+        }
+    }
+    if start < text.len() {
+        lines.push(text.get(start..).unwrap_or_default());
+    }
+    lines
+}
+
+fn is_line_boundary(character: char) -> bool {
+    matches!(
+        character,
+        '\n' | '\r'
+            | '\u{b}'
+            | '\u{c}'
+            | '\u{1c}'
+            | '\u{1d}'
+            | '\u{1e}'
+            | '\u{85}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
+}
+
+pub(crate) fn split_fields(text: &str, most_splits: usize) -> Vec<&str> {
+    let mut fields = Vec::new();
+    let mut rest = text.trim_start_matches(is_space);
+    while !rest.is_empty() && fields.len() < most_splits {
+        let end = rest.find(is_space).unwrap_or(rest.len());
+        let (field, after) = rest.split_at(end);
+        fields.push(field);
+        rest = after.trim_start_matches(is_space);
+    }
+    if !rest.is_empty() {
+        fields.push(rest);
+    }
+    fields
+}
+
+pub(crate) fn path_text(path: &Path) -> String {
+    let mut normal = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::ParentDir
+            | Component::Normal(_) => normal.push(component),
+        }
+    }
+    if normal.as_os_str().is_empty() {
+        return ".".to_owned();
+    }
+    let text = normal.to_string_lossy();
+    if has_implementation_defined_root(path) {
+        format!("{ALTERNATE_ROOT_PREFIX}{text}")
+    } else {
+        text.into_owned()
+    }
+}
+
+fn has_implementation_defined_root(path: &Path) -> bool {
+    matches!(
+        path.as_os_str().as_encoded_bytes(),
+        [b'/', b'/', rest @ ..] if rest.first() != Some(&b'/')
+    )
 }

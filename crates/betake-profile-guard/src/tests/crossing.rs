@@ -2,8 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::support::{Holder, Workspace, probe, repository_root};
-use crate::authority::Authority;
+use super::support::{Holder, Workspace, acquire, probe, repository_root};
 use crate::error::ProfileGuardError;
 
 const REFUSAL: &str =
@@ -51,7 +50,11 @@ fn rust_holder(space: &Workspace) -> Holder {
         .unwrap()
         .join("examples/claim_profile");
     let mut command = Command::new(example);
-    command.args([&space.profile_dir, &space.authority_path]);
+    command.args([
+        &space.profile_dir,
+        &space.authority_path,
+        &space.root.join("firefox"),
+    ]);
     Holder::start(command)
 }
 
@@ -71,9 +74,7 @@ fn python(script: &str, arguments: &[&Path]) -> String {
 }
 
 fn rust_claim(space: &Workspace) -> Result<String, ProfileGuardError> {
-    let probe = probe();
-    let lease =
-        Authority::claim(&space.profile_dir, &space.authority_path, &probe)?.verify(&probe)?;
+    let lease = acquire(space, &probe())?;
     let record = fs::read_to_string(&space.authority_path).unwrap();
     drop(lease);
     Ok(record)

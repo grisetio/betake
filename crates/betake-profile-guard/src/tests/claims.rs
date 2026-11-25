@@ -3,12 +3,15 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use super::support::{Workspace, dead_pid, private_directory, probe};
+use super::support::{
+    FakeClock, FakeTable, Workspace, acquire, dead_pid, exit_proof, private_directory, probe,
+    processes_of,
+};
 use crate::authority::Authority;
 use crate::error::ProfileGuardError;
 use crate::host::hostname;
 use crate::probe::ProcessProbe;
-use crate::proof::ExitProof;
+use crate::proof::LeftoversCleared;
 use crate::record::AuthorityRecord;
 
 fn identity(path: &Path) -> (u64, u64) {
@@ -24,6 +27,17 @@ fn dead_owner(space: &Workspace) -> Vec<u8> {
         process_start: "unused-start".to_owned(),
     }
     .encode()
+}
+
+fn no_leftovers(space: &Workspace, authority: &Authority) -> LeftoversCleared {
+    processes_of(&space.profile_dir)
+        .reap_leftovers(
+            authority,
+            &space.root.join("firefox"),
+            &FakeTable::default(),
+            &FakeClock::default(),
+        )
+        .unwrap()
 }
 
 struct ReplacesTheRecordWhileAsked {
@@ -78,30 +92,20 @@ fn a_record_replaced_during_the_stale_check_is_kept_and_the_claim_refused() {
 fn a_release_leaves_a_record_that_replaced_ours_and_a_successor_takes_it_over() {
     let space = Workspace::new();
     let probe = probe();
-    let lease = Authority::claim(&space.profile_dir, &space.authority_path, &probe)
-        .unwrap()
-        .verify(&probe)
-        .unwrap();
+    let lease = acquire(&space, &probe).unwrap();
     let replacement = dead_owner(&space);
     let replacement_file = space.install("replacement.json", &replacement, 0o600);
     let replacement_identity = identity(&replacement_file);
     fs::rename(&replacement_file, &space.authority_path).unwrap();
     let lost = lease.held();
 
-    lease
-        .release(ExitProof::for_test(&space.profile_dir).unwrap())
-        .unwrap();
+    lease.release(exit_proof(&space.profile_dir)).unwrap();
 
     assert!(!lost);
     assert_eq!(replacement, fs::read(&space.authority_path).unwrap());
     assert_eq!(replacement_identity, identity(&space.authority_path));
-    let successor = Authority::claim(&space.profile_dir, &space.authority_path, &probe)
-        .unwrap()
-        .verify(&probe)
-        .unwrap();
-    successor
-        .release(ExitProof::for_test(&space.profile_dir).unwrap())
-        .unwrap();
+    let successor = acquire(&space, &probe).unwrap();
+    successor.release(exit_proof(&space.profile_dir)).unwrap();
     assert!(!space.authority_path.exists());
 }
 
@@ -113,7 +117,8 @@ fn a_claim_holds_the_authority_before_firefoxs_lock_is_checked_and_gives_it_up_w
 
     let authority = Authority::claim(&space.profile_dir, &space.authority_path, &probe).unwrap();
     let held_after_claim = authority.held();
-    let verified = authority.verify(&probe);
+    let leftovers = no_leftovers(&space, &authority);
+    let verified = authority.verify(leftovers, &probe);
 
     assert!(held_after_claim);
     assert_eq!(Some(ProfileGuardError::ProfileInUse), verified.err());
@@ -145,7 +150,8 @@ fn a_claim_whose_record_was_replaced_is_lost_and_cannot_become_a_lease() {
     fs::rename(&replacement, &space.authority_path).unwrap();
 
     let held = authority.held();
-    let verified = authority.verify(&probe);
+    let leftovers = no_leftovers(&space, &authority);
+    let verified = authority.verify(leftovers, &probe);
 
     assert!(!held);
     assert_eq!(Some(ProfileGuardError::ProfileInUse), verified.err());
@@ -156,10 +162,7 @@ fn a_claim_whose_record_was_replaced_is_lost_and_cannot_become_a_lease() {
 fn a_lease_keeps_its_record_until_a_proof_for_its_own_profile_releases_it() {
     let space = Workspace::new();
     let probe = probe();
-    let claim = || {
-        Authority::claim(&space.profile_dir, &space.authority_path, &probe)
-            .and_then(|authority| authority.verify(&probe))
-    };
+    let claim = || acquire(&space, &probe);
 
     drop(claim().unwrap());
     let kept_after_drop = space.authority_path.exists();
@@ -168,16 +171,32 @@ fn a_lease_keeps_its_record_until_a_proof_for_its_own_profile_releases_it() {
 
     let lease = claim().unwrap();
     let other_profile = space.root.join("other-profile");
-    let lease = lease
-        .release(ExitProof::for_test(&other_profile).unwrap())
-        .unwrap_err();
+    let lease = lease.release(exit_proof(&other_profile)).unwrap_err();
     let kept_after_foreign_proof = lease.held();
-    lease
-        .release(ExitProof::for_test(&space.profile_dir).unwrap())
-        .unwrap();
+    lease.release(exit_proof(&space.profile_dir)).unwrap();
 
     assert!(kept_after_drop);
     assert_eq!(Some(ProfileGuardError::ProfileInUse), second_claim);
     assert!(kept_after_foreign_proof);
+    assert!(!space.authority_path.exists());
+}
+
+#[test]
+fn leftovers_cleared_for_another_profile_do_not_verify_this_one() {
+    let space = Workspace::new();
+    let probe = probe();
+    let authority = Authority::claim(&space.profile_dir, &space.authority_path, &probe).unwrap();
+    let elsewhere = processes_of(&space.root.join("other-profile"))
+        .reap_leftovers(
+            &authority,
+            &space.root.join("firefox"),
+            &FakeTable::default(),
+            &FakeClock::default(),
+        )
+        .unwrap();
+
+    let verified = authority.verify(elsewhere, &probe);
+
+    assert_eq!(Some(ProfileGuardError::ProfileInUse), verified.err());
     assert!(!space.authority_path.exists());
 }

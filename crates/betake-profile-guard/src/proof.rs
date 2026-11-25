@@ -5,11 +5,24 @@ pub struct ExitProof {
 }
 
 impl ExitProof {
-    #[cfg(test)]
-    pub(crate) fn for_test(profile_dir: &std::path::Path) -> Option<Self> {
-        Some(Self {
-            profile: crate::python::resolve(profile_dir)?.to_str()?.to_owned(),
-        })
+    pub(crate) const fn of(profile: String) -> Self {
+        Self { profile }
+    }
+
+    pub(crate) fn covers(&self, profile: &str) -> bool {
+        self.profile == profile
+    }
+}
+
+#[derive(Debug)]
+#[must_use]
+pub struct LeftoversCleared {
+    profile: String,
+}
+
+impl LeftoversCleared {
+    pub(crate) const fn of(profile: String) -> Self {
+        Self { profile }
     }
 
     pub(crate) fn covers(&self, profile: &str) -> bool {

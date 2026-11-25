@@ -43,7 +43,7 @@ tests.test_broker_socket	broker-core	broker-boundary	open
 tests.test_broker_usage	journal	broker-boundary	open	
 tests.test_browser_lifecycle	broker-core	broker-boundary	open	
 tests.test_browser_on_demand	install-supervision	broker-boundary	open	
-tests.test_browser_processes	firefox-adapter	rust-unit	open	
+tests.test_browser_processes	install-supervision	rust-unit	open	landed as crates/betake-profile-guard: its tables, closes and reapings are vectors in fixtures/profile-guard/processes.json, and the escalation, a reused pid and a missing ps run against real children in Rust; the module goes with betake.browser_processes
 tests.test_browser_supervision.BackoffTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.FailFastTests	install-supervision	broker-boundary	open	
 tests.test_browser_supervision.HealthGatedRecoveryTests	install-supervision	broker-boundary	open	

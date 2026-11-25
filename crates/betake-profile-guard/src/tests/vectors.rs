@@ -5,9 +5,9 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::support::{
-    Holder, Workspace, dead_pid, own_pid, own_start, private_directory, probe, repository_root,
+    Holder, Workspace, acquire, dead_pid, own_pid, own_start, private_directory, probe,
+    repository_root,
 };
-use crate::authority::Authority;
 use crate::error::ProfileGuardError;
 use crate::host::hostname;
 use crate::native_lock::native_lock_is_safe;
@@ -143,8 +143,7 @@ fn an_existing_authority_is_replaced_or_respected_as_python_does() {
             install_authority(&space, entry);
         }
         let before = (!entry.is_null()).then(|| snapshot(&space.authority_path));
-        let claimed = Authority::claim(&space.profile_dir, &space.authority_path, &probe)
-            .and_then(|authority| authority.verify(&probe));
+        let claimed = acquire(&space, &probe);
         match case["outcome"].as_str().unwrap() {
             "claimed" => {
                 let lease = claimed.unwrap_or_else(|error| panic!("{name}: {error}"));

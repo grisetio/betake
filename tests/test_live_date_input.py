@@ -10,7 +10,7 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
-from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
+from tests.live_engines import Platform, engine_neutral, quarantined, serial_live
 from tests.live_support import LiveHarness
 
 DATES_PAGE = "dates.html"
@@ -79,7 +79,7 @@ ENTRIES = (
 )
 
 
-@parallel_live
+@serial_live(reason="asserts date-input reply and 1 s refusal timing")
 @engine_neutral
 class DateInputTests(LiveHarness, unittest.TestCase):
     def setUp(self) -> None:

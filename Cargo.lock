@@ -57,6 +57,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-cli"
+version = "0.1.0"
+dependencies = [
+ "betake-client",
+ "betake-protocol",
+ "betake-registry",
+ "betake-values",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "betake-client"
+version = "0.1.0"
+dependencies = [
+ "betake-protocol",
+ "betake-registry",
+ "libc",
+ "thiserror",
+ "unicode-general-category",
+]
+
+[[package]]
 name = "betake-core"
 version = "0.1.0"
 dependencies = [

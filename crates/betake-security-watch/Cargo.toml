@@ -9,7 +9,6 @@ publish.workspace = true
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 thiserror.workspace = true
 ureq = { version = "3.5.2", default-features = false, features = ["rustls-no-provider"] }
-ureq-proto = { version = "0.7.1", default-features = false }
 
 [lints]
 workspace = true

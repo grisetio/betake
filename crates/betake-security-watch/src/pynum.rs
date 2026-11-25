@@ -187,6 +187,20 @@ impl PyInt {
         Self { negative, ..number }.normalise()
     }
 
+    pub fn is_negative(&self) -> bool {
+        self.negative
+    }
+
+    pub fn as_u64(&self) -> Option<u64> {
+        match self.limbs.as_slice() {
+            _ if self.negative => None,
+            [] => Some(0),
+            [low] => Some(u64::from(*low)),
+            [low, high] => Some(u64::from(*high) << 32 | u64::from(*low)),
+            _ => None,
+        }
+    }
+
     pub fn as_u16(&self) -> Option<u16> {
         match self.limbs.as_slice() {
             _ if self.negative => None,

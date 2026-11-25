@@ -3,7 +3,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTimeout, Transport};
 
+use crate::fetch::REDIRECT_STATUSES;
+
 const CONTINUE: u16 = 100;
+const FRAMING_HEADERS: [&str; 2] = ["transfer-encoding", "content-length"];
+const HIDDEN_HEADER_START: u8 = b'X';
+const SPARE_INPUT_BYTES: usize = 10 * 1024;
 
 #[derive(Debug, Default)]
 struct Exchange {
@@ -41,7 +46,7 @@ impl Wire {
 }
 
 impl Exchange {
-    fn capture(&mut self, input: &[u8]) {
+    fn capture(&mut self, input: &mut [u8]) {
         if self.head_read {
             return;
         }
@@ -51,10 +56,14 @@ impl Exchange {
                 self.head = rest.to_vec();
                 return;
             };
-            let (head, after) = rest.split_at(length);
-            if status_code(head) != Some(CONTINUE) {
+            let (head, after) = std::mem::take(&mut rest).split_at_mut(length);
+            let status = status_code(head);
+            if status != Some(CONTINUE) {
                 self.head = head.to_vec();
                 self.head_read = true;
+                if status.is_some_and(|status| REDIRECT_STATUSES.contains(&status)) {
+                    hide_framing(head);
+                }
                 return;
             }
             rest = after;
@@ -75,6 +84,10 @@ impl Connector<Box<dyn Transport>> for Wire {
                 Box::new(WireTransport {
                     inner,
                     wire: self.clone(),
+                    input: Vec::new(),
+                    consumed: 0,
+                    progress: false,
+                    spare: Vec::new(),
                 })
             } else {
                 inner
@@ -87,6 +100,10 @@ impl Connector<Box<dyn Transport>> for Wire {
 pub struct WireTransport {
     inner: Box<dyn Transport>,
     wire: Wire,
+    input: Vec<u8>,
+    consumed: usize,
+    progress: bool,
+    spare: Vec<u8>,
 }
 
 fn with_target(prelude: &[u8], target: &[u8]) -> Option<Vec<u8>> {
@@ -121,6 +138,22 @@ fn status_code(head: &[u8]) -> Option<u16> {
     std::str::from_utf8(code).ok()?.parse().ok()
 }
 
+fn hide_framing(head: &mut [u8]) {
+    for line in head.split_mut(|byte| *byte == b'\n').skip(1) {
+        let Some(colon) = line.iter().position(|byte| *byte == b':') else {
+            continue;
+        };
+        let framing = line.get(..colon).is_some_and(|field| {
+            FRAMING_HEADERS
+                .iter()
+                .any(|name| field.eq_ignore_ascii_case(name.as_bytes()))
+        });
+        if framing && let Some(start) = line.first_mut() {
+            *start = HIDDEN_HEADER_START;
+        }
+    }
+}
+
 fn raw_header<'a>(head: &'a [u8], name: &str) -> Option<&'a [u8]> {
     head.split(|byte| *byte == b'\n')
         .skip(1)
@@ -144,9 +177,51 @@ fn raw_header<'a>(head: &'a [u8], name: &str) -> Option<&'a [u8]> {
         })
 }
 
+impl WireTransport {
+    fn append_input(&mut self, amount: usize) {
+        self.input.drain(..self.consumed);
+        self.consumed = 0;
+        self.input
+            .extend_from_slice(self.spare.get(..amount).unwrap_or_default());
+    }
+}
+
+impl Buffers for WireTransport {
+    fn output(&mut self) -> &mut [u8] {
+        self.inner.buffers().output()
+    }
+
+    fn input(&self) -> &[u8] {
+        self.input.get(self.consumed..).unwrap_or_default()
+    }
+
+    fn input_append_buf(&mut self) -> &mut [u8] {
+        self.spare.resize(SPARE_INPUT_BYTES, 0);
+        &mut self.spare
+    }
+
+    fn input_appended(&mut self, amount: usize) {
+        self.append_input(amount);
+    }
+
+    fn input_consume(&mut self, amount: usize) {
+        self.progress = amount > 0;
+        self.consumed = self.consumed.saturating_add(amount).min(self.input.len());
+    }
+
+    fn tmp_and_output(&mut self) -> (&mut [u8], &mut [u8]) {
+        self.spare.resize(SPARE_INPUT_BYTES, 0);
+        (&mut self.spare, self.inner.buffers().output())
+    }
+
+    fn can_use_input(&self) -> bool {
+        !self.input().is_empty() && self.progress
+    }
+}
+
 impl Transport for WireTransport {
     fn buffers(&mut self) -> &mut dyn Buffers {
-        self.inner.buffers()
+        self
     }
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
@@ -172,7 +247,13 @@ impl Transport for WireTransport {
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
         let progress = self.inner.await_input(timeout)?;
-        self.wire.exchange().capture(self.inner.buffers().input());
+        let buffers = self.inner.buffers();
+        let arrived = buffers.input().len();
+        self.input.drain(..self.consumed);
+        self.consumed = 0;
+        self.input.extend_from_slice(buffers.input());
+        buffers.input_consume(arrived);
+        self.wire.exchange().capture(&mut self.input);
         Ok(progress)
     }
 
@@ -187,7 +268,7 @@ impl Transport for WireTransport {
 
 #[cfg(test)]
 mod tests {
-    use super::{Exchange, head_length, raw_header, status_code, with_target};
+    use super::{Exchange, head_length, hide_framing, raw_header, status_code, with_target};
 
     #[test]
     fn the_request_line_carries_the_target_urllib_sends() {
@@ -208,14 +289,42 @@ mod tests {
     #[test]
     fn the_head_read_is_the_first_one_after_any_100_continue() {
         let mut exchange = Exchange::default();
-        exchange.capture(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Fo");
+        exchange.capture(&mut b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Fo".to_vec());
         assert!(!exchange.head_read);
-        exchange.capture(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n");
+        exchange.capture(
+            &mut b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n"
+                .to_vec(),
+        );
         assert_eq!(Some(302), status_code(&exchange.head));
         assert_eq!(Some(&b"/x"[..]), raw_header(&exchange.head, "location"));
         let mut early_hints = Exchange::default();
-        early_hints.capture(b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 302 Found\r\n\r\n");
+        early_hints
+            .capture(&mut b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 302 Found\r\n\r\n".to_vec());
         assert_eq!(Some(103), status_code(&early_hints.head));
+    }
+
+    #[test]
+    fn a_redirect_head_hides_its_framing_from_ureq_and_keeps_it_for_the_drain() {
+        let mut input = b"HTTP/1.1 302 Found\r\nTransfer-Encoding: chunked\r\ncontent-length: 5\r\nLocation: /x\r\n\r\nContent-Length: 1".to_vec();
+        let mut exchange = Exchange::default();
+        exchange.capture(&mut input);
+        assert_eq!(
+            b"HTTP/1.1 302 Found\r\nXransfer-Encoding: chunked\r\nXontent-length: 5\r\nLocation: /x\r\n\r\nContent-Length: 1".to_vec(),
+            input
+        );
+        assert_eq!(
+            Some(&b"chunked"[..]),
+            raw_header(&exchange.head, "transfer-encoding")
+        );
+        let mut final_head = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n".to_vec();
+        Exchange::default().capture(&mut final_head);
+        assert_eq!(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n".to_vec(),
+            final_head
+        );
+        let mut unnamed = b"HTTP/1.1 302 Found\r\n: x\r\n\r\n".to_vec();
+        hide_framing(&mut unnamed);
+        assert_eq!(b"HTTP/1.1 302 Found\r\n: x\r\n\r\n".to_vec(), unnamed);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io::{ErrorKind, Read as _};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +16,7 @@ use ureq::{Agent, Proxy};
 
 use crate::crash::Crash;
 use crate::proxy::{ProxySettings, SystemProxies, environment_proxies};
+use crate::pyhttp::{self, BodyError};
 use crate::pyurl::{
     Endpoint, Port, Redirect, Request, connection_host, has_control_character, redirect_url,
 };
@@ -25,12 +26,14 @@ pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RESPONSE_BYTES: usize = 4 << 20;
-const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
+pub const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_REPEATS: u32 = 4;
 const MAX_REDIRECTIONS: usize = 10;
 const HTTPS_PORT: u16 = 443;
 const LOCATION: &str = "location";
 const URI: &str = "uri";
+const TRANSFER_ENCODING: &str = "transfer-encoding";
+const CONTENT_LENGTH: &str = "content-length";
 #[cfg(target_os = "macos")]
 const DEFAULT_CERT_FILE: &str = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-bundle.crt";
 #[cfg(not(target_os = "macos"))]
@@ -161,22 +164,12 @@ fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
         })
 }
 
-fn drain_error(error: &std::io::Error) -> FetchError {
-    let unreadable_chunk_length = error
-        .get_ref()
-        .and_then(|inner| inner.downcast_ref::<ureq::Error>())
-        .is_some_and(|inner| {
-            matches!(
-                inner,
-                ureq::Error::Protocol(
-                    ureq_proto::Error::ChunkLenNotANumber | ureq_proto::Error::ChunkLenNotAscii
-                )
-            )
-        });
-    if unreadable_chunk_length || error.kind() == ErrorKind::UnexpectedEof {
-        FetchError::Crash(Crash::IncompleteRead)
-    } else {
-        FetchError::Refused { status: None }
+fn drain_error(error: BodyError) -> FetchError {
+    match error {
+        BodyError::IncompleteRead => FetchError::Crash(Crash::IncompleteRead),
+        BodyError::LineTooLong => FetchError::Crash(Crash::LineTooLong),
+        BodyError::TooManyTrailers => FetchError::Crash(Crash::HTTPException),
+        BodyError::Io(_) => FetchError::Refused { status: None },
     }
 }
 
@@ -334,11 +327,11 @@ impl Fetch for PublicFetch {
                 return Err(declined);
             }
             visited.insert(target, repeats + 1);
-            std::io::copy(
-                &mut response.into_body().into_reader(),
-                &mut std::io::sink(),
-            )
-            .map_err(|error| drain_error(&error))?;
+            let framing = pyhttp::framing(
+                self.wire.header(TRANSFER_ENCODING).as_deref(),
+                self.wire.header(CONTENT_LENGTH).as_deref(),
+            );
+            pyhttp::drain(response.into_body().into_reader(), framing).map_err(drain_error)?;
             request = next;
         };
         if !(200..300).contains(&status) {
@@ -616,7 +609,7 @@ mod tests {
         let chunked = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nab";
         let (result, _) = fetch_through(vec![chunked.to_vec()]);
         assert_eq!(Err(FetchError::Crash(Crash::IncompleteRead)), result);
-        for length in [&b"g"[..], b"\xff"] {
+        for length in [&b"g"[..], b"\xff", b"ggggggggggggggggggggg"] {
             let unreadable = [
                 &b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"[..],
                 length,
@@ -631,6 +624,10 @@ mod tests {
             );
             assert_eq!(vec!["/start"], paths);
         }
+        let extended = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0;valid-extension-longer-than-twenty\r\n\r\n";
+        let (result, paths) = fetch_through(vec![extended.to_vec(), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/done"], paths);
         let until_close = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nConnection: close\r\n\r\nabc";
         let (result, paths) = fetch_through(vec![until_close.to_vec(), ok()]);
         assert_eq!(Ok(b"ok".to_vec()), result);

@@ -7,6 +7,7 @@ pub mod hold;
 pub mod protected_fs;
 pub mod proxy;
 pub mod pydate;
+mod pyhttp;
 pub mod pyjson;
 pub mod pynum;
 mod pytext;

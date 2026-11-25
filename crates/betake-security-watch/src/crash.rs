@@ -4,6 +4,8 @@ pub enum Crash {
     AdvisoryError,
     #[error("AttributeError")]
     AttributeError,
+    #[error("HTTPException")]
+    HTTPException,
     #[error("IndexError")]
     IndexError,
     #[error("IncompleteRead")]
@@ -12,6 +14,8 @@ pub enum Crash {
     InvalidURL,
     #[error("KeyError")]
     KeyError,
+    #[error("LineTooLong")]
+    LineTooLong,
     #[error("OverflowError")]
     OverflowError,
     #[error("RecursionError")]

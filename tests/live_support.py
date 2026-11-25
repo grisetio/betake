@@ -49,6 +49,7 @@ BROWSER_TIMEOUT_SECONDS = 120.0
 START_BROWSER_ENV = "BETAKE_START_BROWSER"
 PROCESS_TIMEOUT = 180.0
 BROKER_ENGINE_ENV = "BETAKE_BROKER_ENGINE"
+ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
 BROKER_READY_SECONDS = 30.0
 BROKER_STOP_SECONDS = 60.0
 BROKER_LOG_TAIL_BYTES = 4000
@@ -1387,6 +1388,7 @@ class LiveHarness(LiveEngineCase):
         )
         return {
             **isolated_environment(os.environ),
+            ISOLATED_TEST_ROOT_ENV: str(self.root),
             "BETAKE_DATA_DIR": str(self.data_dir),
             "BETAKE_RUNTIME_DIR": str(self.runtime_dir),
             "BETAKE_SOCKET_PATH": str(self.socket_path),

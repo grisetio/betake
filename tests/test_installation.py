@@ -28,6 +28,7 @@ from betake.installation import (
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
     DISABLE_ADDONS_ENV,
+    ISOLATED_TEST_ROOT_ENV,
     LEFTOVER_CREDENTIAL_FILES,
     PHISHING_LIST_ENV,
     SERVE_VIEW_ON_LOOPBACK_ENV,
@@ -59,7 +60,7 @@ from betake.tailnet_node import (
     TailnetSettings,
 )
 from betake.tailnet_view import TailnetNotSetUp, TailnetView
-from tests import live_engines
+from tests import live_engines, live_support
 from tests.broker_test_support import (
     ClockRefused,
     FakeDriver,
@@ -443,11 +444,26 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         ):
             InstallationPaths.from_environment(environment)
 
-    def test_the_signed_build_reads_its_own_browser_directory(self) -> None:
-        environment = self.environment(
-            BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
-            BETAKE_FIREFOX_SIGNED_BROWSER_DIR="/store/firefox-signed",
-            **{BROKER_ENGINE_ENV: "firefox-signed"},
+    def isolated_environment(self, **variables: str) -> dict[str, str]:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        tmp = Path(temporary.name).resolve()
+        root = tmp / "case"
+        root.mkdir(mode=0o700)
+        return {
+            "TMPDIR": str(tmp),
+            "HOME": "/home/user",
+            ISOLATED_TEST_ROOT_ENV: str(root),
+            "BETAKE_DATA_DIR": str(root / "data"),
+            "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+            BROKER_ENGINE_ENV: "firefox-signed",
+            "BETAKE_FIREFOX_SIGNED_BROWSER_DIR": "/store/firefox-signed",
+            **variables,
+        }
+
+    def test_an_isolated_test_root_admits_the_signed_build(self) -> None:
+        environment = self.isolated_environment(
+            BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox"
         )
 
         paths = InstallationPaths.from_environment(environment)
@@ -455,11 +471,83 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         self.assertIs(BrokerEngine.FIREFOX_SIGNED, paths.engine)
         self.assertEqual(Path("/store/firefox-signed"), paths.browser_dir)
 
+    def test_an_isolated_test_root_names_every_engine_it_admits(self) -> None:
+        environment = self.isolated_environment(**{BROKER_ENGINE_ENV: "chromium"})
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            f"{BROKER_ENGINE_ENV} must be unset or one of "
+            "'firefox-patched', 'firefox-signed'$",
+        ):
+            InstallationPaths.from_environment(environment)
+
+    def test_the_test_root_must_isolate_the_brokers_state(self) -> None:
+        refused = f"^{ISOLATED_TEST_ROOT_ENV} must name an owner-only directory inside "
+
+        def account_data(environment: dict[str, str]) -> None:
+            environment["BETAKE_DATA_DIR"] = "/home/user/.local/share/betake"
+
+        def runtime_outside(environment: dict[str, str]) -> None:
+            environment["BETAKE_RUNTIME_DIR"] = "/run/betake"
+
+        def data_is_the_root(environment: dict[str, str]) -> None:
+            environment["BETAKE_DATA_DIR"] = environment[ISOLATED_TEST_ROOT_ENV]
+
+        def shared_root(environment: dict[str, str]) -> None:
+            Path(environment[ISOLATED_TEST_ROOT_ENV]).chmod(0o755)
+
+        def missing_root(environment: dict[str, str]) -> None:
+            Path(environment[ISOLATED_TEST_ROOT_ENV]).rmdir()
+
+        def relative_root(environment: dict[str, str]) -> None:
+            environment[ISOLATED_TEST_ROOT_ENV] = "case"
+
+        def linked_root(environment: dict[str, str]) -> None:
+            root = Path(environment[ISOLATED_TEST_ROOT_ENV])
+            link = root.parent / "link"
+            link.symlink_to(root)
+            environment[ISOLATED_TEST_ROOT_ENV] = str(link)
+            for name in ("BETAKE_DATA_DIR", "BETAKE_RUNTIME_DIR"):
+                environment[name] = str(link / Path(environment[name]).name)
+
+        def outside_temporary(environment: dict[str, str]) -> None:
+            elsewhere = Path(environment["TMPDIR"]) / "elsewhere"
+            elsewhere.mkdir()
+            environment["TMPDIR"] = str(elsewhere)
+
+        def temporary_is_the_root(environment: dict[str, str]) -> None:
+            environment["TMPDIR"] = environment[ISOLATED_TEST_ROOT_ENV]
+
+        def home_inside(environment: dict[str, str]) -> None:
+            environment["HOME"] = str(
+                Path(environment[ISOLATED_TEST_ROOT_ENV]) / "home"
+            )
+
+        for change in (
+            account_data,
+            runtime_outside,
+            data_is_the_root,
+            shared_root,
+            missing_root,
+            relative_root,
+            linked_root,
+            outside_temporary,
+            temporary_is_the_root,
+            home_inside,
+        ):
+            for engine in BrokerEngine:
+                with self.subTest(change=change.__name__, engine=engine):
+                    environment = self.isolated_environment(
+                        BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+                        **{BROKER_ENGINE_ENV: engine.value},
+                    )
+                    change(environment)
+                    with self.assertRaisesRegex(RuntimeError, refused):
+                        InstallationPaths.from_environment(environment)
+
     def test_only_the_patched_build_presents_a_machine_identity(self) -> None:
-        environment = self.environment(
-            BETAKE_FIREFOX_SIGNED_BROWSER_DIR="/store/firefox-signed",
-            BETAKE_MACHINE_IDENTITY="/store/identity.json",
-            **{BROKER_ENGINE_ENV: "firefox-signed"},
+        environment = self.isolated_environment(
+            BETAKE_MACHINE_IDENTITY="/store/identity.json"
         )
 
         with self.assertRaisesRegex(
@@ -469,8 +557,8 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         ):
             InstallationPaths.from_environment(environment)
 
-    def test_no_build_but_the_firefox_ones_can_be_selected(self) -> None:
-        for value in ("camoufox", "firefox", "chromium"):
+    def test_no_build_but_the_patched_one_can_be_selected(self) -> None:
+        for value in ("camoufox", "firefox-signed", "firefox", "chromium"):
             with self.subTest(value=value):
                 environment = self.environment(
                     BETAKE_CAMOUFOX_BROWSER_DIR="/store/camoufox",
@@ -479,8 +567,7 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(
                     RuntimeError,
-                    f"{BROKER_ENGINE_ENV} must be unset or one of "
-                    "'firefox-patched', 'firefox-signed'$",
+                    f"{BROKER_ENGINE_ENV} must be unset or one of 'firefox-patched'$",
                 ):
                     InstallationPaths.from_environment(environment)
 
@@ -522,6 +609,9 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
 
 
 class LiveHarnessLaunchTests(unittest.TestCase):
+    def test_the_harness_names_the_brokers_isolated_test_root(self) -> None:
+        self.assertEqual(ISOLATED_TEST_ROOT_ENV, live_support.ISOLATED_TEST_ROOT_ENV)
+
     def test_the_broker_accepts_the_signed_builds_launch_settings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             browser_dir = make_signed_build(Path(directory))
@@ -538,14 +628,23 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             self.addCleanup(harness._temporary.cleanup)
             self.addCleanup(harness.pages.close)
 
-            paths = InstallationPaths.from_environment(harness.launch_environment())
+            environment = harness.launch_environment()
+            paths = InstallationPaths.from_environment(environment)
             broker = create_production_broker(harness.socket_path, paths)
+            without_root = dict(environment)
+            del without_root[ISOLATED_TEST_ROOT_ENV]
+            with self.assertRaisesRegex(
+                RuntimeError,
+                f"{BROKER_ENGINE_ENV} must be unset or one of 'firefox-patched'$",
+            ):
+                InstallationPaths.from_environment(without_root)
             setup_firefox_installation(paths, firefox_driver_config(paths), None)
 
         driving = broker._driver
         assert isinstance(driving, PrivateBrowsing)
         main = driving._main
         assert isinstance(main, FirefoxDriver)
+        self.assertEqual(str(harness.root), environment[ISOLATED_TEST_ROOT_ENV])
         self.assertIs(BrokerEngine.FIREFOX_SIGNED, paths.engine)
         self.assertEqual(browser_dir, paths.browser_dir)
         self.assertIs(FirefoxBuild.SIGNED, main._config.build)

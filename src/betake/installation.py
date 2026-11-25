@@ -43,7 +43,11 @@ from .machine_measure import measure_machine
 from .machine_setup import MachineSetup, MachineSetupError
 from .page_classifier import registrable_site
 from .private_browsing import firefox_browsing
-from .protected_fs import ProtectedPathError, ensure_private_directory
+from .protected_fs import (
+    ProtectedPathError,
+    ensure_private_directory,
+    verify_private_directory,
+)
 from .protocol import ProtocolError
 from .protocol.clock import CONTROLLABLE_CLOCK_FLAG
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
@@ -60,6 +64,8 @@ class BrokerEngine(StrEnum):
 
 BROKER_ENGINE_ENV: Final = "BETAKE_BROKER_ENGINE"
 DEFAULT_BROKER_ENGINE: Final = BrokerEngine.FIREFOX_PATCHED
+PRODUCTION_ENGINES: Final = (BrokerEngine.FIREFOX_PATCHED,)
+ISOLATED_TEST_ROOT_ENV: Final = "BETAKE_ISOLATED_TEST_ROOT"
 BROWSER_DIR_ENVS: Final[Mapping[BrokerEngine, str]] = {
     BrokerEngine.FIREFOX_PATCHED: "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
     BrokerEngine.FIREFOX_SIGNED: "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
@@ -190,16 +196,40 @@ def _parse_seconds(name: str, value: str | None, default: float) -> float:
     return seconds
 
 
-def _parse_engine(value: str | None) -> BrokerEngine:
+def _parse_engine(value: str | None, *, isolated: bool) -> BrokerEngine:
     if not value:
         return DEFAULT_BROKER_ENGINE
+    allowed = tuple(BrokerEngine) if isolated else PRODUCTION_ENGINES
+    if value not in allowed:
+        choices = ", ".join(f"'{engine.value}'" for engine in allowed)
+        raise RuntimeError(f"{BROKER_ENGINE_ENV} must be unset or one of {choices}")
+    return BrokerEngine(value)
+
+
+def _check_isolated_test_root(environ: Mapping[str, str]) -> None:
+    root = Path(environ[ISOLATED_TEST_ROOT_ENV])
+    temporary = Path(environ.get("TMPDIR") or "/tmp").resolve()
     try:
-        return BrokerEngine(value)
-    except ValueError:
-        choices = ", ".join(f"'{engine.value}'" for engine in BrokerEngine)
+        verify_private_directory(root)
+    except (OSError, ProtectedPathError):
+        private = False
+    else:
+        private = root.is_absolute()
+    resolved = root.resolve()
+    home = environ.get("HOME")
+    held = [Path(environ[name]).resolve() for name in _REQUIRED_ENVIRONMENT]
+    if not (
+        private
+        and resolved != temporary
+        and resolved.is_relative_to(temporary)
+        and not (home and Path(home).resolve().is_relative_to(resolved))
+        and all(path != resolved and path.is_relative_to(resolved) for path in held)
+    ):
         raise RuntimeError(
-            f"{BROKER_ENGINE_ENV} must be unset or one of {choices}"
-        ) from None
+            f"{ISOLATED_TEST_ROOT_ENV} must name an owner-only directory inside "
+            f"{temporary}, apart from HOME, that holds "
+            + " and ".join(_REQUIRED_ENVIRONMENT)
+        )
 
 
 def _parse_release_line(environ: Mapping[str, str]) -> ReleaseLine:
@@ -247,7 +277,8 @@ class InstallationPaths:
     def from_environment(
         cls, environ: Mapping[str, str] = os.environ
     ) -> InstallationPaths:
-        engine = _parse_engine(environ.get(BROKER_ENGINE_ENV))
+        isolated = bool(environ.get(ISOLATED_TEST_ROOT_ENV))
+        engine = _parse_engine(environ.get(BROKER_ENGINE_ENV), isolated=isolated)
         browser_dir_env = BROWSER_DIR_ENVS[engine]
         missing = [
             name
@@ -258,6 +289,8 @@ class InstallationPaths:
             raise RuntimeError(
                 "installation paths are not configured: " + ", ".join(missing)
             )
+        if isolated:
+            _check_isolated_test_root(environ)
         if (
             environ.get(MACHINE_IDENTITY_ENV)
             and FIREFOX_BUILDS[engine] is not FirefoxBuild.PATCHED

@@ -597,6 +597,62 @@ async fn a_pending_open_sends_its_result_before_its_frames_and_later_results_aft
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_frame_flood_is_capped_while_its_stream_is_open_or_still_opening() {
+    let mut lab = Lab::started().await;
+    let frames = |events: &[Event]| {
+        events
+            .iter()
+            .map(|event| {
+                let Event::StreamFrame { frame, .. } = event else {
+                    panic!("unexpected {event:?}");
+                };
+                frame.width
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.finish(&open).await.1.unwrap();
+    lab.backend.flood_frames(1000);
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    let open_widths = frames(&events);
+    assert_eq!(open_widths.len(), 66);
+    assert!(open_widths.is_sorted());
+    lab.call(ops::StreamClose {
+        stream: StreamId::from(open.id()),
+    })
+    .await
+    .1
+    .unwrap();
+
+    let gate = lab.backend.gate("start_frames");
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    lab.backend.flood_frames(1000);
+    gate.open();
+    assert_eq!(lab.finish(&open).await, (Vec::new(), Ok(())));
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    assert_eq!(frames(&events).len(), 65);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_falls_too_far_behind_is_dropped_and_the_engine_stopped() {
+    let mut lab = Lab::started().await;
+
+    lab.backend.flood_requests(20_000);
+
+    let served = tokio::time::timeout(Duration::from_secs(5), &mut lab.served).await;
+    assert!(
+        matches!(served, Ok(Ok(Err(ServeError::Overwhelmed(_))))),
+        "{served:?}"
+    );
+    assert_eq!(lab.backend.calls().last().map(String::as_str), Some("stop"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_closing_tab_opens_no_stream_and_a_cancelled_close_leaves_its_engine_close_reported() {
     let mut lab = Lab::started().await;
     let gate = lab.backend.gate("close_page");

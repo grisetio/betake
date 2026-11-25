@@ -14,7 +14,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::backend::{Backend, EventSink, PageKey};
-use crate::mirror::{Answer, Mirror, Timeline};
+use crate::mirror::{Answer, Mirror, QUEUED_ITEMS, Timeline};
 use crate::refusal::Refusal;
 use crate::tabs::Tabs;
 use crate::{lifecycle, observe, reads};
@@ -50,6 +50,8 @@ pub enum ServeError {
     Violation(#[from] Violation),
     #[error("the broker reported a violation: {reason}: {detail}")]
     Reported { reason: String, detail: String },
+    #[error("the broker fell {0} events and results behind")]
+    Overwhelmed(usize),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -308,10 +310,12 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    fn timeline(&mut self, item: Timeline) {
+    fn timeline(&mut self, item: Timeline) -> Result<(), ServeError> {
         match item {
             Timeline::Emit(event) => self.queue(Out::Event(event)),
+            Timeline::Overflowed => return Err(ServeError::Overwhelmed(QUEUED_ITEMS)),
             Timeline::Dismiss(page) => {
+                self.core.mirror.delivered(None);
                 let core = Arc::clone(&self.core);
                 self.requests.spawn(async move {
                     drop(core.backend.answer_dialog(page, false, None).await);
@@ -338,12 +342,13 @@ impl<B: Backend> Server<B> {
                 {
                     self.held.insert(first, out);
                     self.release_held();
-                    return;
+                } else {
+                    self.queue(out);
                 }
-                self.queue(out);
             }
         }
         while self.requests.try_join_next().is_some() {}
+        Ok(())
     }
 
     fn blocks(&self, out: &Out) -> bool {
@@ -370,7 +375,15 @@ impl<B: Backend> Server<B> {
         }
     }
 
+    fn unqueue(&self, out: &Out) {
+        self.core.mirror.delivered(match out {
+            Out::Event(event) => Some(event),
+            Out::Answer { .. } => None,
+        });
+    }
+
     fn send(&mut self, out: Out) {
+        self.unqueue(&out);
         match out {
             Out::Event(event) => drop(self.session.event(event)),
             Out::Answer {
@@ -381,7 +394,14 @@ impl<B: Backend> Server<B> {
                 drop(answer(&mut self.session));
                 let stream = StreamId::from(id);
                 if opens_stream && !self.session.is_stream_open(stream) {
-                    self.held.retain(|held| held.stream() != Some(stream));
+                    let held = std::mem::take(&mut self.held);
+                    for out in held {
+                        if out.stream() == Some(stream) {
+                            self.unqueue(&out);
+                        } else {
+                            self.held.push_back(out);
+                        }
+                    }
                     let core = Arc::clone(&self.core);
                     self.requests
                         .spawn(async move { core.release(stream).await });
@@ -482,10 +502,10 @@ impl<B: Backend> Server<B> {
                 }
                 item = items.recv() => {
                     if let Some(item) = item {
-                        self.timeline(item);
+                        self.timeline(item)?;
                     }
                     while let Ok(item) = items.try_recv() {
-                        self.timeline(item);
+                        self.timeline(item)?;
                     }
                 }
             }
@@ -518,7 +538,11 @@ pub async fn serve<B: Backend>(
         requests: JoinSet::new(),
     };
     let served = server.serve(items, &mut input, &mut output).await;
-    let flushed = server.flush(&mut input, &mut output).await;
+    let flushed = if matches!(served, Err(ServeError::Overwhelmed(_))) {
+        Ok(Flushed::Written)
+    } else {
+        server.flush(&mut input, &mut output).await
+    };
     drop(server);
     core.backend.stop().await;
     served.and(flushed.map(drop).map_err(ServeError::from))

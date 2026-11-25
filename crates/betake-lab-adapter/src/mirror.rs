@@ -10,6 +10,10 @@ use tokio::time::Instant;
 use crate::backend::{BackendEvent, PageKey, PageKeys};
 use crate::tabs::Tabs;
 
+pub(crate) const QUEUED_ITEMS: usize = 16_384;
+const QUEUED_FRAMES: usize = 64;
+const QUEUED_FRAME_BYTES: usize = 16 << 20;
+
 pub(crate) type Answer = Box<dyn FnOnce(&mut AdapterSession) -> Result<(), SendError> + Send>;
 
 pub(crate) enum Timeline {
@@ -20,11 +24,31 @@ pub(crate) enum Timeline {
         opens_stream: bool,
         answer: Answer,
     },
+    Overflowed,
+}
+
+impl Timeline {
+    fn frame_bytes(&self) -> Option<usize> {
+        if let Self::Emit(Event::StreamFrame { frame, .. }) = self {
+            Some(frame.jpeg.len())
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Backlog {
+    items: usize,
+    frames: usize,
+    frame_bytes: usize,
+    overflowed: bool,
 }
 
 #[derive(Debug)]
 pub(crate) struct Mirror {
     tabs: Mutex<Tabs>,
+    backlog: Mutex<Backlog>,
     timeline: mpsc::UnboundedSender<Timeline>,
     pub(crate) pages: PageKeys,
 }
@@ -35,6 +59,7 @@ impl std::fmt::Debug for Timeline {
             Self::Emit(event) => write!(formatter, "Emit({})", event.name()),
             Self::Dismiss(page) => write!(formatter, "Dismiss({page:?})"),
             Self::Answer { id, .. } => write!(formatter, "Answer({id})"),
+            Self::Overflowed => write!(formatter, "Overflowed"),
         }
     }
 }
@@ -43,6 +68,7 @@ impl Mirror {
     pub(crate) fn new(timeline: mpsc::UnboundedSender<Timeline>) -> Self {
         Self {
             tabs: Mutex::new(Tabs::default()),
+            backlog: Mutex::new(Backlog::default()),
             timeline,
             pages: PageKeys::default(),
         }
@@ -52,8 +78,41 @@ impl Mirror {
         self.tabs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn backlog(&self) -> MutexGuard<'_, Backlog> {
+        self.backlog.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn send(&self, item: Timeline) {
+        let frame_bytes = item.frame_bytes();
+        let mut backlog = self.backlog();
+        if let Some(bytes) = frame_bytes
+            && (backlog.frames >= QUEUED_FRAMES
+                || backlog.frame_bytes.saturating_add(bytes) > QUEUED_FRAME_BYTES)
+        {
+            return;
+        }
+        if backlog.items >= QUEUED_ITEMS {
+            if !backlog.overflowed {
+                backlog.overflowed = true;
+                drop(self.timeline.send(Timeline::Overflowed));
+            }
+            return;
+        }
+        backlog.items += 1;
+        if let Some(bytes) = frame_bytes {
+            backlog.frames += 1;
+            backlog.frame_bytes += bytes;
+        }
         drop(self.timeline.send(item));
+    }
+
+    pub(crate) fn delivered(&self, event: Option<&Event>) {
+        let mut backlog = self.backlog();
+        backlog.items = backlog.items.saturating_sub(1);
+        if let Some(Event::StreamFrame { frame, .. }) = event {
+            backlog.frames = backlog.frames.saturating_sub(1);
+            backlog.frame_bytes = backlog.frame_bytes.saturating_sub(frame.jpeg.len());
+        }
     }
 
     pub(crate) fn emit(&self, event: Event) {

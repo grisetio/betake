@@ -27,6 +27,7 @@
         in
         {
           inherit betake;
+          betake-tailnet = pkgs.callPackage ./nix/tailnet.nix { };
           default = betake;
         }
         // (

@@ -3,7 +3,6 @@ use std::time::Duration;
 pub mod choosers;
 pub mod dialogs;
 pub mod downloads;
-pub mod mirrors;
 pub mod requests;
 pub mod responses;
 pub mod standin;

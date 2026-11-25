@@ -1,16 +1,19 @@
 #[cfg(test)]
+mod mirrors;
+
+#[cfg(test)]
 mod replayed {
     use std::collections::{BTreeMap, VecDeque};
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use betake_firefox::state::choosers::Upload;
-    use betake_firefox::state::dialogs::DialogWatch;
-    use betake_firefox::state::downloads::{AwaitPlan, MAX_PENDING_DOWNLOADS_PER_TAB, Outcome};
-    use betake_firefox::state::mirrors::{
+    use crate::mirrors::{
         MAX_EXTERNAL_APP_SCHEMES_PER_TAB, MAX_PENDING_DIALOGS_PER_TAB, MAX_PENDING_LOADS_PER_TAB,
         Mirrors,
     };
+    use betake_firefox::state::choosers::Upload;
+    use betake_firefox::state::dialogs::DialogWatch;
+    use betake_firefox::state::downloads::{AwaitPlan, MAX_PENDING_DOWNLOADS_PER_TAB, Outcome};
     use betake_firefox::state::requests::SETTLE_REQUEST_HOLD;
     use betake_firefox::state::responses::{
         CaptureWait, DATA_LOADING_POLL, Redacted, ResponseLimits, ResponseTap, decoded_body,

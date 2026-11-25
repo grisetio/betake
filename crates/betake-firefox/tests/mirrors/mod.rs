@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use super::standin::{Dialog, Event, PageLoad, TabId};
+use betake_firefox::state::standin::{Dialog, Event, PageLoad, TabId};
 
 pub const MAX_PENDING_DIALOGS_PER_TAB: usize = 8;
 pub const MAX_EXTERNAL_APP_SCHEMES_PER_TAB: usize = 8;

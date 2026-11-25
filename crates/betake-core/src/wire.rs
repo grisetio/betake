@@ -144,7 +144,7 @@ fn whole_within(value: &Value, minimum: i64) -> Option<i64> {
     whole(value).filter(|number| (minimum..=i64::from(POINTER_COORDINATE_LIMIT)).contains(number))
 }
 
-fn positive_within(value: &Value, maximum: Option<u64>) -> bool {
+fn positive_within(value: &Value, maximum: u64) -> bool {
     let Value::Integer(integer) = value else {
         return false;
     };
@@ -152,11 +152,7 @@ fn positive_within(value: &Value, maximum: Option<u64>) -> bool {
     if digits.starts_with('-') || digits == "0" {
         return false;
     }
-    match (maximum, digits.parse::<u64>()) {
-        (None, Ok(_) | Err(_)) => true,
-        (Some(maximum), Ok(number)) => number <= maximum,
-        (Some(_), Err(_)) => false,
-    }
+    digits.parse::<u64>().is_ok_and(|number| number <= maximum)
 }
 
 fn pixels(value: &Value, count: usize, minimum: i64) -> Option<Vec<i64>> {
@@ -196,12 +192,8 @@ fn item_is_valid(argument: &Argument, kind: ValueType, value: &Value) -> Result<
             canonical(argument, address)?;
             true
         }
-        ValueType::PositiveInteger { maximum, .. } => {
-            positive_within(value, maximum.map(|maximum| maximum.get()))
-        }
-        ValueType::Duration { maximum, .. } => {
-            positive_within(value, maximum.map(|maximum| maximum.get()))
-        }
+        ValueType::PositiveInteger { maximum, .. } => positive_within(value, maximum.get()),
+        ValueType::Duration { maximum, .. } => positive_within(value, maximum.get()),
         ValueType::File => WireUpload::from_value(value).is_some(),
         ValueType::Point => pixels(value, 2, 0).is_some(),
         ValueType::Offset => pixels(value, 2, -i64::from(POINTER_COORDINATE_LIMIT))

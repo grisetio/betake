@@ -1129,7 +1129,9 @@ class FixturePages:
 
 def broker_bin(environ: Mapping[str, str] = os.environ) -> Path:
     value = environ.get(BROKER_BIN_ENV)
-    return Path(value) if value else Path(sys.executable).parent / "betake-broker"
+    if not value:
+        return Path(sys.executable).parent / "betake-broker"
+    return Path(value).absolute() if "/" in value else Path(value)
 
 
 def isolated_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -1209,20 +1211,25 @@ class BrokerProcess:
                 stdout=log,
                 stderr=log,
             )
+        try:
+            self._await_listening(self.process)
+            if self.environ.get(START_BROWSER_ENV) == "1":
+                self._await_browser(after)
+        except BaseException:
+            self._terminate()
+            raise
+
+    def _await_listening(self, process: subprocess.Popen[bytes]) -> None:
         deadline = time.monotonic() + BROKER_READY_SECONDS
         while not self._listening():
-            code = self.process.poll()
+            code = process.poll()
             if code is not None:
-                self.process = None
                 raise BrokerExitError(
                     f"{broker_bin()} exited {code} before listening:\n{self.log_tail()}"
                 )
             if time.monotonic() > deadline:
-                self.stop()
                 raise BrokerExitError(f"{broker_bin()} did not listen in time")
             time.sleep(0.05)
-        if self.environ.get(START_BROWSER_ENV) == "1":
-            self._await_browser(after)
 
     def _await_browser(self, after: int) -> None:
         deadline = time.monotonic() + BROWSER_TIMEOUT_SECONDS
@@ -1231,7 +1238,6 @@ class BrokerProcess:
             if "running" in states:
                 return
             if "failed" in states or time.monotonic() > deadline:
-                self.stop()
                 raise BrokerExitError(
                     f"the browser did not start: {states}\n{self.log_tail()}"
                 )
@@ -1245,20 +1251,25 @@ class BrokerProcess:
                 return False
             return True
 
-    def stop(self) -> None:
+    def _terminate(self) -> int | None:
         process, self.process = self.process, None
         if process is None:
-            return
+            return 0
         if process.poll() is None:
             process.send_signal(signal.SIGTERM)
         try:
-            code = process.wait(BROKER_STOP_SECONDS)
+            return process.wait(BROKER_STOP_SECONDS)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+            return None
+
+    def stop(self) -> None:
+        code = self._terminate()
+        if code is None:
             raise BrokerExitError(
                 f"{broker_bin()} did not stop in time:\n{self.log_tail()}"
-            ) from None
+            )
         if code != 0:
             raise BrokerExitError(f"{broker_bin()} exited {code}:\n{self.log_tail()}")
 

@@ -228,6 +228,12 @@ impl WorkspaceRefs {
         }
     }
 
+    pub(crate) fn owns(&self, document: Document) -> bool {
+        self.tabs
+            .get(&document.tab)
+            .is_some_and(|table| table.issued(document.token))
+    }
+
     pub(crate) fn table(&self, tab: TabId) -> Option<&RefTable> {
         self.tabs.get(&tab)
     }

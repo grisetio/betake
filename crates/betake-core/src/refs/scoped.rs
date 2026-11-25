@@ -115,14 +115,14 @@ pub enum Replacement {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetryRef {
-    tab: TabId,
+    document: Document,
     reference: Ref,
     target: ElementTarget,
 }
 
 impl RetryRef {
     pub fn tab(&self) -> TabId {
-        self.tab
+        self.document.tab()
     }
 
     pub fn reference(&self) -> Ref {
@@ -256,7 +256,16 @@ impl WorkspaceRefs {
             .flatten()
     }
 
+    fn expire_owned(&mut self, document: Document, reference: Ref) {
+        if self.owns(document) {
+            self.expire(document.tab(), reference);
+        }
+    }
+
     pub fn stale_drive(&mut self, scoped: ScopedRef, replay: StaleReplay) -> Option<Replacing> {
+        if !self.owns(scoped.document) {
+            return None;
+        }
         match replay {
             StaleReplay::Never => {
                 self.expire(scoped.tab(), scoped.reference);
@@ -270,7 +279,7 @@ impl WorkspaceRefs {
     }
 
     pub fn unobserved(&mut self, replacing: Replacing) -> RefRefusal {
-        self.expire(replacing.tab(), replacing.scoped.reference);
+        self.expire_owned(replacing.scoped.document, replacing.scoped.reference);
         RefRefusal::Detached
     }
 
@@ -282,7 +291,7 @@ impl WorkspaceRefs {
     ) -> Result<Replacement, RefRefusal> {
         let Replacing { scoped, wanted } = replacing;
         let tab = scoped.tab();
-        let replaced = if survey.tab() == tab {
+        let replaced = if survey.tab() == tab && self.owns(scoped.document) {
             self.parts(tab)
                 .0
                 .replacement(
@@ -298,7 +307,7 @@ impl WorkspaceRefs {
         };
         match replaced {
             Some(TableReplacement::Found(target)) => Ok(Replacement::Retry(RetryRef {
-                tab,
+                document: scoped.document,
                 reference: scoped.reference,
                 target,
             })),
@@ -310,7 +319,7 @@ impl WorkspaceRefs {
                 }))
             }
             Some(TableReplacement::Listing(_)) | None => {
-                self.expire(tab, scoped.reference);
+                self.expire_owned(scoped.document, scoped.reference);
                 Err(RefRefusal::Detached)
             }
         }
@@ -322,7 +331,7 @@ impl WorkspaceRefs {
         held: &HeldRefs,
     ) -> RefRefusal {
         let attached = self.attach(&listing.surveyed, &listing.shown, held, false);
-        self.expire(listing.tab(), listing.scoped.reference);
+        self.expire_owned(listing.scoped.document, listing.scoped.reference);
         match attached {
             Ok(refs) => RefRefusal::Replaced {
                 controls: refs
@@ -336,6 +345,6 @@ impl WorkspaceRefs {
     }
 
     pub fn retry_stale(&mut self, retry: RetryRef) {
-        self.expire(retry.tab, retry.reference);
+        self.expire_owned(retry.document, retry.reference);
     }
 }

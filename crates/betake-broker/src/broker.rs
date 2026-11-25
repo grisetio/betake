@@ -186,6 +186,7 @@ impl Broker {
                     None => First::Left(turns.acquire_owned().await),
                 };
                 progress.send_replace(Progress::Running);
+                tokio::task::yield_now().await;
                 match granted {
                     First::Left(Ok(permit)) => {
                         turn = Some(permit);
@@ -339,10 +340,11 @@ pub mod tests {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use betake_core::{ErrorCode, SessionId};
+    use betake_core::{Command, Deadline, ErrorCode, SessionId};
     use betake_protocol::{
         JsonString, MAX_FRAME_BYTES, Minor, Outcome, RequestId, Status, ensure_operation_available,
     };
+    use betake_registry::Operation;
     use tokio::runtime::Builder;
     use tokio::task::LocalSet;
 
@@ -393,6 +395,31 @@ pub mod tests {
             .await
             .expect("a terminal result");
         progress.terminal().cloned().expect("terminal")
+    }
+
+    #[test]
+    fn a_waiting_connection_sees_the_request_running_before_it_executes() {
+        on_broker("accepted-first", |broker, _| async move {
+            let admitted = Admitted::Ready {
+                operation: Operation::ViewStatus,
+                command: Command::ViewStatus,
+                queue_deadline: Deadline::new(broker.clock.monotonic(), 1_000),
+            };
+            let mut progress = broker
+                .submit(
+                    SessionId::DEFAULT,
+                    &request_id("accepted-first"),
+                    admitted,
+                    ClientUsage::default(),
+                )
+                .expect("submitted");
+            let started = progress
+                .wait_for(|progress| !progress.is_queued())
+                .await
+                .expect("started")
+                .clone();
+            assert!(started.terminal().is_none());
+        });
     }
 
     #[test]

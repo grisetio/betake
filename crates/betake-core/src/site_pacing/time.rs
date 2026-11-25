@@ -16,12 +16,32 @@ impl Monotonic {
     }
 
     pub(crate) fn seconds(self) -> f64 {
-        self.0 as f64 / MICROS_PER_SECOND_F64
+        true_division(self.0, MICROS_PER_SECOND.unsigned_abs())
     }
 
     fn rounded(seconds: f64) -> Self {
         Self((seconds * MICROS_PER_SECOND_F64).round_ties_even() as u64)
     }
+}
+
+fn true_division(numerator: u64, denominator: u64) -> f64 {
+    const EXACT_INTEGERS: u64 = 1 << f64::MANTISSA_DIGITS;
+    const LOWEST_MANTISSA: u128 = 1 << (f64::MANTISSA_DIGITS - 1);
+    if numerator < EXACT_INTEGERS {
+        return numerator as f64 / denominator as f64;
+    }
+    let (numerator, denominator) = (u128::from(numerator), u128::from(denominator));
+    let mut shift = f64::MANTISSA_DIGITS - 1 + denominator.ilog2() - numerator.ilog2();
+    if (numerator << shift) / denominator < LOWEST_MANTISSA {
+        shift += 1;
+    }
+    let scaled = numerator << shift;
+    let (quotient, remainder) = (scaled / denominator, scaled % denominator);
+    let twice_remainder = 2 * remainder;
+    let rounds_up =
+        twice_remainder > denominator || (twice_remainder == denominator && quotient & 1 == 1);
+    let mantissa = quotient + u128::from(rounds_up);
+    mantissa as f64 / 2_f64.powi(shift as i32)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -140,5 +160,34 @@ impl fmt::Display for UnixSeconds {
             clock % 3_600 / 60,
             clock % 60
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Monotonic;
+
+    #[test]
+    fn monotonic_seconds_round_as_python_true_division_does() {
+        for (micros, seconds) in [
+            (0, 0.0),
+            (1_999_999, 1.999_999),
+            (9_007_199_254_740_992, 9_007_199_254.740_992),
+            (9_007_199_254_740_993, 9_007_199_254.740_993),
+            (9_007_199_254_740_995, 9_007_199_254.740_995),
+            (18_014_398_509_481_983, 18_014_398_509.481_983),
+            (899_734_559_692_923_984, 899_734_559_692.924),
+            (1_152_921_504_607_346_976, 1_152_921_504_607.347),
+            (7_292_215_163_373_882_679, 7_292_215_163_373.883),
+            (9_223_372_036_854_788_153, 9_223_372_036_854.79),
+            (17_494_036_920_582_714_424, 17_494_036_920_582.715),
+            (u64::MAX, 18_446_744_073_709.55),
+        ] {
+            assert_eq!(
+                f64::to_bits(seconds),
+                Monotonic::from_micros(micros).seconds().to_bits(),
+                "{micros}"
+            );
+        }
     }
 }

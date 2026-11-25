@@ -3785,6 +3785,91 @@
     ]
   },
   {
+    "name": "boundary: a monotonic clock past exact float microseconds wakes at Python's microsecond",
+    "covers": [],
+    "account_sites": [],
+    "wall_epoch_us": 1800000000000000,
+    "steps": [
+      {
+        "do": "advance",
+        "to_us": 9007199254740993,
+        "expect": {}
+      },
+      {
+        "do": "navigate",
+        "nav": "n0",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n0"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "n1",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n1"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "n2",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n2"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "n3",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "n3"
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 9007199256740993,
+        "expect": {
+          "waiting": [
+            "n3"
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 9007199256740994,
+        "expect": {
+          "started": [
+            "n3"
+          ],
+          "waits": [
+            [
+              "example.com",
+              2000
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
     "name": "boundary: the wall clock rounds up to the next whole second",
     "covers": [],
     "account_sites": [],

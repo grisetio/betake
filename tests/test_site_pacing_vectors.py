@@ -46,6 +46,7 @@ DAY: Final = 86_400 * SECOND
 EPOCH: Final = test_site_pacing.EPOCH
 EPOCH_US: Final = EPOCH * SECOND
 BEYOND_EXACT_FLOAT_US: Final = 11_091_891_810_000_001
+BEYOND_EXACT_MONOTONIC_US: Final = 2**53 + 1
 LAST_DAY_US: Final = 253_402_300_099 * SECOND
 SETTLE_PASSES: Final = 100
 
@@ -480,6 +481,17 @@ SCRIPTS: Final[tuple[Script, ...]] = (
             advance(SECOND),
             challenged(),
             advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: a monotonic clock past exact float microseconds wakes "
+        "at Python's microsecond",
+        (),
+        (
+            advance(BEYOND_EXACT_MONOTONIC_US),
+            *burst("example.com", 4),
+            advance(BEYOND_EXACT_MONOTONIC_US + 2 * SECOND),
+            advance(BEYOND_EXACT_MONOTONIC_US + 2 * SECOND + 1),
         ),
     ),
     Script(

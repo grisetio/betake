@@ -23,6 +23,7 @@ from betake.journal import (
     SQLiteJournal,
 )
 from betake.page_classifier import (
+    CLASSIFICATION_BUDGET_SECONDS,
     AbckState,
     ChallengeOutcome,
     PageClass,
@@ -41,6 +42,7 @@ from tests.broker_test_support import (
     receive_message,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_detection_journal import (
     HEADED,
     Clock,
@@ -60,6 +62,24 @@ def signals(url: str, status: int | None, title: str = "") -> PageSignals:
     return PageSignals(url, title, status, (), (), AbckState.ABSENT, SECRET_BODY, 18)
 
 
+class SteppedClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self._moved = asyncio.Event()
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep_until(self, deadline: float) -> None:
+        while self.now < deadline:
+            await self._moved.wait()
+
+    def advance_to(self, now: float) -> None:
+        self.now = now
+        moved, self._moved = self._moved, asyncio.Event()
+        moved.set()
+
+
 class RecorderHarness(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.driver = FakeDriver()
@@ -69,7 +89,10 @@ class RecorderHarness(unittest.IsolatedAsyncioTestCase):
         async def owner_of(tab_id: str) -> str | None:
             return self.owners.get(tab_id)
 
-        self.recorder = PageLoadRecorder(self.driver, owner_of, self.events.append)
+        self.clock = SteppedClock()
+        self.recorder = PageLoadRecorder(
+            self.driver, owner_of, self.events.append, clock=self.clock
+        )
 
         async def scripted(load: DriverPageLoad) -> PageSignals:
             return signals(load.url, load.status, SECRET_TITLE)
@@ -78,6 +101,14 @@ class RecorderHarness(unittest.IsolatedAsyncioTestCase):
 
     def recorded(self) -> list[PageLoadEvent]:
         return [event for event in self.events if isinstance(event, PageLoadEvent)]
+
+    async def record_past_the_budget(self, reading: asyncio.Event) -> None:
+        recording = asyncio.ensure_future(
+            self.recorder.record_pending(CONTEXT, "workspace-1")
+        )
+        await asyncio.wait_for(reading.wait(), HANG_GUARD_SECONDS)
+        self.clock.advance_to(CLASSIFICATION_BUDGET_SECONDS)
+        await asyncio.wait_for(recording, HANG_GUARD_SECONDS)
 
 
 class PageLoadRecorderTests(RecorderHarness):
@@ -124,9 +155,11 @@ class PageLoadRecorderTests(RecorderHarness):
         )
 
     async def test_a_read_that_exceeds_the_budget_records_unclassified(self) -> None:
+        reading = asyncio.Event()
         abandoned = asyncio.Event()
 
         async def slow(load: DriverPageLoad) -> PageSignals:
+            reading.set()
             try:
                 await asyncio.Event().wait()
             except asyncio.CancelledError:
@@ -136,7 +169,7 @@ class PageLoadRecorderTests(RecorderHarness):
 
         self.driver.page_signals = slow
         self.driver.queue_page_load("tab-1", SECRET_URL, 403)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_past_the_budget(reading)
         self.assertTrue(abandoned.is_set())
         (event,) = self.recorded()
         self.assertIs(PageClass.UNCLASSIFIED, event.page_class)
@@ -153,10 +186,12 @@ class PageLoadRecorderTests(RecorderHarness):
         self.assertIs(PageClass.UNCLASSIFIED, event.page_class)
 
     async def test_the_remaining_budget_is_shared_across_loads(self) -> None:
+        reading = asyncio.Event()
         reads: list[str] = []
 
         async def slow(load: DriverPageLoad) -> PageSignals:
             reads.append(load.url)
+            reading.set()
             await asyncio.Event().wait()
             raise AssertionError("the read should have been abandoned")
 
@@ -164,7 +199,7 @@ class PageLoadRecorderTests(RecorderHarness):
         for index in range(5):
             self.owners[f"tab-{index}"] = "workspace-1"
             self.driver.queue_page_load(f"tab-{index}", f"{SECRET_URL}/{index}", 200)
-        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.record_past_the_budget(reading)
         self.assertEqual(1, len(reads))
         self.assertEqual(5, len(self.recorded()))
         self.assertTrue(

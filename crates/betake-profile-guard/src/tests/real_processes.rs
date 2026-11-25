@@ -285,3 +285,27 @@ fn a_ps_that_closes_its_output_and_stays_is_killed_at_the_deadline() {
     );
     assert!(!probe().exists(stayed));
 }
+
+#[test]
+fn a_signal_for_a_start_the_process_no_longer_has_leaves_it_running() {
+    let mut child = Holder::python(LEAVES_WHEN_ASKED, &[]).ready();
+    let table = PsProcessTable::from_process_environment();
+    let listed = table
+        .snapshot()
+        .unwrap()
+        .into_iter()
+        .find(|record| record.pid == pid(&child))
+        .unwrap();
+    let earlier = ProcessRecord {
+        started: "Thu Jan 1 00:00:00 1970".to_owned(),
+        ..listed.clone()
+    };
+
+    table.send(&earlier.key(), Signal::Kill);
+    SystemClock::new().sleep(Duration::from_millis(200));
+    let survived = child.is_running();
+    table.send(&listed.key(), Signal::Terminate);
+
+    assert!(survived);
+    assert_eq!(Some(TERMINATE), child.exit().signal());
+}

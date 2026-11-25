@@ -14,6 +14,10 @@ const START_FIELDS: usize = 5;
 const FIELDS_BEFORE_START: usize = 2;
 const DEFUNCT_STATE: char = 'Z';
 const LISTING_LIMIT: Duration = Duration::from_secs(10);
+const START_LIMIT: Duration = Duration::from_secs(2);
+const ONE_PROCESS: &str = "-p";
+const COLUMNS: &str = "-o";
+const START_COLUMN: &str = "lstart=";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the process table is unavailable")]
@@ -128,6 +132,17 @@ impl PsProcessTable {
     fn list(&self, columns: &str) -> Result<String, ProcessTableError> {
         run_ps(&[EVERY_PROCESS, columns], &self.environment, LISTING_LIMIT).ok_or(ProcessTableError)
     }
+
+    fn started(&self, pid: Pid) -> Option<String> {
+        let pid = pid.as_raw_nonzero().to_string();
+        let listing = run_ps(
+            &[ONE_PROCESS, &pid, COLUMNS, START_COLUMN],
+            &self.environment,
+            START_LIMIT,
+        )?;
+        let fields = split_fields(&listing, usize::MAX);
+        (fields.len() == START_FIELDS).then(|| fields.join(" "))
+    }
 }
 
 impl ProcessTable for PsProcessTable {
@@ -145,7 +160,9 @@ impl ProcessTable for PsProcessTable {
             .ok()
             .filter(|pid| *pid > 0)
             .and_then(Pid::from_raw);
-        if let Some(pid) = pid {
+        if let Some(pid) = pid
+            && self.started(pid).as_deref() == Some(process.started())
+        {
             let _ = kill_process(pid, signal);
         }
     }

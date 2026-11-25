@@ -1,5 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -18,6 +19,8 @@ const FIXED_LOCALE: &str = "C";
 const START_TIME_LIMIT: Duration = Duration::from_secs(2);
 const LINUX_START_TIME_FIELD: usize = 21;
 const EXIT_POLL: Duration = Duration::from_millis(5);
+const PACKAGED_PS: Option<&str> = option_env!("BETAKE_PS_BIN");
+const SYSTEM_PS: [&str; 3] = ["/bin/ps", "/usr/bin/ps", "/run/current-system/sw/bin/ps"];
 
 pub trait ProcessProbe {
     fn exists(&self, pid: i32) -> bool;
@@ -26,12 +29,14 @@ pub trait ProcessProbe {
 
 #[derive(Debug, Clone)]
 pub struct SystemProbe {
+    ps: Option<PathBuf>,
     environment: Vec<(OsString, OsString)>,
 }
 
 impl SystemProbe {
     pub fn new(environment: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
         Self {
+            ps: trusted_ps(),
             environment: start_time_stable_environment(environment),
         }
     }
@@ -43,6 +48,7 @@ impl SystemProbe {
 
     fn darwin_start(&self, pid: i32) -> Option<String> {
         let listing = run_ps(
+            self.ps.as_deref()?,
             &["-p", &pid.to_string(), "-o", "lstart="],
             &self.environment,
             START_TIME_LIMIT,
@@ -84,6 +90,15 @@ impl ProcessProbe for SystemProbe {
     }
 }
 
+pub(crate) fn trusted_ps() -> Option<PathBuf> {
+    PACKAGED_PS
+        .into_iter()
+        .chain(SYSTEM_PS)
+        .map(Path::new)
+        .find(|path| path.is_absolute() && path.is_file())
+        .map(Path::to_path_buf)
+}
+
 pub(crate) fn start_time_stable_environment(
     environment: impl IntoIterator<Item = (OsString, OsString)>,
 ) -> Vec<(OsString, OsString)> {
@@ -119,11 +134,12 @@ fn set(environment: &mut Vec<(OsString, OsString)>, name: OsString, value: OsStr
 }
 
 pub(crate) fn run_ps(
+    ps: &Path,
     arguments: &[&str],
     environment: &[(OsString, OsString)],
     limit: Duration,
 ) -> Option<String> {
-    let mut child = Command::new("ps")
+    let mut child = Command::new(ps)
         .args(arguments)
         .env_clear()
         .envs(

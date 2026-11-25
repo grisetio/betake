@@ -27,6 +27,7 @@ const KILL: i32 = 9;
 const FRENCH: &str = "fr_FR.UTF-8";
 const PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS: &str =
     "#!/bin/sh\necho $$ > \"$0.pid\"\nexec >&-\nexec /bin/sleep 30\n";
+const PS_THAT_LISTS_NOTHING: &str = "#!/bin/sh\nexit 0\n";
 
 struct OnlySpawned<T> {
     table: T,
@@ -288,7 +289,7 @@ fn without_ps_nothing_is_signalled_and_no_proof_or_clearance_is_returned() {
     let nowhere = space.root.join("no-ps");
     private_directory(&nowhere).unwrap();
     let table = OnlySpawned::over(
-        PsProcessTable::new([(OsString::from("PATH"), nowhere.into_os_string())]),
+        PsProcessTable::with_ps(nowhere.join("ps"), std::env::vars_os()),
         &[&child],
     );
     let clock = SystemClock::new();
@@ -306,6 +307,49 @@ fn without_ps_nothing_is_signalled_and_no_proof_or_clearance_is_returned() {
     assert_eq!(Some(ProfileGuardError::OutsideBrowser), cleared.err());
     assert_eq!(Vec::<(i64, Signal)>::new(), table.sent());
     assert!(child.is_running());
+}
+
+#[test]
+fn a_ps_first_on_the_path_does_not_hide_a_live_child_from_a_close() {
+    let space = Workspace::new();
+    let directory = space.root.join("forged");
+    private_directory(&directory).unwrap();
+    space.install("forged/ps", PS_THAT_LISTS_NOTHING.as_bytes(), 0o700);
+    let mut search = vec![directory];
+    search.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    let forged_path = std::env::join_paths(search).unwrap();
+    let environment = || {
+        std::env::vars_os()
+            .filter(|(name, _)| name != "PATH")
+            .chain([(OsString::from("PATH"), forged_path.clone())])
+    };
+    let lease = acquire(&space, &probe()).unwrap();
+    let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
+    let table = OnlySpawned::over(PsProcessTable::new(environment()), &[&child]);
+    let mut processes = tracked(&space, patient_policy());
+
+    let found_by_path = Command::new("ps")
+        .env("PATH", &forged_path)
+        .output()
+        .unwrap();
+    let listed = table.snapshot().unwrap();
+    let outcome = processes
+        .close(&lease, &table, &SystemClock::new())
+        .unwrap();
+
+    assert!(found_by_path.stdout.is_empty());
+    assert!(listed.iter().any(|record| record.pid == pid(&child)));
+    assert!(matches!(
+        outcome,
+        CloseOutcome::Exited {
+            phase: ClosePhase::Terminate,
+            ..
+        }
+    ));
+    assert_eq!(vec![(pid(&child), Signal::Terminate)], table.sent());
+    assert_eq!(Some(TERMINATE), child.exit().signal());
 }
 
 #[test]
@@ -345,10 +389,14 @@ fn a_ps_that_closes_its_output_and_stays_is_killed_at_the_deadline() {
         PS_THAT_CLOSES_ITS_OUTPUT_AND_STAYS.as_bytes(),
         0o700,
     );
-    let path = [(OsString::from("PATH"), directory.clone().into_os_string())];
     let clock = SystemClock::new();
 
-    let listed = run_ps(&["-axwwo", PROCESS_COLUMNS], &path, Duration::from_secs(2));
+    let listed = run_ps(
+        &directory.join("ps"),
+        &["-axwwo", PROCESS_COLUMNS],
+        &[],
+        Duration::from_secs(2),
+    );
     let waited = clock.now();
     let stayed: i32 = strip(&fs::read_to_string(directory.join("ps.pid")).unwrap())
         .parse()

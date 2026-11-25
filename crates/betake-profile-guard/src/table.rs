@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use rustix::process::{Pid, kill_process};
 
-use crate::probe::{run_ps, start_time_stable_environment};
+use crate::probe::{run_ps, start_time_stable_environment, trusted_ps};
 use crate::python::{parse_int, split_fields, split_lines};
 
 pub const PROCESS_COLUMNS: &str = "pid=,ppid=,lstart=,command=";
@@ -118,12 +119,25 @@ pub fn parse_process_table(listing: &str, states: &str) -> Vec<ProcessRecord> {
 
 #[derive(Debug, Clone)]
 pub struct PsProcessTable {
+    ps: Option<PathBuf>,
     environment: Vec<(OsString, OsString)>,
 }
 
 impl PsProcessTable {
     pub(crate) fn new(environment: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
         Self {
+            ps: trusted_ps(),
+            environment: start_time_stable_environment(environment),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_ps(
+        ps: PathBuf,
+        environment: impl IntoIterator<Item = (OsString, OsString)>,
+    ) -> Self {
+        Self {
+            ps: Some(ps),
             environment: start_time_stable_environment(environment),
         }
     }
@@ -134,12 +148,20 @@ impl PsProcessTable {
     }
 
     fn list(&self, columns: &str) -> Result<String, ProcessTableError> {
-        run_ps(&[EVERY_PROCESS, columns], &self.environment, LISTING_LIMIT).ok_or(ProcessTableError)
+        let ps = self.ps.as_deref().ok_or(ProcessTableError)?;
+        run_ps(
+            ps,
+            &[EVERY_PROCESS, columns],
+            &self.environment,
+            LISTING_LIMIT,
+        )
+        .ok_or(ProcessTableError)
     }
 
     fn started(&self, pid: Pid) -> Option<String> {
         let pid = pid.as_raw_nonzero().to_string();
         let listing = run_ps(
+            self.ps.as_deref()?,
             &[ONE_PROCESS, &pid, COLUMNS, START_COLUMN],
             &self.environment,
             START_LIMIT,

@@ -5,11 +5,13 @@ use std::ops::Deref;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
 
 const STAGED_SUFFIX: &str = ".staged";
+const STAGED_FILE_ATTEMPTS: u32 = 100;
 const MADE_DIRECTORY_MODE: Mode = Mode::RWXU.union(Mode::RWXG).union(Mode::RWXO);
 const MADE_FILE_MODE: Mode = Mode::RUSR
     .union(Mode::WUSR)
@@ -17,6 +19,23 @@ const MADE_FILE_MODE: Mode = Mode::RUSR
     .union(Mode::WGRP)
     .union(Mode::ROTH)
     .union(Mode::WOTH);
+
+static STAGED_FILES: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy)]
+enum Made {
+    Exactly(Mode),
+    UnderUmask,
+}
+
+impl Made {
+    fn created(self) -> Mode {
+        match self {
+            Self::Exactly(mode) => mode,
+            Self::UnderUmask => MADE_FILE_MODE,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct Directory {
@@ -96,33 +115,19 @@ impl Directory {
     }
 
     pub(crate) fn write_new(&self, name: &OsStr, payload: &[u8], mode: Mode) -> io::Result<()> {
-        let file = self.create_file(name, mode)?;
-        let mut file = File::from(file);
-        file.write_all(payload)?;
-        rustix::fs::fchmod(&file, mode)?;
-        Ok(())
+        self.write_new_as(name, payload, Made::Exactly(mode))
     }
 
-    pub(crate) fn write_under_umask(&self, name: &OsStr, payload: &[u8]) -> io::Result<()> {
-        let file = rustix::fs::openat(
-            &self.handle,
-            name,
-            OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            MADE_FILE_MODE,
-        )?;
-        File::from(file).write_all(payload)
+    pub(crate) fn write_new_under_umask(&self, name: &OsStr, payload: &[u8]) -> io::Result<()> {
+        self.write_new_as(name, payload, Made::UnderUmask)
     }
 
     pub(crate) fn replace(&self, name: &OsStr, payload: &[u8], mode: Mode) -> io::Result<()> {
-        let staged = staged_name(name);
-        self.remove_file(&staged)?;
-        let replaced = self
-            .write_new(&staged, payload, mode)
-            .and_then(|()| self.rename(&staged, name));
-        if replaced.is_err() {
-            let _ = self.remove_file(&staged);
-        }
-        replaced
+        self.replace_as(name, payload, Made::Exactly(mode))
+    }
+
+    pub(crate) fn replace_under_umask(&self, name: &OsStr, payload: &[u8]) -> io::Result<()> {
+        self.replace_as(name, payload, Made::UnderUmask)
     }
 
     pub(crate) fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
@@ -191,6 +196,32 @@ impl Directory {
             write_copy(from, self, name)?;
         }
         Ok(())
+    }
+
+    fn write_new_as(&self, name: &OsStr, payload: &[u8], made: Made) -> io::Result<()> {
+        let file = self.create_file(name, made.created())?;
+        write_made(File::from(file), payload, made)
+    }
+
+    fn replace_as(&self, name: &OsStr, payload: &[u8], made: Made) -> io::Result<()> {
+        let (staged, file) = self.stage_file(name, made)?;
+        let replaced = write_made(file, payload, made).and_then(|()| self.rename(&staged, name));
+        if replaced.is_err() {
+            let _ = self.remove_file(&staged);
+        }
+        replaced
+    }
+
+    fn stage_file(&self, name: &OsStr, made: Made) -> io::Result<(OsString, File)> {
+        for _ in 0..STAGED_FILE_ATTEMPTS {
+            let staged = staged_file_name(name);
+            match self.create_file(&staged, made.created()) {
+                Ok(file) => return Ok((staged, File::from(file))),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::from(io::ErrorKind::AlreadyExists))
     }
 
     fn remove_directory(&self, name: &OsStr) -> io::Result<()> {
@@ -270,6 +301,26 @@ pub(crate) fn read_without_following(source: &Path) -> io::Result<Vec<u8>> {
     let mut content = Vec::new();
     File::from(open_source(source)?).read_to_end(&mut content)?;
     Ok(content)
+}
+
+fn staged_file_name(name: &OsStr) -> OsString {
+    let mut staged = OsString::from(".");
+    staged.push(name);
+    staged.push(format!(
+        ".{}-{}",
+        std::process::id(),
+        STAGED_FILES.fetch_add(1, Ordering::Relaxed)
+    ));
+    staged.push(STAGED_SUFFIX);
+    staged
+}
+
+fn write_made(mut file: File, payload: &[u8], made: Made) -> io::Result<()> {
+    file.write_all(payload)?;
+    match made {
+        Made::Exactly(mode) => Ok(rustix::fs::fchmod(&file, mode)?),
+        Made::UnderUmask => Ok(()),
+    }
 }
 
 fn open_source(source: &Path) -> io::Result<OwnedFd> {
@@ -418,19 +469,66 @@ mod tests {
             0o600,
             fs::metadata(&replaced).unwrap().permissions().mode() & 0o7777
         );
-        assert!(!temporary.0.join(".prefs.js.staged").exists());
+        assert_eq!(
+            outside,
+            fs::read_link(temporary.0.join(".prefs.js.staged")).unwrap()
+        );
+        let mut names = directory.names().unwrap();
+        names.sort();
+        assert_eq!(
+            vec![".prefs.js.staged", "outside", "prefs.js"],
+            names
+                .iter()
+                .map(|name| name.to_str().unwrap())
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
-    fn a_linked_directory_is_not_opened() {
-        let temporary = Temporary::new("linked").unwrap();
-        fs::create_dir(temporary.0.join("real")).unwrap();
-        symlink(temporary.0.join("real"), temporary.0.join("linked")).unwrap();
+    fn concurrent_replacements_each_stage_their_own_file() {
+        let temporary = Temporary::new("concurrent").unwrap();
         let directory = Directory::open(&temporary.0).unwrap();
+        let payloads: Vec<Vec<u8>> = (0..8).map(|writer| vec![b'a' + writer; 4096]).collect();
 
-        assert!(directory.open_in(OsStr::new("real")).is_ok());
-        assert!(directory.open_in(OsStr::new("linked")).is_err());
-        assert!(directory.open_or_make_in(OsStr::new("linked")).is_err());
+        std::thread::scope(|scope| {
+            for payload in &payloads {
+                let directory = &directory;
+                scope.spawn(move || {
+                    for _ in 0..50 {
+                        directory
+                            .replace(OsStr::new("prefs.js"), payload, Mode::RUSR | Mode::WUSR)
+                            .unwrap();
+                    }
+                });
+            }
+        });
+
+        assert!(payloads.contains(&fs::read(temporary.0.join("prefs.js")).unwrap()));
+        assert_eq!(vec![OsStr::new("prefs.js")], directory.names().unwrap());
+    }
+
+    #[test]
+    fn a_file_linked_from_outside_is_replaced_not_truncated() {
+        let temporary = Temporary::new("hard-linked").unwrap();
+        let outside = temporary.0.join("outside");
+        fs::write(&outside, "kept").unwrap();
+        fs::create_dir(temporary.0.join("staging")).unwrap();
+        for name in ["replaced", "created"] {
+            fs::hard_link(&outside, temporary.0.join("staging").join(name)).unwrap();
+        }
+        let staging = Directory::open(&temporary.0.join("staging")).unwrap();
+
+        staging
+            .replace_under_umask(OsStr::new("replaced"), b"written")
+            .unwrap();
+        let created = staging.write_new_under_umask(OsStr::new("created"), b"written");
+
+        assert_eq!(io::ErrorKind::AlreadyExists, created.unwrap_err().kind());
+        assert_eq!("kept", fs::read_to_string(&outside).unwrap());
+        assert_eq!(
+            "written",
+            fs::read_to_string(temporary.0.join("staging/replaced")).unwrap()
+        );
     }
 
     #[test]
@@ -458,5 +556,17 @@ mod tests {
                 fs::read_to_string(opened.join(name).join("kept")).unwrap()
             );
         }
+    }
+
+    #[test]
+    fn a_linked_directory_is_not_opened() {
+        let temporary = Temporary::new("linked").unwrap();
+        fs::create_dir(temporary.0.join("real")).unwrap();
+        symlink(temporary.0.join("real"), temporary.0.join("linked")).unwrap();
+        let directory = Directory::open(&temporary.0).unwrap();
+
+        assert!(directory.open_in(OsStr::new("real")).is_ok());
+        assert!(directory.open_in(OsStr::new("linked")).is_err());
+        assert!(directory.open_or_make_in(OsStr::new("linked")).is_err());
     }
 }

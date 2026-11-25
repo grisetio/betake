@@ -205,13 +205,13 @@ fn ship<F: PrivateFiles>(
     urls.push(Json::text(SHIPPED_PHISHING_LIST));
     set(asset, units(CONTENT_URL), Json::List(urls));
     assets_directory
-        .write_under_umask(assets_name, dumps(&assets).as_bytes())
+        .replace_under_umask(assets_name, dumps(&assets).as_bytes())
         .at(&assets_path)?;
     let (list_directory, list_name) = open_parent(&root, SHIPPED_PHISHING_LIST, true)?;
     list_directory
-        .write_under_umask(list_name, content)
+        .replace_under_umask(list_name, content)
         .at(&root.join(SHIPPED_PHISHING_LIST))?;
-    root.write_under_umask(OsStr::new(SHIPPED_STAMP), stamp.as_bytes())
+    root.replace_under_umask(OsStr::new(SHIPPED_STAMP), stamp.as_bytes())
         .at(&root.join(SHIPPED_STAMP))
 }
 
@@ -272,7 +272,7 @@ fn copy_contents<F: PrivateFiles>(
             copy_contents(files, &from, &made, &entry_name)?;
         } else {
             let payload = fs::read(&from).at(&from)?;
-            made.write_under_umask(&entry_name, &payload)
+            made.write_new_under_umask(&entry_name, &payload)
                 .at(&made.join(&entry_name))?;
         }
     }

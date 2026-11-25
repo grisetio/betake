@@ -45,14 +45,20 @@ let
   };
   system = stdenv.hostPlatform.system;
   archive =
-    pin.archives.${platforms.${system} or (throw "Chrome for Testing is pinned for ${toString (builtins.attrNames platforms)}, not ${system}")};
+    pin.archives.${
+      platforms.${system}
+        or (throw "Chrome for Testing is pinned for ${toString (builtins.attrNames platforms)}, not ${system}")
+    };
   common = {
     pname = "chrome-for-testing";
     inherit (pin) version;
     src = fetchurl {
       inherit (archive) url sha256;
     };
-    nativeBuildInputs = [ unzip ] ++ lib.optionals stdenv.hostPlatform.isLinux [
+    nativeBuildInputs = [
+      unzip
+    ]
+    ++ lib.optionals stdenv.hostPlatform.isLinux [
       autoPatchelfHook
       makeWrapper
     ];

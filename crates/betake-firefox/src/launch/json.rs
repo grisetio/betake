@@ -17,6 +17,8 @@ pub(crate) fn loaded_object(content: io::Result<Vec<u8>>) -> Result<Object, Read
         Violation::NotAnObject { .. } => ReadError::NotAnObject(violation),
         Violation::InvalidUtf8 { .. }
         | Violation::MalformedJson { .. }
+        | Violation::NestedTooDeep { .. }
+        | Violation::IntegerTooLong { .. }
         | Violation::DuplicateKey { .. }
         | Violation::NonFiniteNumber { .. }
         | Violation::MalformedFrame { .. }
@@ -182,7 +184,10 @@ mod tests {
         assert!(python_equals_integer(&float(-0.0), 0));
         assert!(!python_equals_integer(&float(4242.5), 4242));
         assert!(!python_equals_integer(&float(1e300), i64::MAX));
-        assert!(python_equals_integer(&Value::Integer(Integer::from(7_i64)), 7));
+        assert!(python_equals_integer(
+            &Value::Integer(Integer::from(7_i64)),
+            7
+        ));
         assert!(python_equals_integer(&Value::Bool(true), 1));
         assert!(!python_equals_integer(&Value::Null, 0));
     }

@@ -1,250 +1,11 @@
-use betake_protocol::{MAX_NESTING, Violation};
+use betake_protocol::Violation;
 
 use crate::python::string_repr;
 
 const NON_FINITE_LITERALS: [&str; 3] = ["NaN", "Infinity", "-Infinity"];
-const BYTE_ORDER_MARK: char = '\u{feff}';
 
-type Refused = (&'static str, usize);
-
-struct Scanner<'a> {
-    text: &'a [char],
-}
-
-fn is_whitespace(character: char) -> bool {
-    matches!(character, ' ' | '\t' | '\n' | '\r')
-}
-
-impl Scanner<'_> {
-    fn at(&self, index: usize) -> Option<char> {
-        self.text.get(index).copied()
-    }
-
-    fn is(&self, index: usize, expected: char) -> bool {
-        self.at(index) == Some(expected)
-    }
-
-    fn is_digit(&self, index: usize) -> bool {
-        self.at(index).is_some_and(|digit| digit.is_ascii_digit())
-    }
-
-    fn spells(&self, index: usize, word: &str) -> bool {
-        word.chars()
-            .enumerate()
-            .all(|(offset, letter)| self.is(index + offset, letter))
-    }
-
-    fn past_whitespace(&self, mut index: usize) -> usize {
-        while self.at(index).is_some_and(is_whitespace) {
-            index += 1;
-        }
-        index
-    }
-
-    fn past_digits(&self, mut index: usize) -> usize {
-        while self.is_digit(index) {
-            index += 1;
-        }
-        index
-    }
-
-    fn value(&self, index: usize, depth: usize) -> Result<Option<usize>, Refused> {
-        if depth > MAX_NESTING {
-            return Ok(None);
-        }
-        match self.at(index) {
-            None => Err(("Expecting value", index)),
-            Some('"') => self.string(index + 1).map(Some),
-            Some('{') => self.object(index + 1, depth),
-            Some('[') => self.array(index + 1, depth),
-            Some(_) => Ok(Some(
-                ["null", "true", "false", "NaN", "Infinity", "-Infinity"]
-                    .into_iter()
-                    .find(|word| self.spells(index, word))
-                    .map_or_else(|| self.number(index), |word| Ok(index + word.len()))?,
-            )),
-        }
-    }
-
-    fn number(&self, start: usize) -> Result<usize, Refused> {
-        let last = self.text.len().saturating_sub(1);
-        let mut index = start;
-        if self.is(index, '-') {
-            index += 1;
-        }
-        index = match self.at(index) {
-            Some('1'..='9') => self.past_digits(index + 1),
-            Some('0') => index + 1,
-            Some(_) | None => return Err(("Expecting value", start)),
-        };
-        if index < last && self.is(index, '.') && self.is_digit(index + 1) {
-            index = self.past_digits(index + 2);
-        }
-        if index < last && (self.is(index, 'e') || self.is(index, 'E')) {
-            let mut exponent = index + 1;
-            if exponent < last && (self.is(exponent, '+') || self.is(exponent, '-')) {
-                exponent += 1;
-            }
-            exponent = self.past_digits(exponent);
-            if self.is_digit(exponent - 1) {
-                index = exponent;
-            }
-        }
-        Ok(index)
-    }
-
-    fn hex_unit(&self, start: usize, end: usize) -> Result<u32, Refused> {
-        (start..end).try_fold(0, |unit, index| {
-            self.at(index)
-                .and_then(|digit| digit.to_digit(16))
-                .map(|digit| unit << 4 | digit)
-                .ok_or(("Invalid \\uXXXX escape", end - 5))
-        })
-    }
-
-    fn string(&self, opened: usize) -> Result<usize, Refused> {
-        let begin = opened - 1;
-        let length = self.text.len();
-        let mut end = opened;
-        loop {
-            let mut next = end;
-            let stopped = loop {
-                match self.at(next) {
-                    None => return Err(("Unterminated string starting at", begin)),
-                    Some(stop @ ('"' | '\\')) => break stop,
-                    Some(control) if control <= '\u{1f}' => {
-                        return Err(("Invalid control character at", next));
-                    }
-                    Some(_) => next += 1,
-                }
-            };
-            next += 1;
-            if stopped == '"' {
-                return Ok(next);
-            }
-            match self.at(next) {
-                None => return Err(("Unterminated string starting at", begin)),
-                Some('u') => {
-                    next += 1;
-                    end = next + 4;
-                    if end >= length {
-                        return Err(("Invalid \\uXXXX escape", next - 1));
-                    }
-                    let unit = self.hex_unit(next, end)?;
-                    if (0xd800..0xdc00).contains(&unit)
-                        && end + 6 < length
-                        && self.is(end, '\\')
-                        && self.is(end + 1, 'u')
-                        && (0xdc00..0xe000).contains(&self.hex_unit(end + 2, end + 6)?)
-                    {
-                        end += 6;
-                    }
-                }
-                Some('"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't') => end = next + 1,
-                Some(_) => return Err(("Invalid \\escape", next - 1)),
-            }
-        }
-    }
-
-    fn object(&self, opened: usize, depth: usize) -> Result<Option<usize>, Refused> {
-        let mut index = self.past_whitespace(opened);
-        if self.is(index, '}') {
-            return Ok(Some(index + 1));
-        }
-        loop {
-            if !self.is(index, '"') {
-                return Err(("Expecting property name enclosed in double quotes", index));
-            }
-            index = self.past_whitespace(self.string(index + 1)?);
-            if !self.is(index, ':') {
-                return Err(("Expecting ':' delimiter", index));
-            }
-            let Some(after) = self.value(self.past_whitespace(index + 1), depth + 1)? else {
-                return Ok(None);
-            };
-            index = self.past_whitespace(after);
-            if self.is(index, '}') {
-                return Ok(Some(index + 1));
-            }
-            if !self.is(index, ',') {
-                return Err(("Expecting ',' delimiter", index));
-            }
-            index = self.past_whitespace(index + 1);
-        }
-    }
-
-    fn array(&self, opened: usize, depth: usize) -> Result<Option<usize>, Refused> {
-        let mut index = self.past_whitespace(opened);
-        if self.is(index, ']') {
-            return Ok(Some(index + 1));
-        }
-        loop {
-            let Some(after) = self.value(index, depth + 1)? else {
-                return Ok(None);
-            };
-            index = self.past_whitespace(after);
-            if self.is(index, ']') {
-                return Ok(Some(index + 1));
-            }
-            if !self.is(index, ',') {
-                return Err(("Expecting ',' delimiter", index));
-            }
-            index = self.past_whitespace(index + 1);
-        }
-    }
-
-    fn refusal(&self) -> Option<Refused> {
-        if self.is(0, BYTE_ORDER_MARK) {
-            return Some(("Unexpected UTF-8 BOM (decode using utf-8-sig)", 0));
-        }
-        match self.value(self.past_whitespace(0), 0) {
-            Err(refused) => Some(refused),
-            Ok(None) => None,
-            Ok(Some(end)) => {
-                let end = self.past_whitespace(end);
-                (end != self.text.len()).then_some(("Extra data", end))
-            }
-        }
-    }
-}
-
-fn malformed_json(payload: &[u8]) -> Option<String> {
-    let text: Vec<char> = std::str::from_utf8(payload).ok()?.chars().collect();
-    let (message, position) = Scanner { text: &text }.refusal()?;
-    let before = text.get(..position)?;
-    let line = before.iter().filter(|letter| **letter == '\n').count() + 1;
-    let column = before
-        .iter()
-        .rposition(|letter| *letter == '\n')
-        .map_or(position + 1, |newline| position - newline);
-    Some(format!(
-        "{message}: line {line} column {column} (char {position})"
-    ))
-}
-
-fn invalid_utf8(payload: &[u8]) -> Option<String> {
-    let error = std::str::from_utf8(payload).err()?;
-    let start = error.valid_up_to();
-    let first = *payload.get(start)?;
-    let (length, reason) = match error.error_len() {
-        None => (payload.len() - start, "unexpected end of data"),
-        Some(1) if matches!(first, 0x80..=0xc1 | 0xf5..=0xff) => (1, "invalid start byte"),
-        Some(length) => (length, "invalid continuation byte"),
-    };
-    let place = if length == 1 {
-        format!("byte 0x{first:02x} in position {start}")
-    } else {
-        format!("bytes in position {start}-{}", start + length - 1)
-    };
-    Some(format!(
-        "payload is not valid UTF-8: 'utf-8' codec can't decode {place}: {reason}"
-    ))
-}
-
-pub fn python_detail(violation: &Violation, payload: Option<&[u8]>) -> String {
+pub fn python_detail(violation: &Violation) -> String {
     let worded = match violation {
-        Violation::InvalidUtf8 { .. } => payload.and_then(invalid_utf8),
-        Violation::MalformedJson { .. } => payload.and_then(malformed_json),
         Violation::DuplicateKey { key } => string_repr(key)
             .to_utf8()
             .map(|key| format!("duplicate object key {key}")),
@@ -255,7 +16,11 @@ pub fn python_detail(violation: &Violation, payload: Option<&[u8]>) -> String {
                 format!("number {literal} is not finite")
             })
         }
-        Violation::NotAnObject { .. }
+        Violation::InvalidUtf8 { .. }
+        | Violation::MalformedJson { .. }
+        | Violation::NestedTooDeep { .. }
+        | Violation::IntegerTooLong { .. }
+        | Violation::NotAnObject { .. }
         | Violation::MalformedFrame { .. }
         | Violation::FrameTooLarge { .. } => None,
     };
@@ -270,11 +35,7 @@ mod tests {
 
     fn worded(payload: &[u8]) -> String {
         let violation = decode_payload(payload).unwrap_err();
-        format!(
-            "{}: {}",
-            violation.reason(),
-            python_detail(&violation, Some(payload))
-        )
+        format!("{}: {}", violation.reason(), python_detail(&violation))
     }
 
     #[test]
@@ -333,6 +94,31 @@ mod tests {
                 "Expecting property name enclosed in double quotes: line 1 column 8 (char 7)",
             ),
             ("1.", "Extra data: line 1 column 2 (char 1)"),
+            (
+                "\n\n  [1 2]",
+                "Expecting ',' delimiter: line 3 column 6 (char 7)",
+            ),
+            (r#"{"a":-}"#, "Expecting value: line 1 column 6 (char 5)"),
+            (
+                "{\"\u{e9}\":\"x\\q\"}",
+                "Invalid \\escape: line 1 column 8 (char 7)",
+            ),
+            (
+                r#""\u0041"#,
+                "Invalid \\uXXXX escape: line 1 column 3 (char 2)",
+            ),
+            (
+                r#""\ud800\u0041"#,
+                "Invalid \\uXXXX escape: line 1 column 9 (char 8)",
+            ),
+            (
+                "\"\\u00e9\u{e9}\n",
+                "Invalid control character at: line 1 column 9 (char 8)",
+            ),
+            (
+                "\"\\",
+                "Unterminated string starting at: line 1 column 1 (char 0)",
+            ),
             (r#"{"\k"#, "Invalid \\escape: line 1 column 3 (char 2)"),
             (
                 r#""j\u"#,
@@ -377,6 +163,10 @@ mod tests {
                 "non_finite_number: number 1e999 is not finite",
             ),
             ("1", "not_an_object: message is int, not an object"),
+            (
+                &format!("{{\"a\":-{}}}", "9".repeat(4301)),
+                "malformed_json: Exceeds the limit (4300 digits) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit",
+            ),
         ] {
             assert_eq!(expected, worded(payload.as_bytes()), "{payload:?}");
         }

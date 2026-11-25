@@ -18,7 +18,6 @@ use crate::text::{Text, text};
 use crate::violation::python_detail;
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
-const FRAME_PREFIX_BYTES: usize = 4;
 const SOCKET_VARIABLE: &str = "BETAKE_SOCKET_PATH";
 const SESSION_VARIABLE: &str = "BETAKE_SESSION";
 const RANDOM_SOURCE: &str = "/dev/urandom";
@@ -140,13 +139,6 @@ struct Receiver {
     decoder: FrameDecoder,
     messages: VecDeque<Object>,
     chunk: Vec<u8>,
-    undecoded: Vec<u8>,
-}
-
-fn whole_frame(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
-    let (prefix, rest) = bytes.split_first_chunk::<FRAME_PREFIX_BYTES>()?;
-    let length = usize::try_from(u32::from_be_bytes(*prefix)).ok()?;
-    rest.split_at_checked(length)
 }
 
 impl Receiver {
@@ -155,28 +147,7 @@ impl Receiver {
             decoder: FrameDecoder::default(),
             messages: VecDeque::new(),
             chunk: vec![0; READ_CHUNK_BYTES],
-            undecoded: Vec::new(),
         }
-    }
-
-    fn refused_payload(&self) -> Option<&[u8]> {
-        let mut rest = self.undecoded.as_slice();
-        while let Some((payload, after)) = whole_frame(rest) {
-            if decode_payload(payload).is_err() {
-                return Some(payload);
-            }
-            rest = after;
-        }
-        None
-    }
-
-    fn forget_decoded(&mut self) {
-        let mut rest = self.undecoded.as_slice();
-        while let Some((_, after)) = whole_frame(rest) {
-            rest = after;
-        }
-        let decoded = self.undecoded.len() - rest.len();
-        self.undecoded.drain(..decoded);
     }
 
     fn receive(&mut self, connection: &mut UnixStream) -> Result<Object, Trouble> {
@@ -191,16 +162,12 @@ impl Receiver {
                 Err(error) => return Err(Trouble::Os(error)),
             };
             let received = self.chunk.get(..count).unwrap_or_default();
-            self.undecoded.extend_from_slice(received);
             match self.decoder.feed(received) {
-                Ok(decoded) => {
-                    self.forget_decoded();
-                    self.messages.extend(decoded);
-                }
+                Ok(decoded) => self.messages.extend(decoded),
                 Err(violation) => {
                     return Err(Trouble::Frame {
                         reason: violation.reason(),
-                        detail: python_detail(&violation, self.refused_payload()),
+                        detail: python_detail(&violation),
                     });
                 }
             }

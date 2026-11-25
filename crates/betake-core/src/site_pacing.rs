@@ -38,6 +38,8 @@ pub const ACCOUNT_TIER_SITES: [&str; 13] = [
 ];
 
 const MILLIS_PER_SECOND_F64: f64 = 1_000.0;
+const FIRST_HANDOFF_TURN: usize = 2;
+const DUE_DEADLINE_TURN: usize = 3;
 const MICROS_PER_SECOND_F64: f64 = 1_000_000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +137,7 @@ enum Holder {
         arrival: Arrival,
         start: Due,
         remaining: f64,
+        queued_before: Option<Ticket>,
     },
     Navigating(Ticket),
 }
@@ -175,15 +178,33 @@ impl Gate<'_> {
     }
 
     fn cooling_refusal(&self, arrival: Arrival) -> Option<Step> {
-        self.cooling.map(|breaker| {
-            self.refusal(
-                PacingError::CoolingDown {
-                    site: self.site.to_owned(),
-                    reopens_at: breaker.reopens_at(),
-                },
-                arrival,
-            )
-        })
+        self.cooling
+            .map(|breaker| self.cooling_down(breaker, arrival))
+    }
+
+    fn cooling_down(&self, breaker: SiteBreaker, arrival: Arrival) -> Step {
+        self.refusal(
+            PacingError::CoolingDown {
+                site: self.site.to_owned(),
+                reopens_at: breaker.reopens_at(),
+            },
+            arrival,
+        )
+    }
+
+    fn deadline_fires_first(
+        &self,
+        handoff: usize,
+        arrival: Arrival,
+        queued_before: Option<Ticket>,
+    ) -> bool {
+        if self.now < arrival.give_up.tick {
+            return false;
+        }
+        let turn = FIRST_HANDOFF_TURN + handoff;
+        turn > DUE_DEADLINE_TURN
+            || (turn == DUE_DEADLINE_TURN
+                && queued_before.is_some_and(|last| arrival.ticket <= last))
     }
 
     fn timeout(&self, arrival: Arrival) -> Step {
@@ -213,7 +234,12 @@ impl Lane {
         }
     }
 
-    fn acquire(&mut self, arrival: Arrival, gate: &Gate<'_>) -> Result<(Holder, Step), Step> {
+    fn acquire(
+        &mut self,
+        arrival: Arrival,
+        queued_before: Option<Ticket>,
+        gate: &Gate<'_>,
+    ) -> Result<(Holder, Step), Step> {
         if let Some(refusal) = gate.cooling_refusal(arrival) {
             return Err(refusal);
         }
@@ -240,6 +266,7 @@ impl Lane {
                     arrival,
                     start,
                     remaining,
+                    queued_before,
                 },
                 Holder::waiting_until(arrival, start),
             ));
@@ -269,7 +296,7 @@ impl Lane {
     fn pass_turn(&mut self, mut queue: VecDeque<Arrival>, gate: &Gate<'_>) -> Vec<Decision> {
         let mut decisions = Vec::new();
         while let Some(arrival) = queue.pop_front() {
-            match self.acquire(arrival, gate) {
+            match self.acquire(arrival, queue.back().map(|queued| queued.ticket), gate) {
                 Ok((holder, step)) => {
                     decisions.push(Decision {
                         ticket: arrival.ticket,
@@ -295,13 +322,15 @@ impl Lane {
                     arrival,
                     start,
                     remaining,
+                    queued_before,
                 },
             queue,
         } = &mut self.turn
         else {
             return Vec::new();
         };
-        let (arrival, start, remaining) = (*arrival, *start, *remaining);
+        let (arrival, start, remaining, queued_before) =
+            (*arrival, *start, *remaining, *queued_before);
         if arrival.ticket != ticket {
             return Vec::new();
         }
@@ -311,14 +340,25 @@ impl Lane {
                 step: Holder::waiting_until(arrival, start),
             }];
         }
-        if let Some(refusal) = gate.cooling_refusal(arrival) {
+        if let Some(breaker) = gate.cooling {
             let queue = std::mem::take(queue);
-            let mut decisions = vec![Decision {
+            self.turn = Turn::Free;
+            return std::iter::once(Decision {
                 ticket,
-                step: refusal,
-            }];
-            decisions.extend(self.pass_turn(queue, gate));
-            return decisions;
+                step: gate.cooling_down(breaker, arrival),
+            })
+            .chain(queue.into_iter().enumerate().map(|(handoff, queued)| {
+                let step = if gate.deadline_fires_first(handoff, queued, queued_before) {
+                    gate.timeout(queued)
+                } else {
+                    gate.cooling_down(breaker, queued)
+                };
+                Decision {
+                    ticket: queued.ticket,
+                    step,
+                }
+            }))
+            .collect();
         }
         let (holder, step) = self.start(arrival, start.seconds, remaining, gate.time);
         if let Turn::Taken { holder: held, .. } = &mut self.turn {
@@ -332,7 +372,13 @@ impl Lane {
             return Vec::new();
         };
         match holder {
-            Holder::Spacing { arrival, .. } if arrival.ticket == ticket => self.wake(ticket, gate),
+            Holder::Spacing { arrival, start, .. }
+                if arrival.ticket == ticket
+                    || (gate.cooling.is_some() && gate.now >= start.tick) =>
+            {
+                let holding = arrival.ticket;
+                self.wake(holding, gate)
+            }
             Holder::Spacing { .. } | Holder::Navigating(_) => {
                 let Some((index, arrival)) = queue
                     .iter()
@@ -531,7 +577,7 @@ impl SitePacer {
                 queue.push_back(arrival);
                 arrival.waiting_for_turn()
             }
-            Turn::Free => match lane.acquire(arrival, &gate) {
+            Turn::Free => match lane.acquire(arrival, None, &gate) {
                 Ok((holder, step)) => {
                     lane.turn = Turn::Taken {
                         holder,

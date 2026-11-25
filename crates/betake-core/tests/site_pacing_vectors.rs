@@ -507,7 +507,10 @@ impl Run {
             .into_iter()
             .map(|(site, breaker)| json!([site, breaker.level().get(), breaker.reopens_at().get()]))
             .collect();
-        let record = std::mem::take(&mut self.record);
+        let mut record = std::mem::take(&mut self.record);
+        record
+            .refused
+            .sort_by(|left, right| left["nav"].as_str().cmp(&right["nav"].as_str()));
         let expect = [
             ("result", record.result),
             ("started", json!(record.started)),

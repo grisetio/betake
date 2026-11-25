@@ -451,6 +451,38 @@ SCRIPTS: Final[tuple[Script, ...]] = (
         ),
     ),
     Script(
+        "boundary: queued deadlines due with a breaker-stopped gap wait fire "
+        "between handoffs",
+        (),
+        (
+            *burst("example.com", 3),
+            navigate("spacing"),
+            navigate("first", timeout_ms=2_001),
+            navigate("second", timeout_ms=2_001),
+            navigate("third", timeout_ms=2_001),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
+        "boundary: deadlines queued before a breaker-stopped gap wait began "
+        "fire a handoff sooner",
+        (),
+        (
+            *burst("example.com", 2),
+            navigate("holder", hold=True),
+            navigate("spacing"),
+            navigate("first", timeout_ms=2_001),
+            navigate("second", timeout_ms=2_001),
+            navigate("third", timeout_ms=2_001),
+            release("holder"),
+            advance(SECOND),
+            challenged(),
+            advance(2 * SECOND),
+        ),
+    ),
+    Script(
         "boundary: the wall clock rounds up to the next whole second",
         (),
         (
@@ -617,7 +649,7 @@ class ScriptRun:
         expect = {
             "result": result,
             "started": list(self._started),
-            "refused": list(self._refused),
+            "refused": sorted(self._refused, key=lambda refusal: str(refusal["nav"])),
             "waits": list(self._waits),
             "persisted": list(self._persisted),
             "waiting": waiting,

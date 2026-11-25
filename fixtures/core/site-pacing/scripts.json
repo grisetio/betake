@@ -3340,17 +3340,430 @@
         "expect": {
           "refused": [
             {
-              "nav": "spacing",
+              "nav": "queued",
               "code": "site_cooling_down",
               "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:01Z"
             },
             {
-              "nav": "queued",
+              "nav": "spacing",
               "code": "site_cooling_down",
               "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:01Z"
             }
           ],
           "waits": [
+            [
+              "example.com",
+              2000
+            ],
+            [
+              "example.com",
+              2000
+            ]
+          ],
+          "cooldowns": [
+            [
+              "example.com",
+              1,
+              1800000601
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "boundary: queued deadlines due with a breaker-stopped gap wait fire between handoffs",
+    "covers": [],
+    "account_sites": [],
+    "wall_epoch_us": 1800000000000000,
+    "steps": [
+      {
+        "do": "navigate",
+        "nav": "n0",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n0"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "n1",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n1"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "n2",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n2"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "spacing",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "spacing"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "first",
+        "site": "example.com",
+        "timeout_ms": 2001,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "first",
+            "spacing"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "second",
+        "site": "example.com",
+        "timeout_ms": 2001,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "first",
+            "second",
+            "spacing"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "third",
+        "site": "example.com",
+        "timeout_ms": 2001,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "first",
+            "second",
+            "spacing",
+            "third"
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 1000000,
+        "expect": {
+          "waiting": [
+            "first",
+            "second",
+            "spacing",
+            "third"
+          ]
+        }
+      },
+      {
+        "do": "challenged",
+        "site": "example.com",
+        "expect": {
+          "result": [
+            1,
+            1800000601
+          ],
+          "persisted": [
+            [
+              "example.com",
+              1,
+              1800000601
+            ]
+          ],
+          "waiting": [
+            "first",
+            "second",
+            "spacing",
+            "third"
+          ],
+          "cooldowns": [
+            [
+              "example.com",
+              1,
+              1800000601
+            ]
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 2000000,
+        "expect": {
+          "refused": [
+            {
+              "nav": "first",
+              "code": "site_cooling_down",
+              "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:01Z"
+            },
+            {
+              "nav": "second",
+              "code": "site_cooling_down",
+              "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:01Z"
+            },
+            {
+              "nav": "spacing",
+              "code": "site_cooling_down",
+              "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:01Z"
+            },
+            {
+              "nav": "third",
+              "code": "pacing_timeout",
+              "detail": "example.com navigation pacing would outlast the request deadline"
+            }
+          ],
+          "waits": [
+            [
+              "example.com",
+              2000
+            ],
+            [
+              "example.com",
+              2000
+            ],
+            [
+              "example.com",
+              2000
+            ],
+            [
+              "example.com",
+              2000
+            ]
+          ],
+          "cooldowns": [
+            [
+              "example.com",
+              1,
+              1800000601
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "boundary: deadlines queued before a breaker-stopped gap wait began fire a handoff sooner",
+    "covers": [],
+    "account_sites": [],
+    "wall_epoch_us": 1800000000000000,
+    "steps": [
+      {
+        "do": "navigate",
+        "nav": "n0",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n0"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "n1",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "started": [
+            "n1"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "holder",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": true,
+        "expect": {
+          "started": [
+            "holder"
+          ],
+          "navigating": [
+            "holder"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "spacing",
+        "site": "example.com",
+        "timeout_ms": 30000,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "spacing"
+          ],
+          "navigating": [
+            "holder"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "first",
+        "site": "example.com",
+        "timeout_ms": 2001,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "first",
+            "spacing"
+          ],
+          "navigating": [
+            "holder"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "second",
+        "site": "example.com",
+        "timeout_ms": 2001,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "first",
+            "second",
+            "spacing"
+          ],
+          "navigating": [
+            "holder"
+          ]
+        }
+      },
+      {
+        "do": "navigate",
+        "nav": "third",
+        "site": "example.com",
+        "timeout_ms": 2001,
+        "hold": false,
+        "expect": {
+          "waiting": [
+            "first",
+            "second",
+            "spacing",
+            "third"
+          ],
+          "navigating": [
+            "holder"
+          ]
+        }
+      },
+      {
+        "do": "release",
+        "nav": "holder",
+        "expect": {
+          "waiting": [
+            "first",
+            "second",
+            "spacing",
+            "third"
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 1000000,
+        "expect": {
+          "waiting": [
+            "first",
+            "second",
+            "spacing",
+            "third"
+          ]
+        }
+      },
+      {
+        "do": "challenged",
+        "site": "example.com",
+        "expect": {
+          "result": [
+            1,
+            1800000601
+          ],
+          "persisted": [
+            [
+              "example.com",
+              1,
+              1800000601
+            ]
+          ],
+          "waiting": [
+            "first",
+            "second",
+            "spacing",
+            "third"
+          ],
+          "cooldowns": [
+            [
+              "example.com",
+              1,
+              1800000601
+            ]
+          ]
+        }
+      },
+      {
+        "do": "advance",
+        "to_us": 2000000,
+        "expect": {
+          "refused": [
+            {
+              "nav": "first",
+              "code": "site_cooling_down",
+              "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:01Z"
+            },
+            {
+              "nav": "second",
+              "code": "pacing_timeout",
+              "detail": "example.com navigation pacing would outlast the request deadline"
+            },
+            {
+              "nav": "spacing",
+              "code": "site_cooling_down",
+              "detail": "example.com is cooling down after a block or challenge; automated navigation reopens at 2027-01-15T08:10:01Z"
+            },
+            {
+              "nav": "third",
+              "code": "pacing_timeout",
+              "detail": "example.com navigation pacing would outlast the request deadline"
+            }
+          ],
+          "waits": [
+            [
+              "example.com",
+              2000
+            ],
+            [
+              "example.com",
+              2000
+            ],
             [
               "example.com",
               2000

@@ -286,7 +286,7 @@ impl Fetch for PublicFetch {
         }
         let mut request = Request::new(url).map_err(|_| refused)?;
         let mut visited: BTreeMap<String, u32> = BTreeMap::new();
-        let response = loop {
+        let (response, status) = loop {
             let host = request
                 .host
                 .clone()
@@ -305,9 +305,12 @@ impl Fetch for PublicFetch {
                 .header(HOST, &host)
                 .call()
                 .map_err(|_| refused)?;
-            let status = response.status().as_u16();
+            let status = match self.wire.status() {
+                Some(interim @ 101..200) => interim,
+                Some(_) | None => response.status().as_u16(),
+            };
             if !REDIRECT_STATUSES.contains(&status) {
-                break response;
+                break (response, status);
             }
             let declined = FetchError::Refused {
                 status: Some(status),
@@ -338,7 +341,6 @@ impl Fetch for PublicFetch {
             .map_err(|error| drain_error(&error))?;
             request = next;
         };
-        let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(FetchError::Refused {
                 status: Some(status),
@@ -568,6 +570,18 @@ mod tests {
         assert_eq!(Err(FetchError::Crash(Crash::InvalidURL)), result);
         let (result, _) = fetch_through(vec![redirect(302, "https://u@127.0.0.1/x")]);
         assert_eq!(Err(FetchError::Refused { status: None }), result);
+    }
+
+    #[test]
+    fn a_redirect_after_100_continue_is_followed_and_other_interim_heads_end_the_fetch() {
+        let continued = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (result, paths) = fetch_through(vec![continued.to_vec(), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/done"], paths);
+        let early_hints = b"HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /done\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (result, paths) = fetch_through(vec![early_hints.to_vec()]);
+        assert_eq!(Err(FetchError::Refused { status: Some(103) }), result);
+        assert_eq!(vec!["/start"], paths);
     }
 
     #[test]

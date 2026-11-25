@@ -3,6 +3,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTimeout, Transport};
 
+const CONTINUE: u16 = 100;
+
 #[derive(Debug, Default)]
 struct Exchange {
     target: Option<Vec<u8>>,
@@ -27,6 +29,36 @@ impl Wire {
 
     pub fn header(&self, name: &str) -> Option<Vec<u8>> {
         raw_header(&self.exchange().head, name).map(<[u8]>::to_vec)
+    }
+
+    pub fn status(&self) -> Option<u16> {
+        let exchange = self.exchange();
+        exchange
+            .head_read
+            .then(|| status_code(&exchange.head))
+            .flatten()
+    }
+}
+
+impl Exchange {
+    fn capture(&mut self, input: &[u8]) {
+        if self.head_read {
+            return;
+        }
+        let mut rest = input;
+        loop {
+            let Some(length) = head_length(rest) else {
+                self.head = rest.to_vec();
+                return;
+            };
+            let (head, after) = rest.split_at(length);
+            if status_code(head) != Some(CONTINUE) {
+                self.head = head.to_vec();
+                self.head_read = true;
+                return;
+            }
+            rest = after;
+        }
     }
 }
 
@@ -80,6 +112,15 @@ fn head_length(input: &[u8]) -> Option<usize> {
     None
 }
 
+fn status_code(head: &[u8]) -> Option<u16> {
+    let status_line = head.split(|byte| *byte == b'\n').next()?;
+    let code = status_line.split(|byte| *byte == b' ').nth(1)?;
+    if code.len() != 3 || !code.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(code).ok()?.parse().ok()
+}
+
 fn raw_header<'a>(head: &'a [u8], name: &str) -> Option<&'a [u8]> {
     head.split(|byte| *byte == b'\n')
         .skip(1)
@@ -131,16 +172,7 @@ impl Transport for WireTransport {
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
         let progress = self.inner.await_input(timeout)?;
-        let mut exchange = self.wire.exchange();
-        if !exchange.head_read {
-            let input = self.inner.buffers().input();
-            let length = head_length(input);
-            exchange.head = input
-                .get(..length.unwrap_or(input.len()))
-                .unwrap_or_default()
-                .to_vec();
-            exchange.head_read = length.is_some();
-        }
+        self.wire.exchange().capture(self.inner.buffers().input());
         Ok(progress)
     }
 
@@ -155,7 +187,7 @@ impl Transport for WireTransport {
 
 #[cfg(test)]
 mod tests {
-    use super::{head_length, raw_header, with_target};
+    use super::{Exchange, head_length, raw_header, status_code, with_target};
 
     #[test]
     fn the_request_line_carries_the_target_urllib_sends() {
@@ -171,6 +203,19 @@ mod tests {
         assert_eq!(Some(19), head_length(b"HTTP/1.1 200 OK\r\n\r\nbody"));
         assert_eq!(Some(22), head_length(b"HTTP/1.1 200 OK\na: b\n\n"));
         assert_eq!(None, head_length(b"HTTP/1.1 200 OK\r\na: b\r\n"));
+    }
+
+    #[test]
+    fn the_head_read_is_the_first_one_after_any_100_continue() {
+        let mut exchange = Exchange::default();
+        exchange.capture(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Fo");
+        assert!(!exchange.head_read);
+        exchange.capture(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n");
+        assert_eq!(Some(302), status_code(&exchange.head));
+        assert_eq!(Some(&b"/x"[..]), raw_header(&exchange.head, "location"));
+        let mut early_hints = Exchange::default();
+        early_hints.capture(b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 302 Found\r\n\r\n");
+        assert_eq!(Some(103), status_code(&early_hints.head));
     }
 
     #[test]

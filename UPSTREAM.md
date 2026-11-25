@@ -399,3 +399,16 @@ with its license, source repository, pinned version, and local changes.
     is its offset in its run of decimal digits.
   - The UUID and integer checks only answer whether CPython would parse the
     text; they build no value.
+
+## python/cpython fnmatch in page waits
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, copied at `licenses/cpython-PSF-2.0.txt`. It is not
+  included in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 3.12.14, tag `v3.12.14`, the interpreter Devenv provides
+- Adapted into `crates/betake-page/src/glob.rs`: `fnmatchcase` and
+  `translate` from `Lib/fnmatch.py`, with character classes read as
+  `Lib/re/_parser.py` reads the class text `translate` writes.
+- Local changes:
+  - The pattern is matched directly, with star backtracking, instead of
+    being compiled to a regular expression, and nothing is cached.

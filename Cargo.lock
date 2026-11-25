@@ -50,6 +50,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-page"
+version = "0.1.0"
+
+[[package]]
 name = "betake-page-data"
 version = "0.1.0"
 dependencies = [

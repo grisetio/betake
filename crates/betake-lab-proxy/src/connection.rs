@@ -24,6 +24,7 @@ use crate::request::{
 use crate::resolve::Resolve;
 use crate::response::{MAX_RESPONSE_HEAD_BYTES, Reply, parse_response};
 use crate::tls::{HANDSHAKE, Hello, MAX_HELLO_BYTES, client_hello};
+use crate::websocket::Accept;
 
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -53,6 +54,7 @@ enum Exchanged {
 
 enum Failed {
     NothingSent,
+    Unconfirmed,
     Midway,
 }
 
@@ -378,6 +380,15 @@ async fn exchange<CR, CW>(
             );
             answer(client, to_client, BAD_GATEWAY, &line).await;
         }
+        Err(Failed::Unconfirmed) => {
+            let line = format!(
+                "the lab target {}:{} switched protocols without confirming the WebSocket \
+                 handshake",
+                origin.host(),
+                origin.port()
+            );
+            answer(client, to_client, BAD_GATEWAY, &line).await;
+        }
         Err(Failed::Midway) => {}
     }
 }
@@ -386,7 +397,7 @@ async fn responses<R, W>(
     upstream: &mut Inbound<R>,
     to_client: &mut W,
     head_only: bool,
-    upgrade: bool,
+    upgrade: Option<&Accept>,
 ) -> Result<Exchanged, Failed>
 where
     R: AsyncRead + Unpin,
@@ -396,24 +407,24 @@ where
     loop {
         let reply = upstream
             .until(MAX_RESPONSE_HEAD_BYTES, |buffer| {
-                match parse_response(buffer, head_only) {
+                match parse_response(buffer, head_only, upgrade) {
                     Reply::Partial => None,
-                    Reply::Malformed => Some(None),
-                    Reply::Complete(response) => Some(Some(response)),
+                    reply @ (Reply::Malformed | Reply::Unconfirmed | Reply::Complete(_)) => {
+                        Some(reply)
+                    }
                 }
             })
             .await;
-        let failed = if sent {
-            Failed::Midway
-        } else {
-            Failed::NothingSent
+        let response = match reply {
+            Ok(Reply::Complete(response)) => response,
+            Ok(Reply::Unconfirmed) if !sent => return Err(Failed::Unconfirmed),
+            Ok(Reply::Partial | Reply::Malformed) | Err(_) if !sent => {
+                return Err(Failed::NothingSent);
+            }
+            Ok(Reply::Partial | Reply::Malformed | Reply::Unconfirmed) | Err(_) => {
+                return Err(Failed::Midway);
+            }
         };
-        let Ok(Some(response)) = reply else {
-            return Err(failed);
-        };
-        if response.switches() && !upgrade {
-            return Err(failed);
-        }
         upstream.consume(response.length);
         to_client
             .write_all(&response.head)

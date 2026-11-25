@@ -4,6 +4,7 @@ use betake_lab_targets::{LabOrigin, Scheme, parse_port, split_authority};
 
 use crate::body::Framing;
 use crate::headers::{Length, Listed, content_length, end_to_end, write};
+use crate::websocket::Accept;
 
 pub(crate) const MAX_HEAD_BYTES: usize = 16 * 1024;
 const MAX_HEADERS: usize = 100;
@@ -20,6 +21,7 @@ pub(crate) enum Problem {
     Form,
     Framing,
     Host,
+    Upgrade,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,7 +50,7 @@ pub(crate) struct Message {
     version: u8,
     headers: Vec<(String, Vec<u8>)>,
     framing: Framing,
-    upgrade: bool,
+    upgrade: Option<Accept>,
 }
 
 impl Problem {
@@ -59,6 +61,10 @@ impl Problem {
                 "frame the request body with one Content-Length or Transfer-Encoding: chunked"
             }
             Self::Host => "send one Host header naming the tunnel's host",
+            Self::Upgrade => {
+                "send one Sec-WebSocket-Key of 16 bytes in base64 and Sec-WebSocket-Version: 13 \
+                 with Upgrade: websocket"
+            }
         }
     }
 }
@@ -154,16 +160,20 @@ fn message(parsed: &httparse::Request<'_, '_>, target: String) -> Result<Message
     let version = parsed.version.ok_or(Problem::Form)?;
     let connection = Listed::of(parsed.headers, "connection").ok_or(Problem::Form)?;
     let framing = framing(parsed.headers, version)?;
-    let upgrade = connection.names(UPGRADE)
+    let asks_to_upgrade = connection.names(UPGRADE)
         && Listed::of(parsed.headers, "upgrade")
             .is_some_and(|upgrade| upgrade.tokens() == [WEBSOCKET]);
-    if upgrade
-        && (method != UPGRADE_METHOD
+    let upgrade = if asks_to_upgrade {
+        if method != UPGRADE_METHOD
             || version != 1
-            || !matches!(framing, Framing::Empty | Framing::Length(0)))
-    {
-        return Err(Problem::Framing);
-    }
+            || !matches!(framing, Framing::Empty | Framing::Length(0))
+        {
+            return Err(Problem::Framing);
+        }
+        Some(Accept::asked(parsed.headers).ok_or(Problem::Upgrade)?)
+    } else {
+        None
+    };
     let headers = end_to_end(parsed.headers, &connection)
         .map(|header| (header.name.to_owned(), header.value.to_vec()))
         .collect();
@@ -198,8 +208,8 @@ impl Message {
         self.framing
     }
 
-    pub(crate) fn upgrade(&self) -> bool {
-        self.upgrade
+    pub(crate) fn upgrade(&self) -> Option<&Accept> {
+        self.upgrade.as_ref()
     }
 
     pub(crate) fn asks_for_head_only(&self) -> bool {
@@ -230,7 +240,7 @@ impl Message {
             Framing::Chunked => write(&mut head, "Transfer-Encoding", CHUNKED.as_bytes()),
             Framing::Empty | Framing::UntilClose => {}
         }
-        if self.upgrade {
+        if self.upgrade.is_some() {
             write(&mut head, "Upgrade", WEBSOCKET.as_bytes());
             write(&mut head, "Connection", b"Upgrade");
         } else {
@@ -489,15 +499,31 @@ mod tests {
         ] {
             assert_eq!(
                 Err(Problem::Framing),
-                forwarded(upgrade).map(|message| message.upgrade()),
+                forwarded(upgrade).map(|message| message.upgrade().is_some()),
                 "{upgrade:?}"
             );
         }
         assert_eq!(
             Ok(false),
             forwarded("GET http://dev.test/ HTTP/1.1\r\nUpgrade: websocket\r\n\r\n")
-                .map(|message| message.upgrade())
+                .map(|message| message.upgrade().is_some())
         );
+        for unkeyed in [
+            "",
+            "Sec-WebSocket-Version: 13\r\n",
+            "Sec-WebSocket-Key: c2hvcnQ=\r\nSec-WebSocket-Version: 13\r\n",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 8\r\n",
+        ] {
+            let head = format!(
+                "GET http://dev.test/ HTTP/1.1\r\nConnection: upgrade\r\nUpgrade: websocket\r\n\
+                 {unkeyed}\r\n"
+            );
+            assert_eq!(
+                Err(Problem::Upgrade),
+                forwarded(&head).map(|message| message.upgrade().is_some()),
+                "{unkeyed:?}"
+            );
+        }
     }
 
     #[test]

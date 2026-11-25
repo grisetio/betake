@@ -10,6 +10,7 @@ mod request;
 mod resolve;
 mod response;
 mod tls;
+mod websocket;
 
 pub use clock::unix_milliseconds;
 pub use connection::Proxy;

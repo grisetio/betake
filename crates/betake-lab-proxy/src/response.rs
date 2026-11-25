@@ -1,5 +1,6 @@
 use crate::body::Framing;
 use crate::headers::{Length, Listed, content_length, end_to_end, write};
+use crate::websocket::Accept;
 
 pub(crate) const MAX_RESPONSE_HEAD_BYTES: usize = 64 * 1024;
 const MAX_HEADERS: usize = 128;
@@ -12,6 +13,7 @@ const CHUNKED: &str = "chunked";
 pub(crate) enum Reply {
     Partial,
     Malformed,
+    Unconfirmed,
     Complete(Response),
 }
 
@@ -33,7 +35,7 @@ impl Response {
     }
 }
 
-pub(crate) fn parse_response(buffer: &[u8], head_only: bool) -> Reply {
+pub(crate) fn parse_response(buffer: &[u8], head_only: bool, upgrade: Option<&Accept>) -> Reply {
     let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
     let mut parsed = httparse::Response::new(&mut headers);
     let length = match parsed.parse(buffer) {
@@ -45,6 +47,9 @@ pub(crate) fn parse_response(buffer: &[u8], head_only: bool) -> Reply {
         return Reply::Malformed;
     };
     if status == SWITCHING {
+        if !upgrade.is_some_and(|accept| accept.confirmed_by(parsed.headers)) {
+            return Reply::Unconfirmed;
+        }
         return Reply::Complete(Response {
             status,
             head: buffer.get(..length).unwrap_or_default().to_vec(),
@@ -104,14 +109,31 @@ pub(crate) fn parse_response(buffer: &[u8], head_only: bool) -> Reply {
 mod tests {
     use super::{Reply, parse_response};
     use crate::body::Framing;
+    use crate::websocket::Accept;
+
+    const SWITCHED: &str = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+        Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+
+    fn asked() -> Option<Accept> {
+        Accept::asked(&[
+            httparse::Header {
+                name: "Sec-WebSocket-Key",
+                value: b"dGhlIHNhbXBsZSBub25jZQ==",
+            },
+            httparse::Header {
+                name: "Sec-WebSocket-Version",
+                value: b"13",
+            },
+        ])
+    }
 
     fn parsed(text: &str, head_only: bool) -> Option<(String, Framing)> {
-        match parse_response(text.as_bytes(), head_only) {
+        match parse_response(text.as_bytes(), head_only, asked().as_ref()) {
             Reply::Complete(response) => Some((
                 String::from_utf8_lossy(&response.head).into_owned(),
                 response.framing,
             )),
-            Reply::Partial | Reply::Malformed => None,
+            Reply::Partial | Reply::Malformed | Reply::Unconfirmed => None,
         }
     }
 
@@ -155,12 +177,7 @@ mod tests {
                 "HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\n",
                 Framing::Empty,
             ),
-            (
-                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
-                false,
-                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
-                Framing::Empty,
-            ),
+            (SWITCHED, false, SWITCHED, Framing::Empty),
         ];
         for (response, head_only, head, framing) in cases {
             assert_eq!(
@@ -179,7 +196,32 @@ mod tests {
         }
         assert_eq!(
             Reply::Partial,
-            parse_response(b"HTTP/1.1 200 OK\r\n", false)
+            parse_response(b"HTTP/1.1 200 OK\r\n", false, None)
         );
+    }
+
+    #[test]
+    fn a_switch_completes_only_when_it_confirms_the_asked_handshake() {
+        let asked = asked();
+        assert!(matches!(
+            parse_response(SWITCHED.as_bytes(), false, asked.as_ref()),
+            Reply::Complete(response) if response.switches()
+        ));
+        assert_eq!(
+            Reply::Unconfirmed,
+            parse_response(SWITCHED.as_bytes(), false, None)
+        );
+        for switched in [
+            "HTTP/1.1 101 Switching Protocols\r\n\r\n",
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+             Sec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n\r\n",
+        ] {
+            assert_eq!(
+                Reply::Unconfirmed,
+                parse_response(switched.as_bytes(), false, asked.as_ref()),
+                "{switched:?}"
+            );
+        }
     }
 }

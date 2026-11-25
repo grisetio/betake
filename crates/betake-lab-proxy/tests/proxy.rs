@@ -705,7 +705,7 @@ fn the_proxy_never_reaches_itself_or_an_address_no_host_can_have_in_any_spelling
     .unwrap();
 }
 
-async fn websocket() -> io::Result<(u16, Fixture)> {
+async fn websocket(reply: &'static str) -> io::Result<(u16, Fixture)> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
     let fixture = Fixture::default();
@@ -724,7 +724,7 @@ async fn websocket() -> io::Result<(u16, Fixture)> {
                     }
                 }
                 if received.write_all(&head).is_err()
-                    || peer.write_all(SWITCHED.as_bytes()).await.is_err()
+                    || peer.write_all(reply.as_bytes()).await.is_err()
                 {
                     return;
                 }
@@ -747,7 +747,7 @@ fn handshake(target: &str, port: u16) -> String {
 #[test]
 fn a_websocket_to_a_lab_target_switches_and_carries_frames_both_ways() {
     within(async {
-        let (port, socket) = websocket().await.unwrap();
+        let (port, socket) = websocket(SWITCHED).await.unwrap();
         let (proxy, records) = proxy("loopback", Names::nowhere()).await.unwrap();
         let forwarded = format!(
             "GET /socket HTTP/1.1\r\nHost: localhost:{port}\r\n\
@@ -780,7 +780,10 @@ fn a_websocket_to_a_lab_target_switches_and_carries_frames_both_ways() {
             "{response}"
         );
         assert_eq!(
-            format!("betake lab proxy: the lab target localhost:{port} sent no HTTP response\n"),
+            format!(
+                "betake lab proxy: the lab target localhost:{port} switched protocols without \
+                 confirming the WebSocket handshake\n"
+            ),
             body(&response)
         );
 
@@ -788,6 +791,67 @@ fn a_websocket_to_a_lab_target_switches_and_carries_frames_both_ways() {
         let refused_upgrade = handshake(&format!("http://localhost:{plain_port}/"), plain_port);
         assert_eq!(RELAYED, exchange(proxy, &refused_upgrade).await.unwrap());
         assert_eq!(1, plain.connections.load(Ordering::SeqCst));
+        assert_eq!("", records.text());
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_websocket_switches_only_after_the_lab_target_confirms_the_asked_handshake() {
+    within(async {
+        let (proxy, records) = proxy("loopback", Names::nowhere()).await.unwrap();
+        let frame = b"\x81\x05hello";
+        for reply in [
+            "HTTP/1.1 101 Switching Protocols\r\n\r\n",
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\n\r\n",
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n\r\n",
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n",
+        ] {
+            let (port, socket) = websocket(reply).await.unwrap();
+            let mut client = TcpStream::connect(proxy).await.unwrap();
+            let mut request =
+                handshake(&format!("http://localhost:{port}/socket"), port).into_bytes();
+            request.extend_from_slice(frame);
+            client.write_all(&request).await.unwrap();
+            let response = finish(client).await.unwrap();
+            assert!(
+                response.starts_with("HTTP/1.1 502 Bad Gateway\r\n"),
+                "{reply:?} {response}"
+            );
+            assert_eq!(
+                format!(
+                    "betake lab proxy: the lab target localhost:{port} switched protocols \
+                     without confirming the WebSocket handshake\n"
+                ),
+                body(&response),
+                "{reply:?}"
+            );
+            assert!(
+                socket.received.text().ends_with("\r\n\r\n"),
+                "{reply:?} {}",
+                socket.received.text()
+            );
+        }
+
+        let (port, socket) = websocket(SWITCHED).await.unwrap();
+        let unkeyed = format!(
+            "GET http://localhost:{port}/socket HTTP/1.1\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        let response = exchange(proxy, &unkeyed).await.unwrap();
+        assert!(
+            response.starts_with("HTTP/1.1 400 Bad Request\r\n"),
+            "{response}"
+        );
+        assert_eq!(
+            "betake lab proxy: send one Sec-WebSocket-Key of 16 bytes in base64 and \
+             Sec-WebSocket-Version: 13 with Upgrade: websocket\n",
+            body(&response)
+        );
+        assert_eq!(0, socket.connections.load(Ordering::SeqCst));
         assert_eq!("", records.text());
     })
     .unwrap();

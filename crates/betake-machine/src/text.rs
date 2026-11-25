@@ -5,6 +5,7 @@ const SURROGATES: RangeInclusive<u32> = 0xD800..=0xDFFF;
 const LEADING_SURROGATES: RangeInclusive<u32> = 0xD800..=0xDBFF;
 const TRAILING_SURROGATES: RangeInclusive<u32> = 0xDC00..=0xDFFF;
 const MARK: char = '\0';
+const BACKSLASH: char = '\\';
 const ESCAPED_MARK: &[u8] = b"\\u0000";
 const ESCAPE_LENGTH: usize = 6;
 
@@ -65,10 +66,32 @@ impl fmt::Display for Text {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0
             .iter()
-            .try_for_each(|point| match char::from_u32(*point) {
+            .enumerate()
+            .try_for_each(|(at, point)| match char::from_u32(*point) {
+                Some(BACKSLASH) if reads_as_escape(&self.0[at + 1..]) => {
+                    formatter.write_str("\\\\")
+                }
                 Some(character) => fmt::Write::write_char(formatter, character),
                 None => write!(formatter, "\\u{point:04x}"),
             })
+    }
+}
+
+fn reads_as_escape(after_backslash: &[u32]) -> bool {
+    match after_backslash {
+        [next, ..] if *next == u32::from(BACKSLASH) || SURROGATES.contains(next) => true,
+        [next, digits @ ..] if *next == u32::from('u') => digits.get(..4).is_some_and(|digits| {
+            digits
+                .iter()
+                .try_fold(0, |unit, digit| {
+                    char::from_u32(*digit)
+                        .filter(|digit| matches!(digit, '0'..='9' | 'a'..='f'))
+                        .and_then(|digit| digit.to_digit(16))
+                        .map(|value| unit * 16 + value)
+                })
+                .is_some_and(|unit| SURROGATES.contains(&unit))
+        }),
+        _ => false,
     }
 }
 
@@ -113,4 +136,27 @@ pub(crate) fn marked_json(json: &[u8]) -> Vec<u8> {
     }
     marked.extend_from_slice(rest);
     marked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Text;
+
+    #[test]
+    fn a_backslash_doubles_only_where_it_would_read_as_an_escape() {
+        for (marked, rendered) in [
+            ("\0d800", "\\ud800"),
+            ("\\ud800", "\\\\ud800"),
+            ("\\\0d800", "\\\\\\ud800"),
+            ("\\\\ud800", "\\\\\\\\ud800"),
+            ("\\\\", "\\\\\\"),
+            ("\\", "\\"),
+            ("C:\\Windows", "C:\\Windows"),
+            ("\\uD800", "\\uD800"),
+            ("\\ue000", "\\ue000"),
+            ("\\ud80", "\\ud80"),
+        ] {
+            assert_eq!(rendered, Text::unmarked(marked).to_string(), "{marked:?}");
+        }
+    }
 }

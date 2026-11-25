@@ -484,15 +484,14 @@ mod tests {
         assert_eq!(written, kept);
     }
 
-    #[test]
-    fn graphics_names_that_differ_only_in_a_lone_surrogate_are_reported_apart() {
-        let root = scratch("surrogates");
+    fn graphics_change(scratch_name: &str, vendors: [&str; 2]) -> Vec<(Option<String>, String)> {
+        let root = scratch(scratch_name);
         let mut setup = MachineSetup::new(root.join("data"), Some(root.join("repository")), || {
             Ok(machine())
         });
         setup.apply().unwrap();
         let mut reports = Vec::new();
-        for vendor in ["Vendor \0d800", "Vendor \0dc00"] {
+        for vendor in vendors {
             setup.take_reports();
             setup
                 .observe_graphics(Some(
@@ -502,18 +501,32 @@ mod tests {
             reports = setup.take_reports();
         }
         fs::remove_dir_all(&root).unwrap();
-
-        let changes: Vec<(Option<String>, String)> = reports
+        reports
             .iter()
             .flat_map(|report| report.changes())
             .map(|change| (change.old, change.new))
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn graphics_names_that_differ_only_in_a_lone_surrogate_are_reported_apart() {
         assert_eq!(
             vec![(
                 Some(String::from("Vendor \\ud800 / Renderer")),
                 String::from("Vendor \\udc00 / Renderer")
             )],
-            changes
+            graphics_change("surrogates", ["Vendor \0d800", "Vendor \0dc00"])
+        );
+    }
+
+    #[test]
+    fn a_lone_surrogate_and_its_escape_written_out_are_reported_apart() {
+        assert_eq!(
+            vec![(
+                Some(String::from("Vendor \\ud800 / Renderer")),
+                String::from("Vendor \\\\ud800 / Renderer")
+            )],
+            graphics_change("written-out", ["Vendor \0d800", "Vendor \\ud800"])
         );
     }
 

@@ -207,8 +207,9 @@ def invite(
     title: str = "Join our community",
     controls: str = CLOSE_BUTTON,
     after_ms: int = 0,
+    reveal: bool = True,
 ) -> str:
-    opens = "promo.hidden=false;" + block
+    opens = ("promo.hidden=false;" if reveal else "") + block
     if after_ms:
         opens = f"setTimeout(()=>{{{opens}}},{after_ms});"
     placed = "inset:0;background:rgba(0,0,0,.4)" if backdrop else "right:0;bottom:0"
@@ -403,14 +404,17 @@ class LiveModalTests(LiveHarness, unittest.TestCase):
             '<html><body><button type="button">Slide to verify</button></body></html>',
         ).replace("127.0.0.1", "static.geetest.com.localhost")
         controls = (
-            f'<iframe src="{frame_url}?widget=geetest_v4" width="300" '
+            f'<iframe data-src="{frame_url}?widget=geetest_v4" width="300" '
             f'height="120"></iframe>{CLOSE_BUTTON}'
         )
         puzzle = invite(
-            "shell.inert=true;",
+            "const frame=promo.querySelector('iframe');"
+            "frame.addEventListener('load',()=>{promo.hidden=false;"
+            "shell.inert=true;},{once:true});frame.src=frame.dataset.src;",
             title="Verify you are human",
             controls=controls,
             after_ms=1500,
+            reveal=False,
         )
         with self.running_broker():
             session = self.open_tab("puzzle.html", puzzle, "editor ready")

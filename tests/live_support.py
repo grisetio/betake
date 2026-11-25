@@ -1244,6 +1244,8 @@ class LiveHarness(LiveEngineCase):
             return True
         for session in dict.fromkeys(self._created_sessions):
             running.forget_session(workspace_id_for(session))
+        if running.has_open_cooldowns():
+            return False
         running.check_health()
         return True
 

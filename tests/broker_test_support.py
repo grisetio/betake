@@ -1182,6 +1182,12 @@ class RunningBroker:
             self.broker._driver.check_health(), self.loop
         ).result(timeout)
 
+    def has_open_cooldowns(self, timeout: float = 10.0) -> bool:
+        async def _check() -> bool:
+            return bool(self.broker._pacing.open_cooldowns())
+
+        return asyncio.run_coroutine_threadsafe(_check(), self.loop).result(timeout)
+
     def __exit__(self, *args: object) -> None:
         RunningBroker._entered.pop(id(self.broker), None)
         try:

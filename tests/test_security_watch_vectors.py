@@ -2244,7 +2244,8 @@ class Recorder:
 @contextmanager
 def offline() -> Iterator[None]:
     with mock.patch(
-        "urllib.request.urlopen", side_effect=AssertionError("vectors stay offline")
+        "urllib.request.OpenerDirector.open",
+        side_effect=AssertionError("vectors stay offline"),
     ):
         yield
 

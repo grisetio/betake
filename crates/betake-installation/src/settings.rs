@@ -3,6 +3,8 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use betake_protocol::JsonString;
+
 use crate::environment::{Environment, Variable};
 use crate::json::{self, Json};
 use crate::python;
@@ -100,11 +102,14 @@ pub enum SettingsError {
         python::repr(.name),
         .known.join(", ")
     )]
-    UnknownSearchEngine { name: String, known: Vec<String> },
+    UnknownSearchEngine {
+        name: JsonString,
+        known: Vec<String>,
+    },
     #[error(
         "{} must give {} a host and a url_template holding {QUERY_PLACE}",
         Variable::SearchEngines,
-        python::repr(.name)
+        python::repr(&JsonString::from(.name.as_str()))
     )]
     MisplacedSearchEngine { name: String },
     #[error("{} names no usable identity: {reason}", Variable::MachineIdentity)]
@@ -548,13 +553,16 @@ fn prefs(
     };
     members
         .into_iter()
-        .map(|(name, value)| match value {
-            Json::Bool(held) => Ok((name, Pref::Bool(held))),
-            Json::Integer(digits) => Ok((name, Pref::Integer(PrefInteger(digits)))),
-            Json::Text(text) => Ok((name, Pref::Text(text))),
-            Json::Null | Json::Float | Json::Array | Json::Object(_) => {
-                Err(SettingsError::NotPrefs)
-            }
+        .map(|(name, value)| {
+            let pref = match value {
+                Json::Bool(held) => Pref::Bool(held),
+                Json::Integer(digits) => Pref::Integer(PrefInteger(digits)),
+                Json::Text(text) => Pref::Text(text.to_utf8().ok_or(SettingsError::NotPrefs)?),
+                Json::Null | Json::Float | Json::Array | Json::Object(_) => {
+                    return Err(SettingsError::NotPrefs);
+                }
+            };
+            Ok((name.to_utf8().ok_or(SettingsError::NotPrefs)?, pref))
         })
         .collect::<Result<Vec<_>, _>>()
         .map(Prefs)
@@ -585,10 +593,11 @@ fn seconds(environment: &Environment) -> Result<PositiveSeconds, SettingsError> 
         .ok_or(SettingsError::NotPositiveSeconds)
 }
 
-fn text_part<'a>(parts: &'a [(String, Json)], name: &str) -> Option<&'a str> {
-    let (_, value) = parts.iter().find(|(part, _)| part == name)?;
+fn text_part(parts: &[(JsonString, Json)], name: &str) -> Option<String> {
+    let name = JsonString::from(name);
+    let (_, value) = parts.iter().find(|(part, _)| *part == name)?;
     if let Json::Text(text) = value {
-        Some(text)
+        text.to_utf8()
     } else {
         None
     }
@@ -603,7 +612,7 @@ fn place(name: &str, place: &Json) -> Option<SearchEnginePlace> {
     if parts.len() != 2 {
         return None;
     }
-    SearchEnginePlace::new(name, host, url_template)
+    SearchEnginePlace::new(name, &host, &url_template)
 }
 
 fn search_engines<Identity>(
@@ -623,14 +632,16 @@ fn search_engines<Identity>(
         .into_iter()
         .map(|(name, held)| {
             let mut known = sources.search_engines.iter().map(SearchEnginePlace::name);
-            if !known.any(|engine| engine == name) {
+            let Some(engine) = known.find(|engine| JsonString::from(*engine) == name) else {
                 let known = sources.search_engines.iter();
                 return Err(SettingsError::UnknownSearchEngine {
                     name,
                     known: known.map(|engine| engine.name().to_owned()).collect(),
                 });
-            }
-            place(&name, &held).ok_or(SettingsError::MisplacedSearchEngine { name })
+            };
+            place(engine, &held).ok_or_else(|| SettingsError::MisplacedSearchEngine {
+                name: engine.to_owned(),
+            })
         })
         .collect::<Result<Vec<_>, _>>()
 }

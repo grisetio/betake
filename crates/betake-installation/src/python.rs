@@ -2,6 +2,9 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
+use betake_core::python::text::is_printable;
+use betake_protocol::JsonString;
+
 const SEPARATOR: u8 = b'/';
 
 pub(crate) fn pure_path(raw: &OsStr) -> PathBuf {
@@ -44,27 +47,28 @@ pub(crate) fn strip(text: &str) -> &str {
     text.trim_matches(is_space)
 }
 
-pub(crate) fn repr(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
+pub(crate) fn repr(text: &JsonString) -> String {
+    let points: Vec<u32> = char::decode_utf16(text.units().iter().copied())
+        .map(|decoded| decoded.map_or_else(|lone| u32::from(lone.unpaired_surrogate()), u32::from))
+        .collect();
+    let has = |wanted: char| points.contains(&u32::from(wanted));
+    let quote = if has('\'') && !has('"') { '"' } else { '\'' };
     let mut shown = String::from(quote);
-    for character in text.chars() {
-        let code = u32::from(character);
-        match character {
-            '\\' => shown.push_str("\\\\"),
-            '\n' => shown.push_str("\\n"),
-            '\r' => shown.push_str("\\r"),
-            '\t' => shown.push_str("\\t"),
-            _ if character == quote => shown.extend(['\\', quote]),
-            _ if !(character.is_control() || character.is_whitespace()) || character == ' ' => {
-                shown.push(character);
+    for point in points {
+        match char::from_u32(point) {
+            Some(character) if character == quote || character == '\\' => {
+                shown.extend(['\\', character]);
             }
-            _ if code <= 0xff => shown.push_str(&format!("\\x{code:02x}")),
-            _ if code <= 0xffff => shown.push_str(&format!("\\u{code:04x}")),
-            _ => shown.push_str(&format!("\\U{code:08x}")),
+            Some('\t') => shown.push_str("\\t"),
+            Some('\n') => shown.push_str("\\n"),
+            Some('\r') => shown.push_str("\\r"),
+            Some(character) if character < ' ' || character == '\x7f' => {
+                shown.push_str(&format!("\\x{point:02x}"));
+            }
+            Some(character) if character.is_ascii() || is_printable(point) => shown.push(character),
+            Some(_) | None if point <= 0xff => shown.push_str(&format!("\\x{point:02x}")),
+            Some(_) | None if point <= 0xffff => shown.push_str(&format!("\\u{point:04x}")),
+            Some(_) | None => shown.push_str(&format!("\\U{point:08x}")),
         }
     }
     shown.push(quote);

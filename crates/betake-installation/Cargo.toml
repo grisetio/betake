@@ -6,10 +6,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+betake-core = { path = "../betake-core" }
+betake-protocol = { path = "../betake-protocol" }
 thiserror.workspace = true
 
 [dev-dependencies]
-betake-core = { path = "../betake-core" }
 serde_json.workspace = true
 
 [lints]

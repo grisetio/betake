@@ -1,7 +1,7 @@
+use betake_protocol::JsonString;
+
 const MAX_NESTING: usize = 1000;
 const INTEGER_DIGIT_LIMIT: usize = 4300;
-const HIGH_SURROGATES: std::ops::RangeInclusive<u32> = 0xd800..=0xdbff;
-const LOW_SURROGATES: std::ops::RangeInclusive<u32> = 0xdc00..=0xdfff;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Json {
@@ -9,9 +9,9 @@ pub(crate) enum Json {
     Bool(bool),
     Integer(String),
     Float,
-    Text(String),
+    Text(JsonString),
     Array,
-    Object(Vec<(String, Json)>),
+    Object(Vec<(JsonString, Json)>),
 }
 
 pub(crate) fn loads(bytes: &[u8]) -> Option<Json> {
@@ -88,7 +88,7 @@ impl Reader<'_> {
         } else {
             self.digits()
         };
-        if whole == 0 || whole > INTEGER_DIGIT_LIMIT {
+        if whole == 0 {
             return None;
         }
         let digits = std::str::from_utf8(self.bytes.get(start..self.position)?).ok()?;
@@ -112,61 +112,56 @@ impl Reader<'_> {
         if is_float {
             return Some(Json::Float);
         }
+        if whole > INTEGER_DIGIT_LIMIT {
+            return None;
+        }
         let sign = if negative && digits != "0" { "-" } else { "" };
         Some(Json::Integer(format!("{sign}{digits}")))
     }
 
-    fn escaped_unit(&mut self) -> Option<u32> {
+    fn escaped_unit(&mut self) -> Option<u16> {
         let hex = std::str::from_utf8(self.bytes.get(self.position..self.position + 4)?).ok()?;
         if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return None;
         }
         self.position += 4;
-        u32::from_str_radix(hex, 16).ok()
+        u16::from_str_radix(hex, 16).ok()
     }
 
-    fn escaped_character(&mut self) -> Option<char> {
-        let unit = self.escaped_unit()?;
-        if !HIGH_SURROGATES.contains(&unit) {
-            return char::from_u32(unit);
-        }
-        self.take(b'\\')?;
-        self.take(b'u')?;
-        let low = self.escaped_unit()?;
-        if !LOW_SURROGATES.contains(&low) {
-            return None;
-        }
-        char::from_u32(0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00))
-    }
-
-    fn string(&mut self) -> Option<String> {
+    fn string(&mut self) -> Option<JsonString> {
         self.take(b'"')?;
-        let mut text = Vec::new();
+        let mut units = Vec::new();
         loop {
+            let start = self.position;
+            while self
+                .peek()
+                .is_some_and(|byte| !matches!(byte, b'"' | b'\\' | 0..0x20))
+            {
+                self.position += 1;
+            }
+            let run = std::str::from_utf8(self.bytes.get(start..self.position)?).ok()?;
+            units.extend(run.encode_utf16());
             let byte = self.peek()?;
             self.position += 1;
-            match byte {
-                b'"' => return String::from_utf8(text).ok(),
+            let unit = match byte {
+                b'"' => return Some(JsonString::from_units(units)),
                 b'\\' => {
                     let escape = self.peek()?;
                     self.position += 1;
-                    let character = match escape {
-                        b'"' => '"',
-                        b'\\' => '\\',
-                        b'/' => '/',
-                        b'b' => '\u{8}',
-                        b'f' => '\u{c}',
-                        b'n' => '\n',
-                        b'r' => '\r',
-                        b't' => '\t',
-                        b'u' => self.escaped_character()?,
+                    match escape {
+                        b'"' | b'\\' | b'/' => u16::from(escape),
+                        b'b' => 0x8,
+                        b'f' => 0xc,
+                        b'n' => u16::from(b'\n'),
+                        b'r' => u16::from(b'\r'),
+                        b't' => u16::from(b'\t'),
+                        b'u' => self.escaped_unit()?,
                         _ => return None,
-                    };
-                    text.extend(character.encode_utf8(&mut [0; 4]).as_bytes());
+                    }
                 }
-                0..0x20 => return None,
-                _ => text.push(byte),
-            }
+                _ => return None,
+            };
+            units.push(unit);
         }
     }
 
@@ -196,7 +191,7 @@ impl Reader<'_> {
         }
         self.take(b'{')?;
         self.skip_whitespace();
-        let mut members: Vec<(String, Json)> = Vec::new();
+        let mut members: Vec<(JsonString, Json)> = Vec::new();
         if self.take(b'}').is_some() {
             return Some(Json::Object(members));
         }

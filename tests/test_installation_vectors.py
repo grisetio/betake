@@ -231,6 +231,10 @@ LAUNCH_CASES: Final[tuple[LaunchCase, ...]] = (
     prefs("prefs-repeated-name-keeps-its-place", b'{"a":1,"b":2,"a":"last"}'),
     prefs("prefs-repeated-name-refused-by-its-last-value", b'{"a":1,"a":1.5}'),
     prefs(
+        "prefs-lone-surrogate-replaced-by-a-repeated-name",
+        b'{"pref":"\\ud800","pref":true}',
+    ),
+    prefs(
         "prefs-path-normalised", b'{"a":1}', **{PREFS: f"{LAUNCH_ROOT}//./prefs.json"}
     ),
     LaunchCase("prefs-file-missing", {PREFS: f"{LAUNCH_ROOT}/absent.json"}),
@@ -253,6 +257,10 @@ LAUNCH_CASES: Final[tuple[LaunchCase, ...]] = (
     prefs(
         "prefs-integer-over-the-digit-limit",
         b'{"a":' + b"9" * (INTEGER_DIGIT_LIMIT + 1) + b"}",
+    ),
+    prefs(
+        "prefs-float-over-the-integer-digit-limit",
+        b'{"a":' + b"9" * (INTEGER_DIGIT_LIMIT + 1) + b".0}",
     ),
     prefs("prefs-list", b"[]"),
     prefs("prefs-text", b'"prefs"'),
@@ -339,6 +347,8 @@ LAUNCH_CASES: Final[tuple[LaunchCase, ...]] = (
         "search-unknown-engine-with-controls",
         b'{"a\\\\b\\n\\t\\r\\u0001\\u007f\\u0085":1}',
     ),
+    search("search-unknown-engine-zero-width-space", b'{"\\u200b":1}'),
+    search("search-unknown-engine-lone-surrogate", b'{"\\ud800":1}'),
     search("search-unknown-engine-empty-name", b'{"":1}'),
     search("search-unknown-engine-other-case", b'{"Bing":' + BING + b"}"),
     search("search-unknown-engine-after-a-good-one", b'{"bing":' + BING + b',"x":1}'),

@@ -1,0 +1,808 @@
+{
+  "causes": [
+    "read_only_filesystem",
+    "permission_denied",
+    "file_missing",
+    "no_space",
+    "resources_exhausted",
+    "address_in_use",
+    "profile_in_use",
+    "identity_incompatible",
+    "security_update_pending",
+    "timeout",
+    "experiment_unavailable",
+    "experiments_disabled",
+    "updater_enabled",
+    "remote_protocol_active",
+    "automation_flagged",
+    "not_headless",
+    "patch_manifest_mismatch",
+    "browser_version_mismatch",
+    "channel_refused",
+    "driver_protocol_incompatible",
+    "os_error",
+    "unclassified"
+  ],
+  "chains": [
+    {
+      "name": "errno-EROFS",
+      "links": [
+        {
+          "os": "EROFS"
+        }
+      ],
+      "cause": "read_only_filesystem"
+    },
+    {
+      "name": "errno-EACCES",
+      "links": [
+        {
+          "os": "EACCES"
+        }
+      ],
+      "cause": "permission_denied"
+    },
+    {
+      "name": "errno-EPERM",
+      "links": [
+        {
+          "os": "EPERM"
+        }
+      ],
+      "cause": "permission_denied"
+    },
+    {
+      "name": "errno-ENOENT",
+      "links": [
+        {
+          "os": "ENOENT"
+        }
+      ],
+      "cause": "file_missing"
+    },
+    {
+      "name": "errno-ENOTDIR",
+      "links": [
+        {
+          "os": "ENOTDIR"
+        }
+      ],
+      "cause": "file_missing"
+    },
+    {
+      "name": "errno-ENOSPC",
+      "links": [
+        {
+          "os": "ENOSPC"
+        }
+      ],
+      "cause": "no_space"
+    },
+    {
+      "name": "errno-EDQUOT",
+      "links": [
+        {
+          "os": "EDQUOT"
+        }
+      ],
+      "cause": "no_space"
+    },
+    {
+      "name": "errno-EMFILE",
+      "links": [
+        {
+          "os": "EMFILE"
+        }
+      ],
+      "cause": "resources_exhausted"
+    },
+    {
+      "name": "errno-ENFILE",
+      "links": [
+        {
+          "os": "ENFILE"
+        }
+      ],
+      "cause": "resources_exhausted"
+    },
+    {
+      "name": "errno-ENOMEM",
+      "links": [
+        {
+          "os": "ENOMEM"
+        }
+      ],
+      "cause": "resources_exhausted"
+    },
+    {
+      "name": "errno-EAGAIN",
+      "links": [
+        {
+          "os": "EAGAIN"
+        }
+      ],
+      "cause": "resources_exhausted"
+    },
+    {
+      "name": "errno-EADDRINUSE",
+      "links": [
+        {
+          "os": "EADDRINUSE"
+        }
+      ],
+      "cause": "address_in_use"
+    },
+    {
+      "name": "errno-ETIMEDOUT",
+      "links": [
+        {
+          "os": "ETIMEDOUT"
+        }
+      ],
+      "cause": "timeout"
+    },
+    {
+      "name": "errno-EIO",
+      "links": [
+        {
+          "os": "EIO"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "errno-EEXIST",
+      "links": [
+        {
+          "os": "EEXIST"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "errno-EINVAL",
+      "links": [
+        {
+          "os": "EINVAL"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "os-error-without-errno-permission-denied",
+      "links": [
+        {
+          "os_kind": "permission_denied"
+        }
+      ],
+      "cause": "permission_denied"
+    },
+    {
+      "name": "os-error-without-errno-not-found",
+      "links": [
+        {
+          "os_kind": "not_found"
+        }
+      ],
+      "cause": "file_missing"
+    },
+    {
+      "name": "os-error-without-errno-not-a-directory",
+      "links": [
+        {
+          "os_kind": "not_a_directory"
+        }
+      ],
+      "cause": "file_missing"
+    },
+    {
+      "name": "os-error-without-errno-timed-out",
+      "links": [
+        {
+          "os_kind": "timed_out"
+        }
+      ],
+      "cause": "timeout"
+    },
+    {
+      "name": "os-error-without-errno-already-exists",
+      "links": [
+        {
+          "os_kind": "already_exists"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "os-error-without-errno-other",
+      "links": [
+        {
+          "os_kind": "other"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "check-read-only-filesystem",
+      "links": [
+        {
+          "check": "read_only_filesystem"
+        }
+      ],
+      "cause": "read_only_filesystem"
+    },
+    {
+      "name": "check-permission-denied",
+      "links": [
+        {
+          "check": "permission_denied"
+        }
+      ],
+      "cause": "permission_denied"
+    },
+    {
+      "name": "check-file-missing",
+      "links": [
+        {
+          "check": "file_missing"
+        }
+      ],
+      "cause": "file_missing"
+    },
+    {
+      "name": "check-no-space",
+      "links": [
+        {
+          "check": "no_space"
+        }
+      ],
+      "cause": "no_space"
+    },
+    {
+      "name": "check-resources-exhausted",
+      "links": [
+        {
+          "check": "resources_exhausted"
+        }
+      ],
+      "cause": "resources_exhausted"
+    },
+    {
+      "name": "check-address-in-use",
+      "links": [
+        {
+          "check": "address_in_use"
+        }
+      ],
+      "cause": "address_in_use"
+    },
+    {
+      "name": "check-profile-in-use",
+      "links": [
+        {
+          "check": "profile_in_use"
+        }
+      ],
+      "cause": "profile_in_use"
+    },
+    {
+      "name": "check-identity-incompatible",
+      "links": [
+        {
+          "check": "identity_incompatible"
+        }
+      ],
+      "cause": "identity_incompatible"
+    },
+    {
+      "name": "check-security-update-pending",
+      "links": [
+        {
+          "check": "security_update_pending"
+        }
+      ],
+      "cause": "security_update_pending"
+    },
+    {
+      "name": "check-timeout",
+      "links": [
+        {
+          "check": "timeout"
+        }
+      ],
+      "cause": "timeout"
+    },
+    {
+      "name": "check-experiment-unavailable",
+      "links": [
+        {
+          "check": "experiment_unavailable"
+        }
+      ],
+      "cause": "experiment_unavailable"
+    },
+    {
+      "name": "check-experiments-disabled",
+      "links": [
+        {
+          "check": "experiments_disabled"
+        }
+      ],
+      "cause": "experiments_disabled"
+    },
+    {
+      "name": "check-updater-enabled",
+      "links": [
+        {
+          "check": "updater_enabled"
+        }
+      ],
+      "cause": "updater_enabled"
+    },
+    {
+      "name": "check-remote-protocol-active",
+      "links": [
+        {
+          "check": "remote_protocol_active"
+        }
+      ],
+      "cause": "remote_protocol_active"
+    },
+    {
+      "name": "check-automation-flagged",
+      "links": [
+        {
+          "check": "automation_flagged"
+        }
+      ],
+      "cause": "automation_flagged"
+    },
+    {
+      "name": "check-not-headless",
+      "links": [
+        {
+          "check": "not_headless"
+        }
+      ],
+      "cause": "not_headless"
+    },
+    {
+      "name": "check-patch-manifest-mismatch",
+      "links": [
+        {
+          "check": "patch_manifest_mismatch"
+        }
+      ],
+      "cause": "patch_manifest_mismatch"
+    },
+    {
+      "name": "check-browser-version-mismatch",
+      "links": [
+        {
+          "check": "browser_version_mismatch"
+        }
+      ],
+      "cause": "browser_version_mismatch"
+    },
+    {
+      "name": "check-channel-refused",
+      "links": [
+        {
+          "check": "channel_refused"
+        }
+      ],
+      "cause": "channel_refused"
+    },
+    {
+      "name": "check-driver-protocol-incompatible",
+      "links": [
+        {
+          "check": "driver_protocol_incompatible"
+        }
+      ],
+      "cause": "driver_protocol_incompatible"
+    },
+    {
+      "name": "check-os-error",
+      "links": [
+        {
+          "check": "os_error"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "check-unclassified",
+      "links": [
+        {
+          "check": "unclassified"
+        }
+      ],
+      "cause": "unclassified"
+    },
+    {
+      "name": "refused-profile-in-use",
+      "links": [
+        {
+          "refused": "profile_in_use"
+        }
+      ],
+      "cause": "profile_in_use"
+    },
+    {
+      "name": "refused-identity-incompatible",
+      "links": [
+        {
+          "refused": "identity_incompatible"
+        }
+      ],
+      "cause": "identity_incompatible"
+    },
+    {
+      "name": "refused-security-update-pending",
+      "links": [
+        {
+          "refused": "security_update_pending"
+        }
+      ],
+      "cause": "security_update_pending"
+    },
+    {
+      "name": "timeout-builtin",
+      "links": [
+        {
+          "timeout": "builtin"
+        }
+      ],
+      "cause": "timeout"
+    },
+    {
+      "name": "timeout-deadline",
+      "links": [
+        {
+          "timeout": "deadline"
+        }
+      ],
+      "cause": "timeout"
+    },
+    {
+      "name": "timeout-engine",
+      "links": [
+        {
+          "timeout": "engine"
+        }
+      ],
+      "cause": "timeout"
+    },
+    {
+      "name": "failure-without-a-source",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        }
+      ],
+      "cause": "unclassified"
+    },
+    {
+      "name": "failure-from-a-read-only-file-system",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os": "EROFS"
+        }
+      ],
+      "cause": "read_only_filesystem"
+    },
+    {
+      "name": "failure-from-a-missing-file",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os": "ENOENT"
+        }
+      ],
+      "cause": "file_missing"
+    },
+    {
+      "name": "failure-from-an-unnamed-os-error",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os": "EIO"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "failure-from-a-failure-from-a-full-disk",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os": "ENOSPC"
+        }
+      ],
+      "cause": "no_space"
+    },
+    {
+      "name": "failure-from-a-check",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "check": "not_headless"
+        }
+      ],
+      "cause": "not_headless"
+    },
+    {
+      "name": "failure-from-a-refusal",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "refused": "profile_in_use"
+        }
+      ],
+      "cause": "profile_in_use"
+    },
+    {
+      "name": "failure-from-a-timeout",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "timeout": "deadline"
+        }
+      ],
+      "cause": "timeout"
+    },
+    {
+      "name": "specific-os-error-under-a-generic-one",
+      "links": [
+        {
+          "os_kind": "other"
+        },
+        {
+          "os": "EACCES"
+        }
+      ],
+      "cause": "permission_denied"
+    },
+    {
+      "name": "specific-os-error-two-under-a-generic-one",
+      "links": [
+        {
+          "os": "EIO"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os": "ENOSPC"
+        }
+      ],
+      "cause": "no_space"
+    },
+    {
+      "name": "generic-os-error-over-a-generic-one",
+      "links": [
+        {
+          "os_kind": "other"
+        },
+        {
+          "os": "EIO"
+        }
+      ],
+      "cause": "os_error"
+    },
+    {
+      "name": "first-specific-cause-wins",
+      "links": [
+        {
+          "os": "ENOENT"
+        },
+        {
+          "os": "EROFS"
+        }
+      ],
+      "cause": "file_missing"
+    },
+    {
+      "name": "failure-over-generic-over-specific-os-errors",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os": "EMFILE"
+        }
+      ],
+      "cause": "resources_exhausted"
+    },
+    {
+      "name": "sixteenth-link-is-read",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os": "EROFS"
+        }
+      ],
+      "cause": "read_only_filesystem"
+    },
+    {
+      "name": "seventeenth-link-is-not-read",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os": "EROFS"
+        }
+      ],
+      "cause": "unclassified"
+    },
+    {
+      "name": "os-errors-count-towards-the-sixteen-links",
+      "links": [
+        {
+          "failed": "browser_crashed"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os_kind": "other"
+        },
+        {
+          "os": "EROFS"
+        }
+      ],
+      "cause": "os_error"
+    }
+  ]
+}

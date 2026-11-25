@@ -447,3 +447,86 @@ fn a_link_planted_at_the_staged_copy_is_not_followed() {
     assert_eq!(b"xul".as_slice(), fs::read(xul(&copied.install)).unwrap());
     copied.remove().unwrap();
 }
+
+#[cfg(target_os = "macos")]
+const SIGNED_INFO: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<plist version=\"1.0\"><dict>\
+<key>CFBundleExecutable</key><string>firefox</string>\
+<key>CFBundleIdentifier</key><string>invalid.betake.signed</string>\
+<key>CFBundlePackageType</key><string>APPL</string>\
+</dict></plist>\n";
+
+#[cfg(target_os = "macos")]
+const STRICT: [&str; 3] = ["--verify", "--deep", "--strict"];
+
+#[cfg(target_os = "macos")]
+fn codesign(arguments: &[&str], app: &Path) -> io::Result<bool> {
+    Ok(std::process::Command::new("codesign")
+        .args(arguments)
+        .arg(app)
+        .output()?
+        .status
+        .success())
+}
+
+#[cfg(target_os = "macos")]
+fn signed_app(root: &Path) -> io::Result<PathBuf> {
+    let app = root.join("Signed.app");
+    let macos = app.join("Contents/MacOS");
+    fs::create_dir_all(&macos)?;
+    fs::create_dir_all(app.join("Contents/Resources"))?;
+    for name in ["firefox", "XUL"] {
+        fs::copy("/usr/bin/true", macos.join(name))?;
+    }
+    fs::write(app.join("Contents/Resources/omni.ja"), "omni")?;
+    fs::write(app.join("Contents/Info.plist"), SIGNED_INFO)?;
+    if !codesign(&["--force", "--deep", "--sign", "-"], &app)? {
+        return Err(io::Error::other("codesign could not sign the test app"));
+    }
+    Ok(app)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_copied_app_keeps_the_signature_of_the_app() {
+    let scratch = scratch().unwrap();
+    let app = signed_app(scratch.path()).unwrap();
+    let home = scratch.path().join("home");
+    let (copy, install) = (app_copy(&home), home.join("install"));
+    assert!(app.join("Contents/_CodeSignature/CodeResources").is_file());
+    assert!(codesign(&STRICT, &app).unwrap());
+
+    prepare_launch_install(
+        &OwnerOnlyFiles,
+        &app,
+        &install,
+        &policies_document(&["-DisableAppUpdate", "true"]).unwrap(),
+        Platform::Macos,
+        Some(&copy),
+    )
+    .unwrap();
+
+    assert!(codesign(&STRICT, &copy).unwrap());
+    assert!(!codesign(&STRICT, &install).unwrap());
+    fs::remove_dir_all(install.join(Platform::Macos.distribution())).unwrap();
+    assert!(codesign(&STRICT, &install).unwrap());
+    for name in [
+        "Contents/MacOS/firefox",
+        "Contents/MacOS/XUL",
+        "Contents/_CodeSignature/CodeResources",
+    ] {
+        let signed = fs::read(app.join(name)).unwrap();
+        assert_eq!(signed, fs::read(copy.join(name)).unwrap(), "{name}");
+        assert_eq!(signed, fs::read(install.join(name)).unwrap(), "{name}");
+        assert_eq!(
+            fs::metadata(app.join(name)).unwrap().permissions().mode(),
+            fs::metadata(install.join(name))
+                .unwrap()
+                .permissions()
+                .mode(),
+            "{name}"
+        );
+    }
+    make_removable(scratch.path()).unwrap();
+    scratch.remove();
+}

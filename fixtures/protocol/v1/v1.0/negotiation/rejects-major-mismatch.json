@@ -13,6 +13,7 @@
     ]
   },
   "expected": {
-    "error": "incompatible_protocol"
+    "error": "incompatible_protocol",
+    "detail": "client supports protocol major 2, broker supports major 1"
   }
 }

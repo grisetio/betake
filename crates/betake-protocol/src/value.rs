@@ -69,7 +69,7 @@ impl FiniteF64 {
 pub struct JsonString(Vec<u16>);
 
 impl JsonString {
-    pub(crate) fn from_units(units: Vec<u16>) -> Self {
+    pub fn from_units(units: Vec<u16>) -> Self {
         Self(units)
     }
 
@@ -79,6 +79,26 @@ impl JsonString {
 
     pub fn to_utf8(&self) -> Option<String> {
         String::from_utf16(&self.0).ok()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn code_points(&self) -> impl Iterator<Item = u32> + '_ {
+        char::decode_utf16(self.0.iter().copied()).map(|decoded| {
+            decoded.map_or_else(|lone| u32::from(lone.unpaired_surrogate()), u32::from)
+        })
+    }
+
+    pub(crate) fn is(&self, text: &str) -> bool {
+        self.0.iter().copied().eq(text.encode_utf16())
+    }
+}
+
+impl From<String> for JsonString {
+    fn from(text: String) -> Self {
+        Self::from(text.as_str())
     }
 }
 
@@ -91,6 +111,52 @@ impl From<&str> for JsonString {
 impl fmt::Display for JsonString {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&String::from_utf16_lossy(&self.0))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct NonEmptyText(JsonString);
+
+impl NonEmptyText {
+    pub fn new(text: impl Into<JsonString>) -> Option<Self> {
+        let text = text.into();
+        (!text.is_empty()).then_some(Self(text))
+    }
+
+    pub(crate) fn wire(text: &'static str) -> Self {
+        debug_assert!(!text.is_empty());
+        Self(JsonString::from(text))
+    }
+
+    pub fn text(&self) -> &JsonString {
+        &self.0
+    }
+
+    pub(crate) fn from_value(value: Option<&Value>) -> Option<Self> {
+        match value {
+            Some(Value::String(text)) => Self::new(text.clone()),
+            Some(
+                Value::Null
+                | Value::Bool(_)
+                | Value::Integer(_)
+                | Value::Float(_)
+                | Value::Array(_)
+                | Value::Object(_),
+            )
+            | None => None,
+        }
+    }
+}
+
+impl fmt::Display for NonEmptyText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl From<&NonEmptyText> for Value {
+    fn from(text: &NonEmptyText) -> Self {
+        Self::String(text.0.clone())
     }
 }
 
@@ -107,10 +173,53 @@ impl Object {
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
-        let key = JsonString::from(key);
         self.0
             .iter()
-            .find_map(|(name, value)| (*name == key).then_some(value))
+            .find_map(|(name, value)| name.is(key).then_some(value))
+    }
+
+    pub(crate) fn string(&self, key: &str) -> Option<&JsonString> {
+        if let Some(Value::String(text)) = self.get(key) {
+            Some(text)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn integer(&self, key: &str) -> Option<&Integer> {
+        if let Some(Value::Integer(integer)) = self.get(key) {
+            Some(integer)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn object(&self, key: &str) -> Option<&Object> {
+        if let Some(Value::Object(object)) = self.get(key) {
+            Some(object)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn present(&self, key: &str) -> Option<&Value> {
+        self.get(key).filter(|value| **value != Value::Null)
+    }
+
+    pub(crate) fn without(&self, keys: &[&str]) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter(|(name, _)| !keys.iter().any(|key| name.is(key)))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    pub(crate) fn extend(&mut self, other: &Self) {
+        for (key, value) in other.iter() {
+            self.insert(key.clone(), value.clone());
+        }
     }
 
     pub fn insert(&mut self, key: impl Into<JsonString>, value: Value) -> Option<Value> {

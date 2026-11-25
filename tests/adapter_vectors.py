@@ -388,6 +388,12 @@ def fixtures(schema: Schema | None = None) -> dict[str, object]:
                 {7: "capture_view"},
             ),
             _invalid(
+                "attachments_beyond_references",
+                _frame(view + ',"attachments":9223372036854775807}'),
+                "invalid_message",
+                {7: "capture_view"},
+            ),
+            _invalid(
                 "attachment_out_of_range",
                 _frame(view.replace('"png":0', '"png":1') + ',"attachments":1}')
                 + _raw(b"a"),

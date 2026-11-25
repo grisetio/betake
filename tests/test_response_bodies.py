@@ -3,9 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 import unittest
+from collections.abc import Awaitable, Coroutine
+from unittest import mock
 
+from betake.driver import DriverJsonResponse
 from betake.page_data import REDACTED
 from betake.response_bodies import ResponseBodies
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 PAGE = object()
 OTHER_PAGE = object()
@@ -49,13 +53,38 @@ def respond(bodies: ResponseBodies, page: object, response: FakeResponse) -> Non
     )
 
 
+class SteppedTime:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.reads = 0
+
+    def monotonic(self) -> float:
+        self.reads += 1
+        return self.now
+
+    async def advance(
+        self, now: float, reader: asyncio.Task[tuple[DriverJsonResponse, ...]]
+    ) -> None:
+        self.now = now
+        seen = self.reads
+        while self.reads == seen and not reader.done():
+            await asyncio.sleep(0)
+
+
+async def guarded[Result](awaitable: Awaitable[Result]) -> Result:
+    return await asyncio.wait_for(awaitable, HANG_GUARD_SECONDS)
+
+
 def json_body(value: object) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode()
 
 
 class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
     async def kept(self, bodies: ResponseBodies, page: object = PAGE) -> list[object]:
-        return [json.loads(item.content) for item in await bodies.captured(page, 1.0)]
+        return [
+            json.loads(item.content)
+            for item in await bodies.captured(page, HANG_GUARD_SECONDS)
+        ]
 
     async def test_json_bodies_are_kept_in_arrival_order_without_headers(
         self,
@@ -77,7 +106,7 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        captured = await bodies.captured(PAGE, 1.0)
+        captured = await bodies.captured(PAGE, HANG_GUARD_SECONDS)
 
         self.assertEqual(
             [("https://a.test/1", 7), ("https://a.test/2?token=[redacted]", 22)],
@@ -130,7 +159,7 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_new_document_drops_what_the_old_one_received(self) -> None:
         bodies = ResponseBodies(fresh_document_s=0.0)
         respond(bodies, PAGE, FakeResponse("https://a.test/old", b"[1]"))
-        await bodies.captured(PAGE, 1.0)
+        await bodies.captured(PAGE, HANG_GUARD_SECONDS)
         late = FakeResponse("https://a.test/late", b"[2]")
         late.release.clear()
         respond(bodies, PAGE, late)
@@ -161,7 +190,7 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
     async def test_closing_the_tab_drops_its_bodies_and_pending_reads(self) -> None:
         bodies = ResponseBodies()
         respond(bodies, PAGE, FakeResponse("https://a.test/1", b"[1]"))
-        await bodies.captured(PAGE, 1.0)
+        await bodies.captured(PAGE, HANG_GUARD_SECONDS)
         pending = FakeResponse("https://a.test/2", b"[2]")
         pending.release.clear()
         respond(bodies, PAGE, pending)
@@ -178,8 +207,8 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
         bodies = ResponseBodies()
         respond(bodies, PAGE, FakeResponse("https://a.test/", b"[1]"))
         respond(bodies, OTHER_PAGE, FakeResponse("https://b.test/", b"[2]"))
-        await bodies.captured(PAGE, 1.0)
-        await bodies.captured(OTHER_PAGE, 1.0)
+        await bodies.captured(PAGE, HANG_GUARD_SECONDS)
+        await bodies.captured(OTHER_PAGE, HANG_GUARD_SECONDS)
 
         bodies.reset()
 
@@ -202,33 +231,48 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RequestsInFlightTests(unittest.IsolatedAsyncioTestCase):
+    def stepped_time(self) -> SteppedTime:
+        clock = SteppedTime()
+        patcher = mock.patch("betake.response_bodies.time", clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return clock
+
+    def without_waiting(
+        self, capture: Coroutine[object, object, tuple[DriverJsonResponse, ...]]
+    ) -> tuple[DriverJsonResponse, ...]:
+        try:
+            capture.send(None)
+        except StopIteration as finished:
+            return finished.value
+        capture.close()
+        self.fail("captured waited")
+
     async def test_an_idle_tab_is_listed_without_waiting(self) -> None:
         bodies = ResponseBodies()
         respond(bodies, PAGE, FakeResponse("https://a.test/1", b"[1]"))
-        await bodies.captured(PAGE, 1.0)
-        loop = asyncio.get_running_loop()
-        started = loop.time()
+        await bodies.captured(PAGE, HANG_GUARD_SECONDS)
 
-        captured = await bodies.captured(PAGE, 1.0)
+        captured = self.without_waiting(bodies.captured(PAGE, HANG_GUARD_SECONDS))
 
-        self.assertLess(loop.time() - started, 0.01)
         self.assertEqual(1, len(captured))
         self.assertEqual(0, bodies.loading(PAGE))
 
     async def test_a_request_answered_within_the_bound_is_listed(self) -> None:
+        self.stepped_time()
         bodies = ResponseBodies()
         response = FakeResponse("https://a.test/late", b"[1]")
         bodies.started(PAGE, response.request)
         self.assertEqual(1, bodies.loading(PAGE))
 
         async def answer() -> None:
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0)
             respond(bodies, PAGE, response)
             bodies.request_ended(PAGE, response.request)
 
         answering = asyncio.ensure_future(answer())
-        captured = await bodies.captured(PAGE, 1.0)
-        await answering
+        captured = await guarded(bodies.captured(PAGE, 1.0))
+        await guarded(answering)
 
         self.assertEqual(["https://a.test/late"], [item.url for item in captured])
         self.assertEqual(0, bodies.loading(PAGE))
@@ -252,6 +296,7 @@ class RequestsInFlightTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_fresh_document_waits_for_requests_not_yet_reported(
         self,
     ) -> None:
+        clock = self.stepped_time()
         bodies = ResponseBodies(fresh_document_s=0.3)
         respond(
             bodies,
@@ -265,25 +310,29 @@ class RequestsInFlightTests(unittest.IsolatedAsyncioTestCase):
         )
         bodies.navigated(PAGE)
         late = FakeResponse("https://a.test/rows", b"[1]")
+        capturing = asyncio.ensure_future(bodies.captured(PAGE, 1.0))
+        await asyncio.sleep(0)
 
-        async def report() -> None:
-            await asyncio.sleep(0.15)
-            bodies.started(PAGE, late.request)
-            await asyncio.sleep(0.05)
-            respond(bodies, PAGE, late)
+        await guarded(clock.advance(0.15, capturing))
+        self.assertFalse(capturing.done())
+        bodies.started(PAGE, late.request)
+        await guarded(clock.advance(0.2, capturing))
+        respond(bodies, PAGE, late)
 
-        reporting = asyncio.ensure_future(report())
-        captured = await bodies.captured(PAGE, 1.0)
-        await reporting
-        loop = asyncio.get_running_loop()
-        started = loop.time()
-        again = await bodies.captured(PAGE, 1.0)
+        async def settle() -> None:
+            while bodies.loading(PAGE):
+                await asyncio.sleep(0)
+            clock.now = 0.3
+
+        await guarded(settle())
+        captured = await guarded(capturing)
+        again = self.without_waiting(bodies.captured(PAGE, 1.0))
 
         self.assertEqual(["https://a.test/rows"], [item.url for item in captured])
         self.assertEqual(captured, again)
-        self.assertLess(loop.time() - started, 0.01)
 
     async def test_the_fresh_document_wait_stays_within_the_bound(self) -> None:
+        clock = self.stepped_time()
         bodies = ResponseBodies(fresh_document_s=5.0)
         respond(
             bodies,
@@ -296,11 +345,14 @@ class RequestsInFlightTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         bodies.navigated(PAGE)
-        loop = asyncio.get_running_loop()
-        started = loop.time()
 
-        self.assertEqual((), await bodies.captured(PAGE, 0.2))
-        self.assertLess(loop.time() - started, 0.5)
+        async def pass_the_bound() -> None:
+            await asyncio.sleep(0)
+            clock.now = 0.2
+
+        passing = asyncio.ensure_future(pass_the_bound())
+        self.assertEqual((), await guarded(bodies.captured(PAGE, 0.2)))
+        await guarded(passing)
         self.assertEqual(0, bodies.loading(PAGE))
 
     async def test_a_new_document_stops_counting_the_old_requests(self) -> None:

@@ -62,6 +62,7 @@ class BrokerEngine(StrEnum):
     FIREFOX_PATCHED = "firefox-patched"
 
 
+BROKER_PROGRAM: Final = "betake-broker"
 BROKER_ENGINE_ENV: Final = "BETAKE_BROKER_ENGINE"
 DEFAULT_BROKER_ENGINE: Final = BrokerEngine.FIREFOX_PATCHED
 BROWSER_DIR_ENVS: Final[Mapping[BrokerEngine, str]] = {
@@ -474,31 +475,83 @@ async def _serve_with_adapter(broker: Broker, adapter: AdapterProxy) -> int:
         await adapter.aclose()
 
 
+@dataclass(frozen=True)
+class BrokerLaunch:
+    socket_path: Path
+    paths: InstallationPaths
+    adapter_command: tuple[str, ...]
+    controllable_clock: bool
+
+    @classmethod
+    def from_arguments_and_environment(
+        cls, arguments: Sequence[str], environ: Mapping[str, str]
+    ) -> BrokerLaunch:
+        if any(argument != CONTROLLABLE_CLOCK_FLAG for argument in arguments):
+            raise RuntimeError(
+                f"the only argument is {CONTROLLABLE_CLOCK_FLAG}; "
+                "every setting is read from the environment"
+            )
+        socket_value = environ.get("BETAKE_SOCKET_PATH")
+        if not socket_value:
+            raise RuntimeError("BETAKE_SOCKET_PATH is not configured")
+        command = adapter_command_from_environment(environ)
+        paths = InstallationPaths.from_environment(environ)
+        try:
+            paths = pin_release(paths, command)
+        except ProtocolError as error:
+            raise RuntimeError(
+                f"{BROWSER_DIR_ENVS[paths.engine]} must hold a patched Firefox build: "
+                f"{error.detail}"
+            ) from None
+        return cls(
+            socket_path=Path(socket_value),
+            paths=paths,
+            adapter_command=command,
+            controllable_clock=CONTROLLABLE_CLOCK_FLAG in arguments,
+        )
+
+
+def _refuse_launch(reason: str) -> int:
+    sys.stderr.write(f"{BROKER_PROGRAM}: {reason}\n")
+    return 1
+
+
 def serve_installation_from_environment(argv: Sequence[str] | None = None) -> int:
-    socket_value = os.environ.get("BETAKE_SOCKET_PATH")
-    if not socket_value:
-        raise RuntimeError("BETAKE_SOCKET_PATH is not configured")
-    command = adapter_command_from_environment()
-    paths = InstallationPaths.from_environment()
-    remove_leftover_credentials(paths.data_dir)
-    arguments = sys.argv[1:] if argv is None else argv
+    try:
+        launch = BrokerLaunch.from_arguments_and_environment(
+            sys.argv[1:] if argv is None else argv, os.environ
+        )
+    except RuntimeError as refusal:
+        return _refuse_launch(str(refusal))
+    paths = launch.paths
+    try:
+        remove_leftover_credentials(paths.data_dir)
+    except OSError:
+        return _refuse_launch(
+            f"BETAKE_DATA_DIR must hold a directory the broker can write: "
+            f"{paths.data_dir}"
+        )
     machine = MachineSetup(paths.data_dir, measure=measure_machine)
-    paths = pin_release(paths, command)
-    driver = firefox_adapter_proxy(paths, machine, command)
+    driver = firefox_adapter_proxy(paths, machine, launch.adapter_command)
     broker = create_production_broker(
-        Path(socket_value),
+        launch.socket_path,
         paths,
         machine_setup=machine,
         driver=driver,
-        adapter_command=command,
-        clock_control=(
-            ControllableClock() if CONTROLLABLE_CLOCK_FLAG in arguments else None
-        ),
+        adapter_command=launch.adapter_command,
+        clock_control=ControllableClock() if launch.controllable_clock else None,
     )
     try:
         return asyncio.run(_serve_with_adapter(broker, driver))
     except KeyboardInterrupt:
         return 0
+    except OSError as error:
+        if error is not broker.socket_failure:
+            raise
+        return _refuse_launch(
+            "BETAKE_SOCKET_PATH must hold a path where the broker can create "
+            f"its socket: {launch.socket_path}"
+        )
 
 
 def create_production_broker(

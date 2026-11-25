@@ -1,0 +1,9 @@
+{
+  "args": [
+    "help"
+  ],
+  "streams": {
+    "stdout": "closed"
+  },
+  "exit": 0
+}

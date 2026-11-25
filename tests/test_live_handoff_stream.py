@@ -33,6 +33,7 @@ from tests.live_engines import (
     engine_neutral,
     platform_specific,
     quarantined,
+    serial_live,
 )
 
 DISPLAY_ASLEEP: Final = (
@@ -63,6 +64,7 @@ def ticks_of(events: list[str]) -> list[Tick]:
     return [tick for event in events if (tick := tick_of(event)) is not None]
 
 
+@serial_live("measures frame cadence and requires awake display")
 @engine_neutral
 class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
     def streamed_after_idle(

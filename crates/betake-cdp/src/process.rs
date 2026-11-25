@@ -16,7 +16,14 @@ use tokio::net::unix::pipe;
 use crate::connection::{Exit, Peer, Teardown};
 use crate::error::{Error, ExecutableProblem};
 
-pub const EXECUTABLE_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING";
+pub const DIRECTORY_VARIABLE: &str = "BETAKE_CHROME_FOR_TESTING_DIR";
+
+#[cfg(target_os = "macos")]
+const EXECUTABLE_IN_DIRECTORY: &str =
+    "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+
+#[cfg(not(target_os = "macos"))]
+const EXECUTABLE_IN_DIRECTORY: &str = "chrome";
 
 pub const LAUNCH_FLAGS: &[&str] = &[
     "--headless",
@@ -64,8 +71,8 @@ impl Executable {
     }
 
     pub fn from_environment() -> Result<Option<Self>, Error> {
-        std::env::var_os(EXECUTABLE_VARIABLE)
-            .map(|path| Self::new(PathBuf::from(path)))
+        std::env::var_os(DIRECTORY_VARIABLE)
+            .map(|directory| Self::new(PathBuf::from(directory).join(EXECUTABLE_IN_DIRECTORY)))
             .transpose()
     }
 

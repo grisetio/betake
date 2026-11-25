@@ -42,6 +42,7 @@ UNINTENDED = (AttributeError, TypeError, ValueError, ArithmeticError)
 LAST_CODE_POINT = sys.maxunicode
 UTF_8 = "utf-8"
 LATIN_1 = "latin-1"
+LATIN_9 = "iso8859-15"
 ASCII = "ascii"
 
 PROFILER = DISPLAYS_COMMAND[0]
@@ -417,6 +418,13 @@ CASES: tuple[Case, ...] = (
         encoding=LATIN_1,
         scripts=Scripts(
             fonts=Program(stdout_hex='["Café","Arial"]'.encode(LATIN_1).hex())
+        ),
+    ),
+    mac_case(
+        "mac-latin-9-locale-reads-font-names-in-latin-9",
+        encoding=LATIN_9,
+        scripts=Scripts(
+            fonts=Program(stdout_hex='["Café €","Œuvre Š"]'.encode(LATIN_9).hex())
         ),
     ),
     mac_case(

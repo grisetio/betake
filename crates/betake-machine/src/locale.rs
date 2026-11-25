@@ -1,12 +1,30 @@
 use crate::measure::Platform;
 
 const UNNAMED_LOCALES: [&str; 2] = ["C", "POSIX"];
+const LATIN_9_CHANGES: [(u8, char); 8] = [
+    (0xa4, '\u{20ac}'),
+    (0xa6, '\u{0160}'),
+    (0xa8, '\u{0161}'),
+    (0xb4, '\u{017d}'),
+    (0xb8, '\u{017e}'),
+    (0xbc, '\u{0152}'),
+    (0xbd, '\u{0153}'),
+    (0xbe, '\u{0178}'),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextEncoding {
     Utf8,
     Latin1,
+    Latin9,
     Ascii,
+}
+
+fn latin_9(byte: u8) -> char {
+    LATIN_9_CHANGES
+        .iter()
+        .find(|(changed, _)| *changed == byte)
+        .map_or(char::from(byte), |(_, character)| *character)
 }
 
 impl TextEncoding {
@@ -14,6 +32,7 @@ impl TextEncoding {
         match self {
             Self::Utf8 => String::from_utf8(printed).ok(),
             Self::Latin1 => Some(printed.into_iter().map(char::from).collect()),
+            Self::Latin9 => Some(printed.into_iter().map(latin_9).collect()),
             Self::Ascii if printed.is_ascii() => String::from_utf8(printed).ok(),
             Self::Ascii => None,
         }
@@ -29,6 +48,7 @@ fn codeset_encoding(codeset: &str) -> TextEncoding {
     match folded.as_str() {
         "" | "utf8" => TextEncoding::Utf8,
         "iso88591" | "latin1" => TextEncoding::Latin1,
+        "iso885915" | "latin9" => TextEncoding::Latin9,
         _ => TextEncoding::Ascii,
     }
 }
@@ -55,7 +75,9 @@ pub(crate) fn locale_encoding(
             });
             match codeset.map(codeset_encoding) {
                 Some(TextEncoding::Utf8) => TextEncoding::Utf8,
-                Some(TextEncoding::Latin1 | TextEncoding::Ascii) | None => TextEncoding::Ascii,
+                Some(TextEncoding::Latin1 | TextEncoding::Latin9 | TextEncoding::Ascii) | None => {
+                    TextEncoding::Ascii
+                }
             }
         }
     }
@@ -66,9 +88,10 @@ mod tests {
     use super::{TextEncoding, locale_encoding};
     use crate::measure::Platform;
 
-    const MAC_LOCALES: [&str; 7] = [
+    const MAC_LOCALES: [&str; 8] = [
         "en_US.UTF-8",
         "fr_FR.ISO8859-1",
+        "fr_FR.ISO8859-15",
         "FR_fr.ISO8859-1",
         "fr_FR",
         "en_US.US-ASCII",
@@ -96,6 +119,7 @@ mod tests {
         assert_eq!(on_mac("C.UTF-8"), TextEncoding::Utf8);
         assert_eq!(on_mac("fr_FR.ISO8859-1"), TextEncoding::Latin1);
         assert_eq!(on_mac("FR_fr.ISO8859-1"), TextEncoding::Latin1);
+        assert_eq!(on_mac("fr_FR.ISO8859-15"), TextEncoding::Latin9);
         assert_eq!(on_mac("fr_FR"), TextEncoding::Utf8);
         assert_eq!(on_mac("en_US.US-ASCII"), TextEncoding::Ascii);
         assert_eq!(on_mac("ja_JP.SJIS"), TextEncoding::Ascii);
@@ -110,6 +134,7 @@ mod tests {
         assert_eq!(on_linux("en_US.utf8"), TextEncoding::Utf8);
         assert_eq!(on_linux("sr_RS.UTF-8@latin"), TextEncoding::Utf8);
         assert_eq!(on_linux("fr_FR.ISO-8859-1"), TextEncoding::Ascii);
+        assert_eq!(on_linux("fr_FR.ISO-8859-15@euro"), TextEncoding::Ascii);
         assert_eq!(on_linux("en_US"), TextEncoding::Ascii);
     }
 
@@ -119,6 +144,16 @@ mod tests {
         assert_eq!(
             TextEncoding::Latin1.decode(latin.clone()).as_deref(),
             Some("Café")
+        );
+        assert_eq!(
+            TextEncoding::Latin9.decode(latin.clone()).as_deref(),
+            Some("Café")
+        );
+        assert_eq!(
+            TextEncoding::Latin9
+                .decode(vec![0xa4, 0xa6, 0xa8, 0xb4, 0xb8, 0xbc, 0xbd, 0xbe])
+                .as_deref(),
+            Some("€ŠšŽžŒœŸ")
         );
         assert_eq!(TextEncoding::Utf8.decode(latin.clone()), None);
         assert_eq!(TextEncoding::Ascii.decode(latin), None);

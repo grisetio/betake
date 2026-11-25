@@ -97,6 +97,7 @@ impl Host for RecordedHost<'_> {
     fn text_encoding(&self) -> TextEncoding {
         match self.case["encoding"].as_str() {
             Some("latin-1") => TextEncoding::Latin1,
+            Some("iso8859-15") => TextEncoding::Latin9,
             Some("ascii") => TextEncoding::Ascii,
             Some(_) | None => TextEncoding::Utf8,
         }

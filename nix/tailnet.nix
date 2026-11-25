@@ -13,7 +13,13 @@ buildGoModule {
   };
 
   vendorHash = "sha256-mibghizKFySgfxI3qp7+PFHpFmzsBmeix5b7tpsV0RY=";
-  goSum = "${../tailnet/go.sum}";
+  overrideModAttrs = _: previous: {
+    name = "${previous.name}-${
+      builtins.hashString "sha256" (
+        builtins.hashFile "sha256" ../tailnet/go.mod + builtins.hashFile "sha256" ../tailnet/go.sum
+      )
+    }";
+  };
 
   subPackages = [ "cmd/betake-tailnet" ];
   tags = import ./tailnet-tags.nix;

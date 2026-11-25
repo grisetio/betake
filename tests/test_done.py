@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,6 +17,7 @@ from tests.done import (
     LIVE_COMMAND,
     LIVE_GATE_PATHS,
     REPOSITORY_ROOT,
+    STEP_LANES,
     STEPS,
     Worktree,
     check,
@@ -34,9 +36,11 @@ class FakeRunner:
         self.failing = failing
         self.output = output
         self.ran: list[tuple[str, ...]] = []
+        self._lock = threading.Lock()
 
     def __call__(self, command: Sequence[str]) -> tuple[int, str]:
-        self.ran.append(tuple(command))
+        with self._lock:
+            self.ran.append(tuple(command))
         if shlex.join(command) == self.failing:
             return 1, self.output
         return 0, "noise that a passing step prints\n"
@@ -161,7 +165,7 @@ class CheckTests(unittest.TestCase):
 
     def test_a_failing_step_shows_its_output_and_stops(self) -> None:
         runner = FakeRunner("typecheck", "src/betake/cli.py:3:1 - error: bad\n")
-        status, lines = check(clean, runner)
+        status, lines = check(clean, runner, max_workers=1)
         self.assertEqual(1, status)
         self.assertEqual(
             [
@@ -174,6 +178,29 @@ class CheckTests(unittest.TestCase):
             [("ci/tier1", "lint"), ("uv", "lock", "--check"), ("typecheck",)],
             runner.ran,
         )
+
+    def test_concurrent_lanes_serialize_rust_and_report_first_step_in_order(
+        self,
+    ) -> None:
+        self.assertEqual(
+            [step.name for step in STEPS],
+            [name for lane in STEP_LANES for name in lane],
+        )
+        ran_rust_test = threading.Event()
+        runner = FakeRunner("ci/tier1 rust-lint", "clippy error\n")
+
+        def tracked(command: Sequence[str]) -> tuple[int, str]:
+            if tuple(command) == ("ci/tier1", "rust-test"):
+                ran_rust_test.set()
+            if tuple(command) == ("ci/tier1", "unit"):
+                return 1, "unit error\n"
+            return runner(command)
+
+        status, lines = check(clean, tracked, max_workers=4)
+        self.assertEqual(1, status)
+        self.assertFalse(ran_rust_test.is_set())
+        self.assertEqual("clippy error", lines[0])
+        self.assertIn("rust-lint failed", lines[-1])
 
     def test_a_stale_lock_names_the_command_that_updates_it(self) -> None:
         status, lines = check(clean, FakeRunner("uv lock --check", "stale\n"))

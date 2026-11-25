@@ -10,6 +10,7 @@ from typing import Final, TypedDict
 
 from betake.page_classifier import registrable_site
 from betake.web_addresses import UnsafeUrl, canonical_url
+from tests.hang_guard import HANG_GUARD_SECONDS
 from tests.test_web_addresses import ACCEPTED
 
 NODE: Final = shutil.which("node")
@@ -87,7 +88,7 @@ def whatwg_parse(values: Sequence[str]) -> list[WhatwgPage | None]:
         capture_output=True,
         text=True,
         check=True,
-        timeout=60,
+        timeout=HANG_GUARD_SECONDS,
     )
     return json.loads(completed.stdout)
 

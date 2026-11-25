@@ -3,7 +3,6 @@ use betake_protocol::{Integer, JsonString, Object, Value};
 const PATH_DELIMITER: &str = "__";
 const INTEGER_OPEN: &str = "<integer>";
 const INTEGER_CLOSE: &str = "</integer>";
-const LIST_LIMIT: usize = 1 << 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyArgument {
@@ -66,10 +65,10 @@ impl Node {
                 let index = is_index(key)
                     .then(|| key.parse::<usize>().ok())
                     .flatten()
-                    .filter(|index| *index < LIST_LIMIT)
                     .ok_or(SlotError::NotAnIndex)?;
-                if items.len() <= index {
-                    items.resize_with(index + 1, || None);
+                let length = index.checked_add(1).ok_or(SlotError::NotAnIndex)?;
+                if items.len() < length {
+                    items.resize_with(length, || None);
                 }
                 let item = items.get_mut(index).ok_or(SlotError::NotAnIndex)?;
                 Ok(match item {
@@ -164,4 +163,36 @@ pub fn policies_document(arguments: &[PolicyArgument]) -> Result<Object, PolicyE
     let mut document = Object::new();
     document.insert("policies", policies.into_value());
     Ok(document)
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_protocol::Value;
+
+    use super::{PolicyArgument, policies_document};
+
+    #[test]
+    fn a_gecko_id_holding_a_large_index_is_placed_as_python_places_it() {
+        let document = policies_document(&[PolicyArgument::new(
+            "ExtensionSettings__prefix__65536__addon@example.invalid__installation_mode",
+            "force_installed",
+        )])
+        .unwrap();
+
+        let Some(Value::Object(policies)) = document.get("policies") else {
+            panic!("{document:?}");
+        };
+        let Some(Value::Object(settings)) = policies.get("ExtensionSettings") else {
+            panic!("{policies:?}");
+        };
+        let Some(Value::Array(items)) = settings.get("prefix") else {
+            panic!("{settings:?}");
+        };
+        assert_eq!(65537, items.len());
+        assert!(items[..65536].iter().all(|item| *item == Value::Null));
+        let Some(Value::Object(addon)) = items.last() else {
+            panic!("{items:?}");
+        };
+        assert!(addon.get("addon@example.invalid").is_some());
+    }
 }

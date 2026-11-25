@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use thiserror::Error;
 
@@ -81,10 +81,17 @@ impl<E: Coded> LocateError<E> {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Reservation {
+    owner: SessionId,
+    number: NonZeroU64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Assignment {
     Assigned,
     ClosedFirst,
+    Reset { close_page: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,7 +203,8 @@ pub struct Tabs<E> {
     records: Vec<TabRecord>,
     owned: Vec<(SessionId, Vec<TabId>)>,
     current: BTreeMap<SessionId, TabId>,
-    reserved: BTreeMap<SessionId, NonZeroUsize>,
+    pending: BTreeMap<NonZeroU64, (SessionId, Role)>,
+    next_reservation: NonZeroU64,
     expected_closes: BTreeSet<TabId>,
     closed_before_recording: BTreeSet<TabId>,
     external_closes: BTreeSet<TabId>,
@@ -212,7 +220,8 @@ impl<E: Clone> Tabs<E> {
             records: Vec::new(),
             owned: Vec::new(),
             current: BTreeMap::new(),
-            reserved: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            next_reservation: NonZeroU64::MIN,
             expected_closes: BTreeSet::new(),
             closed_before_recording: BTreeSet::new(),
             external_closes: BTreeSet::new(),
@@ -241,12 +250,24 @@ impl<E: Clone> Tabs<E> {
         &self.current
     }
 
-    pub const fn reservations(&self) -> &BTreeMap<SessionId, NonZeroUsize> {
-        &self.reserved
+    pub fn reservations(&self) -> BTreeMap<SessionId, NonZeroUsize> {
+        let mut counts = BTreeMap::new();
+        for &(owner, role) in self.pending.values() {
+            if role == Role::Owned {
+                counts
+                    .entry(owner)
+                    .and_modify(|count: &mut NonZeroUsize| *count = count.saturating_add(1))
+                    .or_insert(NonZeroUsize::MIN);
+            }
+        }
+        counts
     }
 
     pub fn reserved(&self, owner: SessionId) -> usize {
-        self.reserved.get(&owner).map_or(0, |count| count.get())
+        self.pending
+            .values()
+            .filter(|&&entry| entry == (owner, Role::Owned))
+            .count()
     }
 
     pub const fn expected_closes(&self) -> &BTreeSet<TabId> {
@@ -354,66 +375,58 @@ impl<E: Clone> Tabs<E> {
         }
     }
 
-    pub fn reserve(&mut self, owner: SessionId) -> Result<(), TabError> {
+    pub fn reserve(&mut self, owner: SessionId) -> Result<Reservation, TabError> {
         if !self.accepting {
             return Err(TabError::ContextChanged);
         }
         if !self.limit.admits(self.owned_count(owner)) {
             return Err(TabError::LimitReached { limit: self.limit });
         }
-        let count = self.reserved(owner).saturating_add(1);
-        self.reserved
-            .insert(owner, NonZeroUsize::new(count).unwrap_or(NonZeroUsize::MIN));
-        Ok(())
+        Ok(self.hold(owner, Role::Owned))
     }
 
-    pub fn creation_failed(&mut self, owner: SessionId) {
-        self.release_reservation(owner);
+    pub fn admit_temporary(&mut self, owner: SessionId) -> Result<Reservation, TabError> {
+        if !self.accepting {
+            return Err(TabError::ContextChanged);
+        }
+        Ok(self.hold(owner, Role::Temporary))
     }
 
-    pub fn assign(&mut self, owner: SessionId, tab: ShownTab, kind: TabKind) -> Assignment {
+    pub fn creation_failed(&mut self, reservation: Reservation) {
+        self.pending.remove(&reservation.number);
+    }
+
+    pub fn assign(&mut self, reservation: Reservation, tab: ShownTab, kind: TabKind) -> Assignment {
         let closed = self.closed_before_recording.remove(&tab.id);
-        self.release_reservation(owner);
+        let Some((owner, role)) = self.pending.remove(&reservation.number) else {
+            return Assignment::Reset {
+                close_page: !closed,
+            };
+        };
         if closed {
             return Assignment::ClosedFirst;
         }
-        let id = tab.id;
-        self.insert_owned(owner, tab, kind);
-        self.current.insert(owner, id);
+        match role {
+            Role::Owned => {
+                let id = tab.id;
+                self.insert_owned(owner, tab, kind);
+                self.current.insert(owner, id);
+            }
+            Role::Temporary => self.records.push(TabRecord {
+                id: tab.id,
+                owner,
+                kind,
+                role,
+                slot: TabSlot::opened(tab.page),
+            }),
+        }
         Assignment::Assigned
     }
 
-    pub fn assignment_failed(&mut self, owner: SessionId, tab: TabId) -> bool {
+    pub fn assignment_failed(&mut self, reservation: Reservation, tab: TabId) -> bool {
         let closed = self.closed_before_recording.remove(&tab);
-        self.release_reservation(owner);
+        self.pending.remove(&reservation.number);
         !closed
-    }
-
-    pub fn admit_temporary(&self) -> Result<(), TabError> {
-        if self.accepting {
-            Ok(())
-        } else {
-            Err(TabError::ContextChanged)
-        }
-    }
-
-    pub fn record_temporary(
-        &mut self,
-        owner: SessionId,
-        tab: ShownTab,
-        kind: TabKind,
-    ) -> Assignment {
-        if self.closed_before_recording.remove(&tab.id) {
-            return Assignment::ClosedFirst;
-        }
-        self.records.push(TabRecord {
-            id: tab.id,
-            owner,
-            kind,
-            role: Role::Temporary,
-            slot: TabSlot::opened(tab.page),
-        });
-        Assignment::Assigned
     }
 
     pub fn release_temporary(&mut self, tab: TabId) -> bool {
@@ -613,7 +626,7 @@ impl<E: Clone> Tabs<E> {
         }
         self.records.retain(|record| record.owner != owner);
         self.current.remove(&owner);
-        self.reserved.remove(&owner);
+        self.pending.retain(|_, (entry, _)| *entry != owner);
         self.replacement_failures.retain(|(id, _)| *id != owner);
         self.close_failures.retain(|_, (id, _)| *id != owner);
     }
@@ -732,7 +745,7 @@ impl<E: Clone> Tabs<E> {
     }
 
     fn clear_pending(&mut self) {
-        self.reserved.clear();
+        self.pending.clear();
         self.expected_closes.clear();
         self.closed_before_recording.clear();
         self.external_closes.clear();
@@ -780,16 +793,11 @@ impl<E: Clone> Tabs<E> {
         }
     }
 
-    fn release_reservation(&mut self, owner: SessionId) {
-        let remaining = self.reserved(owner).saturating_sub(1);
-        match NonZeroUsize::new(remaining) {
-            Some(count) => {
-                self.reserved.insert(owner, count);
-            }
-            None => {
-                self.reserved.remove(&owner);
-            }
-        }
+    fn hold(&mut self, owner: SessionId, role: Role) -> Reservation {
+        let number = self.next_reservation;
+        self.next_reservation = number.saturating_add(1);
+        self.pending.insert(number, (owner, role));
+        Reservation { owner, number }
     }
 
     fn remove_owned_id(&mut self, owner: SessionId, tab: TabId) {
@@ -816,8 +824,8 @@ mod tests {
     use std::num::{NonZeroU64, NonZeroUsize};
 
     use super::{
-        Assignment, Load, LocateError, Located, Opened, PopupLimitWarning, Reconciled, ShownTab,
-        Snapshots, Tabs,
+        Assignment, Load, LocateError, Located, Opened, PopupLimitWarning, Reconciled, Reservation,
+        ShownTab, Snapshots, Tabs,
     };
     use crate::error_code::{Coded, ErrorCode};
     use crate::ids::TabId;
@@ -863,11 +871,23 @@ mod tests {
         tabs
     }
 
+    fn reserved(tabs: &mut Tabs<&'static str>, owner: SessionId) -> Reservation {
+        let reservation = tabs.reserve(owner);
+        assert!(reservation.is_ok());
+        reservation.unwrap_or_else(|_| unreachable!())
+    }
+
+    fn temporary(tabs: &mut Tabs<&'static str>, owner: SessionId) -> Reservation {
+        let admitted = tabs.admit_temporary(owner);
+        assert!(admitted.is_ok());
+        admitted.unwrap_or_else(|_| unreachable!())
+    }
+
     fn created(tabs: &mut Tabs<&'static str>, owner: SessionId, number: u64) {
-        assert_eq!(Ok(()), tabs.reserve(owner));
+        let reservation = reserved(tabs, owner);
         assert_eq!(
             Assignment::Assigned,
-            tabs.assign(owner, blank(number), TabKind::SignedIn)
+            tabs.assign(reservation, blank(number), TabKind::SignedIn)
         );
     }
 
@@ -973,7 +993,7 @@ mod tests {
     fn creations_in_flight_count_against_the_limit() {
         let mut tabs = opened(2);
         created(&mut tabs, ONE, 1);
-        assert_eq!(Ok(()), tabs.reserve(ONE));
+        let reservation = reserved(&mut tabs, ONE);
         assert_eq!(1, tabs.reserved(ONE));
         let limit = tabs.limit();
         assert_eq!(Err(TabError::LimitReached { limit }), tabs.reserve(ONE));
@@ -989,7 +1009,7 @@ mod tests {
             tabs.page_opened(blank(9), Some(tab(1)), TabKind::SignedIn)
         );
         assert!(tabs.page_close_is_expected(tab(9)));
-        tabs.creation_failed(ONE);
+        tabs.creation_failed(reservation);
         assert_eq!(0, tabs.reserved(ONE));
         assert_eq!(
             Opened::Adopted,
@@ -1001,25 +1021,26 @@ mod tests {
     fn a_page_closed_before_it_is_recorded_is_never_recorded() {
         let mut tabs = opened(3);
         assert!(!tabs.begin_external_close(tab(1)));
-        assert_eq!(Ok(()), tabs.reserve(ONE));
+        let reservation = reserved(&mut tabs, ONE);
         assert_eq!(
             Assignment::ClosedFirst,
-            tabs.assign(ONE, blank(1), TabKind::SignedIn)
+            tabs.assign(reservation, blank(1), TabKind::SignedIn)
         );
         assert_eq!(0, tabs.reserved(ONE));
         assert!(tabs.records().is_empty());
 
         assert!(!tabs.begin_external_close(tab(2)));
+        let admitted = temporary(&mut tabs, ONE);
         assert_eq!(
             Assignment::ClosedFirst,
-            tabs.record_temporary(ONE, blank(2), TabKind::SignedIn)
+            tabs.assign(admitted, blank(2), TabKind::SignedIn)
         );
 
         assert!(!tabs.begin_external_close(tab(3)));
-        assert_eq!(Ok(()), tabs.reserve(ONE));
-        assert!(!tabs.assignment_failed(ONE, tab(3)));
-        assert_eq!(Ok(()), tabs.reserve(ONE));
-        assert!(tabs.assignment_failed(ONE, tab(4)));
+        let reservation = reserved(&mut tabs, ONE);
+        assert!(!tabs.assignment_failed(reservation, tab(3)));
+        let reservation = reserved(&mut tabs, ONE);
+        assert!(tabs.assignment_failed(reservation, tab(4)));
         assert!(tabs.closed_before_recording().is_empty());
     }
 
@@ -1027,9 +1048,10 @@ mod tests {
     fn suspending_keeps_owned_ids_and_drops_temporary_tabs() {
         let mut tabs = opened(3);
         created(&mut tabs, ONE, 1);
+        let admitted = temporary(&mut tabs, ONE);
         assert_eq!(
             Assignment::Assigned,
-            tabs.record_temporary(ONE, blank(2), TabKind::Private)
+            tabs.assign(admitted, blank(2), TabKind::Private)
         );
         tabs.suspend();
         assert!(!tabs.accepting());
@@ -1083,5 +1105,86 @@ mod tests {
         let unreplaced = LocateError::Replacement(Crashed);
         assert_eq!(ErrorCode::BrowserCrashed, unreplaced.code());
         assert_eq!("the replacement crashed", unreplaced.to_string());
+    }
+
+    #[test]
+    fn a_creation_that_outlives_a_reset_leaves_the_new_context_alone() {
+        let resets: [fn(&mut Tabs<&'static str>); 2] = [
+            |tabs| {
+                tabs.clear();
+            },
+            Tabs::suspend,
+        ];
+        for reset in resets {
+            let mut tabs = opened(3);
+            let stale = reserved(&mut tabs, ONE);
+            let stale_temporary = temporary(&mut tabs, ONE);
+            reset(&mut tabs);
+            tabs.open();
+            let fresh = reserved(&mut tabs, ONE);
+            assert!(!tabs.begin_external_close(tab(2)));
+
+            assert_eq!(
+                Assignment::Reset { close_page: true },
+                tabs.assign(stale, blank(1), TabKind::SignedIn)
+            );
+            assert_eq!(
+                Assignment::Reset { close_page: false },
+                tabs.assign(stale_temporary, blank(2), TabKind::SignedIn)
+            );
+            assert!(tabs.records().is_empty());
+            assert!(tabs.owned().is_empty());
+            assert_eq!(None, tabs.current_tab(ONE));
+            assert!(tabs.closed_before_recording().is_empty());
+            assert_eq!(1, tabs.reserved(ONE));
+
+            assert_eq!(
+                Assignment::Assigned,
+                tabs.assign(fresh, blank(3), TabKind::SignedIn)
+            );
+            assert_eq!(0, tabs.reserved(ONE));
+            assert_eq!(vec![(ONE, vec![tab(3)])], tabs.remembered());
+        }
+    }
+
+    #[test]
+    fn a_creation_failing_after_a_reset_keeps_the_newer_reservation() {
+        let mut tabs = opened(3);
+        let stale = reserved(&mut tabs, ONE);
+        let stale_assignment = reserved(&mut tabs, ONE);
+        tabs.suspend();
+        tabs.open();
+        let fresh = reserved(&mut tabs, ONE);
+        tabs.creation_failed(stale);
+        assert!(tabs.assignment_failed(stale_assignment, tab(1)));
+        assert_eq!(1, tabs.reserved(ONE));
+        tabs.creation_failed(fresh);
+        assert_eq!(0, tabs.reserved(ONE));
+    }
+
+    #[test]
+    fn a_creation_for_a_forgotten_session_is_not_recorded() {
+        let mut tabs = opened(3);
+        let stale = reserved(&mut tabs, ONE);
+        let other = reserved(&mut tabs, two());
+        tabs.forget(ONE);
+        let fresh = reserved(&mut tabs, ONE);
+        assert_eq!(
+            Assignment::Reset { close_page: true },
+            tabs.assign(stale, blank(1), TabKind::SignedIn)
+        );
+        assert_eq!(1, tabs.reserved(ONE));
+        assert_eq!(
+            Assignment::Assigned,
+            tabs.assign(other, blank(2), TabKind::SignedIn)
+        );
+        assert_eq!(
+            Assignment::Assigned,
+            tabs.assign(fresh, blank(3), TabKind::SignedIn)
+        );
+        assert_eq!(
+            vec![(two(), vec![tab(2)]), (ONE, vec![tab(3)])],
+            tabs.remembered()
+        );
     }
 }

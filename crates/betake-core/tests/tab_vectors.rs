@@ -261,11 +261,11 @@ impl Replay {
 
     fn create_locked(&mut self, owner: SessionId, kind: TabKind) -> Result<ShownTab, Failure> {
         loop {
-            self.tabs.reserve(owner)?;
+            let reservation = self.tabs.reserve(owner)?;
             let tab = match self.create_tab(None, owner, kind) {
                 Ok(tab) => tab,
                 Err(failure) => {
-                    self.tabs.creation_failed(owner);
+                    self.tabs.creation_failed(reservation);
                     return Err(failure);
                 }
             };
@@ -275,7 +275,7 @@ impl Replay {
                     "tab": tab.id.to_string(),
                 }}));
                 if action == "fail" {
-                    if self.tabs.assignment_failed(owner, tab.id) {
+                    if self.tabs.assignment_failed(reservation, tab.id) {
                         self.close_unassigned(tab.id)?;
                     }
                     return Err(Failure::new(
@@ -286,9 +286,15 @@ impl Replay {
                 self.driver.pages.remove(&tab.id);
                 assert!(!self.tabs.begin_external_close(tab.id));
             }
-            match self.tabs.assign(owner, tab.clone(), kind) {
+            match self.tabs.assign(reservation, tab.clone(), kind) {
                 Assignment::Assigned => return Ok(tab),
                 Assignment::ClosedFirst => {}
+                Assignment::Reset { close_page } => {
+                    if close_page {
+                        self.close_unassigned(tab.id)?;
+                    }
+                    return Err(TabError::ContextChanged.into());
+                }
             }
         }
     }
@@ -473,11 +479,23 @@ impl Replay {
 
     fn temporary(&mut self, owner: SessionId, kind: TabKind) -> Result<Value, Failure> {
         let tab = loop {
-            self.tabs.admit_temporary()?;
-            let tab = self.create_tab(None, owner, kind)?;
-            match self.tabs.record_temporary(owner, tab.clone(), kind) {
+            let admitted = self.tabs.admit_temporary(owner)?;
+            let tab = match self.create_tab(None, owner, kind) {
+                Ok(tab) => tab,
+                Err(failure) => {
+                    self.tabs.creation_failed(admitted);
+                    return Err(failure);
+                }
+            };
+            match self.tabs.assign(admitted, tab.clone(), kind) {
                 Assignment::Assigned => break tab,
                 Assignment::ClosedFirst => {}
+                Assignment::Reset { close_page } => {
+                    if close_page {
+                        self.close_unassigned(tab.id)?;
+                    }
+                    return Err(TabError::ContextChanged.into());
+                }
             }
         };
         let inside = self.state();

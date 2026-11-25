@@ -60,7 +60,9 @@ dependencies = [
 name = "betake-core"
 version = "0.1.0"
 dependencies = [
+ "betake-classifier",
  "betake-protocol",
+ "betake-values",
  "serde_json",
  "sha2",
  "thiserror",

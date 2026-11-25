@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use betake_adapter_protocol::types::{PageOpened, Tab};
@@ -14,15 +15,20 @@ use crate::request::Request;
 pub struct Tabs {
     handles: BTreeMap<TabId, String>,
     ids: BTreeMap<String, TabId>,
+    reserved: BTreeSet<TabId>,
     last_number: u64,
 }
 
 impl Tabs {
+    fn taken(&self, id: &TabId) -> bool {
+        self.handles.contains_key(id) || self.reserved.contains(id)
+    }
+
     fn next_id(&mut self) -> TabId {
         loop {
             self.last_number += 1;
             let id = TabId::new(format!("tab-{}", self.last_number));
-            if !self.handles.contains_key(&id) {
+            if !self.taken(&id) {
                 return id;
             }
         }
@@ -50,6 +56,45 @@ impl Tabs {
     pub fn clear(&mut self) {
         self.handles.clear();
         self.ids.clear();
+    }
+}
+
+struct Reservation<'a> {
+    tabs: &'a RefCell<Tabs>,
+    id: Option<TabId>,
+}
+
+impl<'a> Reservation<'a> {
+    fn claim(tabs: &'a RefCell<Tabs>, id: Option<TabId>) -> Result<Self, Failure> {
+        if let Some(id) = &id {
+            let mut held = tabs.borrow_mut();
+            if held.taken(id) {
+                return Err(Failure::TabIdInUse);
+            }
+            held.reserved.insert(id.clone());
+        }
+        Ok(Self { tabs, id })
+    }
+
+    fn bind(mut self, handle: String) -> TabId {
+        let mut tabs = self.tabs.borrow_mut();
+        let id = match self.id.take() {
+            Some(id) => {
+                tabs.reserved.remove(&id);
+                id
+            }
+            None => tabs.next_id(),
+        };
+        tabs.bind(id.clone(), handle);
+        id
+    }
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.tabs.borrow_mut().reserved.remove(&id);
+        }
     }
 }
 
@@ -118,6 +163,10 @@ async fn close(adapter: &Adapter, request: &Request, tab_id: &TabId) -> Result<(
     closed.map(|_| ())
 }
 
+fn opened_handle(opened: &Value) -> Option<String> {
+    object(opened)?.get("tab").and_then(text)
+}
+
 pub async fn create_tab(
     adapter: Rc<Adapter>,
     request: Rc<Request>,
@@ -126,23 +175,11 @@ pub async fn create_tab(
     if call.jar.is_some() {
         return Err(Failure::Unsupported(Operation::CreateTab));
     }
-    if let Some(tab_id) = &call.tab_id
-        && adapter.tabs.borrow().handle(tab_id).is_ok()
-    {
-        return Err(Failure::TabIdInUse);
-    }
+    let reservation = Reservation::claim(&adapter.tabs, call.tab_id)?;
     let opened = adapter.call(&request, "open_tab", Object::new()).await?;
     let described = object(&opened).ok_or(Failure::TabNotCreated)?;
-    let handle = described
-        .get("tab")
-        .and_then(text)
-        .ok_or(Failure::TabNotCreated)?;
-    let tab_id = {
-        let mut tabs = adapter.tabs.borrow_mut();
-        let tab_id = call.tab_id.unwrap_or_else(|| tabs.next_id());
-        tabs.bind(tab_id.clone(), handle);
-        tab_id
-    };
+    let handle = opened_handle(&opened).ok_or(Failure::TabNotCreated)?;
+    let tab_id = reservation.bind(handle);
     let Some(url) = call.url else {
         return Ok(described_tab(tab_id, described));
     };

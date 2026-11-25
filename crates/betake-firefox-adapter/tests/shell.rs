@@ -69,6 +69,13 @@ impl Scene {
         command
     }
 
+    fn methods(&self) -> Vec<String> {
+        self.requests()
+            .into_iter()
+            .map(|(method, _)| method)
+            .collect()
+    }
+
     fn record(&self) -> Vec<Value> {
         std::fs::read_to_string(self.path("record.jsonl"))
             .unwrap()
@@ -200,6 +207,25 @@ impl Driven {
                 other => panic!("no result for request {}: {other:?}", ticket.id()),
             }
         }
+    }
+
+    fn either<C: Call>(
+        &mut self,
+        first: &Ticket<C>,
+        second: &Ticket<C>,
+    ) -> (Outcome<C::Output>, Outcome<C::Output>) {
+        let mut outcomes = (None, None);
+        while outcomes.0.is_none() || outcomes.1.is_none() {
+            match self.next() {
+                Some(FromAdapter::Event(event)) => self.events.push(event),
+                Some(FromAdapter::Completed(completion)) => match first.claim(completion) {
+                    Ok(outcome) => outcomes.0 = Some(outcome),
+                    Err(completion) => outcomes.1 = Some(second.claim(completion).unwrap()),
+                },
+                other => panic!("no result: {other:?}"),
+            }
+        }
+        (outcomes.0.unwrap(), outcomes.1.unwrap())
     }
 
     fn call<C: Call>(&mut self, call: C) -> Outcome<C::Output> {
@@ -821,4 +847,45 @@ fn a_browser_that_exits_on_the_sync_ping_fails_the_sync() {
     );
     assert_eq!(adapter.call(ops::Sync {}), Ok(()));
     assert!(adapter.close().0.success());
+}
+
+#[test]
+fn two_creates_for_the_same_tab_id_open_one_tab() {
+    let scene = Scene::new("same-tab-id");
+    let script = json!({"replies": [open_tab_reply("first"), open_tab_reply("second")]});
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let create = || ops::CreateTab {
+        url: None,
+        tab_id: Some(tab("mine")),
+        jar: None,
+    };
+    let first = adapter
+        .session
+        .send(create(), DeadlineMs::new(30_000).unwrap())
+        .unwrap();
+    let second = adapter
+        .session
+        .send(create(), DeadlineMs::new(30_000).unwrap())
+        .unwrap();
+    adapter.flush();
+
+    let (first, second) = adapter.either(&first, &second);
+    assert_eq!(
+        first,
+        Ok(Tab {
+            tab_id: tab("mine"),
+            url: "about:blank".into(),
+            title: String::new(),
+        })
+    );
+    assert_eq!(
+        second,
+        Err(failed(
+            ErrorCode::BrowserStateChanged,
+            "the tab ID is already in use"
+        ))
+    );
+    assert!(adapter.close().0.success());
+    assert_eq!(scene.methods(), ["open_tab", "quit"]);
 }

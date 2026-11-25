@@ -1,7 +1,7 @@
 use betake_observation::{ElementTarget, Ref, Role};
 use rustfft::num_complex::Complex;
 
-use crate::buffer::reserved;
+use crate::buffer::{collected, filled, product, reserved};
 use crate::error::ImageError;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -283,20 +283,16 @@ pub struct Plane {
 }
 
 impl Plane {
-    pub fn zeros(height: usize, width: usize) -> Self {
-        Self {
-            height,
-            width,
-            data: vec![0.0; height.saturating_mul(width)],
-        }
+    pub fn zeros(height: usize, width: usize) -> Result<Self, ImageError> {
+        Self::full(height, width, 0.0)
     }
 
-    pub fn full(height: usize, width: usize, value: f64) -> Self {
-        Self {
+    pub fn full(height: usize, width: usize, value: f64) -> Result<Self, ImageError> {
+        Ok(Self {
             height,
             width,
-            data: vec![value; height.saturating_mul(width)],
-        }
+            data: filled(product(&[height, width])?, value)?,
+        })
     }
 
     pub fn from_vec(height: usize, width: usize, data: Vec<f64>) -> Result<Self, ImageError> {
@@ -364,16 +360,15 @@ impl RgbPlane {
         [self.data[idx], self.data[idx + 1], self.data[idx + 2]]
     }
 
-    pub fn channel_plane(&self, channel: usize) -> Plane {
-        let mut out = Vec::with_capacity(self.height * self.width);
-        for pixel in self.data.chunks_exact(3) {
-            out.push(pixel[channel]);
-        }
-        Plane {
+    pub fn channel_plane(&self, channel: usize) -> Result<Plane, ImageError> {
+        Ok(Plane {
             height: self.height,
             width: self.width,
-            data: out,
-        }
+            data: collected(
+                self.data.len() / 3,
+                self.data.chunks_exact(3).map(|pixel| pixel[channel]),
+            )?,
+        })
     }
 }
 
@@ -385,12 +380,12 @@ pub struct ComplexPlane {
 }
 
 impl ComplexPlane {
-    pub fn zeros(height: usize, width: usize) -> Self {
-        Self {
+    pub fn zeros(height: usize, width: usize) -> Result<Self, ImageError> {
+        Ok(Self {
             height,
             width,
-            data: vec![Complex::new(0.0, 0.0); height.saturating_mul(width)],
-        }
+            data: filled(product(&[height, width])?, Complex::new(0.0, 0.0))?,
+        })
     }
 
     pub fn get(&self, row: usize, col: usize) -> Complex<f64> {
@@ -401,27 +396,40 @@ impl ComplexPlane {
         self.data[row * self.width + col] = value;
     }
 
-    pub fn real_plane(&self) -> Plane {
-        Plane {
+    pub fn real_plane(&self) -> Result<Plane, ImageError> {
+        Ok(Plane {
             height: self.height,
             width: self.width,
-            data: self.data.iter().map(|c| c.re).collect(),
-        }
+            data: collected(self.data.len(), self.data.iter().map(|c| c.re))?,
+        })
     }
 
-    pub fn imag_plane(&self) -> Plane {
-        Plane {
+    pub fn imag_plane(&self) -> Result<Plane, ImageError> {
+        Ok(Plane {
             height: self.height,
             width: self.width,
-            data: self.data.iter().map(|c| c.im).collect(),
-        }
+            data: collected(self.data.len(), self.data.iter().map(|c| c.im))?,
+        })
     }
 
-    pub fn norm_sqr_plane(&self) -> Plane {
-        Plane {
+    pub fn norm_sqr_plane(&self) -> Result<Plane, ImageError> {
+        Ok(Plane {
             height: self.height,
             width: self.width,
-            data: self.data.iter().map(Complex::norm_sqr).collect(),
-        }
+            data: collected(self.data.len(), self.data.iter().map(Complex::norm_sqr))?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ComplexPlane, Plane};
+    use crate::error::ImageError;
+
+    #[test]
+    fn planes_too_large_to_allocate_fail_instead_of_aborting() {
+        assert_eq!(Err(ImageError::TooLarge), Plane::zeros(1 << 61, 1));
+        assert_eq!(Err(ImageError::TooLarge), Plane::zeros(usize::MAX, 2));
+        assert_eq!(Err(ImageError::TooLarge), ComplexPlane::zeros(1 << 60, 1));
     }
 }

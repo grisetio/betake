@@ -1206,7 +1206,7 @@ fn loose_match_ink_and_single_cases() -> Result<(), String> {
         let name = as_str(field(case, "name")?, "ink.name")?;
         let bytes = read_input(as_str(field(case, "input")?, name)?)?;
         let rgb = colour_plane(&bytes).map_err(|e| format!("{name}: {e}"))?;
-        let actual = ink_weight(&rgb);
+        let actual = ink_weight(&rgb).map_err(|e| format!("{name}: {e}"))?;
         let expect_none = as_bool(field(case, "expected_none")?, name)?;
         match (actual, expect_none) {
             (None, true) => {}

@@ -1,3 +1,6 @@
+use crate::buffer::collected;
+use crate::error::ImageError;
+
 const SMALL_QUICKSORT: usize = 15;
 
 pub(crate) fn python_sum(values: &[f64]) -> f64 {
@@ -80,10 +83,10 @@ fn heap_argsort(values: &[f64], order: &mut [usize]) {
     }
 }
 
-pub(crate) fn numpy_argsort(values: &[f64]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..values.len()).collect();
+pub(crate) fn numpy_argsort(values: &[f64]) -> Result<Vec<usize>, ImageError> {
+    let mut order = collected(values.len(), 0..values.len())?;
     if values.len() < 2 {
-        return order;
+        return Ok(order);
     }
     let mut pl = 0_usize;
     let mut pr = values.len() - 1;
@@ -150,23 +153,25 @@ pub(crate) fn numpy_argsort(values: &[f64]) -> Vec<usize> {
         pr = right;
         depth = saved;
     }
-    order
+    Ok(order)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{numpy_argsort, python_sum};
+    use crate::error::ImageError;
 
     #[test]
-    fn tied_keys_keep_numpy_quicksort_order() {
+    fn tied_keys_keep_numpy_quicksort_order() -> Result<(), ImageError> {
         let values: Vec<f64> = (0..40_u32).map(|i| f64::from((i * 7) % 3)).collect();
         assert_eq!(
             vec![
                 0, 36, 33, 30, 27, 24, 21, 18, 15, 12, 39, 9, 3, 6, 25, 37, 1, 34, 31, 28, 4, 10,
                 19, 16, 13, 7, 22, 14, 35, 8, 2, 32, 23, 29, 38, 26, 20, 5, 17, 11,
             ],
-            numpy_argsort(&values)
+            numpy_argsort(&values)?
         );
+        Ok(())
     }
 
     #[test]

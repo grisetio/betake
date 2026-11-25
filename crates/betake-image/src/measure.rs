@@ -2,6 +2,7 @@ use std::f64::consts::PI;
 
 use rustfft::num_complex::Complex;
 
+use crate::buffer::{collected, copied, filled, product, pushed, reserved};
 use crate::codec::{decode_gray, decode_rgb};
 use crate::error::ImageError;
 use crate::fft::{ColumnSpectrum, FftContext, fftfreq, hanning, rfftfreq};
@@ -95,12 +96,12 @@ pub fn colour_plane(image_bytes: &[u8]) -> Result<RgbPlane, ImageError> {
     decode_rgb(image_bytes)?.to_rgb_plane()
 }
 
-fn median_slice(values: &[f64]) -> f64 {
+fn median_slice(values: &[f64]) -> Result<f64, ImageError> {
     let n = values.len();
     if n == 0 {
-        return 0.0;
+        return Ok(0.0);
     }
-    let mut work = values.to_vec();
+    let mut work = copied(values)?;
     let mid = n / 2;
     let (_, &mut upper, _) = work.select_nth_unstable_by(mid, f64::total_cmp);
     if n.is_multiple_of(2) {
@@ -109,9 +110,9 @@ fn median_slice(values: &[f64]) -> f64 {
             .copied()
             .max_by(f64::total_cmp)
             .unwrap_or(upper);
-        0.5 * (lower + upper)
+        Ok(0.5 * (lower + upper))
     } else {
-        upper
+        Ok(upper)
     }
 }
 
@@ -127,13 +128,13 @@ fn argmax_slice(values: &[f64]) -> usize {
     best_index
 }
 
-fn sobel(plane: &Plane) -> (Plane, Plane) {
+fn sobel(plane: &Plane) -> Result<(Plane, Plane), ImageError> {
     let h = plane.height;
     let w = plane.width;
-    let mut gx = Plane::zeros(h, w);
-    let mut gy = Plane::zeros(h, w);
+    let mut gx = Plane::zeros(h, w)?;
+    let mut gy = Plane::zeros(h, w)?;
     if h == 0 || w == 0 {
-        return (gx, gy);
+        return Ok((gx, gy));
     }
     let sample = |r: isize, c: isize| -> f64 {
         let rr = r.clamp(0, (h - 1) as isize) as usize;
@@ -156,17 +157,17 @@ fn sobel(plane: &Plane) -> (Plane, Plane) {
             gy.set(r, c, (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr));
         }
     }
-    (gx, gy)
+    Ok((gx, gy))
 }
 
-fn structure(rgb: &RgbPlane) -> (Plane, Plane, Plane) {
+fn structure(rgb: &RgbPlane) -> Result<(Plane, Plane, Plane), ImageError> {
     let h = rgb.height;
     let w = rgb.width;
-    let mut xx = Plane::zeros(h, w);
-    let mut yy = Plane::zeros(h, w);
-    let mut xy = Plane::zeros(h, w);
+    let mut xx = Plane::zeros(h, w)?;
+    let mut yy = Plane::zeros(h, w)?;
+    let mut xy = Plane::zeros(h, w)?;
     for channel in 0..3 {
-        let (gx, gy) = sobel(&rgb.channel_plane(channel));
+        let (gx, gy) = sobel(&rgb.channel_plane(channel)?)?;
         for idx in 0..h * w {
             let x = gx.data[idx];
             let y = gy.data[idx];
@@ -175,27 +176,28 @@ fn structure(rgb: &RgbPlane) -> (Plane, Plane, Plane) {
             xy.data[idx] += x * y;
         }
     }
-    (xx, yy, xy)
+    Ok((xx, yy, xy))
 }
 
-fn field_knee(rgb: &RgbPlane) -> f64 {
-    let (xx, yy, xy) = structure(rgb);
-    let strengths: Vec<f64> = xx
-        .data
-        .iter()
-        .zip(&yy.data)
-        .zip(&xy.data)
-        .map(|((&x, &y), &z)| (x - y).hypot(2.0 * z).sqrt())
-        .collect();
-    median_slice(&strengths) + 1e-9
+fn field_knee(rgb: &RgbPlane) -> Result<f64, ImageError> {
+    let (xx, yy, xy) = structure(rgb)?;
+    let strengths = collected(
+        xx.data.len(),
+        xx.data
+            .iter()
+            .zip(&yy.data)
+            .zip(&xy.data)
+            .map(|((&x, &y), &z)| (x - y).hypot(2.0 * z).sqrt()),
+    )?;
+    Ok(median_slice(&strengths)? + 1e-9)
 }
 
-pub fn orientation_field(rgb: &RgbPlane, knee: Option<f64>) -> ComplexPlane {
-    let (xx, yy, xy) = structure(rgb);
-    let n = rgb.height * rgb.width;
-    let mut doubled = Vec::with_capacity(n);
-    let mut energy = Vec::with_capacity(n);
-    let mut strength = Vec::with_capacity(n);
+pub fn orientation_field(rgb: &RgbPlane, knee: Option<f64>) -> Result<ComplexPlane, ImageError> {
+    let (xx, yy, xy) = structure(rgb)?;
+    let n = xx.data.len();
+    let mut doubled = reserved(n)?;
+    let mut energy = reserved(n)?;
+    let mut strength = reserved(n)?;
     for idx in 0..n {
         let re = xx.data[idx] - yy.data[idx];
         let im = 2.0 * xy.data[idx];
@@ -204,8 +206,11 @@ pub fn orientation_field(rgb: &RgbPlane, knee: Option<f64>) -> ComplexPlane {
         energy.push(mag);
         strength.push(mag.sqrt());
     }
-    let knee_value = knee.unwrap_or_else(|| median_slice(&strength) + 1e-9);
-    let mut data = Vec::with_capacity(n);
+    let knee_value = match knee {
+        Some(value) => value,
+        None => median_slice(&strength)? + 1e-9,
+    };
+    let mut data = reserved(n)?;
     for idx in 0..n {
         let e = energy[idx];
         let s = strength[idx];
@@ -216,14 +221,14 @@ pub fn orientation_field(rgb: &RgbPlane, knee: Option<f64>) -> ComplexPlane {
         };
         data.push(unit * (s / (s + knee_value)));
     }
-    ComplexPlane {
+    Ok(ComplexPlane {
         height: rgb.height,
         width: rgb.width,
         data,
-    }
+    })
 }
 
-fn blurred(plane: &Plane, sigma: f64) -> Plane {
+fn blurred(plane: &Plane, sigma: f64) -> Result<Plane, ImageError> {
     let h = plane.height;
     let w = plane.width;
     if h == 0 || w == 0 {
@@ -246,7 +251,7 @@ fn blurred(plane: &Plane, sigma: f64) -> Plane {
 
     let padded_w = w + 2 * reach;
     let padded_h = h + 2 * reach;
-    let mut padded = vec![0.0_f64; padded_h * padded_w];
+    let mut padded = filled(product(&[padded_h, padded_w])?, 0.0_f64)?;
     for r in 0..padded_h {
         let src_r = r.saturating_sub(reach).min(h - 1);
         for c in 0..padded_w {
@@ -255,7 +260,7 @@ fn blurred(plane: &Plane, sigma: f64) -> Plane {
         }
     }
 
-    let mut rows = vec![0.0_f64; h * padded_w];
+    let mut rows = filled(product(&[h, padded_w])?, 0.0_f64)?;
     for (offset, &weight) in kernel.iter().enumerate() {
         for r in 0..h {
             let src_row = &padded[(r + offset) * padded_w..(r + offset + 1) * padded_w];
@@ -266,7 +271,7 @@ fn blurred(plane: &Plane, sigma: f64) -> Plane {
         }
     }
 
-    let mut out = Plane::zeros(h, w);
+    let mut out = Plane::zeros(h, w)?;
     for (offset, &weight) in kernel.iter().enumerate() {
         for r in 0..h {
             let src_row = &rows[r * padded_w + offset..r * padded_w + offset + w];
@@ -276,22 +281,23 @@ fn blurred(plane: &Plane, sigma: f64) -> Plane {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn norm3(diff: [f64; 3]) -> f64 {
     (diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]).sqrt()
 }
 
-pub fn ink_weight(rgb: &RgbPlane) -> Option<Plane> {
+pub fn ink_weight(rgb: &RgbPlane) -> Result<Option<Plane>, ImageError> {
     let h = rgb.height;
     let w = rgb.width;
     if h == 0 || w == 0 {
-        return None;
+        return Ok(None);
     }
-    let mut border_r = Vec::with_capacity(2 * w + 2 * h);
-    let mut border_g = Vec::with_capacity(2 * w + 2 * h);
-    let mut border_b = Vec::with_capacity(2 * w + 2 * h);
+    let border = product(&[2, w + h])?;
+    let mut border_r = reserved(border)?;
+    let mut border_g = reserved(border)?;
+    let mut border_b = reserved(border)?;
     for c in 0..w {
         let p = rgb.pixel(0, c);
         border_r.push(p[0]);
@@ -318,21 +324,22 @@ pub fn ink_weight(rgb: &RgbPlane) -> Option<Plane> {
     }
 
     let background = [
-        median_slice(&border_r),
-        median_slice(&border_g),
-        median_slice(&border_b),
+        median_slice(&border_r)?,
+        median_slice(&border_g)?,
+        median_slice(&border_b)?,
     ];
-    let border_dists: Vec<f64> = (0..border_r.len())
-        .map(|i| {
+    let border_dists = collected(
+        border_r.len(),
+        (0..border_r.len()).map(|i| {
             norm3([
                 border_r[i] - background[0],
                 border_g[i] - background[1],
                 border_b[i] - background[2],
             ])
-        })
-        .collect();
-    if median_slice(&border_dists) > INK_PLAIN_BORDER {
-        return None;
+        }),
+    )?;
+    if median_slice(&border_dists)? > INK_PLAIN_BORDER {
+        return Ok(None);
     }
 
     let mut inked_rows = Vec::new();
@@ -348,19 +355,19 @@ pub fn ink_weight(rgb: &RgbPlane) -> Option<Plane> {
                 p[2] - background[2],
             ]);
             if dist > INK_BACKGROUND_DISTANCE {
-                inked_rows.push(r);
-                inked_cols.push(c);
-                inked_dists.push(dist);
-                colours.push(p);
+                pushed(&mut inked_rows, r)?;
+                pushed(&mut inked_cols, c)?;
+                pushed(&mut inked_dists, dist)?;
+                pushed(&mut colours, p)?;
             }
         }
     }
     let count = colours.len();
     if count < MEASURE_MIN_SIDE {
-        return None;
+        return Ok(None);
     }
 
-    let order = numpy_argsort(&inked_dists);
+    let order = numpy_argsort(&inked_dists)?;
     let mut centres = [[0.0_f64; 3]; INK_CLUSTERS];
     for (k, centre) in centres.iter_mut().enumerate() {
         let pos = if INK_CLUSTERS <= 1 {
@@ -371,7 +378,7 @@ pub fn ink_weight(rgb: &RgbPlane) -> Option<Plane> {
         *centre = colours[order[pos]];
     }
 
-    let mut labels = vec![0_usize; count];
+    let mut labels = filled(count, 0_usize)?;
     for _round in 0..12 {
         for (i, colour) in colours.iter().enumerate() {
             let mut best_cluster = 0;
@@ -415,17 +422,17 @@ pub fn ink_weight(rgb: &RgbPlane) -> Option<Plane> {
         weights[labels[i]] += (-(dx * dx + dy * dy) / denom).exp();
     }
     let chosen_cluster = argmax_slice(&weights);
-    let mut chosen = Plane::zeros(h, w);
+    let mut chosen = Plane::zeros(h, w)?;
     for i in 0..count {
         if labels[i] == chosen_cluster {
             chosen.set(inked_rows[i], inked_cols[i], 1.0);
         }
     }
-    let mut out = blurred(&chosen, 2.0);
+    let mut out = blurred(&chosen, 2.0)?;
     for val in &mut out.data {
         *val = (*val * 3.0).clamp(0.0, 1.0);
     }
-    Some(out)
+    Ok(Some(out))
 }
 
 fn sample_real(plane: &Plane, x: f64, y: f64) -> f64 {
@@ -462,7 +469,11 @@ fn sample_complex(field: &ComplexPlane, x: f64, y: f64) -> Complex<f64> {
     upper * (1.0 - down) + lower * down
 }
 
-fn turned_field(field: &ComplexPlane, scale: f64, degrees: f64) -> (ComplexPlane, Plane) {
+fn turned_field(
+    field: &ComplexPlane,
+    scale: f64,
+    degrees: f64,
+) -> Result<(ComplexPlane, Plane), ImageError> {
     let h = field.height;
     let w = field.width;
     let radius = h.min(w) as f64 / 2.0;
@@ -477,8 +488,8 @@ fn turned_field(field: &ComplexPlane, scale: f64, degrees: f64) -> (ComplexPlane
     let cy = (h - 1) as f64 / 2.0;
     let r2 = scaled_radius * scaled_radius;
 
-    let mut out_field = ComplexPlane::zeros(side, side);
-    let mut out_disc = Plane::zeros(side, side);
+    let mut out_field = ComplexPlane::zeros(side, side)?;
+    let mut out_disc = Plane::zeros(side, side)?;
     for r in 0..side {
         let down = (r as isize - half) as f64;
         for c in 0..side {
@@ -491,7 +502,7 @@ fn turned_field(field: &ComplexPlane, scale: f64, degrees: f64) -> (ComplexPlane
             }
         }
     }
-    (out_field, out_disc)
+    Ok((out_field, out_disc))
 }
 
 struct LooseSurface {
@@ -502,13 +513,13 @@ struct LooseSurface {
 }
 
 impl LooseSurface {
-    fn new(height: usize, width: usize) -> Self {
-        Self {
-            score: Plane::full(height, width, f64::NEG_INFINITY),
-            standout: Plane::zeros(height, width),
-            degrees: Plane::zeros(height, width),
-            scale: Plane::full(height, width, 1.0),
-        }
+    fn new(height: usize, width: usize) -> Result<Self, ImageError> {
+        Ok(Self {
+            score: Plane::full(height, width, f64::NEG_INFINITY)?,
+            standout: Plane::zeros(height, width)?,
+            degrees: Plane::zeros(height, width)?,
+            scale: Plane::full(height, width, 1.0)?,
+        })
     }
 
     fn keep(
@@ -546,15 +557,16 @@ struct LooseCandidate {
     scale: f64,
 }
 
-fn standout(scores: &Plane, count: f64) -> Plane {
-    let middle = median_slice(&scores.data);
-    let abs_devs: Vec<f64> = scores.data.iter().map(|&v| (v - middle).abs()).collect();
-    let spread = (median_slice(&abs_devs) * 1.4826).max(LOOSE_NULL_SPREAD / count.sqrt());
-    Plane {
+fn standout(scores: &Plane, count: f64) -> Result<Plane, ImageError> {
+    let middle = median_slice(&scores.data)?;
+    let n = scores.data.len();
+    let abs_devs = collected(n, scores.data.iter().map(|&v| (v - middle).abs()))?;
+    let spread = (median_slice(&abs_devs)? * 1.4826).max(LOOSE_NULL_SPREAD / count.sqrt());
+    Ok(Plane {
         height: scores.height,
         width: scores.width,
-        data: scores.data.iter().map(|&v| (v - middle) / spread).collect(),
-    }
+        data: collected(n, scores.data.iter().map(|&v| (v - middle) / spread))?,
+    })
 }
 
 struct Searched {
@@ -568,9 +580,9 @@ fn build_searched(fft: &mut FftContext, field: ComplexPlane) -> Result<Searched,
         FftContext::fast_length(field.height),
         FftContext::fast_length(field.width),
     );
-    let re_spec = fft.padded_spectrum(&field.real_plane(), shape)?;
-    let im_spec = fft.padded_spectrum(&field.imag_plane(), shape)?;
-    let sq_spec = fft.padded_spectrum(&field.norm_sqr_plane(), shape)?;
+    let re_spec = fft.padded_spectrum(&field.real_plane()?, shape)?;
+    let im_spec = fft.padded_spectrum(&field.imag_plane()?, shape)?;
+    let sq_spec = fft.padded_spectrum(&field.norm_sqr_plane()?, shape)?;
     Ok(Searched {
         field,
         shape,
@@ -578,12 +590,20 @@ fn build_searched(fft: &mut FftContext, field: ComplexPlane) -> Result<Searched,
     })
 }
 
-fn multiply_conj_into(a: &ColumnSpectrum, b: &ColumnSpectrum, out: &mut ColumnSpectrum) {
+fn multiply_conj_into(
+    a: &ColumnSpectrum,
+    b: &ColumnSpectrum,
+    out: &mut ColumnSpectrum,
+) -> Result<(), ImageError> {
     out.height = a.height;
     out.half_width = a.half_width;
     out.data.clear();
     out.data
+        .try_reserve_exact(a.data.len())
+        .map_err(|_| ImageError::TooLarge)?;
+    out.data
         .extend(a.data.iter().zip(&b.data).map(|(&x, &y)| x * y.conj()));
+    Ok(())
 }
 
 fn loose_surface(
@@ -595,21 +615,21 @@ fn loose_surface(
     let width = searched.field.width;
     let shape = searched.shape;
     let half_w = shape.1 / 2 + 1;
-    let mut surface = LooseSurface::new(height, width);
+    let mut surface = LooseSurface::new(height, width)?;
 
     let mut disc_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
     let mut re_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
     let mut im_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
     let mut work_spec0 = ColumnSpectrum::zeros(shape.0, half_w)?;
     let mut work_spec1 = ColumnSpectrum::zeros(shape.0, half_w)?;
-    let mut real_sums = Plane::zeros(0, 0);
-    let mut imag_sums = Plane::zeros(0, 0);
-    let mut squares = Plane::zeros(0, 0);
-    let mut corr0 = Plane::zeros(0, 0);
-    let mut corr1 = Plane::zeros(0, 0);
+    let mut real_sums = Plane::zeros(0, 0)?;
+    let mut imag_sums = Plane::zeros(0, 0)?;
+    let mut squares = Plane::zeros(0, 0)?;
+    let mut corr0 = Plane::zeros(0, 0)?;
+    let mut corr1 = Plane::zeros(0, 0)?;
 
     for scale in loose_scales() {
-        let (_flat, disc) = turned_field(pattern, scale, 0.0);
+        let (_flat, disc) = turned_field(pattern, scale, 0.0)?;
         let side = disc.height;
         if side < LOOSE_MIN_SIDE || side > height.min(width) {
             continue;
@@ -619,32 +639,33 @@ fn loose_surface(
         let inside_count = disc.data.iter().filter(|&&v| v > 0.0).count() as f64;
         fft.padded_spectrum_into(&disc, shape, &mut disc_spec)?;
 
-        multiply_conj_into(&searched.parts[0], &disc_spec, &mut work_spec0);
+        multiply_conj_into(&searched.parts[0], &disc_spec, &mut work_spec0)?;
         fft.correlated_in_place(&mut work_spec0, shape, rows, columns, 0, &mut real_sums)?;
-        multiply_conj_into(&searched.parts[1], &disc_spec, &mut work_spec0);
+        multiply_conj_into(&searched.parts[1], &disc_spec, &mut work_spec0)?;
         fft.correlated_in_place(&mut work_spec0, shape, rows, columns, 0, &mut imag_sums)?;
-        multiply_conj_into(&searched.parts[2], &disc_spec, &mut work_spec0);
+        multiply_conj_into(&searched.parts[2], &disc_spec, &mut work_spec0)?;
         fft.correlated_in_place(&mut work_spec0, shape, rows, columns, 0, &mut squares)?;
 
-        let mut spread = Vec::with_capacity(rows * columns);
-        for idx in 0..rows * columns {
+        let cells = product(&[rows, columns])?;
+        let mut spread = reserved(cells)?;
+        for idx in 0..cells {
             let rs = real_sums.data[idx];
             let is = imag_sums.data[idx];
             let var = squares.data[idx] - (rs * rs + is * is) / inside_count;
             spread.push(var.max(1e-9).sqrt());
         }
 
-        let mut level0 = Plane::full(rows, columns, f64::NEG_INFINITY);
-        let mut level1 = Plane::full(rows, columns, f64::NEG_INFINITY);
-        let mut deg0 = Plane::zeros(rows, columns);
-        let mut deg1 = Plane::zeros(rows, columns);
+        let mut level0 = Plane::full(rows, columns, f64::NEG_INFINITY)?;
+        let mut level1 = Plane::full(rows, columns, f64::NEG_INFINITY)?;
+        let mut deg0 = Plane::zeros(rows, columns)?;
+        let mut deg1 = Plane::zeros(rows, columns)?;
 
-        let mut centred_re = Plane::zeros(side, side);
-        let mut centred_im = Plane::zeros(side, side);
+        let mut centred_re = Plane::zeros(side, side)?;
+        let mut centred_im = Plane::zeros(side, side)?;
 
         let mut degrees = -180_i32;
         while degrees < 0 {
-            let (turned, _disc) = turned_field(pattern, scale, f64::from(degrees));
+            let (turned, _disc) = turned_field(pattern, scale, f64::from(degrees))?;
             let mut mean = Complex::new(0.0, 0.0);
             for (val, &d) in turned.data.iter().zip(&disc.data) {
                 if d > 0.0 {
@@ -672,10 +693,14 @@ fn loose_surface(
             fft.padded_spectrum_into(&centred_re, shape, &mut re_spec)?;
             fft.padded_spectrum_into(&centred_im, shape, &mut im_spec)?;
 
-            work_spec0.data.clear();
-            work_spec1.data.clear();
             let s0_slice = &searched.parts[0].data;
             let s1_slice = &searched.parts[1].data;
+            for work in [&mut work_spec0, &mut work_spec1] {
+                work.data.clear();
+                work.data
+                    .try_reserve_exact(s0_slice.len())
+                    .map_err(|_| ImageError::TooLarge)?;
+            }
             for idx in 0..s0_slice.len() {
                 let s0 = s0_slice[idx];
                 let s1 = s1_slice[idx];
@@ -706,10 +731,10 @@ fn loose_surface(
             degrees += LOOSE_TURN_STEP;
         }
 
-        let mut merged = Plane::zeros(rows, columns);
-        let mut merged_deg = Plane::zeros(rows, columns);
+        let mut merged = Plane::zeros(rows, columns)?;
+        let mut merged_deg = Plane::zeros(rows, columns)?;
         let mut any_finite = false;
-        for idx in 0..rows * columns {
+        for idx in 0..cells {
             if level1.data[idx] > level0.data[idx] {
                 merged.data[idx] = level1.data[idx];
                 merged_deg.data[idx] = deg1.data[idx];
@@ -724,7 +749,7 @@ fn loose_surface(
         if !any_finite {
             continue;
         }
-        let st = standout(&merged, inside_count);
+        let st = standout(&merged, inside_count)?;
         surface.keep(side / 2, side / 2, &merged, &st, &merged_deg, scale);
     }
 
@@ -773,7 +798,7 @@ fn resampled_crop(
     let final_h = end_y.saturating_sub(trim_y);
     let final_w = end_x.saturating_sub(trim_x);
 
-    let mut data = Vec::with_capacity(final_h * final_w * 3);
+    let mut data = reserved(product(&[final_h, final_w, 3])?)?;
     for r in trim_y..end_y {
         let row_start = (r * res_w + trim_x) * 3;
         let row_end = (r * res_w + end_x) * 3;
@@ -789,17 +814,17 @@ fn loose_candidates(
     template: PixelBox,
     area: PixelBox,
     factor: f64,
-) -> Vec<LooseCandidate> {
+) -> Result<Vec<LooseCandidate>, ImageError> {
     let h = surface.score.height;
     let w = surface.score.width;
-    let mut score = surface.score.clone();
+    let mut score = copied(&surface.score.data)?;
     let radius = template.width.min(template.height) as f64 / 2.0;
     let mut found = Vec::new();
     while found.len() < LOOSE_CANDIDATES {
-        let best_idx = argmax_slice(&score.data);
+        let best_idx = argmax_slice(&score);
         let row = best_idx / w;
         let column = best_idx % w;
-        if !score.data[best_idx].is_finite() {
+        if !score[best_idx].is_finite() {
             break;
         }
         let scale = surface.scale.get(row, column);
@@ -809,9 +834,7 @@ fn loose_candidates(
         let c_start = column.saturating_sub(reach);
         let c_end = (column + reach + 1).min(w);
         for r in r_start..r_end {
-            for c in c_start..c_end {
-                score.set(r, c, f64::NEG_INFINITY);
-            }
+            score[r * w + c_start..r * w + c_end].fill(f64::NEG_INFINITY);
         }
         let centre_x = area.x as f64 + (column as f64 + 0.5) / factor - 0.5;
         let centre_y = area.y as f64 + (row as f64 + 0.5) / factor - 0.5;
@@ -831,14 +854,14 @@ fn loose_candidates(
             scale,
         });
     }
-    found
+    Ok(found)
 }
 
 fn refined(
     searched: &ComplexPlane,
     pattern: &ComplexPlane,
     candidate: LooseCandidate,
-) -> LooseCandidate {
+) -> Result<LooseCandidate, ImageError> {
     let mut best = candidate;
     let height = searched.height;
     let width = searched.width;
@@ -847,7 +870,7 @@ fn refined(
 
     for scale_step in loose_refine_scales() {
         let scale = candidate.scale * scale_step;
-        let (_flat, disc) = turned_field(pattern, scale, 0.0);
+        let (_flat, disc) = turned_field(pattern, scale, 0.0)?;
         let side = disc.height;
         let half = side / 2;
         if candidate.row < half + reach || candidate.column < half + reach {
@@ -863,7 +886,7 @@ fn refined(
         for r in 0..side {
             for c in 0..side {
                 if disc.get(r, c) > 0.0 {
-                    inside_offsets.push((r, c));
+                    pushed(&mut inside_offsets, (r, c))?;
                 }
             }
         }
@@ -888,14 +911,14 @@ fn refined(
 
         for turn_step in LOOSE_REFINE_TURNS {
             let degrees = candidate.degrees + turn_step;
-            let (turned, _disc) = turned_field(pattern, scale, degrees);
+            let (turned, _disc) = turned_field(pattern, scale, degrees)?;
             let mut mean = Complex::new(0.0, 0.0);
             for &(r, c) in &inside_offsets {
                 mean += turned.get(r, c);
             }
             mean /= count;
 
-            let mut centred = Vec::with_capacity(inside_offsets.len());
+            let mut centred = reserved(inside_offsets.len())?;
             let mut norm_sq = 0.0;
             for &(r, c) in &inside_offsets {
                 let val = turned.get(r, c) - mean;
@@ -937,7 +960,7 @@ fn refined(
             }
         }
     }
-    best
+    Ok(best)
 }
 
 fn to_loose_match(
@@ -980,25 +1003,25 @@ pub fn loose_matches(
     let factor = LOOSE_UPSCALE_LIMIT
         .min((LOOSE_AREA_LIMIT / (area.width as f64 * area.height as f64)).sqrt());
     let searched_rgb = resampled_crop(&image, area, factor)?;
-    let knee = field_knee(&searched_rgb);
+    let knee = field_knee(&searched_rgb)?;
     let mut fft = FftContext::new();
-    let searched = build_searched(&mut fft, orientation_field(&searched_rgb, Some(knee)))?;
+    let searched = build_searched(&mut fft, orientation_field(&searched_rgb, Some(knee))?)?;
 
     let mut found = Vec::with_capacity(templates.len());
     for &template in templates {
         let template_rgb = resampled_crop(&image, template, factor)?;
-        let mut pattern = orientation_field(&template_rgb, Some(knee));
-        if let Some(weight) = ink_weight(&template_rgb) {
+        let mut pattern = orientation_field(&template_rgb, Some(knee))?;
+        if let Some(weight) = ink_weight(&template_rgb)? {
             for (val, &w) in pattern.data.iter_mut().zip(&weight.data) {
                 *val *= w;
             }
         }
         let surface = loose_surface(&mut fft, &searched, &pattern)?;
-        let candidates = loose_candidates(&surface, template, area, factor);
-        let mut refined_list: Vec<LooseCandidate> = candidates
+        let candidates = loose_candidates(&surface, template, area, factor)?;
+        let mut refined_list = candidates
             .into_iter()
             .map(|candidate| refined(&searched.field, &pattern, candidate))
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
         refined_list.sort_by(|a, b| b.score.total_cmp(&a.score));
         let mut matches = Vec::with_capacity(limit.min(refined_list.len()));
         for candidate in refined_list.into_iter().take(limit) {
@@ -1071,25 +1094,23 @@ pub fn distinct_picks<T: ScoredBox>(candidates: &[Vec<T>]) -> Option<Vec<usize>>
     best.map(|(_, picks)| picks)
 }
 
-pub fn edge_plane(plane: &Plane) -> Plane {
-    let (gx, gy) = sobel(plane);
-    Plane {
+pub fn edge_plane(plane: &Plane) -> Result<Plane, ImageError> {
+    let (gx, gy) = sobel(plane)?;
+    Ok(Plane {
         height: plane.height,
         width: plane.width,
-        data: gx
-            .data
-            .iter()
-            .zip(&gy.data)
-            .map(|(&x, &y)| x.hypot(y))
-            .collect(),
-    }
+        data: collected(
+            gx.data.len(),
+            gx.data.iter().zip(&gy.data).map(|(&x, &y)| x.hypot(y)),
+        )?,
+    })
 }
 
-fn window_sums(plane: &Plane, height: usize, width: usize) -> Plane {
+fn window_sums(plane: &Plane, height: usize, width: usize) -> Result<Plane, ImageError> {
     let ph = plane.height;
     let pw = plane.width;
     let stride = pw + 1;
-    let mut summed = vec![0.0_f64; (ph + 1) * stride];
+    let mut summed = filled(product(&[ph + 1, stride])?, 0.0_f64)?;
     for r in 0..ph {
         let mut row_acc = 0.0;
         for c in 0..pw {
@@ -1099,7 +1120,7 @@ fn window_sums(plane: &Plane, height: usize, width: usize) -> Plane {
     }
     let rows = ph - height + 1;
     let cols = pw - width + 1;
-    let mut out = Plane::zeros(rows, cols);
+    let mut out = Plane::zeros(rows, cols)?;
     for r in 0..rows {
         for c in 0..cols {
             let val = summed[(r + height) * stride + (c + width)]
@@ -1109,7 +1130,7 @@ fn window_sums(plane: &Plane, height: usize, width: usize) -> Plane {
             out.set(r, c, val);
         }
     }
-    out
+    Ok(out)
 }
 
 fn shared_overlap(a_start: i64, b_start: i64, side: i64) -> f64 {
@@ -1130,7 +1151,7 @@ pub fn best_matches(
         return Ok(Vec::new());
     }
 
-    let mut pattern = Plane::zeros(th, tw);
+    let mut pattern = Plane::zeros(th, tw)?;
     let mut pattern_sum = 0.0;
     for r in 0..th {
         for c in 0..tw {
@@ -1151,8 +1172,8 @@ pub fn best_matches(
         return Ok(Vec::new());
     }
 
-    let mut searched = Plane::zeros(ah, aw);
-    let mut searched_sq = Plane::zeros(ah, aw);
+    let mut searched = Plane::zeros(ah, aw)?;
+    let mut searched_sq = Plane::zeros(ah, aw)?;
     for r in 0..ah {
         for c in 0..aw {
             let v = edges.get(ay + r, ax + c);
@@ -1168,13 +1189,13 @@ pub fn best_matches(
     let searched_spec = fft.padded_spectrum(&searched, shape)?;
     let pattern_spec = fft.padded_spectrum(&pattern, shape)?;
     let mut cross = ColumnSpectrum::zeros(shape.0, shape.1 / 2 + 1)?;
-    multiply_conj_into(&searched_spec, &pattern_spec, &mut cross);
-    let mut correlated = Plane::zeros(0, 0);
+    multiply_conj_into(&searched_spec, &pattern_spec, &mut cross)?;
+    let mut correlated = Plane::zeros(0, 0)?;
     fft.correlated_in_place(&mut cross, shape, rows, columns, 0, &mut correlated)?;
 
-    let sums = window_sums(&searched, th, tw);
-    let squares = window_sums(&searched_sq, th, tw);
-    let mut scores = Plane::zeros(rows, columns);
+    let sums = window_sums(&searched, th, tw)?;
+    let squares = window_sums(&searched_sq, th, tw)?;
+    let mut scores = Plane::zeros(rows, columns)?;
     let overlap_limit = MATCH_SELF_OVERLAP * count;
 
     for r in 0..rows {
@@ -1233,7 +1254,7 @@ pub fn matches_in(
     area: PixelBox,
     limit: usize,
 ) -> Result<Vec<Match>, ImageError> {
-    let edges = edge_plane(&gray_plane(image_bytes)?);
+    let edges = edge_plane(&gray_plane(image_bytes)?)?;
     best_matches(&edges, template, area, limit)
 }
 
@@ -1255,11 +1276,11 @@ fn shift(
     let n = (h * w) as f64;
     let before_mean = before.data.iter().sum::<f64>() / n;
     let after_mean = after.data.iter().sum::<f64>() / n;
-    let win_y = hanning(h);
-    let win_x = hanning(w);
+    let win_y = hanning(h)?;
+    let win_x = hanning(w)?;
 
-    let mut first_plane = Plane::zeros(h, w);
-    let mut second_plane = Plane::zeros(h, w);
+    let mut first_plane = Plane::zeros(h, w)?;
+    let mut second_plane = Plane::zeros(h, w)?;
     for (r, &wy) in win_y.iter().enumerate() {
         for (c, &wx) in win_x.iter().enumerate() {
             let weight = wy * wx;
@@ -1270,12 +1291,12 @@ fn shift(
 
     let first_spec = fft.fft2_real(&first_plane)?;
     let second_spec = fft.fft2_real(&second_plane)?;
-    let row_freqs = fftfreq(h);
-    let col_freqs = fftfreq(w);
+    let row_freqs = fftfreq(h)?;
+    let col_freqs = fftfreq(w)?;
     let denom = 2.0 * SHIFT_BAND * SHIFT_BAND;
 
     let mut weight_sum = 0.0;
-    let mut weighted_cross = ComplexPlane::zeros(h, w);
+    let mut weighted_cross = ComplexPlane::zeros(h, w)?;
     for (r, &fr) in row_freqs.iter().enumerate() {
         for (c, &fc) in col_freqs.iter().enumerate() {
             let weight = (-(fr * fr + fc * fc) / denom).exp();
@@ -1318,13 +1339,13 @@ fn shift(
     Ok((dx, dy, peak.max(0.0)))
 }
 
-fn rings(plane: &Plane) -> (Plane, Vec<f64>) {
+fn rings(plane: &Plane) -> Result<(Plane, Vec<f64>), ImageError> {
     let h = plane.height;
     let w = plane.width;
     let outer = h.min(w) as f64 / 2.0 - 1.0;
     let count = ((outer * 0.8) as usize).max(4);
     let start = outer * TURN_INNER_SHARE;
-    let mut radii = Vec::with_capacity(count);
+    let mut radii = reserved(count)?;
     for i in 0..count {
         if i + 1 == count {
             radii.push(outer);
@@ -1342,7 +1363,7 @@ fn rings(plane: &Plane) -> (Plane, Vec<f64>) {
     let cx = (w - 1) as f64 / 2.0;
     let cy = (h - 1) as f64 / 2.0;
 
-    let mut out = Plane::zeros(count, TURN_STEPS);
+    let mut out = Plane::zeros(count, TURN_STEPS)?;
     for (ri, &radius) in radii.iter().enumerate() {
         let mut sum = 0.0;
         for ai in 0..TURN_STEPS {
@@ -1364,12 +1385,12 @@ fn rings(plane: &Plane) -> (Plane, Vec<f64>) {
             *val -= mean;
         }
     }
-    (out, radii)
+    Ok((out, radii))
 }
 
 fn turn(fft: &mut FftContext, before: &Plane, after: &Plane) -> Result<(f64, f64), ImageError> {
-    let (first, radii) = rings(before);
-    let (second, _radii) = rings(after);
+    let (first, radii) = rings(before)?;
+    let (second, _radii) = rings(after)?;
     let half_steps = TURN_STEPS / 2 + 1;
     let mut spectrum_sum = vec![Complex::new(0.0, 0.0); half_steps];
     let mut energy_first = 0.0;
@@ -1449,9 +1470,9 @@ fn ring_samples(
     radii: &[f64],
     cos_a: &[f64],
     sin_a: &[f64],
-) -> Vec<[f64; 3]> {
+) -> Result<Vec<[f64; 3]>, ImageError> {
     let steps = cos_a.len();
-    let mut out = Vec::with_capacity(radii.len() * steps);
+    let mut out = reserved(product(&[radii.len(), steps])?)?;
     for &radius in radii {
         for ai in 0..steps {
             let xs = x + radius * cos_a[ai];
@@ -1463,7 +1484,7 @@ fn ring_samples(
             ]);
         }
     }
-    out
+    Ok(out)
 }
 
 fn ridge(
@@ -1473,21 +1494,19 @@ fn ridge(
     radii: &[f64],
     cos_a: &[f64],
     sin_a: &[f64],
-) -> Plane {
+) -> Result<Plane, ImageError> {
     let nr = radii.len();
     let na = cos_a.len();
-    let r_m35: Vec<f64> = radii.iter().map(|&r| r - 3.5).collect();
-    let r_m10: Vec<f64> = radii.iter().map(|&r| r - 1.0).collect();
-    let r_p10: Vec<f64> = radii.iter().map(|&r| r + 1.0).collect();
-    let r_p35: Vec<f64> = radii.iter().map(|&r| r + 3.5).collect();
+    let moved = |by: f64| collected(nr, radii.iter().map(move |&r| r + by));
 
-    let far_in = ring_samples(channels, x, y, &r_m35, cos_a, sin_a);
-    let inner = ring_samples(channels, x, y, &r_m10, cos_a, sin_a);
-    let outer = ring_samples(channels, x, y, &r_p10, cos_a, sin_a);
-    let far_out = ring_samples(channels, x, y, &r_p35, cos_a, sin_a);
+    let far_in = ring_samples(channels, x, y, &moved(-3.5)?, cos_a, sin_a)?;
+    let inner = ring_samples(channels, x, y, &moved(-1.0)?, cos_a, sin_a)?;
+    let outer = ring_samples(channels, x, y, &moved(1.0)?, cos_a, sin_a)?;
+    let far_out = ring_samples(channels, x, y, &moved(3.5)?, cos_a, sin_a)?;
 
-    let mut out = Vec::with_capacity(nr * na);
-    for i in 0..nr * na {
+    let cells = product(&[nr, na])?;
+    let mut out = reserved(cells)?;
+    for i in 0..cells {
         let across = norm3([
             outer[i][0] - inner[i][0],
             outer[i][1] - inner[i][1],
@@ -1504,11 +1523,11 @@ fn ridge(
         ]);
         out.push(across - beside / 2.0);
     }
-    Plane {
+    Ok(Plane {
         height: nr,
         width: na,
         data: out,
-    }
+    })
 }
 
 fn circle_through(xs: &[f64], ys: &[f64]) -> (f64, f64, f64) {
@@ -1591,15 +1610,15 @@ fn circle_through(xs: &[f64], ys: &[f64]) -> (f64, f64, f64) {
     (cx_rel + mx, cy_rel + my, radius)
 }
 
-fn arange(start: f64, stop: f64, step: f64) -> Vec<f64> {
+fn arange(start: f64, stop: f64, step: f64) -> Result<Vec<f64>, ImageError> {
     if stop <= start || step <= 0.0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let count = ((stop - start) / step).ceil() as usize;
-    (0..count).map(|i| start + i as f64 * step).collect()
+    collected(count, (0..count).map(|i| start + i as f64 * step))
 }
 
-fn round_outline(channels: &[Plane; 3], bounds: PixelBox) -> (f64, f64, f64) {
+fn round_outline(channels: &[Plane; 3], bounds: PixelBox) -> Result<(f64, f64, f64), ImageError> {
     let given_x = bounds.x as f64 + (bounds.width - 1) as f64 / 2.0;
     let given_y = bounds.y as f64 + (bounds.height - 1) as f64 / 2.0;
     let given_radius = bounds.width.min(bounds.height) as f64 / 2.0;
@@ -1614,7 +1633,7 @@ fn round_outline(channels: &[Plane; 3], bounds: PixelBox) -> (f64, f64, f64) {
         given_radius * (1.0 - ROUND_SEARCH_GROWTH),
         given_radius * (1.0 + ROUND_SEARCH_GROWTH) + 0.5,
         0.5,
-    );
+    )?;
 
     let mut best_strength = f64::NEG_INFINITY;
     let mut best_x = given_x;
@@ -1625,7 +1644,7 @@ fn round_outline(channels: &[Plane; 3], bounds: PixelBox) -> (f64, f64, f64) {
         for dy in -ROUND_SEARCH_SHIFT..=ROUND_SEARCH_SHIFT {
             let cx = given_x + f64::from(dx);
             let cy = given_y + f64::from(dy);
-            let r_map = ridge(channels, cx, cy, &radii, &coarse_cos, &coarse_sin);
+            let r_map = ridge(channels, cx, cy, &radii, &coarse_cos, &coarse_sin)?;
             let mut local_best = f64::NEG_INFINITY;
             let mut local_idx = 0;
             for ri in 0..radii.len() {
@@ -1654,11 +1673,11 @@ fn round_outline(channels: &[Plane; 3], bounds: PixelBox) -> (f64, f64, f64) {
     let fine_sin: Vec<f64> = (0..360)
         .map(|i| (i as f64 * 2.0 * PI / 360.0).sin())
         .collect();
-    let offsets: Vec<f64> = arange(-ROUND_FIT_REACH, ROUND_FIT_REACH + 1e-9, 0.25)
+    let offsets: Vec<f64> = arange(-ROUND_FIT_REACH, ROUND_FIT_REACH + 1e-9, 0.25)?
         .into_iter()
         .map(|off| radius + off)
         .collect();
-    let fine_ridge = ridge(channels, x, y, &offsets, &fine_cos, &fine_sin);
+    let fine_ridge = ridge(channels, x, y, &offsets, &fine_cos, &fine_sin)?;
 
     let mut xs = Vec::with_capacity(360);
     let mut ys = Vec::with_capacity(360);
@@ -1700,12 +1719,12 @@ fn round_outline(channels: &[Plane; 3], bounds: PixelBox) -> (f64, f64, f64) {
             .zip(&kept)
             .filter_map(|(&v, &k)| k.then_some(v))
             .collect();
-        let limit = (median_slice(&kept_misses) * 2.5).max(1.0);
+        let limit = (median_slice(&kept_misses)? * 2.5).max(1.0);
         for (slot, &miss) in kept.iter_mut().zip(&misses) {
             *slot = miss < limit;
         }
     }
-    (x, y, radius)
+    Ok((x, y, radius))
 }
 
 fn edge_profile(
@@ -1777,18 +1796,21 @@ fn grain_continuing(
     radii: &[f64],
     ring_angles: &RingAngles<'_>,
     lively: &[bool],
-) -> Vec<f64> {
+) -> Result<Vec<f64>, ImageError> {
     let (x, y, radius) = circle;
     let steps = ring_angles.angles.len();
-    let (raw_xx, raw_yy, raw_xy) = structure(rgb);
-    let xx = blurred(&raw_xx, ROUND_GRAIN_SIGMA);
-    let yy = blurred(&raw_yy, ROUND_GRAIN_SIGMA);
-    let xy = blurred(&raw_xy, ROUND_GRAIN_SIGMA);
+    let (raw_xx, raw_yy, raw_xy) = structure(rgb)?;
+    let xx = blurred(&raw_xx, ROUND_GRAIN_SIGMA)?;
+    let yy = blurred(&raw_yy, ROUND_GRAIN_SIGMA)?;
+    let xy = blurred(&raw_xy, ROUND_GRAIN_SIGMA)?;
 
-    let total: Vec<f64> = xx.data.iter().zip(&yy.data).map(|(&a, &b)| a + b).collect();
-    let med_total = median_slice(&total);
-    let mut field_re = Plane::zeros(rgb.height, rgb.width);
-    let mut field_im = Plane::zeros(rgb.height, rgb.width);
+    let total = collected(
+        xx.data.len(),
+        xx.data.iter().zip(&yy.data).map(|(&a, &b)| a + b),
+    )?;
+    let med_total = median_slice(&total)?;
+    let mut field_re = Plane::zeros(rgb.height, rgb.width)?;
+    let mut field_im = Plane::zeros(rgb.height, rgb.width)?;
     for (idx, &tot) in total.iter().enumerate() {
         let denom = tot + med_total + 1e-9;
         field_re.data[idx] = (xx.data[idx] - yy.data[idx]) / denom;
@@ -1800,7 +1822,7 @@ fn grain_continuing(
         .iter()
         .map(|&a| Complex::new((-2.0 * a).cos(), (-2.0 * a).sin()))
         .collect();
-    let mut ring_vals = Vec::with_capacity(radii.len() * steps);
+    let mut ring_vals = reserved(product(&[radii.len(), steps])?)?;
     for &r in radii {
         for (ai, &rot) in rot_back.iter().enumerate() {
             let xs = x + r * ring_angles.cos_a[ai];
@@ -1814,7 +1836,7 @@ fn grain_continuing(
     }
 
     let sigma_rad = ROUND_SMOOTHING_DEGREES.to_radians();
-    let smoothing: Vec<f64> = fftfreq(steps)
+    let smoothing: Vec<f64> = fftfreq(steps)?
         .into_iter()
         .map(|f| {
             let v = f * steps as f64 * sigma_rad;
@@ -1823,7 +1845,7 @@ fn grain_continuing(
         .collect();
 
     let last_radius = radii[radii.len() - 1];
-    let band = |fft: &mut FftContext, side: &[bool]| -> Vec<Complex<f64>> {
+    let band = |fft: &mut FftContext, side: &[bool]| -> Result<Vec<Complex<f64>>, ImageError> {
         let mut min_dist = f64::INFINITY;
         for (&r, &flag) in radii.iter().zip(side) {
             if flag {
@@ -1834,7 +1856,7 @@ fn grain_continuing(
             }
         }
         if !min_dist.is_finite() {
-            return vec![Complex::new(0.0, 0.0); steps];
+            return Ok(vec![Complex::new(0.0, 0.0); steps]);
         }
         let mut weights = vec![0.0_f64; radii.len()];
         let mut wsum = 0.0;
@@ -1863,11 +1885,11 @@ fn grain_continuing(
         for val in &mut grain {
             *val -= mean;
         }
-        let mut spec = fft.fft_1d(&grain);
+        let mut spec = fft.fft_1d(&grain)?;
         for (s, &sm) in spec.iter_mut().zip(&smoothing) {
             *s *= sm;
         }
-        spec
+        Ok(spec)
     };
 
     let inner_mask: Vec<bool> = lively
@@ -1881,15 +1903,15 @@ fn grain_continuing(
         .map(|(&flag, &r)| flag && r > radius)
         .collect();
 
-    let inside = band(fft, &inner_mask);
-    let outside = band(fft, &outer_mask);
+    let inside = band(fft, &inner_mask)?;
+    let outside = band(fft, &outer_mask)?;
     let cross: Vec<Complex<f64>> = inside
         .iter()
         .zip(&outside)
         .map(|(&a, &b)| a.conj() * b)
         .collect();
-    let inv = fft.ifft_1d(&cross);
-    inv.into_iter().map(|c| c.re / steps as f64).collect()
+    let inv = fft.ifft_1d(&cross)?;
+    Ok(inv.into_iter().map(|c| c.re / steps as f64).collect())
 }
 
 pub fn turns_continuing(
@@ -1899,9 +1921,9 @@ pub fn turns_continuing(
     radius: f64,
 ) -> Result<Option<Vec<f64>>, ImageError> {
     let channels = [
-        rgb.channel_plane(0),
-        rgb.channel_plane(1),
-        rgb.channel_plane(2),
+        rgb.channel_plane(0)?,
+        rgb.channel_plane(1)?,
+        rgb.channel_plane(2)?,
     ];
     let mut fft = FftContext::new();
     turns_continuing_with(&mut fft, rgb, &channels, x, y, radius)
@@ -1920,7 +1942,7 @@ fn turns_continuing_with(
         (radius * (1.0 - ROUND_BAND_REACH)).max(2.0),
         radius * (1.0 + ROUND_BAND_REACH),
         1.0,
-    );
+    )?;
     if radii.is_empty() {
         return Ok(None);
     }
@@ -1930,7 +1952,7 @@ fn turns_continuing_with(
     let cos_a: Vec<f64> = angles.iter().map(|&a| a.cos()).collect();
     let sin_a: Vec<f64> = angles.iter().map(|&a| a.sin()).collect();
 
-    let mut ring_vals = ring_samples(channels, x, y, &radii, &cos_a, &sin_a);
+    let mut ring_vals = ring_samples(channels, x, y, &radii, &cos_a, &sin_a)?;
     let mut spread = Vec::with_capacity(radii.len());
     for ri in 0..radii.len() {
         let slice = &mut ring_vals[ri * steps..(ri + 1) * steps];
@@ -1953,7 +1975,7 @@ fn turns_continuing_with(
         spread.push((sq_sum / (steps * 3) as f64).sqrt());
     }
 
-    let quiet_limit = ROUND_QUIET_SHARE * median_slice(&spread);
+    let quiet_limit = ROUND_QUIET_SHARE * median_slice(&spread)?;
     let quiet: Vec<bool> = spread.iter().map(|&s| s <= quiet_limit).collect();
     let mut near_quiet = quiet.clone();
     let nr = radii.len();
@@ -2012,7 +2034,7 @@ fn turns_continuing_with(
     );
 
     let sigma_rad = ROUND_SMOOTHING_DEGREES.to_radians();
-    let smoothing: Vec<f64> = rfftfreq(steps)
+    let smoothing: Vec<f64> = rfftfreq(steps)?
         .into_iter()
         .map(|f| {
             let v = f * steps as f64 * sigma_rad;
@@ -2075,7 +2097,7 @@ fn turns_continuing_with(
             sin_a: &sin_a,
         },
         &lively,
-    );
+    )?;
     let combined = colour
         .into_iter()
         .zip(grain)
@@ -2084,7 +2106,7 @@ fn turns_continuing_with(
     Ok(Some(combined))
 }
 
-fn lead(profile: &[f64]) -> f64 {
+fn lead(profile: &[f64]) -> Result<f64, ImageError> {
     let steps = profile.len();
     let leader = argmax_slice(profile);
     let mut others = vec![true; steps];
@@ -2093,7 +2115,7 @@ fn lead(profile: &[f64]) -> f64 {
         others[idx] = false;
     }
     let best = profile[leader];
-    let above_typical = best - median_slice(profile);
+    let above_typical = best - median_slice(profile)?;
     let mut max_other = f64::NEG_INFINITY;
     let mut any_other = false;
     for (&val, &is_other) in profile.iter().zip(&others) {
@@ -2105,9 +2127,9 @@ fn lead(profile: &[f64]) -> f64 {
         }
     }
     if !any_other || above_typical <= 0.0 {
-        return 1.0;
+        return Ok(1.0);
     }
-    (best - max_other) / above_typical
+    Ok((best - max_other) / above_typical)
 }
 
 pub fn round_part(
@@ -2118,11 +2140,11 @@ pub fn round_part(
     let rgb = colour_plane(image_bytes)?;
     let _ = bounds.bounds_in(rgb.width, rgb.height)?;
     let channels = [
-        rgb.channel_plane(0),
-        rgb.channel_plane(1),
-        rgb.channel_plane(2),
+        rgb.channel_plane(0)?,
+        rgb.channel_plane(1)?,
+        rgb.channel_plane(2)?,
     ];
-    let (x, y, radius) = round_outline(&channels, bounds);
+    let (x, y, radius) = round_outline(&channels, bounds)?;
     let mut fft = FftContext::new();
     let Some(profile) = turns_continuing_with(&mut fft, &rgb, &channels, x, y, radius)? else {
         return Ok(RoundPart {
@@ -2135,7 +2157,7 @@ pub fn round_part(
     };
 
     let steps = profile.len();
-    let mut remaining = profile.clone();
+    let mut remaining = copied(&profile)?;
     let mut turns = Vec::new();
     while turns.len() < limit {
         let step = argmax_slice(&remaining);
@@ -2167,6 +2189,6 @@ pub fn round_part(
         y,
         radius,
         turns,
-        lead: lead(&profile),
+        lead: lead(&profile)?,
     })
 }

@@ -90,11 +90,11 @@ mod tests {
         );
         assert_eq!(
             Err(ImageError::ShapeMismatch),
-            change_between(&Plane::zeros(7, 7), &Plane::zeros(7, 7))
+            change_between(&Plane::zeros(7, 7)?, &Plane::zeros(7, 7)?)
         );
         assert_eq!(
             Err(ImageError::ShapeMismatch),
-            change_between(&Plane::zeros(8, 8), &Plane::zeros(9, 8))
+            change_between(&Plane::zeros(8, 8)?, &Plane::zeros(9, 8)?)
         );
         assert_eq!(
             Err(ImageError::MismatchedViewCounts),
@@ -108,7 +108,7 @@ mod tests {
         assert_eq!(
             Ok(Vec::new()),
             best_matches(
-                &Plane::zeros(20, 20),
+                &Plane::zeros(20, 20)?,
                 PixelBox::new(0, 0, 8, 8),
                 PixelBox::new(0, 0, 20, 20),
                 0

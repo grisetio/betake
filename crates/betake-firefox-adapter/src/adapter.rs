@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use betake_adapter_protocol::types::{AdapterError, Capabilities, EngineInfo};
 use betake_adapter_protocol::{
@@ -33,7 +34,7 @@ pub struct Adapter {
     settled: Notify,
     closing: Cell<bool>,
     closed: Notify,
-    pub(crate) lifecycle: Mutex<()>,
+    pub(crate) lifecycle: Arc<Mutex<()>>,
     pub(crate) browser: RefCell<Browser>,
     pub(crate) tabs: RefCell<Tabs>,
 }
@@ -56,7 +57,7 @@ impl Adapter {
             settled: Notify::new(),
             closing: Cell::new(false),
             closed: Notify::new(),
-            lifecycle: Mutex::new(()),
+            lifecycle: Arc::new(Mutex::new(())),
             browser: RefCell::new(Browser::default()),
             tabs: RefCell::new(Tabs::default()),
         })

@@ -1222,3 +1222,43 @@ fn a_close_cancelled_after_it_reached_the_browser_frees_the_tab_id_once_the_tab_
         ["open_tab", "close_tab", "ping", "open_tab", "quit"]
     );
 }
+
+fn not_running() -> AdapterError {
+    failed(ErrorCode::BrowserCrashed, "the browser is not running")
+}
+
+fn slow_to_quit() -> Value {
+    json!({"replies": [{"method": "quit", "delay_ms": 2_000, "result": {}, "exit": 0}]})
+}
+
+#[test]
+fn a_stop_with_a_short_deadline_ends_promptly_and_the_browser_still_leaves() {
+    let scene = Scene::new("short-stop");
+    let mut adapter = Driven::start(&scene, Some(&slow_to_quit()));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let (stopped, took) = adapter.timed(ops::Stop {}, SHORT_DEADLINE_MS);
+    assert_eq!(stopped, Err(AdapterError::DeadlineExpired));
+    assert!(took < PROMPTLY, "took {took:?}");
+    assert_eq!(adapter.call(ops::CheckHealth {}), Err(not_running()));
+    assert_eq!(adapter.call(ops::Stop {}), Ok(()));
+    assert!(scene.browser_is_gone());
+    assert!(adapter.close().0.success());
+    assert_eq!(scene.methods(), ["quit"]);
+}
+
+#[test]
+fn a_recover_whose_deadline_passes_while_the_browser_quits_starts_no_replacement() {
+    let scene = Scene::new("short-recover");
+    let mut adapter = Driven::start(&scene, Some(&slow_to_quit()));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let (recovered, took) = adapter.timed(ops::Recover {}, SHORT_DEADLINE_MS);
+    assert_eq!(recovered, Err(AdapterError::DeadlineExpired));
+    assert!(took < PROMPTLY, "took {took:?}");
+    assert_eq!(adapter.call(ops::Stop {}), Ok(()));
+    assert_eq!(adapter.call(ops::CheckHealth {}), Err(not_running()));
+    assert!(adapter.close().0.success());
+    let record = scene.record();
+    let browsers = record.iter().filter(|line| line.get("connected").is_some());
+    assert_eq!(browsers.count(), 1);
+    assert!(scene.browser_is_gone());
+}

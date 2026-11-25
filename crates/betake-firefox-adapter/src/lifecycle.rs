@@ -3,6 +3,7 @@ use std::os::fd::AsFd;
 use std::path::Path;
 use std::process::Stdio;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use betake_adapter_protocol::types::LaunchFailureCause;
@@ -10,7 +11,7 @@ use betake_adapter_protocol::{Operation, ops};
 use betake_protocol::Object;
 use tokio::net::UnixStream;
 use tokio::process::{Child, Command};
-use tokio::sync::MutexGuard;
+use tokio::sync::OwnedMutexGuard;
 use tokio::time::{sleep, timeout};
 
 use crate::adapter::Adapter;
@@ -24,6 +25,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const GRACEFUL_EXIT: Duration = Duration::from_secs(10);
 const KILLED_EXIT: Duration = Duration::from_secs(5);
 const STRIPPED_ENVIRONMENT_PREFIXES: [&[u8]; 2] = [b"MOZ_", b"XRE_"];
+
+type Turn = OwnedMutexGuard<()>;
 
 #[derive(Debug, Default)]
 pub struct Browser {
@@ -151,9 +154,29 @@ async fn quit(channel: &Rc<ExtensionChannel>) {
 }
 
 impl Adapter {
-    pub(crate) async fn close_browser(&self) -> Result<(), Failure> {
-        let Browser { process, channel } = std::mem::take(&mut *self.browser.borrow_mut());
+    fn take_browser(&self) -> Browser {
         self.tabs.borrow_mut().clear();
+        std::mem::take(&mut *self.browser.borrow_mut())
+    }
+
+    pub(crate) async fn close_browser(&self) -> Result<(), Failure> {
+        let browser = self.take_browser();
+        self.end(browser).await
+    }
+
+    async fn close_within(self: &Rc<Self>, request: &Request, turn: Turn) -> Result<Turn, Failure> {
+        let browser = self.take_browser();
+        let adapter = Rc::clone(self);
+        let mut closing = tokio::task::spawn_local(async move {
+            let closed = adapter.end(browser).await;
+            (closed, turn)
+        });
+        let ending = async { (&mut closing).await.map_err(|_| Failure::DidNotExit) };
+        let (closed, turn) = self.bounded(request, ending).await?;
+        closed.map(|()| turn)
+    }
+
+    async fn end(&self, Browser { process, channel }: Browser) -> Result<(), Failure> {
         let exited = match process {
             None => None,
             Some(mut process) => {
@@ -188,11 +211,11 @@ impl Adapter {
         }
     }
 
-    async fn start_browser(self: &Rc<Self>, request: &Request) -> Result<(), Failure> {
+    async fn start_browser(self: &Rc<Self>, request: &Request, turn: Turn) -> Result<(), Failure> {
         if self.channel().is_ok() {
             return Err(Failure::AlreadyStarted);
         }
-        self.close_browser().await?;
+        let turn = self.close_within(request, turn).await?;
         let executable = self
             .config
             .scripted_browser
@@ -217,20 +240,18 @@ impl Adapter {
                 });
                 Ok(())
             }
-            Err(failure) => match self.close_browser().await {
-                Ok(()) => Err(failure),
-                Err(_) => Err(Failure::StartLeftAProcess),
-            },
+            Err(failure) => Err(match self.close_within(request, turn).await {
+                Err(Failure::DidNotExit) => Failure::StartLeftAProcess,
+                Ok(_) | Err(_) => failure,
+            }),
         }
     }
 }
 
-async fn lifecycle_turn<'a>(
-    adapter: &'a Adapter,
-    request: &Request,
-) -> Result<MutexGuard<'a, ()>, Failure> {
+async fn lifecycle_turn(adapter: &Adapter, request: &Request) -> Result<Turn, Failure> {
+    let lifecycle = Arc::clone(&adapter.lifecycle);
     adapter
-        .bounded(request, async { Ok(adapter.lifecycle.lock().await) })
+        .bounded(request, async { Ok(lifecycle.lock_owned().await) })
         .await
 }
 
@@ -239,13 +260,14 @@ pub async fn start(
     request: Rc<Request>,
     _: ops::Start,
 ) -> Result<(), Failure> {
-    let _turn = lifecycle_turn(&adapter, &request).await?;
-    adapter.start_browser(&request).await
+    let turn = lifecycle_turn(&adapter, &request).await?;
+    adapter.start_browser(&request, turn).await
 }
 
 pub async fn stop(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Stop) -> Result<(), Failure> {
-    let _turn = lifecycle_turn(&adapter, &request).await?;
-    adapter.close_browser().await
+    let turn = lifecycle_turn(&adapter, &request).await?;
+    adapter.close_within(&request, turn).await?;
+    Ok(())
 }
 
 pub async fn recover(
@@ -253,9 +275,9 @@ pub async fn recover(
     request: Rc<Request>,
     _: ops::Recover,
 ) -> Result<(), Failure> {
-    let _turn = lifecycle_turn(&adapter, &request).await?;
-    adapter.close_browser().await?;
-    adapter.start_browser(&request).await
+    let turn = lifecycle_turn(&adapter, &request).await?;
+    let turn = adapter.close_within(&request, turn).await?;
+    adapter.start_browser(&request, turn).await
 }
 
 pub async fn check_health(

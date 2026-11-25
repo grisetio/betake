@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io::Read as _;
+use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -281,6 +281,17 @@ impl Fetch for PublicFetch {
                 return Err(declined);
             }
             visited.insert(target, repeats + 1);
+            std::io::copy(
+                &mut response.into_body().into_reader(),
+                &mut std::io::sink(),
+            )
+            .map_err(|error| {
+                if error.kind() == ErrorKind::UnexpectedEof {
+                    FetchError::Crash(Crash::IncompleteRead)
+                } else {
+                    refused
+                }
+            })?;
             request = next;
         };
         let status = response.status().as_u16();
@@ -458,6 +469,21 @@ mod tests {
         assert_eq!(Err(FetchError::Crash(Crash::InvalidURL)), result);
         let (result, _) = fetch_through(vec![redirect(302, "https://u@127.0.0.1/x")]);
         assert_eq!(Err(FetchError::Refused { status: None }), result);
+    }
+
+    #[test]
+    fn a_redirect_body_is_read_to_its_end_before_following() {
+        let truncated = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nContent-Length: 10\r\nConnection: close\r\n\r\nab";
+        let (result, paths) = fetch_through(vec![truncated.to_vec()]);
+        assert_eq!(Err(FetchError::Crash(Crash::IncompleteRead)), result);
+        assert_eq!(vec!["/start"], paths);
+        let chunked = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nab";
+        let (result, _) = fetch_through(vec![chunked.to_vec()]);
+        assert_eq!(Err(FetchError::Crash(Crash::IncompleteRead)), result);
+        let until_close = b"HTTP/1.1 302 Found\r\nLocation: /done\r\nConnection: close\r\n\r\nabc";
+        let (result, paths) = fetch_through(vec![until_close.to_vec(), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/done"], paths);
     }
 
     #[test]

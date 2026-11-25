@@ -6,6 +6,8 @@ pub enum Crash {
     AttributeError,
     #[error("IndexError")]
     IndexError,
+    #[error("IncompleteRead")]
+    IncompleteRead,
     #[error("InvalidURL")]
     InvalidURL,
     #[error("KeyError")]

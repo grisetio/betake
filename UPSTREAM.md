@@ -397,3 +397,23 @@ with its license, source repository, pinned version, and local changes.
     is its offset in its run of decimal digits.
   - The UUID and integer checks only answer whether CPython would parse the
     text; they build no value.
+
+## python-pillow/Pillow separable resampling and RGB-to-luma conversion
+
+- Source repository: https://github.com/python-pillow/Pillow
+- License: MIT-CMU, copied at `licenses/pillow-MIT-CMU.txt`. It is not included
+  in the wheel, because the adapted code is in the Rust crate only.
+- Pinned version: 13.0.0, the release `pyproject.toml` pins
+- Adapted into `crates/betake-image/src/resample.rs`: separable horizontal and
+  vertical resampling (`ResampleFilter::Bilinear`, `ResampleFilter::Bicubic`,
+  `ResampleFilter::Lanczos`) with floating-point crop boxes and 22-bit
+  fixed-point coefficients from `src/libImaging/Resample.c`, so `scale_view`,
+  `gray_crop`, and loose-match resampling decode to the same pixels as Pillow.
+- Adapted into `crates/betake-image/src/codec.rs`: `rgb_to_luma` uses Pillow's
+  ITU-R 601-2 fixed-point weights `(19595 * R + 38470 * G + 7471 * B + 32768) >> 16`
+  from `src/libImaging/Convert.c`.
+- Local changes:
+  - Resampling operates only on 8-bit 1-channel (`L`) and 3-channel (`RGB`)
+    buffers with no `reducing_gap` pre-reduction and no SIMD/unsafe paths.
+  - Only the three filters used by `betake` (bilinear, bicubic with `a = -0.5`,
+    Lanczos-3) are implemented.

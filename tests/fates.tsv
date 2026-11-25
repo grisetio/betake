@@ -151,7 +151,8 @@ tests.test_held_dialogs	firefox-adapter	rust-unit	open
 tests.test_help_and_generation.HelpContractTests	cli	cli-boundary	open	
 tests.test_help_and_generation.RecoveryContractTests	cli	rust-unit	open	
 tests.test_image_commands	broker-core	broker-boundary	open	
-tests.test_image_measure	broker-core	rust-unit	open	
+tests.test_image_measure	broker-core	rust-unit	open	covered by crates/betake-image/tests/python_vectors.rs on fixtures/image/match.json and change.json
+tests.test_image_vectors	broker-core	dropped	open	records what the Python image measurement and look modules produce in fixtures/image/, which crates/betake-image replays; goes with betake.image_measure, betake.look_image and betake.look, and the files stay as the record
 tests.test_installation.BrokerEngineEnvironmentTests	install-supervision	rust-unit	open	
 tests.test_installation.BrokerServeTests	install-supervision	broker-boundary	open	
 tests.test_installation.ClockRoleLaunchTests	install-supervision	broker-boundary	open	
@@ -231,8 +232,8 @@ tests.test_live_site_lock_popups	stays-python	stays	open	runs through BETAKE_BIN
 tests.test_live_unready_targets	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.driver, betake.registry
 tests.test_look.LookContractTests	broker-core	broker-boundary	open	
 tests.test_look.LookDependencyTests	broker-core	dropped	open	pins the numpy and Pillow versions the Python look needs; the Rust broker has neither dependency
-tests.test_look.ScaleViewTests	broker-core	rust-unit	open	
-tests.test_loose_match	broker-core	rust-unit	open	
+tests.test_look.ScaleViewTests	broker-core	rust-unit	open	covered by crates/betake-image/tests/python_vectors.rs on fixtures/image/scale-view.json
+tests.test_loose_match	broker-core	rust-unit	open	covered by crates/betake-image/tests/python_vectors.rs on fixtures/image/loose-match.json
 tests.test_machine_identity	install-supervision	rust-unit	open	
 tests.test_machine_measure	install-supervision	rust-unit	open	
 tests.test_machine_notices	install-supervision	broker-boundary	open	
@@ -352,7 +353,7 @@ tests.test_rendered_reads	broker-core	broker-boundary	open
 tests.test_request_lifecycle	broker-core	broker-boundary	open	
 tests.test_response_bodies	firefox-adapter	rust-unit	open	
 tests.test_restart_warning	broker-core	broker-boundary	open	
-tests.test_round_part	broker-core	rust-unit	open	
+tests.test_round_part	broker-core	rust-unit	open	covered by crates/betake-image/tests/python_vectors.rs on fixtures/image/round-part.json
 tests.test_save_broker	broker-core	broker-boundary	open	
 tests.test_search_results	broker-core	rust-unit	open	covered by fixtures/core/wording/search-results.json, which betake-core replays
 tests.test_security_advisories	security-watch	rust-unit	open	

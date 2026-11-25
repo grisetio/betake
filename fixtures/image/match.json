@@ -1,0 +1,302 @@
+{
+ "tolerances": {
+  "score": 1e-11
+ },
+ "matches": [
+  {
+   "name": "light-shape-ranks-dark-twin-above-different-shape",
+   "input": "match-twins.png",
+   "template": [
+    26,
+    146,
+    80,
+    60
+   ],
+   "area": [
+    0,
+    0,
+    640,
+    400
+   ],
+   "limit": 3,
+   "expected": [
+    {
+     "box": [
+      396,
+      148,
+      80,
+      60
+     ],
+     "score": 0.7679361147345835
+    },
+    {
+     "box": [
+      246,
+      146,
+      80,
+      60
+     ],
+     "score": 0.5925898579063734
+    },
+    {
+     "box": [
+      295,
+      146,
+      80,
+      60
+     ],
+     "score": 0.4241076098485862
+    }
+   ]
+  },
+  {
+   "name": "search-stays-inside-given-area",
+   "input": "match-area.png",
+   "template": [
+    26,
+    146,
+    80,
+    60
+   ],
+   "area": [
+    150,
+    100,
+    200,
+    150
+   ],
+   "limit": 2,
+   "expected": [
+    {
+     "box": [
+      226,
+      150,
+      80,
+      60
+     ],
+     "score": 0.2239109301919682
+    },
+    {
+     "box": [
+      176,
+      164,
+      80,
+      60
+     ],
+     "score": 0.15878910265421933
+    }
+   ]
+  },
+  {
+   "name": "flat-template-has-no-matches",
+   "input": "match-blank.png",
+   "template": [
+    0,
+    0,
+    20,
+    20
+   ],
+   "area": [
+    0,
+    0,
+    100,
+    100
+   ],
+   "limit": 3,
+   "expected": []
+  },
+  {
+   "name": "command-shapes-full",
+   "input": "match-cmd-shapes.png",
+   "template": [
+    16,
+    66,
+    60,
+    60
+   ],
+   "area": [
+    0,
+    0,
+    320,
+    200
+   ],
+   "limit": 3,
+   "expected": [
+    {
+     "box": [
+      226,
+      68,
+      60,
+      60
+     ],
+     "score": 0.7557126522702401
+    },
+    {
+     "box": [
+      116,
+      66,
+      60,
+      60
+     ],
+     "score": 0.5262800078244827
+    },
+    {
+     "box": [
+      155,
+      66,
+      60,
+      60
+     ],
+     "score": 0.3872591399931036
+    }
+   ]
+  },
+  {
+   "name": "command-shapes-within",
+   "input": "match-cmd-shapes.png",
+   "template": [
+    16,
+    66,
+    60,
+    60
+   ],
+   "area": [
+    100,
+    0,
+    220,
+    200
+   ],
+   "limit": 3,
+   "expected": [
+    {
+     "box": [
+      226,
+      68,
+      60,
+      60
+     ],
+     "score": 0.755712652270241
+    },
+    {
+     "box": [
+      116,
+      66,
+      60,
+      60
+     ],
+     "score": 0.5262800078244826
+    },
+    {
+     "box": [
+      155,
+      66,
+      60,
+      60
+     ],
+     "score": 0.3872591399931034
+    }
+   ]
+  }
+ ],
+ "distinct_picks": [
+  {
+   "name": "empty-outer",
+   "candidates": [],
+   "expected": []
+  },
+  {
+   "name": "empty-inner",
+   "candidates": [
+    [
+     {
+      "box": [
+       0,
+       0,
+       20,
+       20
+      ],
+      "score": 0.9
+     }
+    ],
+    []
+   ],
+   "expected": null
+  },
+  {
+   "name": "avoids-overlap",
+   "candidates": [
+    [
+     {
+      "box": [
+       10,
+       10,
+       20,
+       20
+      ],
+      "score": 0.95
+     },
+     {
+      "box": [
+       100,
+       10,
+       20,
+       20
+      ],
+      "score": 0.7
+     }
+    ],
+    [
+     {
+      "box": [
+       12,
+       12,
+       20,
+       20
+      ],
+      "score": 0.9
+     },
+     {
+      "box": [
+       50,
+       10,
+       20,
+       20
+      ],
+      "score": 0.8
+     }
+    ]
+   ],
+   "expected": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "all-overlapping-returns-none",
+   "candidates": [
+    [
+     {
+      "box": [
+       10,
+       10,
+       20,
+       20
+      ],
+      "score": 0.9
+     }
+    ],
+    [
+     {
+      "box": [
+       15,
+       15,
+       20,
+       20
+      ],
+      "score": 0.8
+     }
+    ]
+   ],
+   "expected": null
+  }
+ ]
+}

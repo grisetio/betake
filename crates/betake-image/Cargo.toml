@@ -1,0 +1,20 @@
+[package]
+name = "betake-image"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+betake-observation = { path = "../betake-observation" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+realfft = "3"
+rustfft = "6"
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,965 @@
+{
+ "tolerances": {
+  "x": 1e-10,
+  "y": 1e-10,
+  "radius": 1e-10,
+  "degrees": 1e-09,
+  "score": 1e-10,
+  "lead": 1e-09
+ },
+ "clear_lead": 0.15,
+ "tallies": [
+  {
+   "name": "photo-ring-0",
+   "min_first": 7,
+   "min_listed": 7,
+   "expected_first": 8,
+   "expected_listed": 8,
+   "expected_clear": 6,
+   "cases": [
+    {
+     "seed": 0,
+     "input": "round-photo-ring-0-seed-0.webp",
+     "box": [
+      68,
+      66,
+      164,
+      164
+     ],
+     "limit": 3,
+     "wanted": 57.11852594891251,
+     "expected": {
+      "x": 149.45010157585946,
+      "y": 149.46504372805038,
+      "radius": 80.94298259399514,
+      "turns": [
+       {
+        "degrees": 59.38996846883897,
+        "score": 0.16119207394220683
+       },
+       {
+        "degrees": 137.98279913248098,
+        "score": 0.06246933672245463
+       },
+       {
+        "degrees": 72.0,
+        "score": 0.05906415334717155
+       }
+      ],
+      "lead": 0.6183057692265889
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 1,
+     "input": "round-photo-ring-0-seed-1.webp",
+     "box": [
+      72,
+      68,
+      160,
+      160
+     ],
+     "limit": 3,
+     "wanted": -53.30865916719954,
+     "expected": {
+      "x": 149.2480221415413,
+      "y": 149.57807686122635,
+      "radius": 80.98262209805591,
+      "turns": [
+       {
+        "degrees": -56.190200318185475,
+        "score": 0.1734771093008914
+       },
+       {
+        "degrees": -69.0,
+        "score": 0.11653858177403634
+       },
+       {
+        "degrees": -43.0,
+        "score": 0.09773664078185926
+       }
+      ],
+      "lead": 0.3159521407440422
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 2,
+     "input": "round-photo-ring-0-seed-2.webp",
+     "box": [
+      65,
+      66,
+      170,
+      170
+     ],
+     "limit": 3,
+     "wanted": 47.238242645338495,
+     "expected": {
+      "x": 149.48309396098253,
+      "y": 149.46743188489447,
+      "radius": 83.02940902929979,
+      "turns": [
+       {
+        "degrees": 44.155599113100976,
+        "score": 0.16512301579934385
+       },
+       {
+        "degrees": 31.5,
+        "score": 0.14118761512475353
+       },
+       {
+        "degrees": 56.5,
+        "score": 0.13588140670794005
+       }
+      ],
+      "lead": 0.13309579790425163
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": false
+    },
+    {
+     "seed": 3,
+     "input": "round-photo-ring-0-seed-3.webp",
+     "box": [
+      81,
+      83,
+      138,
+      138
+     ],
+     "limit": 3,
+     "wanted": 22.867352280386708,
+     "expected": {
+      "x": 149.5028610365765,
+      "y": 149.55915986745978,
+      "radius": 68.9711849388012,
+      "turns": [
+       {
+        "degrees": 18.13485880285653,
+        "score": 0.18141202981536445
+       },
+       {
+        "degrees": 31.0,
+        "score": 0.11973944412330735
+       },
+       {
+        "degrees": 5.0,
+        "score": 0.10975403015057794
+       }
+      ],
+      "lead": 0.32305044000367267
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 4,
+     "input": "round-photo-ring-0-seed-4.webp",
+     "box": [
+      89,
+      90,
+      124,
+      124
+     ],
+     "limit": 3,
+     "wanted": 45.25357307856278,
+     "expected": {
+      "x": 149.7321293735201,
+      "y": 149.35033934781072,
+      "radius": 61.951858862388285,
+      "turns": [
+       {
+        "degrees": 42.92773254741247,
+        "score": 0.13832097635900945
+       },
+       {
+        "degrees": 30.0,
+        "score": 0.08620875269688341
+       },
+       {
+        "degrees": 56.0,
+        "score": 0.08116325468957249
+       }
+      ],
+      "lead": 0.3488503266391385
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 5,
+     "input": "round-photo-ring-0-seed-5.webp",
+     "box": [
+      97,
+      97,
+      102,
+      102
+     ],
+     "limit": 3,
+     "wanted": -165.13854265281392,
+     "expected": {
+      "x": 149.54692124003745,
+      "y": 149.452685314726,
+      "radius": 52.99303542000526,
+      "turns": [
+       {
+        "degrees": -164.3706179924496,
+        "score": 0.20835545610616932
+       },
+       {
+        "degrees": -151.5,
+        "score": 0.16329070127186912
+       },
+       {
+        "degrees": -176.5,
+        "score": 0.1547636567433555
+       }
+      ],
+      "lead": 0.1841142577745459
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 6,
+     "input": "round-photo-ring-0-seed-6.webp",
+     "box": [
+      92,
+      91,
+      114,
+      114
+     ],
+     "limit": 3,
+     "wanted": 142.01484610076915,
+     "expected": {
+      "x": 149.63723823075728,
+      "y": 149.4858500408802,
+      "radius": 55.843548322242285,
+      "turns": [
+       {
+        "degrees": 141.8267005232757,
+        "score": 0.15084250679514194
+       },
+       {
+        "degrees": 129.5,
+        "score": 0.11112519217787181
+       },
+       {
+        "degrees": 154.5,
+        "score": 0.10800096467395538
+       }
+      ],
+      "lead": 0.27215735664700264
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 7,
+     "input": "round-photo-ring-0-seed-7.webp",
+     "box": [
+      81,
+      85,
+      134,
+      134
+     ],
+     "limit": 3,
+     "wanted": -97.37718436866227,
+     "expected": {
+      "x": 149.47377641894377,
+      "y": 149.46914991068556,
+      "radius": 68.90952257576537,
+      "turns": [
+       {
+        "degrees": -98.4347113042482,
+        "score": 0.21305371197909106
+       },
+       {
+        "degrees": -85.0,
+        "score": 0.1911747787262564
+       },
+       {
+        "degrees": -72.5,
+        "score": 0.16588686499928687
+       }
+      ],
+      "lead": 0.08548467768844623
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": false
+    }
+   ]
+  },
+  {
+   "name": "photo-ring-4",
+   "min_first": 5,
+   "min_listed": 6,
+   "expected_first": 6,
+   "expected_listed": 7,
+   "expected_clear": 5,
+   "cases": [
+    {
+     "seed": 0,
+     "input": "round-photo-ring-4-seed-0.webp",
+     "box": [
+      68,
+      66,
+      164,
+      164
+     ],
+     "limit": 3,
+     "wanted": 57.11852594891251,
+     "expected": {
+      "x": 150.0124223173811,
+      "y": 149.98999385477958,
+      "radius": 79.27777083931001,
+      "turns": [
+       {
+        "degrees": 61.95400200785404,
+        "score": 0.10301716023603277
+       },
+       {
+        "degrees": -151.5344015150388,
+        "score": 0.04543930913919787
+       },
+       {
+        "degrees": 140.90268997982605,
+        "score": 0.04370592430610948
+       }
+      ],
+      "lead": 0.5775808170496582
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 1,
+     "input": "round-photo-ring-4-seed-1.webp",
+     "box": [
+      72,
+      68,
+      160,
+      160
+     ],
+     "limit": 3,
+     "wanted": -53.30865916719954,
+     "expected": {
+      "x": 149.9351151585913,
+      "y": 149.9815856333297,
+      "radius": 79.31000246776317,
+      "turns": [
+       {
+        "degrees": -58.094989105888885,
+        "score": 0.11702180101541779
+       },
+       {
+        "degrees": -45.0,
+        "score": 0.08018305636065255
+       },
+       {
+        "degrees": -70.5,
+        "score": 0.06609221231718822
+       }
+      ],
+      "lead": 0.3053489197513185
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 2,
+     "input": "round-photo-ring-4-seed-2.webp",
+     "box": [
+      65,
+      66,
+      170,
+      170
+     ],
+     "limit": 3,
+     "wanted": 47.238242645338495,
+     "expected": {
+      "x": 150.0508647662868,
+      "y": 150.02176325392102,
+      "radius": 81.34894396154787,
+      "turns": [
+       {
+        "degrees": 39.96266146311974,
+        "score": 0.17810738402942008
+       },
+       {
+        "degrees": 52.5,
+        "score": 0.15154153077038976
+       },
+       {
+        "degrees": 27.5,
+        "score": 0.14212999251575653
+       }
+      ],
+      "lead": 0.1375389876597251
+     },
+     "first_hit": false,
+     "listed_hit": false,
+     "clear": false
+    },
+    {
+     "seed": 3,
+     "input": "round-photo-ring-4-seed-3.webp",
+     "box": [
+      81,
+      83,
+      138,
+      138
+     ],
+     "limit": 3,
+     "wanted": 22.867352280386708,
+     "expected": {
+      "x": 149.9850390473101,
+      "y": 150.04984147099756,
+      "radius": 67.34486020000774,
+      "turns": [
+       {
+        "degrees": 19.844521748006432,
+        "score": 0.15179879498979026
+       },
+       {
+        "degrees": 33.0,
+        "score": 0.11617476272731893
+       },
+       {
+        "degrees": 7.0,
+        "score": 0.09532800216567759
+       }
+      ],
+      "lead": 0.2212665147151466
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 4,
+     "input": "round-photo-ring-4-seed-4.webp",
+     "box": [
+      89,
+      90,
+      124,
+      124
+     ],
+     "limit": 3,
+     "wanted": 45.25357307856278,
+     "expected": {
+      "x": 149.99798100059417,
+      "y": 149.98223523552744,
+      "radius": 60.29451571769134,
+      "turns": [
+       {
+        "degrees": 44.174449387589355,
+        "score": 0.1325884519538468
+       },
+       {
+        "degrees": 31.0,
+        "score": 0.08455594176478401
+       },
+       {
+        "degrees": 57.0,
+        "score": 0.07902268861256923
+       }
+      ],
+      "lead": 0.35591860351945226
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 5,
+     "input": "round-photo-ring-4-seed-5.webp",
+     "box": [
+      97,
+      97,
+      102,
+      102
+     ],
+     "limit": 3,
+     "wanted": -165.13854265281392,
+     "expected": {
+      "x": 149.9268968546962,
+      "y": 150.0136785743142,
+      "radius": 51.31212688451864,
+      "turns": [
+       {
+        "degrees": -164.6577345004875,
+        "score": 0.1922858045900457
+       },
+       {
+        "degrees": -152.5,
+        "score": 0.16352071412403735
+       },
+       {
+        "degrees": -178.0,
+        "score": 0.1401136648390545
+       }
+      ],
+      "lead": 0.13311686271352718
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": false
+    },
+    {
+     "seed": 6,
+     "input": "round-photo-ring-4-seed-6.webp",
+     "box": [
+      92,
+      91,
+      114,
+      114
+     ],
+     "limit": 3,
+     "wanted": 142.01484610076915,
+     "expected": {
+      "x": 150.0449376634399,
+      "y": 150.07577498954262,
+      "radius": 54.297200667518545,
+      "turns": [
+       {
+        "degrees": 146.91090226159588,
+        "score": 0.13769829160293168
+       },
+       {
+        "degrees": 134.5,
+        "score": 0.11689470356373276
+       },
+       {
+        "degrees": 160.0,
+        "score": 0.08780392385357451
+       }
+      ],
+      "lead": 0.15464800711940932
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 7,
+     "input": "round-photo-ring-4-seed-7.webp",
+     "box": [
+      81,
+      85,
+      134,
+      134
+     ],
+     "limit": 3,
+     "wanted": -97.37718436866227,
+     "expected": {
+      "x": 149.97036610594313,
+      "y": 150.0675450423364,
+      "radius": 67.30767279037016,
+      "turns": [
+       {
+        "degrees": -87.88042150439901,
+        "score": 0.19428280674051593
+       },
+       {
+        "degrees": -100.5,
+        "score": 0.1861622475359766
+       },
+       {
+        "degrees": -75.5,
+        "score": 0.1753815480160713
+       }
+      ],
+      "lead": 0.03610912048935833
+     },
+     "first_hit": false,
+     "listed_hit": true,
+     "clear": false
+    }
+   ]
+  },
+  {
+   "name": "shapes-ring-10",
+   "min_first": 0,
+   "min_listed": 5,
+   "expected_first": 6,
+   "expected_listed": 7,
+   "expected_clear": 3,
+   "cases": [
+    {
+     "seed": 0,
+     "input": "round-shapes-ring-10-seed-0.webp",
+     "box": [
+      95,
+      97,
+      108,
+      108
+     ],
+     "limit": 3,
+     "wanted": -28.789265003074117,
+     "expected": {
+      "x": 149.98949181843756,
+      "y": 149.98089900928275,
+      "radius": 58.44360508347264,
+      "turns": [
+       {
+        "degrees": -29.257877361516535,
+        "score": 0.21308083312574447
+       },
+       {
+        "degrees": -16.0,
+        "score": 0.16761722877546736
+       },
+       {
+        "degrees": -41.5,
+        "score": 0.16201590070312819
+       }
+      ],
+      "lead": 0.20124915027138013
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 1,
+     "input": "round-shapes-ring-10-seed-1.webp",
+     "box": [
+      92,
+      90,
+      120,
+      120
+     ],
+     "limit": 3,
+     "wanted": 109.17229614435433,
+     "expected": {
+      "x": 149.9753319204454,
+      "y": 150.00101204589816,
+      "radius": 57.57541771118598,
+      "turns": [
+       {
+        "degrees": 101.5030605835448,
+        "score": 0.17418027581934678
+       },
+       {
+        "degrees": 115.0,
+        "score": 0.13973941039016588
+       },
+       {
+        "degrees": 89.5,
+        "score": 0.1376739478556059
+       }
+      ],
+      "lead": 0.1800672145670786
+     },
+     "first_hit": false,
+     "listed_hit": false,
+     "clear": true
+    },
+    {
+     "seed": 2,
+     "input": "round-shapes-ring-10-seed-2.webp",
+     "box": [
+      92,
+      94,
+      112,
+      112
+     ],
+     "limit": 3,
+     "wanted": -134.88596394159714,
+     "expected": {
+      "x": 150.0212008982356,
+      "y": 150.0390993324361,
+      "radius": 53.57538282146704,
+      "turns": [
+       {
+        "degrees": -147.73335573552453,
+        "score": 0.18903623043801968
+       },
+       {
+        "degrees": -135.5,
+        "score": 0.1710741244392902
+       },
+       {
+        "degrees": -160.5,
+        "score": 0.14581144445820235
+       }
+      ],
+      "lead": 0.08806066490864266
+     },
+     "first_hit": false,
+     "listed_hit": true,
+     "clear": false
+    },
+    {
+     "seed": 3,
+     "input": "round-shapes-ring-10-seed-3.webp",
+     "box": [
+      99,
+      97,
+      102,
+      102
+     ],
+     "limit": 3,
+     "wanted": 70.58978195867078,
+     "expected": {
+      "x": 149.99007760075838,
+      "y": 149.9719594593071,
+      "radius": 47.51203816895155,
+      "turns": [
+       {
+        "degrees": 69.7871707285699,
+        "score": 0.1875401369154192
+       },
+       {
+        "degrees": 83.0,
+        "score": 0.1434656948859806
+       },
+       {
+        "degrees": 102.02299221459822,
+        "score": 0.13053428186213945
+       }
+      ],
+      "lead": 0.22451574232719196
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": true
+    },
+    {
+     "seed": 4,
+     "input": "round-shapes-ring-10-seed-4.webp",
+     "box": [
+      81,
+      79,
+      138,
+      138
+     ],
+     "limit": 3,
+     "wanted": 51.10511134464125,
+     "expected": {
+      "x": 150.00881196095102,
+      "y": 150.00481642181546,
+      "radius": 74.46805506167499,
+      "turns": [
+       {
+        "degrees": 52.39573194034971,
+        "score": 0.229087003915078
+       },
+       {
+        "degrees": 39.5,
+        "score": 0.19774564559393043
+       },
+       {
+        "degrees": 64.5,
+        "score": 0.19273245386639534
+       }
+      ],
+      "lead": 0.13033899501261226
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": false
+    },
+    {
+     "seed": 5,
+     "input": "round-shapes-ring-10-seed-5.webp",
+     "box": [
+      84,
+      83,
+      130,
+      130
+     ],
+     "limit": 3,
+     "wanted": -110.90014050281293,
+     "expected": {
+      "x": 150.0079485616313,
+      "y": 150.00242242426398,
+      "radius": 61.53641886377974,
+      "turns": [
+       {
+        "degrees": -115.09299954523465,
+        "score": 0.2078911208812465
+       },
+       {
+        "degrees": -102.5,
+        "score": 0.1746346865161529
+       },
+       {
+        "degrees": -128.0,
+        "score": 0.1575639704142597
+       }
+      ],
+      "lead": 0.12958319611582084
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": false
+    },
+    {
+     "seed": 6,
+     "input": "round-shapes-ring-10-seed-6.webp",
+     "box": [
+      64,
+      63,
+      174,
+      174
+     ],
+     "limit": 3,
+     "wanted": 151.0337039261479,
+     "expected": {
+      "x": 150.00589729421836,
+      "y": 149.97552138326128,
+      "radius": 84.55426951595312,
+      "turns": [
+       {
+        "degrees": 155.32019644269735,
+        "score": 0.23492535576879292
+       },
+       {
+        "degrees": 167.5,
+        "score": 0.2053133035198146
+       },
+       {
+        "degrees": 142.5,
+        "score": 0.2014349723609417
+       }
+      ],
+      "lead": 0.11026921398268774
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": false
+    },
+    {
+     "seed": 7,
+     "input": "round-shapes-ring-10-seed-7.webp",
+     "box": [
+      92,
+      91,
+      116,
+      116
+     ],
+     "limit": 3,
+     "wanted": 37.58252137383579,
+     "expected": {
+      "x": 149.96169092737014,
+      "y": 150.02195284265454,
+      "radius": 53.50651287088058,
+      "turns": [
+       {
+        "degrees": 41.922685901546444,
+        "score": 0.12437368472357278
+       },
+       {
+        "degrees": 29.5,
+        "score": 0.1164344376278782
+       },
+       {
+        "degrees": 54.5,
+        "score": 0.10796403494759482
+       }
+      ],
+      "lead": 0.056244215899197834
+     },
+     "first_hit": true,
+     "listed_hit": true,
+     "clear": false
+    }
+   ]
+  }
+ ],
+ "single_cases": [
+  {
+   "name": "outline-from-rough-box",
+   "input": "round-photo-ring-4-seed-3.webp",
+   "box": [
+    84,
+    81,
+    142,
+    142
+   ],
+   "limit": 3,
+   "expected": {
+    "x": 150.00215150281645,
+    "y": 150.05439043251573,
+    "radius": 67.34942720297083,
+    "turns": [
+     {
+      "degrees": 19.90752812438109,
+      "score": 0.15161883166882514
+     },
+     {
+      "degrees": 33.0,
+      "score": 0.11657671748820578
+     },
+     {
+      "degrees": 7.0,
+      "score": 0.09498220540817608
+     }
+    ],
+    "lead": 0.21771091627196962
+   }
+  },
+  {
+   "name": "nothing-around-it-has-no-turns",
+   "input": "round-empty-surround.webp",
+   "box": [
+    70,
+    70,
+    160,
+    160
+   ],
+   "limit": 3,
+   "expected": {
+    "x": 149.535695275703,
+    "y": 149.4808499119399,
+    "radius": 79.9495578576737,
+    "turns": [],
+    "lead": 0.0
+   }
+  },
+  {
+   "name": "command-orient-turned-40",
+   "input": "round-cmd-orient.png",
+   "box": [
+    112,
+    49,
+    100,
+    100
+   ],
+   "limit": 3,
+   "expected": {
+    "x": 159.51015548476298,
+    "y": 99.46536597374808,
+    "radius": 49.901858350391855,
+    "turns": [
+     {
+      "degrees": -36.671855577945905,
+      "score": 0.06148472794150192
+     },
+     {
+      "degrees": -147.47665542741007,
+      "score": 0.04822513372792116
+     },
+     {
+      "degrees": 177.17941176044948,
+      "score": 0.047651179832699765
+     }
+    ],
+    "lead": 0.19760385606015485
+   }
+  }
+ ]
+}

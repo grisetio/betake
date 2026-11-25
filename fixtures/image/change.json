@@ -1,0 +1,195 @@
+{
+ "tolerances": {
+  "dx": 1e-10,
+  "dy": 1e-10,
+  "shift_score": 1e-10,
+  "degrees": 1e-10,
+  "turn_score": 1e-10
+ },
+ "change_between": [
+  {
+   "name": "sliding-12-minus3",
+   "before": "change-slide-before.png",
+   "after": "change-slide-after.png",
+   "expected": {
+    "dx": 11.970414508472684,
+    "dy": -2.9946828648480865,
+    "shift_score": 0.9153738142088022,
+    "degrees": 10.146084710616805,
+    "turn_score": 0.2082596999062684
+   }
+  },
+  {
+   "name": "turning-30",
+   "before": "change-disc-200.png",
+   "after": "change-disc-turned-30.png",
+   "expected": {
+    "dx": -10.96580444378855,
+    "dy": 15.260626738367453,
+    "shift_score": 0.061502426858873194,
+    "degrees": 29.99946520259771,
+    "turn_score": 0.9992627912304846
+   }
+  },
+  {
+   "name": "turning-minus75",
+   "before": "change-disc-200.png",
+   "after": "change-disc-turned-minus75.png",
+   "expected": {
+    "dx": -12.728818318268697,
+    "dy": 14.43899694554483,
+    "shift_score": 0.07537724036929679,
+    "degrees": -74.99924698884797,
+    "turn_score": 0.9992177130655863
+   }
+  },
+  {
+   "name": "turning-7p5",
+   "before": "change-disc-200.png",
+   "after": "change-disc-turned-7p5.png",
+   "expected": {
+    "dx": -1.8759343997360187,
+    "dy": -0.9031754329759066,
+    "shift_score": 0.12106182914021649,
+    "degrees": 7.498947346016703,
+    "turn_score": 0.9991578006459515
+   }
+  },
+  {
+   "name": "unchanged",
+   "before": "change-unchanged-100.png",
+   "after": "change-unchanged-100.png",
+   "expected": {
+    "dx": 0.0,
+    "dy": 0.0,
+    "shift_score": 1.0000000000000002,
+    "degrees": -5.387847285923771e-15,
+    "turn_score": 0.9999999999999998
+   }
+  }
+ ],
+ "change_across": [
+  {
+   "name": "differently-scaled-crops",
+   "before": "change-half.png",
+   "before_area": [
+    100.0,
+    50.0,
+    80.0,
+    80.0
+   ],
+   "after": "change-moved.png",
+   "after_area": [
+    200.0,
+    100.0,
+    160.0,
+    160.0
+   ],
+   "size": [
+    160,
+    160
+   ],
+   "expected": {
+    "dx": 9.937288262396509,
+    "dy": 0.03498443826298831,
+    "shift_score": 0.5151009120200274,
+    "degrees": 8.551139652485608,
+    "turn_score": 0.2613647733165014
+   }
+  },
+  {
+   "name": "command-measure-shift",
+   "before": "change-cmd-tex.png",
+   "before_area": [
+    110.0,
+    50.0,
+    100.0,
+    100.0
+   ],
+   "after": "change-cmd-shifted.png",
+   "after_area": [
+    110.0,
+    50.0,
+    100.0,
+    100.0
+   ],
+   "size": [
+    100,
+    100
+   ],
+   "expected": {
+    "dx": 5.9519153313415245,
+    "dy": -0.009319986815673193,
+    "shift_score": 0.9470976226124362,
+    "degrees": 8.115977808825,
+    "turn_score": 0.2535256753888441
+   }
+  },
+  {
+   "name": "command-measure-turn",
+   "before": "change-cmd-shifted.png",
+   "before_area": [
+    110.0,
+    50.0,
+    100.0,
+    100.0
+   ],
+   "after": "change-cmd-spun.png",
+   "after_area": [
+    110.0,
+    50.0,
+    100.0,
+    100.0
+   ],
+   "size": [
+    100,
+    100
+   ],
+   "expected": {
+    "dx": -13.208446927118791,
+    "dy": -0.18815890395837864,
+    "shift_score": 0.13742266847456228,
+    "degrees": 19.996980295422045,
+    "turn_score": 0.9992682031008892
+   }
+  }
+ ],
+ "change_of_pixels": [
+  {
+   "name": "different-sizes",
+   "before": "change-px-20x20.png",
+   "after": "change-px-21x20.png",
+   "expected": null
+  },
+  {
+   "name": "too-small",
+   "before": "change-px-7x7.png",
+   "after": "change-px-7x7.png",
+   "expected": null
+  },
+  {
+   "name": "drag-turn-minus15",
+   "before": "change-drag-before.png",
+   "after": "change-drag-after.png",
+   "expected": {
+    "dx": 12.390017520556247,
+    "dy": 10.79458636313691,
+    "shift_score": 0.12119102117717198,
+    "degrees": -15.000257224861684,
+    "turn_score": 0.9991661266444881
+   }
+  },
+  {
+   "name": "drag-unchanged",
+   "before": "change-drag-before.png",
+   "after": "change-drag-before.png",
+   "expected": {
+    "dx": 0.0,
+    "dy": 1.12205620091597e-16,
+    "shift_score": 1.0000000000000002,
+    "degrees": 2.4878207496986975e-15,
+    "turn_score": 1.0000000000000002
+   }
+  }
+ ]
+}

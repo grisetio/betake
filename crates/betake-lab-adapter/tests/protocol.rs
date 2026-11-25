@@ -507,6 +507,39 @@ async fn a_frame_stream_carries_frames_from_its_open_to_its_close_and_no_further
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_closing_tab_opens_no_stream_and_a_cancelled_close_leaves_its_engine_close_reported() {
+    let mut lab = Lab::started().await;
+    let gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    assert_eq!(
+        lab.finish(&open).await,
+        (
+            Vec::new(),
+            Err(failed(
+                ErrorCode::BrowserStateChanged,
+                "the tab closed during the request"
+            ))
+        )
+    );
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+
+    gate.open();
+    lab.backend.close_pages();
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (vec![Event::PageClosed { tab_id: tab() }], Ok(()))
+    );
+    assert!(!lab.backend.calls().contains(&"start_frames".to_owned()));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
     let mut lab = Lab::started().await;
     let confirm = Dialog {

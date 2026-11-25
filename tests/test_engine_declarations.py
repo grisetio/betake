@@ -1397,6 +1397,9 @@ class LaneDeclarationTests(unittest.TestCase):
                     health_fail["next"] = False
                     raise RuntimeError("broker dead")
 
+            def has_open_cooldowns(self, timeout: float = 10.0) -> bool:
+                return False
+
             def __exit__(self, *args: object) -> None:
                 brokers_stopped.append(self.broker)
 
@@ -1557,6 +1560,50 @@ class LaneDeclarationTests(unittest.TestCase):
 
         self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
         self.assertEqual([0, 0], tabs_after_tests)
+
+    def test_shared_live_harness_discards_broker_on_open_cooldown(self) -> None:
+        from tests import live_engines, live_support
+        from tests.broker_test_support import FakeDriver
+
+        fake_driver = FakeDriver()
+        brokers: list[live_support.Broker] = []
+
+        class CooldownSharedCase(live_support.LiveHarness, unittest.TestCase):
+            shared_broker = True
+
+            def broker(self) -> live_support.Broker:
+                broker = live_support.Broker(
+                    self.root / "broker.sock",
+                    driver=fake_driver,
+                    serve_view_on_loopback=True,
+                )
+                brokers.append(broker)
+                self.current_broker = broker
+                return broker
+
+            def test_1_trips_loopback_cooldown(self) -> None:
+                with self.running_broker():
+                    self.current_broker._pacing.challenged("<loopback>")
+
+            def test_2_restarts_with_clean_pacing_and_opens_tab(self) -> None:
+                with self.running_broker():
+                    self.assertEqual(2, len(brokers))
+                    session = self.session_name()
+                    self.session_result(session, "tab", "new", self.pages.index_url)
+
+        suite = unittest.TestLoader().loadTestsFromTestCase(CooldownSharedCase)
+        result = unittest.TestResult()
+        with (
+            mock.patch.object(live_engines, "live_engine", return_value=object()),
+            mock.patch.object(
+                live_support, "kill_browsers_launched_under", return_value=[]
+            ),
+            mock.patch.object(live_engines, "assert_no_outside_requests"),
+        ):
+            suite.run(result)
+
+        self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
+        self.assertEqual(2, len(brokers))
 
     def test_failed_setup_cleans_up_fixture_pages_and_running_broker_threads(
         self,

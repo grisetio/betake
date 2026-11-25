@@ -217,6 +217,10 @@ impl BrokerSession {
         self.pending.len()
     }
 
+    pub fn queued_bytes(&self) -> usize {
+        self.outbox.iter().map(|(_, frame)| frame.len()).sum()
+    }
+
     pub fn send<C: Call>(&mut self, call: C, deadline: DeadlineMs) -> Result<Ticket<C>, SendError> {
         let capabilities = match &self.state {
             State::Ready { capabilities, .. } => *capabilities,

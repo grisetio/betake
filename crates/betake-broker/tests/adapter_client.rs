@@ -1007,6 +1007,122 @@ fn a_driver_dropped_before_it_runs_or_aborted_while_running_ends_its_link() {
     assert_eq!((unrun, aborted), (lost.clone(), lost));
 }
 
+async fn until(done: impl Fn() -> bool) {
+    while !done() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+fn click() -> ops::Click {
+    ops::Click {
+        tab_id: tab(),
+        target: ElementTarget::new("e1").unwrap(),
+        point: None,
+    }
+}
+
+#[test]
+fn requests_past_the_waiting_bound_are_refused_while_cancels_still_go_out() {
+    let fake = Fake::new(
+        "waiting-bound",
+        &json!({
+            "replies": [
+                {"operation": "settle", "await_cancel": true, "repeat": true},
+                {"operation": "sync", "result": null, "repeat": true},
+            ],
+        }),
+    );
+
+    let waiting = run(async {
+        let engine = Engine::start(&fake.command()).await;
+        let link = &engine.link;
+        let mut waiting = Vec::new();
+        let refusal = (0..1_000).find_map(|_| match link.send(settle(), &deadline()) {
+            Ok(settling) => {
+                waiting.push(settling);
+                None
+            }
+            Err(refusal) => Some(refusal),
+        });
+        assert_eq!(
+            refusal.map(|refusal| (refusal.to_string(), refusal)),
+            Some((
+                "too many requests are waiting for the browser adapter".into(),
+                EngineError::Backpressure
+            ))
+        );
+        assert_eq!(
+            link.send(click(), &deadline()).err(),
+            Some(EngineError::Unsupported(Operation::Click))
+        );
+        let count = waiting.len();
+
+        drop(waiting);
+        until(|| link.unanswered() == 0).await;
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+        assert_eq!(engine.close().await, LinkEnd::Closed);
+        count
+    });
+
+    let sent = sent(&fake.received());
+    let count = |name: &str| sent.iter().filter(|(sent, _)| sent == name).count();
+    assert_eq!(
+        (
+            count("request settle"),
+            count("cancel"),
+            count("request sync")
+        ),
+        (waiting, waiting, 1)
+    );
+    assert_eq!(waiting, 256);
+}
+
+#[test]
+fn requests_past_the_queued_bytes_bound_are_refused_while_cancels_still_go_out() {
+    let fake = Fake::new(
+        "bytes-bound",
+        &json!({"replies": [{"operation": "sync", "result": null, "repeat": true}]}),
+    );
+    let navigate = || ops::Navigate {
+        tab_id: tab(),
+        url: "x".repeat(1 << 20),
+        wait_until: LoadState::Domcontentloaded,
+    };
+
+    run(async {
+        let engine = Engine::start(&fake.command()).await;
+        let link = &engine.link;
+        let mut queued = Vec::new();
+        let refusal = (0..64).find_map(|_| match link.send(navigate(), &deadline()) {
+            Ok(navigating) => {
+                queued.push(navigating);
+                None
+            }
+            Err(refusal) => Some(refusal),
+        });
+
+        assert_eq!(
+            (refusal, queued.len()),
+            (Some(EngineError::Backpressure), 16)
+        );
+        drop(queued);
+        until(|| link.unanswered() == 0).await;
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+        assert_eq!(engine.close().await, LinkEnd::Closed);
+    });
+
+    let sent = sent(&fake.received());
+    let count = |name: &str| sent.iter().filter(|(sent, _)| sent == name).count();
+    assert_eq!(
+        (
+            count("request navigate"),
+            count("cancel"),
+            count("request sync")
+        ),
+        (16, 16, 1)
+    );
+}
+
 #[test]
 fn a_request_for_a_capability_the_welcome_lacks_is_refused_without_a_write() {
     let fake = Fake::new(

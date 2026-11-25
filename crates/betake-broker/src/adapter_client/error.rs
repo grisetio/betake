@@ -25,6 +25,8 @@ pub enum EngineError {
     Unsendable(SendError),
     #[error("the browser channel closed")]
     Lost,
+    #[error("too many requests are waiting for the browser adapter")]
+    Backpressure,
     #[error(transparent)]
     Violation(#[from] BrokeProtocol),
 }

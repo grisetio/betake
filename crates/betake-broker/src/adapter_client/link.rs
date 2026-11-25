@@ -17,6 +17,9 @@ use tokio::sync::Notify;
 use super::error::{BrokeProtocol, EngineError, LinkEnd, report_broken_protocol};
 use super::mirrors::Mirrors;
 
+const MAX_WAITING_REQUESTS: usize = 256;
+const MAX_QUEUED_BYTES: usize = 16 << 20;
+
 pub trait EngineEvents {
     fn event(&mut self, event: Event);
     fn stream_lost(&mut self, stream: StreamId);
@@ -266,6 +269,16 @@ impl EngineLink {
             let mut state = self.shared.state.borrow_mut();
             if let Some(end) = state.end {
                 return Err(end.error());
+            }
+            if let Some(capabilities) = state.session.capabilities()
+                && !capabilities.any_of(C::OPERATION.capabilities())
+            {
+                return Err(EngineError::Unsupported(C::OPERATION));
+            }
+            if state.slots.len() >= MAX_WAITING_REQUESTS
+                || state.session.queued_bytes() >= MAX_QUEUED_BYTES
+            {
+                return Err(EngineError::Backpressure);
             }
             let ticket = state
                 .session

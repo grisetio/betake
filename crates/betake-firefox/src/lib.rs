@@ -4,5 +4,6 @@ pub mod clock;
 pub mod extension;
 pub mod keys;
 pub mod launch;
+pub mod plan;
 pub mod scripts;
 pub mod wire;

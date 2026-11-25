@@ -5,6 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ureq::config::AutoHeaderValue;
+use ureq::http::header::LOCATION;
+use ureq::http::uri::Authority;
+use ureq::http::{StatusCode, Uri};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_pem};
 use ureq::{Agent, Proxy};
 
@@ -143,9 +146,60 @@ fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
         })
 }
 
-fn host_of(url: &str) -> &str {
-    let rest = url.strip_prefix("https://").unwrap_or(url);
-    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+fn remove_dot_segments(path: &str) -> String {
+    let segments: Vec<&str> = path.split('/').collect();
+    let mut kept: Vec<&str> = Vec::new();
+    for (index, segment) in segments.iter().enumerate() {
+        match *segment {
+            "." | ".." => {
+                if *segment == ".." && kept.len() > 1 {
+                    kept.pop();
+                }
+                if index + 1 == segments.len() {
+                    kept.push("");
+                }
+            }
+            _ => kept.push(segment),
+        }
+    }
+    kept.join("/")
+}
+
+fn redirect_target(base: &Uri, location: &str) -> Option<Uri> {
+    let location = location.split('#').next().unwrap_or(location);
+    if let Ok(target) = location.parse::<Uri>()
+        && target.scheme().is_some()
+    {
+        return Some(target);
+    }
+    if location.starts_with("//") {
+        return format!("{}:{location}", base.scheme_str()?).parse().ok();
+    }
+    let (reference, query) = match location.split_once('?') {
+        Some((reference, query)) => (reference, Some(query)),
+        None => (location, None),
+    };
+    let (path, query) = if reference.is_empty() {
+        (base.path().to_owned(), query.or_else(|| base.query()))
+    } else if reference.starts_with('/') {
+        (remove_dot_segments(reference), query)
+    } else {
+        let directory = base
+            .path()
+            .rsplit_once('/')
+            .map_or("", |(directory, _)| directory);
+        (
+            remove_dot_segments(&format!("{directory}/{reference}")),
+            query,
+        )
+    };
+    let path_and_query = match query {
+        Some(query) => format!("{path}?{query}"),
+        None => path,
+    };
+    let mut parts = base.clone().into_parts();
+    parts.path_and_query = Some(path_and_query.parse().ok()?);
+    Uri::from_parts(parts).ok()
 }
 
 pub struct PublicFetch {
@@ -164,7 +218,7 @@ fn agent(environment: &Environment, proxy: Option<Proxy>) -> Agent {
         .tls_config(tls)
         .proxy(proxy)
         .https_only(true)
-        .max_redirects(MAX_REDIRECTS)
+        .max_redirects(0)
         .http_status_as_error(false)
         .user_agent(USER_AGENT)
         .accept(AutoHeaderValue::None)
@@ -192,25 +246,51 @@ impl PublicFetch {
     }
 }
 
-impl Fetch for PublicFetch {
-    fn fetch(&mut self, url: &str) -> Result<Vec<u8>, FetchError> {
-        let refused = FetchError { status: None };
-        if !url.starts_with("https://") || !url.is_ascii() {
-            return Err(refused);
-        }
-        let host = host_of(url);
+impl PublicFetch {
+    fn agent_for(&self, host: &str) -> Option<&Agent> {
         let direct = match &self.proxies {
             ProxySettings::Environment { no_proxy, .. } => no_proxy
                 .as_deref()
                 .is_some_and(|no_proxy| bypasses_proxy(host, no_proxy)),
             ProxySettings::System(system) => system.bypasses(host),
         };
-        let agent = if direct {
-            &self.no_proxy_agent
+        if direct {
+            Some(&self.no_proxy_agent)
         } else {
-            self.agent.as_ref().ok_or(refused)?
+            self.agent.as_ref()
+        }
+    }
+}
+
+impl Fetch for PublicFetch {
+    fn fetch(&mut self, url: &str) -> Result<Vec<u8>, FetchError> {
+        let refused = FetchError { status: None };
+        if !url.starts_with("https://") || !url.is_ascii() {
+            return Err(refused);
+        }
+        let mut uri: Uri = url.parse().map_err(|_| refused)?;
+        let mut redirects = 0;
+        let response = loop {
+            let host = uri.authority().map_or("", Authority::as_str);
+            let agent = self.agent_for(host).ok_or(refused)?;
+            let response = agent.get(&uri).call().map_err(|_| refused)?;
+            let status = response.status();
+            if !status.is_redirection() || status == StatusCode::NOT_MODIFIED {
+                break response;
+            }
+            if redirects == MAX_REDIRECTS {
+                return Err(refused);
+            }
+            redirects += 1;
+            let location = response
+                .headers()
+                .get_all(LOCATION)
+                .iter()
+                .next_back()
+                .and_then(|value| value.to_str().ok())
+                .ok_or(refused)?;
+            uri = redirect_target(&uri, location).ok_or(refused)?;
         };
-        let response = agent.get(url).call().map_err(|_| refused)?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(FetchError {
@@ -233,14 +313,14 @@ impl Fetch for PublicFetch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Environment, Fetch, PublicFetch, bypasses_proxy, hashed_name};
+    use super::{Environment, Fetch, PublicFetch, bypasses_proxy, hashed_name, redirect_target};
     use crate::proxy::{ProxySettings, SystemProxies};
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
     use rustls::{ServerConfig, ServerConnection, StreamOwned};
     use std::ffi::{OsStr, OsString};
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::thread;
@@ -251,7 +331,17 @@ mod tests {
             .join(name)
     }
 
-    fn serve_once(listener: TcpListener) -> String {
+    fn read_head(stream: &mut impl Read) -> String {
+        let mut head = Vec::new();
+        let mut byte = [0_u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        String::from_utf8(head).unwrap()
+    }
+
+    fn serve_tls(socket: TcpStream, response: &[u8]) -> String {
         let certificates = CertificateDer::pem_file_iter(tls_fixture("certificate.pem"))
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
@@ -264,22 +354,22 @@ mod tests {
                 .with_no_client_auth()
                 .with_single_cert(certificates, key)
                 .unwrap();
-        let (socket, _) = listener.accept().unwrap();
         let connection = ServerConnection::new(Arc::new(config)).unwrap();
         let mut stream = StreamOwned::new(connection, socket);
-        let mut head = Vec::new();
-        let mut byte = [0_u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
-            head.push(byte[0]);
-        }
-        stream
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
-            .unwrap();
+        let head = read_head(&mut stream);
+        stream.write_all(response).unwrap();
         stream.flush().unwrap();
         stream.conn.send_close_notify();
         stream.flush().unwrap();
-        String::from_utf8(head).unwrap()
+        head
+    }
+
+    fn serve_once(listener: TcpListener) -> String {
+        let (socket, _) = listener.accept().unwrap();
+        serve_tls(
+            socket,
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        )
     }
 
     #[test]
@@ -301,6 +391,53 @@ mod tests {
         let headers: Vec<&str> = head.split("\r\n").skip(1).collect();
         assert!(headers.contains(&"accept-encoding: identity"), "{head}");
         assert!(headers.contains(&"user-agent: betake"), "{head}");
+    }
+
+    #[test]
+    fn a_redirect_to_a_bypassed_host_leaves_the_proxy_like_urllib() {
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_port = proxy.local_addr().unwrap().port();
+        let direct = TcpListener::bind("127.0.0.1:0").unwrap();
+        let direct_port = direct.local_addr().unwrap().port();
+        let tunnel = thread::spawn(move || {
+            let (mut socket, _) = proxy.accept().unwrap();
+            drop(proxy);
+            let connect = read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .unwrap();
+            let redirect = format!(
+                "HTTP/1.1 302 Found\r\nLocation: https://127.0.0.1:{direct_port}/firefox.json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            serve_tls(socket, redirect.as_bytes());
+            connect
+        });
+        let server = thread::spawn(move || serve_once(direct));
+        let mut fetch = PublicFetch::new(&Environment {
+            proxies: ProxySettings::Environment {
+                https: Some(format!("http://127.0.0.1:{proxy_port}")),
+                no_proxy: Some(format!("127.0.0.1:{direct_port}")),
+            },
+            cert_file: Some(tls_fixture("certificate.pem")),
+            cert_directory: None,
+        });
+        let body = fetch.fetch("https://127.0.0.1:1/firefox.json");
+        assert!(tunnel.join().unwrap().starts_with("CONNECT 127.0.0.1:1 "));
+        assert_eq!(Ok(b"ok".to_vec()), body);
+        assert!(server.join().unwrap().starts_with("GET /firefox.json "));
+    }
+
+    #[test]
+    fn redirect_locations_resolve_against_the_previous_url() {
+        let base = "https://a.example/x/y.json?q".parse().unwrap();
+        let resolve = |location| redirect_target(&base, location).unwrap().to_string();
+        assert_eq!("https://b.example/z", resolve("https://b.example/z"));
+        assert_eq!("https://b.example/z", resolve("//b.example/z"));
+        assert_eq!("https://a.example/z?r", resolve("/z?r#f"));
+        assert_eq!("https://a.example/x/z", resolve("z"));
+        assert_eq!("https://a.example/z", resolve("../../z"));
+        assert_eq!("https://a.example/x/y.json?r", resolve("?r"));
+        assert_eq!("https://a.example/x/y.json?q", resolve(""));
     }
 
     #[test]

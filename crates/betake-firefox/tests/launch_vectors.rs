@@ -6,6 +6,7 @@ mod vectors {
     use std::path::{Path, PathBuf};
 
     use betake_firefox::addon_files::read_addons;
+    use betake_firefox::app_files::find_app;
     use betake_firefox::clock::Clock;
     use betake_firefox::launch::{
         Area, BROWSER_MODE, Browser, Build, Graphics, LaunchConfig, LaunchConfiguration,
@@ -13,7 +14,7 @@ mod vectors {
         PATCH_GATE_PREFIX, PHISHING_FILTER_LIST, PatchGates, PatchedBuild, Platform,
         PolicyArgument, PrefValue, Prefs, Refusal, Release, Size, UBLOCK_ID, addon_id,
         addon_manifest, browser_home_beside, check_startup_report, classify_launch_failure,
-        enabled_addons, find_app, launch_configuration, plan_launch, policies_document, pref_line,
+        enabled_addons, launch_configuration, plan_launch, policies_document, pref_line,
         read_release, reported_graphics, selected_filter_lists, shipped_filter_lists,
         ublock_assets, ublock_policy_arguments,
     };
@@ -202,15 +203,25 @@ mod vectors {
     }
 
     fn build(name: &Value, patch_gates: &Value, machine: &Value) -> Build {
+        resolved_build(name, patch_gates, machine, || Ok(PathBuf::new())).unwrap()
+    }
+
+    fn resolved_build(
+        name: &Value,
+        patch_gates: &Value,
+        machine: &Value,
+        app: impl FnOnce() -> Result<PathBuf, LaunchError>,
+    ) -> Result<Build, LaunchError> {
         match text(name) {
             "signed" => {
                 assert!(machine.is_null(), "a signed build presents no identity");
-                Build::Signed
+                Ok(Build::Signed)
             }
-            "patched" => Build::Patched(PatchedBuild {
+            "patched" => Ok(Build::Patched(Box::new(PatchedBuild {
+                app: app()?,
                 gates: gates(patch_gates),
                 identity: identity(machine),
-            }),
+            }))),
             other => panic!("unknown build {other}"),
         }
     }
@@ -304,39 +315,45 @@ mod vectors {
             let root = scratch.case(index);
             write_files(&root, &case["files"]);
             let recorded = &case["config"];
-            let config = LaunchConfig {
-                platform: platform(&recorded["platform"]),
-                build: build(
-                    &recorded["build"],
-                    &recorded["patch_gates"],
-                    &recorded["identity"],
-                ),
-                browser_dir: root.join(text(&recorded["browser_dir"])),
-                profile_dir: root.join(text(&recorded["profile_dir"])),
-                browser_home: root.join(text(&recorded["browser_home"])),
-                extra_prefs: prefs(&recorded["extra_prefs"]),
-                refuse_nonlocal_connections: recorded["refuse_nonlocal_connections"]
-                    .as_bool()
-                    .unwrap(),
-            };
+            let platform = platform(&recorded["platform"]);
+            let browser_dir = root.join(text(&recorded["browser_dir"]));
             let addon_paths: Vec<PathBuf> = texts(&recorded["addon_paths"])
                 .iter()
                 .map(|path| root.join(path))
                 .collect();
-            let addons = read_addons(&addon_paths, recorded["disable_addons"].as_bool().unwrap());
             let inherited = case["environ"]
                 .as_object()
                 .unwrap()
                 .iter()
                 .map(|(name, value)| (OsString::from(name), OsString::from(text(value))));
 
-            let planned = plan_launch(
-                &config,
-                addons,
-                &root.join(text(&vectors["channel"])),
-                inherited,
-                &clock,
-            );
+            let planned = resolved_build(
+                &recorded["build"],
+                &recorded["patch_gates"],
+                &recorded["identity"],
+                || find_app(&browser_dir, platform),
+            )
+            .and_then(|build| {
+                let config = LaunchConfig {
+                    platform,
+                    build,
+                    profile_dir: root.join(text(&recorded["profile_dir"])),
+                    browser_home: root.join(text(&recorded["browser_home"])),
+                    extra_prefs: prefs(&recorded["extra_prefs"]),
+                    refuse_nonlocal_connections: recorded["refuse_nonlocal_connections"]
+                        .as_bool()
+                        .unwrap(),
+                };
+                let addons =
+                    read_addons(&addon_paths, recorded["disable_addons"].as_bool().unwrap())?;
+                plan_launch(
+                    &config,
+                    addons,
+                    &root.join(text(&vectors["channel"])),
+                    inherited,
+                    &clock,
+                )
+            });
 
             let Some(launch) = assert_outcome(planned, &case["error"], &root, name) else {
                 continue;

@@ -9,7 +9,7 @@ use super::addons::{Addons, addon_policy_arguments};
 use super::failure::LaunchError;
 use super::identity::{MachineIdentity, firefox_presentation};
 use super::json::loaded_object;
-use super::platform::{Platform, find_app};
+use super::platform::Platform;
 use super::policies::{PolicyArgument, policies_document};
 use super::prefs::{ACCEPTED_DATE_PREF, Prefs, driver_prefs};
 use super::report::carries_gate;
@@ -82,8 +82,9 @@ impl Default for PatchGates {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatchedBuild {
+    pub app: PathBuf,
     pub gates: PatchGates,
     pub identity: Option<MachineIdentity>,
 }
@@ -91,7 +92,7 @@ pub struct PatchedBuild {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Build {
     Signed,
-    Patched(PatchedBuild),
+    Patched(Box<PatchedBuild>),
 }
 
 impl Build {
@@ -114,7 +115,6 @@ impl Build {
 pub struct LaunchConfig {
     pub platform: Platform,
     pub build: Build,
-    pub browser_dir: PathBuf,
     pub profile_dir: PathBuf,
     pub browser_home: PathBuf,
     pub extra_prefs: Prefs,
@@ -226,19 +226,18 @@ pub fn launch_environment(
 
 pub fn plan_launch(
     config: &LaunchConfig,
-    addons: Result<Addons, LaunchError>,
+    addons: Addons,
     channel: &Path,
     inherited: impl IntoIterator<Item = (OsString, OsString)>,
     clock: &dyn Clock,
 ) -> Result<Launch, LaunchError> {
     let web_serial = match &config.build {
         Build::Signed => false,
-        Build::Patched(patched) => {
-            let app = find_app(&config.browser_dir, config.platform)?;
-            serial_blocked(patched, read_patch_manifest(&app, config.platform).as_ref())
-        }
+        Build::Patched(patched) => serial_blocked(
+            patched,
+            read_patch_manifest(&patched.app, config.platform).as_ref(),
+        ),
     };
-    let addons = addons?;
     let mut policy_arguments = vec![
         PolicyArgument::new("DisableAppUpdate", "true"),
         PolicyArgument::new(
@@ -296,7 +295,6 @@ mod tests {
         let config = LaunchConfig {
             platform: Platform::Linux,
             build: Build::Signed,
-            browser_dir: PathBuf::from("/browser"),
             profile_dir: PathBuf::from("/profile"),
             browser_home: PathBuf::from("/profile-home"),
             extra_prefs: Prefs::new(),
@@ -309,7 +307,7 @@ mod tests {
 
         let launch = plan_launch(
             &config,
-            Ok(Addons::default()),
+            Addons::default(),
             &PathBuf::from("/channel"),
             inherited,
             &Epoch,

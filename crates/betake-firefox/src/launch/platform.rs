@@ -1,8 +1,6 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use super::failure::LaunchError;
-
 const APP_SUFFIX: &str = ".app";
 const DISTRIBUTION_DIRECTORY: &str = "distribution";
 const EXECUTABLE: &str = "firefox";
@@ -71,30 +69,10 @@ impl Platform {
         }
     }
 
-    fn names_an_app(self, name: &OsStr) -> bool {
+    pub fn names_an_app(self, name: &OsStr) -> bool {
         match self {
             Self::MacOs => name.as_encoded_bytes().ends_with(APP_SUFFIX.as_bytes()),
             Self::Linux => true,
         }
-    }
-}
-
-pub fn find_app(browser_dir: &Path, platform: Platform) -> Result<PathBuf, LaunchError> {
-    if platform.executable(browser_dir).is_file() {
-        return Ok(browser_dir.to_path_buf());
-    }
-    let mut apps = std::fs::read_dir(browser_dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| platform.names_an_app(&entry.file_name()))
-        .map(|entry| entry.path())
-        .filter(|candidate| platform.executable(candidate).is_file());
-    match (apps.next(), apps.next()) {
-        (Some(app), None) => Ok(app),
-        (None, _) | (Some(_), Some(_)) => Err(LaunchError::failed(format!(
-            "expected one Firefox app in {}",
-            browser_dir.display()
-        ))),
     }
 }

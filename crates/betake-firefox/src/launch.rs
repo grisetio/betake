@@ -26,7 +26,7 @@ pub use plan::{
     SERIAL_BLOCKED_GATE, browser_home_beside, launch_environment, launch_install, launch_prefs,
     plan_launch, read_patch_manifest, serial_blocked,
 };
-pub use platform::{Platform, find_app};
+pub use platform::Platform;
 pub use policies::{PolicyArgument, PolicyError, policies_document};
 pub use prefs::{
     ACCEPTED_DATE_PREF, GPU_PROCESS_PREF, PrefValue, Prefs, STARTUP_SCAN_SCOPES_PREF, driver_prefs,

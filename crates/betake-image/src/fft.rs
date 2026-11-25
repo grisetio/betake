@@ -4,6 +4,7 @@ use realfft::RealFftPlanner;
 use rustfft::FftPlanner;
 use rustfft::num_complex::Complex;
 
+use crate::buffer::{filled, product, reserved};
 use crate::error::ImageError;
 use crate::types::{ComplexPlane, Plane};
 
@@ -14,12 +15,12 @@ pub(crate) struct ColumnSpectrum {
 }
 
 impl ColumnSpectrum {
-    pub(crate) fn zeros(height: usize, half_width: usize) -> Self {
-        Self {
+    pub(crate) fn zeros(height: usize, half_width: usize) -> Result<Self, ImageError> {
+        Ok(Self {
             height,
             half_width,
-            data: vec![Complex::new(0.0, 0.0); height * half_width],
-        }
+            data: filled(product(&[height, half_width])?, Complex::new(0.0, 0.0))?,
+        })
     }
 }
 
@@ -65,7 +66,7 @@ impl FftContext {
         input: &[f64],
         n: usize,
     ) -> Result<Vec<Complex<f64>>, ImageError> {
-        let mut buffer = vec![0.0; n];
+        let mut buffer = filled(n, 0.0)?;
         let copy_len = input.len().min(n);
         buffer[..copy_len].copy_from_slice(&input[..copy_len]);
         let r2c = self.real.plan_fft_forward(n);
@@ -91,7 +92,7 @@ impl FftContext {
     ) -> Result<Vec<f64>, ImageError> {
         let c2r = self.real.plan_fft_inverse(n);
         let expected = n / 2 + 1;
-        let mut input = vec![Complex::new(0.0, 0.0); expected];
+        let mut input = filled(expected, Complex::new(0.0, 0.0))?;
         let copy_len = spectrum.len().min(expected);
         input[..copy_len].copy_from_slice(&spectrum[..copy_len]);
         if let Some(first) = input.first_mut() {
@@ -157,11 +158,11 @@ impl FftContext {
         buffer
     }
 
-    pub(crate) fn fft2_real(&mut self, plane: &Plane) -> ComplexPlane {
+    pub(crate) fn fft2_real(&mut self, plane: &Plane) -> Result<ComplexPlane, ImageError> {
         let h = plane.height;
         let w = plane.width;
-        let mut data: Vec<Complex<f64>> =
-            plane.data.iter().map(|&v| Complex::new(v, 0.0)).collect();
+        let mut data = reserved(plane.data.len())?;
+        data.extend(plane.data.iter().map(|&v| Complex::new(v, 0.0)));
         let row_plan = self.complex.plan_fft_forward(w);
         let row_scratch_len = row_plan.get_inplace_scratch_len();
         if self.complex_scratch.len() < row_scratch_len {
@@ -188,17 +189,18 @@ impl FftContext {
                 data[row * w + col] = column[row];
             }
         }
-        ComplexPlane {
+        Ok(ComplexPlane {
             height: h,
             width: w,
             data,
-        }
+        })
     }
 
-    pub(crate) fn ifft2_real(&mut self, spectrum: &ComplexPlane) -> Plane {
+    pub(crate) fn ifft2_real(&mut self, spectrum: &ComplexPlane) -> Result<Plane, ImageError> {
         let h = spectrum.height;
         let w = spectrum.width;
-        let mut data = spectrum.data.clone();
+        let mut data = reserved(spectrum.data.len())?;
+        data.extend_from_slice(&spectrum.data);
         let col_plan = self.complex.plan_fft_inverse(h);
         let col_scratch_len = col_plan.get_inplace_scratch_len();
         if self.complex_scratch.len() < col_scratch_len {
@@ -223,18 +225,18 @@ impl FftContext {
                 .resize(row_scratch_len, Complex::new(0.0, 0.0));
         }
         let scale = 1.0 / (h * w) as f64;
-        let mut out = Vec::with_capacity(h * w);
+        let mut out = reserved(data.len())?;
         for row in data.chunks_exact_mut(w) {
             row_plan.process_with_scratch(row, &mut self.complex_scratch[..row_scratch_len]);
             for value in row.iter() {
                 out.push(value.re * scale);
             }
         }
-        Plane {
+        Ok(Plane {
             height: h,
             width: w,
             data: out,
-        }
+        })
     }
 
     pub(crate) fn padded_spectrum_into(
@@ -245,10 +247,14 @@ impl FftContext {
     ) -> Result<(), ImageError> {
         let (out_h, out_w) = shape;
         let half_w = out_w / 2 + 1;
+        let length = product(&[out_h, half_w])?;
         out.height = out_h;
         out.half_width = half_w;
         out.data.clear();
-        out.data.resize(out_h * half_w, Complex::new(0.0, 0.0));
+        out.data
+            .try_reserve_exact(length)
+            .map_err(|_| ImageError::TooLarge)?;
+        out.data.resize(length, Complex::new(0.0, 0.0));
 
         let r2c = self.real.plan_fft_forward(out_w);
         let r_scratch = r2c.get_scratch_len();
@@ -291,7 +297,7 @@ impl FftContext {
         plane: &Plane,
         shape: (usize, usize),
     ) -> Result<ColumnSpectrum, ImageError> {
-        let mut out = ColumnSpectrum::zeros(shape.0, shape.1 / 2 + 1);
+        let mut out = ColumnSpectrum::zeros(shape.0, shape.1 / 2 + 1)?;
         self.padded_spectrum_into(plane, shape, &mut out)?;
         Ok(out)
     }
@@ -331,7 +337,9 @@ impl FftContext {
         out.height = rows;
         out.width = columns;
         out.data.clear();
-        out.data.reserve(rows * columns);
+        out.data
+            .try_reserve_exact(product(&[rows, columns])?)
+            .map_err(|_| ImageError::TooLarge)?;
 
         for r in start..start + rows {
             for col in 0..half_w {

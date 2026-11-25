@@ -597,11 +597,11 @@ fn loose_surface(
     let half_w = shape.1 / 2 + 1;
     let mut surface = LooseSurface::new(height, width);
 
-    let mut disc_spec = ColumnSpectrum::zeros(shape.0, half_w);
-    let mut re_spec = ColumnSpectrum::zeros(shape.0, half_w);
-    let mut im_spec = ColumnSpectrum::zeros(shape.0, half_w);
-    let mut work_spec0 = ColumnSpectrum::zeros(shape.0, half_w);
-    let mut work_spec1 = ColumnSpectrum::zeros(shape.0, half_w);
+    let mut disc_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
+    let mut re_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
+    let mut im_spec = ColumnSpectrum::zeros(shape.0, half_w)?;
+    let mut work_spec0 = ColumnSpectrum::zeros(shape.0, half_w)?;
+    let mut work_spec1 = ColumnSpectrum::zeros(shape.0, half_w)?;
     let mut real_sums = Plane::zeros(0, 0);
     let mut imag_sums = Plane::zeros(0, 0);
     let mut squares = Plane::zeros(0, 0);
@@ -1162,7 +1162,7 @@ pub fn best_matches(
     let mut fft = FftContext::new();
     let searched_spec = fft.padded_spectrum(&searched, shape)?;
     let pattern_spec = fft.padded_spectrum(&pattern, shape)?;
-    let mut cross = ColumnSpectrum::zeros(shape.0, shape.1 / 2 + 1);
+    let mut cross = ColumnSpectrum::zeros(shape.0, shape.1 / 2 + 1)?;
     multiply_conj_into(&searched_spec, &pattern_spec, &mut cross);
     let mut correlated = Plane::zeros(0, 0);
     fft.correlated_in_place(&mut cross, shape, rows, columns, 0, &mut correlated)?;
@@ -1240,7 +1240,11 @@ fn peak_offset(before: f64, peak: f64, after: f64) -> f64 {
     (0.5 * (before - after) / curvature).clamp(-0.5, 0.5)
 }
 
-fn shift(fft: &mut FftContext, before: &Plane, after: &Plane) -> (f64, f64, f64) {
+fn shift(
+    fft: &mut FftContext,
+    before: &Plane,
+    after: &Plane,
+) -> Result<(f64, f64, f64), ImageError> {
     let h = before.height;
     let w = before.width;
     let n = (h * w) as f64;
@@ -1259,8 +1263,8 @@ fn shift(fft: &mut FftContext, before: &Plane, after: &Plane) -> (f64, f64, f64)
         }
     }
 
-    let first_spec = fft.fft2_real(&first_plane);
-    let second_spec = fft.fft2_real(&second_plane);
+    let first_spec = fft.fft2_real(&first_plane)?;
+    let second_spec = fft.fft2_real(&second_plane)?;
     let row_freqs = fftfreq(h);
     let col_freqs = fftfreq(w);
     let denom = 2.0 * SHIFT_BAND * SHIFT_BAND;
@@ -1277,7 +1281,7 @@ fn shift(fft: &mut FftContext, before: &Plane, after: &Plane) -> (f64, f64, f64)
         }
     }
     let weight_mean = weight_sum / n;
-    let mut surface = fft.ifft2_real(&weighted_cross);
+    let mut surface = fft.ifft2_real(&weighted_cross)?;
     for v in &mut surface.data {
         *v /= weight_mean;
     }
@@ -1306,7 +1310,7 @@ fn shift(fft: &mut FftContext, before: &Plane, after: &Plane) -> (f64, f64, f64)
     } else {
         column as f64 - w as f64
     } + col_offset;
-    (dx, dy, peak.max(0.0))
+    Ok((dx, dy, peak.max(0.0)))
 }
 
 fn rings(plane: &Plane) -> (Plane, Vec<f64>) {
@@ -1403,7 +1407,7 @@ pub fn change_between(before: &Plane, after: &Plane) -> Result<Change, ImageErro
         return Err(ImageError::ShapeMismatch);
     }
     let mut fft = FftContext::new();
-    let (dx, dy, shift_score) = shift(&mut fft, before, after);
+    let (dx, dy, shift_score) = shift(&mut fft, before, after)?;
     let (degrees, turn_score) = turn(&mut fft, before, after)?;
     Ok(Change {
         dx,

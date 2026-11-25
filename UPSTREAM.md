@@ -264,3 +264,30 @@ with its license, source repository, pinned version, and local changes.
   - Drops the WebSocket DERP handler, the listener address parameter and the
     debug logging; the relay always listens on 127.0.0.1 and discards its
     logs.
+
+## python/cpython float summation
+
+- Source repository: https://github.com/python/cpython
+- License: PSF-2.0, upstream `LICENSE` copied at
+  `licenses/cpython-PSF-2.0.txt`. It is not included in the wheel, because
+  the ported code is Rust that the wheel does not ship.
+- Pinned version: 3.12.14, tag `v3.12.14`, commit
+  `2abcf904b8dac8c999d2b3aac76681abb333798a`, the interpreter the Python
+  broker runs on
+- Ported into `crates/betake-core/src/handoff/python_float.rs`, so the Rust
+  handoff merges wheel and pan deltas and spaces pointer paths to the same
+  bits as Python:
+  - `fsum` from `math_fsum` in `Modules/mathmodule.c`: the partials loop,
+    then the exact sum from the top with the half-even fix-up across
+    partials.
+  - `sum` from the float path of `builtin_sum_impl` in
+    `Python/bltinmodule.c`: Neumaier compensation, added at the end only
+    when it is nonzero and finite, starting from the integer 0 that `sum`
+    adds the first float to.
+- Local changes:
+  - `fsum` keeps its partials in a growable vector instead of a fixed array
+    that reallocates, and drops the infinity, NaN and intermediate-overflow
+    branches, because its callers pass deltas the viewer message already
+    bounds to finite values.
+  - `sum` takes only floats and drops the integer fast path and the fallback
+    to generic addition for other objects.

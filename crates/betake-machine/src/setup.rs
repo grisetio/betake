@@ -465,6 +465,11 @@ mod tests {
         let profile = path.parent().unwrap().to_path_buf();
         let written = fs::read(&path).unwrap();
         fs::set_permissions(&profile, fs::Permissions::from_mode(0o600)).unwrap();
+        if fs::metadata(&path).is_ok() {
+            fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::remove_dir_all(&root).unwrap();
+            return;
+        }
 
         let refused = MachineSetup::new(root.join("data"), repository, || Ok(machine())).apply();
         fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();

@@ -359,16 +359,51 @@ fn a_connection_reaches_only_the_virtual_host_its_first_request_named() {
             records.lines(3).await
         );
 
-        for name in [Some("alpha.test"), None] {
-            let hello = client_hello(name);
-            let mut client = opened(proxy, &alpha).await.unwrap();
-            client.write_all(&hello).await.unwrap();
-            expect(&mut client, REPLY).await.unwrap();
-            assert_eq!("", finish(client).await.unwrap());
-            expected.push_str(&String::from_utf8_lossy(&hello));
-            assert_eq!(expected, shared.received.text());
-        }
+        let hello = client_hello(Some("alpha.test"));
+        let mut client = opened(proxy, &alpha).await.unwrap();
+        client.write_all(&hello).await.unwrap();
+        expect(&mut client, REPLY).await.unwrap();
+        assert_eq!("", finish(client).await.unwrap());
+        expected.push_str(&String::from_utf8_lossy(&hello));
+        assert_eq!(expected, shared.received.text());
         assert_eq!(3, records.text().lines().count());
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_tls_tunnel_to_a_name_carries_only_a_hello_that_sends_that_name() {
+    within(async {
+        let (port, shared) = fixture(REPLY).await.unwrap();
+        let names = Names::answering(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
+        let (proxy, records) = proxy(
+            "https://alpha.test:*,https://localhost:*,https://127.0.0.1:*",
+            names,
+        )
+        .await
+        .unwrap();
+
+        for authority in [format!("alpha.test:{port}"), format!("localhost:{port}")] {
+            let mut client = opened(proxy, &authority).await.unwrap();
+            client.write_all(&client_hello(None)).await.unwrap();
+            assert_eq!("", finish(client).await.unwrap());
+        }
+        assert_eq!(
+            format!(
+                "{{\"host\":\"alpha.test\",\"port\":{port},\"time_ms\":7}}\n\
+                 {{\"host\":\"localhost\",\"port\":{port},\"time_ms\":7}}\n"
+            ),
+            records.lines(2).await
+        );
+        assert_eq!("", shared.received.text());
+
+        let hello = client_hello(None);
+        let mut client = opened(proxy, &format!("127.0.0.1:{port}")).await.unwrap();
+        client.write_all(&hello).await.unwrap();
+        expect(&mut client, REPLY).await.unwrap();
+        assert_eq!("", finish(client).await.unwrap());
+        assert_eq!(String::from_utf8_lossy(&hello), shared.received.text());
+        assert_eq!(2, records.text().lines().count());
     })
     .unwrap();
 }

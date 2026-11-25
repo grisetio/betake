@@ -201,10 +201,15 @@ impl<R: Resolve> Proxy<R> {
             Ok(Ok(Hello::Unnamed)) => None,
             Ok(Ok(Hello::Partial | Hello::Malformed) | Err(_)) | Err(_) => return,
         };
-        if let Some(name) = named
-            && Host::parse(&name).ok().as_ref() != Some(tunnel.host())
-        {
-            return self.refusals.record(&name, tunnel.port().get()).await;
+        match named {
+            Some(name) if Host::parse(&name).ok().as_ref() != Some(tunnel.host()) => {
+                return self.refusals.record(&name, tunnel.port().get()).await;
+            }
+            None if !matches!(tunnel.route(), Route::Address(_)) => {
+                let host = tunnel.host().to_string();
+                return self.refusals.record(&host, tunnel.port().get()).await;
+            }
+            Some(_) | None => {}
         }
         let admitted =
             self.targets

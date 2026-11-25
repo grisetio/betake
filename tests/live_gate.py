@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -15,6 +19,7 @@ from types import TracebackType
 from typing import Literal, cast
 
 from tests.live_engines import (
+    APP_COPY_HOME_ENV,
     DEFAULT_ENGINE,
     ENGINE_ENV,
     LIVE_ALTERNATIVES,
@@ -24,6 +29,7 @@ from tests.live_engines import (
     TESTS_DIR,
     Engine,
     EngineSpecific,
+    LiveEngineCase,
     PlatformSpecific,
     PublicTarget,
     declaration_of,
@@ -31,11 +37,32 @@ from tests.live_engines import (
     live_modules,
     method_of,
     platforms_of,
+    release_tree_acls,
 )
 
 Outcome = Literal["passed", "failed", "error", "skipped"]
+SubtestOutcome = Literal["failed", "error"]
 ISSUE_REPOSITORY = "grisetio/betake"
 GH_TIMEOUT_SECONDS = 30
+REPORT_SCHEMA_VERSION = 1
+CLIPBOARD_MODULES = frozenset(
+    {"tests.test_live_firefox_paste", "tests.test_live_firefox_input"}
+)
+
+
+@dataclass(frozen=True)
+class SubtestProblem:
+    subtest: str
+    outcome: SubtestOutcome
+    detail: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, object]) -> SubtestProblem:
+        return cls(
+            subtest=str(raw["subtest"]),
+            outcome=cast("SubtestOutcome", str(raw["outcome"])),
+            detail=str(raw.get("detail", "")),
+        )
 
 
 @dataclass(frozen=True)
@@ -48,6 +75,48 @@ class GateOutcome:
     alternative: str = ""
     platforms: str = ""
     display_asleep: bool = False
+    duration_seconds: float = 0.0
+    setup_seconds: float = 0.0
+    teardown_seconds: float = 0.0
+    subtests: tuple[SubtestProblem, ...] = ()
+    fixture_error: bool = False
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, object]) -> GateOutcome:
+        raw_subtests = raw.get("subtests", ())
+        subtests = (
+            tuple(
+                SubtestProblem.from_dict(cast("Mapping[str, object]", item))
+                for item in raw_subtests
+            )
+            if isinstance(raw_subtests, list | tuple)
+            else ()
+        )
+        quarantine_raw = raw.get("quarantine")
+        quarantine = (
+            int(quarantine_raw)
+            if isinstance(quarantine_raw, int) and not isinstance(quarantine_raw, bool)
+            else None
+        )
+        return cls(
+            test=str(raw["test"]),
+            outcome=cast("Outcome", str(raw["outcome"])),
+            declared_skip=bool(raw.get("declared_skip", False)),
+            detail=str(raw.get("detail", "")),
+            quarantine=quarantine,
+            alternative=str(raw.get("alternative", "")),
+            platforms=str(raw.get("platforms", "")),
+            display_asleep=bool(raw.get("display_asleep", False)),
+            duration_seconds=float(
+                cast("int | float", raw.get("duration_seconds", 0.0))
+            ),
+            setup_seconds=float(cast("int | float", raw.get("setup_seconds", 0.0))),
+            teardown_seconds=float(
+                cast("int | float", raw.get("teardown_seconds", 0.0))
+            ),
+            subtests=subtests,
+            fixture_error=bool(raw.get("fixture_error", False)),
+        )
 
 
 @dataclass
@@ -55,6 +124,39 @@ class EngineResult:
     engine: str
     outcomes: list[GateOutcome] = field(default_factory=list)
     exit_code: int = 0
+    workers: int = 1
+    duration_seconds: float = 0.0
+    binary: str = ""
+    expected_tests: list[str] = field(default_factory=list)
+
+    @property
+    def fixture_errors(self) -> list[GateOutcome]:
+        return [entry for entry in self.outcomes if entry.fixture_error]
+
+    @property
+    def parent_outcomes(self) -> list[GateOutcome]:
+        return [entry for entry in self.outcomes if not entry.fixture_error]
+
+    @property
+    def duplicate_tests(self) -> list[str]:
+        counted = Counter(entry.test for entry in self.parent_outcomes)
+        return sorted(test for test, count in counted.items() if count > 1)
+
+    @property
+    def missing_tests(self) -> list[str]:
+        if not self.expected_tests:
+            return []
+        seen = {entry.test for entry in self.parent_outcomes}
+        return [test for test in self.expected_tests if test not in seen]
+
+    @property
+    def unexpected_tests(self) -> list[str]:
+        if not self.expected_tests:
+            return []
+        expected = set(self.expected_tests)
+        return sorted(
+            {entry.test for entry in self.parent_outcomes if entry.test not in expected}
+        )
 
     def count(self, outcome: Outcome) -> int:
         return sum(
@@ -117,7 +219,11 @@ class EngineResult:
         return (
             self.exit_code in {0, 1}
             and not self.problems
-            and any(entry.outcome != "skipped" for entry in self.outcomes)
+            and not self.fixture_errors
+            and not self.missing_tests
+            and not self.duplicate_tests
+            and not self.unexpected_tests
+            and any(entry.outcome != "skipped" for entry in self.parent_outcomes)
         )
 
     def summary(self) -> str:
@@ -130,6 +236,97 @@ class EngineResult:
             f"{undeclared} undeclared), {len(self.quarantined)} quarantined"
         )
 
+    def counts(self) -> dict[str, int]:
+        skipped = sum(1 for entry in self.outcomes if entry.outcome == "skipped")
+        undeclared = len(self.undeclared_skips)
+        return {
+            "passed": self.count("passed"),
+            "failed": self.count("failed") + self.count("error"),
+            "skipped": skipped,
+            "declared_skips": skipped - undeclared,
+            "undeclared_skips": undeclared,
+            "quarantined": len(self.quarantined),
+            "display_skips": len(self.display_skips),
+        }
+
+    def to_report_dict(self) -> dict[str, object]:
+        return {
+            "engine": self.engine,
+            "exit_code": self.exit_code,
+            "workers": self.workers,
+            "duration_seconds": round(self.duration_seconds, 3),
+            "binary": self.binary,
+            "passed": self.passed_gate,
+            "summary": self.summary(),
+            "counts": self.counts(),
+            "display_skips": [entry.test for entry in self.display_skips],
+            "quarantined": [
+                {
+                    "test": entry.test,
+                    "issue": entry.quarantine,
+                    "outcome": entry.outcome,
+                }
+                for entry in self.quarantined
+            ],
+            "expected_tests": self.expected_tests,
+            "missing_tests": self.missing_tests,
+            "duplicate_tests": self.duplicate_tests,
+            "unexpected_tests": self.unexpected_tests,
+            "fixture_errors": [entry.test for entry in self.fixture_errors],
+            "outcomes": [asdict(entry) for entry in self.outcomes],
+        }
+
+    @classmethod
+    def from_report_payload(
+        cls,
+        engine: str,
+        payload: object,
+        *,
+        exit_code: int = 0,
+        expected_tests: Sequence[str] = (),
+    ) -> EngineResult:
+        if isinstance(payload, list):
+            return cls(
+                engine,
+                outcomes=[
+                    GateOutcome.from_dict(cast("Mapping[str, object]", item))
+                    for item in payload
+                ],
+                exit_code=exit_code,
+                expected_tests=list(expected_tests),
+            )
+        if not isinstance(payload, dict):
+            return cls(engine, exit_code=exit_code, expected_tests=list(expected_tests))
+        data = cast("Mapping[str, object]", payload)
+        raw_outcomes = data.get("outcomes", [])
+        outcomes = (
+            [
+                GateOutcome.from_dict(cast("Mapping[str, object]", item))
+                for item in raw_outcomes
+            ]
+            if isinstance(raw_outcomes, list)
+            else []
+        )
+        raw_expected = data.get("expected_tests")
+        expected = (
+            [str(item) for item in raw_expected]
+            if isinstance(raw_expected, list) and not expected_tests
+            else list(expected_tests)
+        )
+        workers_raw = data.get("workers", 1)
+        workers = int(workers_raw) if isinstance(workers_raw, int) else 1
+        duration_raw = data.get("duration_seconds", 0.0)
+        duration = float(duration_raw) if isinstance(duration_raw, int | float) else 0.0
+        return cls(
+            engine=str(data.get("engine", engine)),
+            outcomes=outcomes,
+            exit_code=exit_code,
+            workers=workers,
+            duration_seconds=duration,
+            binary=str(data.get("binary", "")),
+            expected_tests=expected,
+        )
+
 
 def _cases(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
     for test in suite:
@@ -139,15 +336,23 @@ def _cases(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
             yield cast("unittest.TestCase", test)
 
 
+def is_clipboard_case(case: unittest.TestCase) -> bool:
+    return type(case).__module__ in CLIPBOARD_MODULES
+
+
 def gate_suite(pattern: str) -> unittest.TestSuite:
     loader = unittest.TestLoader()
-    suite = unittest.TestSuite()
+    clipboard: list[unittest.TestCase] = []
+    regular: list[unittest.TestCase] = []
     for module in live_modules(pattern):
         for case in _cases(loader.loadTestsFromModule(module)):
             declaration = declaration_of(type(case))
             if declaration is not None and not isinstance(declaration, PublicTarget):
-                suite.addTest(case)
-    return suite
+                if is_clipboard_case(case):
+                    clipboard.append(case)
+                else:
+                    regular.append(case)
+    return unittest.TestSuite([*clipboard, *regular])
 
 
 def quarantine_issue(test: unittest.TestCase, platform: str) -> int | None:
@@ -197,42 +402,96 @@ def described(err: ExcInfo) -> str:
     return "" if error is None else "".join(format_exception_only(error)).strip()
 
 
+def _worse_outcome(current: Outcome | None, incoming: Outcome) -> Outcome:
+    order: dict[Outcome, int] = {"passed": 0, "skipped": 0, "failed": 1, "error": 2}
+    if current is None or order[incoming] >= order[current]:
+        return incoming
+    return current
+
+
+def _join_details(parts: Sequence[str]) -> str:
+    unique = [part for part in dict.fromkeys(parts) if part]
+    return "; ".join(unique)
+
+
 class GateResult(unittest.TestResult):
     def __init__(self, engine: str, platform: str = sys.platform) -> None:
         super().__init__()
         self.engine = engine
         self.platform = platform
         self.outcomes: list[GateOutcome] = []
+        self._started: dict[str, float] = {}
+        self._pending: dict[str, tuple[Outcome, list[str]]] = {}
+        self._subtests: dict[str, list[SubtestProblem]] = {}
+        self._skips: dict[str, GateOutcome] = {}
 
-    def _record(
-        self, test: unittest.TestCase, outcome: Outcome, detail: str = ""
-    ) -> None:
-        entry = GateOutcome(
-            test.id(),
-            outcome,
-            detail=detail,
-            quarantine=quarantine_issue(test, self.platform),
-        )
+    def _emit(self, entry: GateOutcome) -> None:
         self.outcomes.append(entry)
         self._print(entry)
 
     def _print(self, entry: GateOutcome) -> None:
         line = f"{entry.test} ... {entry.outcome}"
+        if entry.duration_seconds > 0:
+            line = f"{line} ({entry.duration_seconds:.2f}s)"
         if entry.quarantine is not None:
             line = f"{line} (quarantined #{entry.quarantine})"
         print(f"{line}: {entry.detail}" if entry.detail else line, file=sys.stderr)
 
+    def startTest(self, test: unittest.TestCase) -> None:
+        super().startTest(test)
+        test_id = test.id()
+        self._started[test_id] = time.monotonic()
+        self._pending.pop(test_id, None)
+        self._subtests[test_id] = []
+        self._skips.pop(test_id, None)
+        if isinstance(test, LiveEngineCase):
+            test._gate_setup_seconds = 0.0
+            test._gate_teardown_seconds = 0.0
+
+    def _record_pending(
+        self, test: unittest.TestCase, outcome: Outcome, detail: str = ""
+    ) -> None:
+        if not isinstance(test, unittest.TestCase):
+            self._emit(
+                GateOutcome(
+                    test.id(),
+                    outcome,
+                    detail=detail,
+                    fixture_error=True,
+                )
+            )
+            return
+        test_id = test.id()
+        if test_id not in self._started:
+            self._emit(
+                GateOutcome(
+                    test_id,
+                    outcome,
+                    detail=detail,
+                    quarantine=quarantine_issue(test, self.platform),
+                )
+            )
+            return
+        previous = self._pending.get(test_id)
+        if previous is None:
+            self._pending[test_id] = (outcome, [detail] if detail else [])
+        else:
+            prev_outcome, details = previous
+            if detail:
+                details.append(detail)
+            self._pending[test_id] = (_worse_outcome(prev_outcome, outcome), details)
+
     def addSuccess(self, test: unittest.TestCase) -> None:
         super().addSuccess(test)
-        self._record(test, "passed")
+        self._record_pending(test, "passed")
 
     def addFailure(self, test: unittest.TestCase, err: ExcInfo) -> None:
         super().addFailure(test, err)
-        self._record(test, "failed", described(err))
+        self._record_pending(test, "failed", described(err))
 
     def addError(self, test: unittest.TestCase, err: ExcInfo) -> None:
         super().addError(test, err)
-        self._record(test, "error", described(err))
+        self._record_pending(test, "error", described(err))
 
     def addSubTest(
         self,
@@ -244,7 +503,10 @@ class GateResult(unittest.TestResult):
         if err is None:
             return
         failed = err[0] is not None and issubclass(err[0], test.failureException)
-        self._record(subtest, "failed" if failed else "error", described(err))
+        outcome: SubtestOutcome = "failed" if failed else "error"
+        self._subtests.setdefault(test.id(), []).append(
+            SubtestProblem(subtest=subtest.id(), outcome=outcome, detail=described(err))
+        )
 
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
         super().addSkip(test, reason)
@@ -261,31 +523,121 @@ class GateResult(unittest.TestResult):
             platforms="" if outside is None else ", ".join(sorted(outside.platforms)),
             display_asleep=asleep,
         )
-        self.outcomes.append(entry)
-        self._print(entry)
+        if test.id() in self._started:
+            self._skips[test.id()] = entry
+        else:
+            self._emit(entry)
 
     def addExpectedFailure(self, test: unittest.TestCase, err: ExcInfo) -> None:
         super().addExpectedFailure(test, err)
-        self._record(test, "failed", described(err))
+        self._record_pending(test, "failed", described(err))
 
     def addUnexpectedSuccess(self, test: unittest.TestCase) -> None:
         super().addUnexpectedSuccess(test)
-        self._record(test, "failed", "passed unexpectedly")
+        self._record_pending(test, "failed", "passed unexpectedly")
+
+    def stopTest(self, test: unittest.TestCase) -> None:
+        super().stopTest(test)
+        test_id = test.id()
+        started = self._started.pop(test_id, None)
+        duration = (
+            0.0 if started is None else round(max(0.0, time.monotonic() - started), 3)
+        )
+        setup = (
+            round(test._gate_setup_seconds, 3)
+            if isinstance(test, LiveEngineCase)
+            else 0.0
+        )
+        teardown = (
+            round(test._gate_teardown_seconds, 3)
+            if isinstance(test, LiveEngineCase)
+            else 0.0
+        )
+        skip_entry = self._skips.pop(test_id, None)
+        pending = self._pending.pop(test_id, None)
+        subtests = tuple(self._subtests.pop(test_id, ()))
+
+        if skip_entry is not None and pending is None and not subtests:
+            self._emit(
+                dataclasses.replace(
+                    skip_entry,
+                    duration_seconds=duration,
+                    setup_seconds=setup,
+                    teardown_seconds=teardown,
+                )
+            )
+            return
+
+        outcome: Outcome | None = None if pending is None else pending[0]
+        details: list[str] = [] if pending is None else list(pending[1])
+        for problem in subtests:
+            outcome = _worse_outcome(outcome, problem.outcome)
+            label = (
+                f"{problem.subtest}: {problem.detail}"
+                if problem.detail
+                else problem.subtest
+            )
+            details.append(label)
+        if outcome is None:
+            outcome = "passed"
+        self._emit(
+            GateOutcome(
+                test_id,
+                outcome,
+                detail=_join_details(details),
+                quarantine=quarantine_issue(test, self.platform),
+                duration_seconds=duration,
+                setup_seconds=setup,
+                teardown_seconds=teardown,
+                subtests=subtests,
+            )
+        )
+
+
+def _reported_binary(environ: Mapping[str, str]) -> str:
+    return environ.get("BETAKE_BROKER_BIN", "python")
 
 
 def run_engine_suite(pattern: str, report: Path) -> int:
-    result = GateResult(os.environ.get(ENGINE_ENV, DEFAULT_ENGINE.value))
+    engine = os.environ.get(ENGINE_ENV, DEFAULT_ENGINE.value)
+    suite = gate_suite(pattern)
+    cases = list(_cases(suite))
+    expected_tests = [case.id() for case in cases]
+    if sys.platform == "darwin" and any(is_clipboard_case(case) for case in cases):
+        print(
+            "live gate: running clipboard tests first (~1 min quiet window; avoid copying)",
+            file=sys.stderr,
+            flush=True,
+        )
+    started = time.monotonic()
+    result = GateResult(engine)
     result.startTestRun()
     try:
-        gate_suite(pattern).run(result)
+        suite.run(result)
     finally:
         result.stopTestRun()
+    duration = round(max(0.0, time.monotonic() - started), 3)
     for test, trace in (*result.errors, *result.failures):
         print(f"\n{test}\n{trace}", file=sys.stderr)
+    engine_result = EngineResult(
+        engine=engine,
+        outcomes=result.outcomes,
+        exit_code=0 if result.wasSuccessful() else 1,
+        workers=1,
+        duration_seconds=duration,
+        binary=_reported_binary(os.environ),
+        expected_tests=expected_tests,
+    )
     report.write_text(
-        json.dumps([asdict(entry) for entry in result.outcomes]), encoding="utf-8"
+        json.dumps(engine_result.to_report_dict(), indent=2), encoding="utf-8"
     )
     return 0 if result.wasSuccessful() else 1
+
+
+def _cleanup_tree(path: Path) -> None:
+    if path.exists():
+        release_tree_acls(path)
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def gate_engine(
@@ -294,30 +646,47 @@ def gate_engine(
     environ: Mapping[str, str] = os.environ,
     output: int | None = None,
 ) -> EngineResult:
-    with tempfile.TemporaryDirectory() as scratch:
+    started = time.monotonic()
+    app_copy_dir: Path | None = None
+    with tempfile.TemporaryDirectory(prefix="betake-gate-") as scratch:
         report = Path(scratch) / "report.json"
-        completed = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "tests.live_gate",
-                "--pattern",
-                pattern,
-                "--report",
-                str(report),
-            ],
-            cwd=TESTS_DIR.parent,
-            env={**environ, ENGINE_ENV: engine},
-            stderr=output,
-            check=False,
-        )
-        result = EngineResult(engine, exit_code=completed.returncode)
-        if report.is_file():
-            result.outcomes = [
-                GateOutcome(**entry)
-                for entry in json.loads(report.read_text(encoding="utf-8"))
-            ]
-        return result
+        env = {**environ, ENGINE_ENV: engine}
+        if sys.platform == "darwin" and not env.get(APP_COPY_HOME_ENV):
+            app_copy_dir = Path(scratch) / "app-copy"
+            app_copy_dir.mkdir(mode=0o700)
+            env[APP_COPY_HOME_ENV] = str(app_copy_dir)
+        try:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "tests.live_gate",
+                    "--pattern",
+                    pattern,
+                    "--report",
+                    str(report),
+                ],
+                cwd=TESTS_DIR.parent,
+                env=env,
+                stderr=output,
+                check=False,
+            )
+            if report.is_file():
+                payload = json.loads(report.read_text(encoding="utf-8"))
+                result = EngineResult.from_report_payload(
+                    engine, payload, exit_code=completed.returncode
+                )
+            else:
+                result = EngineResult(
+                    engine,
+                    exit_code=completed.returncode,
+                    duration_seconds=round(max(0.0, time.monotonic() - started), 3),
+                    binary=_reported_binary(env),
+                )
+            return result
+        finally:
+            if app_copy_dir is not None:
+                _cleanup_tree(app_copy_dir)
 
 
 def print_result(result: EngineResult) -> None:
@@ -325,6 +694,12 @@ def print_result(result: EngineResult) -> None:
     for entry in result.problems:
         label = "undeclared skip" if entry.outcome == "skipped" else entry.outcome
         print(f"  {label}: {entry.test}")
+    for test in result.missing_tests:
+        print(f"  missing: {test}")
+    for test in result.duplicate_tests:
+        print(f"  duplicate: {test}")
+    for test in result.unexpected_tests:
+        print(f"  unexpected: {test}")
     for entry in result.quarantined:
         print(f"  quarantined #{entry.quarantine}, {entry.outcome}: {entry.test}")
     for entry in result.platform_skips:
@@ -404,6 +779,13 @@ class QuarantineCheck:
             lines.append(f"quarantine issues unchecked ({reason}): {listed}")
         return lines
 
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "passed": self.passed,
+            "closed": {str(issue): list(tests) for issue, tests in self.closed.items()},
+            "unread": {str(issue): reason for issue, reason in self.unread.items()},
+        }
+
 
 def check_quarantines(
     declared: Mapping[int, Sequence[str]],
@@ -431,6 +813,7 @@ def gate_parser(
     parser.add_argument("engines", nargs="*", default=list(engines))
     parser.add_argument("--pattern", default=LIVE_PATTERN)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--json-report", type=Path)
     return parser
 
 
@@ -446,16 +829,45 @@ def verdict(results: Sequence[EngineResult], quarantines: QuarantineCheck) -> st
     return f"live gate passed: {', '.join(result.engine for result in results)}"
 
 
+def write_json_report(
+    path: Path,
+    results: Sequence[EngineResult],
+    quarantines: QuarantineCheck,
+    duration_seconds: float,
+) -> None:
+    payload = {
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "platform": sys.platform,
+        "duration_seconds": round(duration_seconds, 3),
+        "passed": not failing(results, quarantines),
+        "verdict": verdict(results, quarantines),
+        "engines": [result.to_report_dict() for result in results],
+        "quarantines": quarantines.to_dict(),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staged = path.with_name(f".{path.name}.tmp")
+    staged.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    staged.replace(path)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = gate_parser().parse_args(argv)
     if arguments.report is not None:
         return run_engine_suite(arguments.pattern, arguments.report)
+    started = time.monotonic()
     results = [gate_engine(engine, arguments.pattern) for engine in arguments.engines]
     for result in results:
         print_result(result)
     quarantines = check_quarantines(declared_quarantines(arguments.pattern))
     for line in quarantines.lines():
         print(line)
+    if arguments.json_report is not None:
+        write_json_report(
+            arguments.json_report,
+            results,
+            quarantines,
+            max(0.0, time.monotonic() - started),
+        )
     print(verdict(results, quarantines))
     return 1 if failing(results, quarantines) else 0
 

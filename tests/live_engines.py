@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import hashlib
 import importlib
 import itertools
 import os
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping
@@ -15,7 +17,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path, PurePath
 from types import ModuleType
-from typing import TYPE_CHECKING, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 from betake.browser_processes import ProcessRecord, PsProcessTable
 from betake.firefox_driver import (
@@ -39,6 +41,7 @@ LIVE_PATTERN = "test_live_*.py"
 LIVE_SUITE_ENV = "BETAKE_LIVE_SUITE"
 ENGINE_ENV = "BETAKE_ENGINE"
 BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
+APP_COPY_HOME_ENV = "BETAKE_TEST_APP_COPY_HOME"
 
 
 class Engine(StrEnum):
@@ -122,11 +125,12 @@ def firefox_config(
     build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
 ) -> FirefoxDriverConfig:
     loopback_only = not settings.outside_network
+    app = find_app(browser_dir)
     return FirefoxDriverConfig(
         profile_dir=settings.profile_dir,
         browser_dir=browser_dir,
         build=build,
-        release=read_release(find_app(browser_dir)),
+        release=read_release(app),
         profile_authority_path=settings.profile_authority_path,
         extra_prefs={
             **QUIET_SERVICE_PREFS,
@@ -138,6 +142,7 @@ def firefox_config(
         disable_addons=settings.disable_addons,
         phishing_list=settings.phishing_list,
         browser_output=settings.browser_output,
+        app_copy_home=app_copy_home_for(app),
         machine_identity=(
             SYNTHETIC_IDENTITY if build is FirefoxBuild.PATCHED else None
         ),
@@ -203,6 +208,31 @@ def browser_output_dir(environ: Mapping[str, str] = os.environ) -> Path | None:
     directory = Path(value)
     if not directory.is_dir():
         raise LiveEngineSetupError(f"{BROWSER_OUTPUT_ENV}={value} is not a directory")
+    return directory
+
+
+def app_copy_home_dir(environ: Mapping[str, str] = os.environ) -> Path | None:
+    value = environ.get(APP_COPY_HOME_ENV)
+    if not value:
+        return None
+    directory = Path(value)
+    if not directory.is_dir():
+        raise LiveEngineSetupError(f"{APP_COPY_HOME_ENV}={value} is not a directory")
+    return directory
+
+
+def app_copy_home_for(
+    app: Path,
+    base: Path | None = None,
+    environ: Mapping[str, str] = os.environ,
+) -> Path | None:
+    root = app_copy_home_dir(environ) if base is None else base
+    if root is None:
+        return None
+    digest = hashlib.sha256(str(app.resolve()).encode("utf-8")).hexdigest()[:12]
+    directory = root / digest
+    directory.mkdir(parents=True, exist_ok=True)
+    directory.chmod(0o700)
     return directory
 
 
@@ -462,6 +492,41 @@ def assert_no_outside_requests(case: type) -> None:
 
 class LiveEngineCase(_CaseBase):
     engine: ClassVar[LiveEngine]
+    _gate_setup_seconds: float = 0.0
+    _gate_teardown_seconds: float = 0.0
+
+    def _callSetUp(self) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callSetUp()
+        finally:
+            self._gate_setup_seconds = (
+                getattr(self, "_gate_setup_seconds", 0.0) + time.monotonic() - started
+            )
+
+    def _callTearDown(self) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callTearDown()
+        finally:
+            self._gate_teardown_seconds = (
+                getattr(self, "_gate_teardown_seconds", 0.0)
+                + time.monotonic()
+                - started
+            )
+
+    def _callCleanup(
+        self, function: Callable[..., Any], /, *args: Any, **kwargs: Any
+    ) -> Any:
+        started = time.monotonic()
+        try:
+            return cast("Any", super())._callCleanup(function, *args, **kwargs)
+        finally:
+            self._gate_teardown_seconds = (
+                getattr(self, "_gate_teardown_seconds", 0.0)
+                + time.monotonic()
+                - started
+            )
 
     def assert_no_browser_left(self, root: Path) -> None:
         left = [record.command for record in kill_browsers_launched_under(root)]

@@ -16,6 +16,7 @@ from typing import Final
 from unittest import mock
 
 from tests.live_engines import (
+    APP_COPY_HOME_ENV,
     BROWSER_DIR_ENVS,
     BROWSER_OUTPUT_ENV,
     DEFAULT_ENGINE,
@@ -37,6 +38,8 @@ from tests.live_engines import (
     PlatformSpecific,
     PublicTarget,
     alternative_to,
+    app_copy_home_dir,
+    app_copy_home_for,
     browser_output_dir,
     declaration_of,
     display_awake_only,
@@ -57,9 +60,12 @@ from tests.live_gate import (
     check_quarantines,
     declared_quarantines,
     gate_engine,
+    gate_suite,
+    is_clipboard_case,
     print_result,
     read_issue_state,
     verdict,
+    write_json_report,
 )
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
@@ -67,6 +73,7 @@ LIVE_ENVIRONMENT = (
     LIVE_SUITE_ENV,
     ENGINE_ENV,
     BROWSER_OUTPUT_ENV,
+    APP_COPY_HOME_ENV,
     *BROWSER_DIR_ENVS.values(),
 )
 
@@ -225,6 +232,26 @@ class BrowserOutputTests(unittest.TestCase):
         with self.assertRaisesRegex(LiveEngineSetupError, BROWSER_OUTPUT_ENV):
             browser_output_dir({BROWSER_OUTPUT_ENV: str(missing)})
 
+    def test_app_copy_home_keys_each_app_to_its_own_private_seed_directory(
+        self,
+    ) -> None:
+        self.assertIsNone(app_copy_home_dir({}))
+        missing = self.directory / "missing-seed"
+        with self.assertRaisesRegex(LiveEngineSetupError, APP_COPY_HOME_ENV):
+            app_copy_home_dir({APP_COPY_HOME_ENV: str(missing)})
+        app_a = self.directory / "a" / "Firefox.app"
+        app_b = self.directory / "b" / "Firefox.app"
+        app_a.mkdir(parents=True)
+        app_b.mkdir(parents=True)
+        seed_root = self.directory / "seeds"
+        seed_root.mkdir()
+        first = app_copy_home_for(app_a, environ={APP_COPY_HOME_ENV: str(seed_root)})
+        second = app_copy_home_for(app_b, environ={APP_COPY_HOME_ENV: str(seed_root)})
+        assert first is not None and second is not None
+        self.assertNotEqual(first, second)
+        self.assertEqual(first, app_copy_home_for(app_a, base=seed_root))
+        self.assertEqual(0o700, first.stat().st_mode & 0o777)
+
 
 class LiveSkipTests(unittest.TestCase):
     patched_only = EngineSpecific(frozenset({Engine.FIREFOX_PATCHED}), "#292")
@@ -284,15 +311,102 @@ class LiveGateTests(unittest.TestCase):
         result = GateResult(Engine.FIREFOX_PATCHED)
         with contextlib.redirect_stderr(io.StringIO()):
             Subtests("test_parts").run(result)
-        gate = EngineResult(Engine.FIREFOX_PATCHED, result.outcomes)
+        gate = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            result.outcomes,
+            expected_tests=[Subtests("test_parts").id()],
+        )
         self.assertFalse(gate.passed_gate)
+        self.assertEqual(1, len(gate.outcomes))
+        self.assertEqual([], gate.missing_tests)
+        self.assertEqual([], gate.duplicate_tests)
+        (entry,) = gate.problems
+        self.assertEqual("error", entry.outcome)
         self.assertEqual(
             [("failed", "part='wrong'"), ("error", "part='broken'")],
             [
-                (entry.outcome, entry.test.rsplit("(", 1)[1].rstrip(")"))
-                for entry in gate.problems
+                (sub.outcome, sub.subtest.rsplit("(", 1)[1].rstrip(")"))
+                for sub in entry.subtests
             ],
         )
+
+    def test_completeness_fails_on_missing_duplicate_unexpected_or_fixture_errors(
+        self,
+    ) -> None:
+        passed = GateOutcome("a", "passed")
+        self.assertTrue(
+            EngineResult(
+                Engine.FIREFOX_PATCHED, [passed], expected_tests=["a"]
+            ).passed_gate
+        )
+        missing = EngineResult(
+            Engine.FIREFOX_PATCHED, [passed], expected_tests=["a", "b"]
+        )
+        self.assertFalse(missing.passed_gate)
+        self.assertEqual(["b"], missing.missing_tests)
+        duplicate = EngineResult(
+            Engine.FIREFOX_PATCHED, [passed, passed], expected_tests=["a"]
+        )
+        self.assertFalse(duplicate.passed_gate)
+        self.assertEqual(["a"], duplicate.duplicate_tests)
+        unexpected = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [passed, GateOutcome("x", "passed")],
+            expected_tests=["a"],
+        )
+        self.assertFalse(unexpected.passed_gate)
+        self.assertEqual(["x"], unexpected.unexpected_tests)
+        fixture = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [passed, GateOutcome("setUpClass (m.C)", "error", fixture_error=True)],
+            expected_tests=["a"],
+        )
+        self.assertFalse(fixture.passed_gate)
+
+    def test_clipboard_cases_are_ordered_first_in_the_gate_suite(self) -> None:
+        cases = list(gate_suite(LIVE_PATTERN))
+        self.assertTrue(cases)
+        clipboard_flags = [
+            is_clipboard_case(case)
+            for case in cases
+            if isinstance(case, unittest.TestCase)
+        ]
+        self.assertTrue(any(clipboard_flags))
+        first_regular = clipboard_flags.index(False)
+        self.assertFalse(any(clipboard_flags[first_regular:]))
+
+    def test_json_report_serializes_timings_display_skips_and_quarantines(
+        self,
+    ) -> None:
+        result = EngineResult(
+            Engine.FIREFOX_PATCHED,
+            [
+                GateOutcome("a", "passed", duration_seconds=1.25, setup_seconds=0.5),
+                GateOutcome(
+                    "b",
+                    "skipped",
+                    declared_skip=True,
+                    display_asleep=True,
+                    duration_seconds=0.01,
+                ),
+            ],
+            workers=2,
+            duration_seconds=1.3,
+            binary="python",
+            expected_tests=["a", "b"],
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "report.json"
+            write_json_report(path, [result], QuarantineCheck({}, {}), 1.3)
+            data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(1, data["schema_version"])
+        self.assertTrue(data["passed"])
+        self.assertEqual(["b"], data["engines"][0]["display_skips"])
+        self.assertEqual(2, data["engines"][0]["workers"])
+        roundtripped = EngineResult.from_report_payload(
+            Engine.FIREFOX_PATCHED, data["engines"][0]
+        )
+        self.assertEqual(result.outcomes, roundtripped.outcomes)
 
     def test_an_engine_without_its_browser_fails_every_live_class_at_setup(
         self,
@@ -437,9 +551,11 @@ class QuarantineTests(unittest.TestCase):
                     failed = [
                         entry for entry in gate.outcomes if entry.outcome != "passed"
                     ]
+                    self.assertEqual(1, len(failed))
+                    self.assertEqual(issue, failed[0].quarantine)
                     self.assertEqual(
-                        [("failed", issue), ("error", issue)],
-                        [(entry.outcome, entry.quarantine) for entry in failed],
+                        ["failed", "error"],
+                        [sub.outcome for sub in failed[0].subtests],
                     )
                     self.assertEqual(issue is not None, gate.passed_gate)
 
@@ -811,7 +927,7 @@ class DisplayAwakeSkipTests(unittest.TestCase):
                     result = EngineResult(
                         Engine.FIREFOX_PATCHED,
                         [
-                            GateOutcome(**json.loads(json.dumps(asdict(entry))))
+                            GateOutcome.from_dict(json.loads(json.dumps(asdict(entry))))
                             for entry in ran.outcomes
                         ],
                     )

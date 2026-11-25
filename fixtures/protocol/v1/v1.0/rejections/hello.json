@@ -1,0 +1,734 @@
+{
+  "kind": "message-rejection",
+  "parser": "hello",
+  "cases": [
+    {
+      "name": "type-not-hello",
+      "message": {
+        "type": "welcome",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: expected message type 'hello'"
+      }
+    },
+    {
+      "name": "type-missing",
+      "message": {
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: expected message type 'hello'"
+      }
+    },
+    {
+      "name": "protocol-missing",
+      "message": {
+        "type": "hello",
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol must be an object with major and minors"
+      }
+    },
+    {
+      "name": "protocol-not-object",
+      "message": {
+        "type": "hello",
+        "protocol": [
+          1,
+          [
+            0
+          ]
+        ],
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol must be an object with major and minors"
+      }
+    },
+    {
+      "name": "major-not-integer",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": "1",
+          "minors": [
+            0
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol major must be an integer"
+      }
+    },
+    {
+      "name": "major-boolean",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": true,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol major must be an integer"
+      }
+    },
+    {
+      "name": "major-float",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1.0,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol major must be an integer"
+      }
+    },
+    {
+      "name": "major-zero",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 0,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol major must be positive"
+      }
+    },
+    {
+      "name": "minors-not-list",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": 0
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minors must be a list of integers"
+      }
+    },
+    {
+      "name": "minor-not-integer",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            "0"
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minors must be a list of integers"
+      }
+    },
+    {
+      "name": "minor-boolean",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            false
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minors must be a list of integers"
+      }
+    },
+    {
+      "name": "minor-negative",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0,
+            -1
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minors must be non-negative"
+      }
+    },
+    {
+      "name": "minor-negative-before-non-integer",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            -1,
+            "0"
+          ]
+        },
+        "role": "command"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: protocol minors must be a list of integers"
+      }
+    },
+    {
+      "name": "role-missing",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        }
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: role must be 'command' or 'events'"
+      }
+    },
+    {
+      "name": "role-empty",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": ""
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: role must be 'command' or 'events'"
+      }
+    },
+    {
+      "name": "role-not-string",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": 1
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: role must be 'command' or 'events'"
+      }
+    },
+    {
+      "name": "role-unknown",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "control"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: unknown connection role 'control'"
+      }
+    },
+    {
+      "name": "role-unknown-with-quote",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "it's"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: unknown connection role \"it's\""
+      }
+    },
+    {
+      "name": "role-unknown-with-both-quotes",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "'\""
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: unknown connection role '\\'\"'"
+      }
+    },
+    {
+      "name": "role-unknown-escapes",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "a\tb\n\u0000\u007f\u00e9\u00a0\u200b\ud83d\ude00"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: unknown connection role 'a\\tb\\n\\x00\\x7f\u00e9\\xa0\\u200b\ud83d\ude00'"
+      }
+    },
+    {
+      "name": "role-unknown-lone-surrogate",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "x\ud800"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: unknown connection role 'x\\ud800'"
+      }
+    },
+    {
+      "name": "session-null",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": null
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: session must be a string"
+      }
+    },
+    {
+      "name": "session-not-string",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": 7
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: session must be a string"
+      }
+    },
+    {
+      "name": "session-empty",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": ""
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must not be empty"
+      }
+    },
+    {
+      "name": "session-too-long",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session exceeds 256 UTF-8 bytes"
+      }
+    },
+    {
+      "name": "session-too-long-in-bytes",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session exceeds 256 UTF-8 bytes"
+      }
+    },
+    {
+      "name": "session-lone-surrogates-count-one-byte",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\udc80\udc80"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session exceeds 256 UTF-8 bytes"
+      }
+    },
+    {
+      "name": "session-control-character",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "line\nbreak"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must contain only printable characters"
+      }
+    },
+    {
+      "name": "session-lone-surrogate",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "s\udc80"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must contain only printable characters"
+      }
+    },
+    {
+      "name": "session-no-break-space",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "a\u00a0b"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must contain only printable characters"
+      }
+    },
+    {
+      "name": "session-line-separator",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "a\u2028b"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must contain only printable characters"
+      }
+    },
+    {
+      "name": "session-format-character",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "a\u200bb"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must contain only printable characters"
+      }
+    },
+    {
+      "name": "session-private-use",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "a\ue000"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must contain only printable characters"
+      }
+    },
+    {
+      "name": "session-unassigned",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "a\u0378"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must contain only printable characters"
+      }
+    },
+    {
+      "name": "session-before-later-fields",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "session": "",
+        "skill_hash": "bad"
+      },
+      "error": {
+        "code": "invalid_session",
+        "detail": "session must not be empty"
+      }
+    },
+    {
+      "name": "client-not-string",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "client": 1
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: client must be a string"
+      }
+    },
+    {
+      "name": "package-version-not-string",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "package_version": false
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: package_version must be a string"
+      }
+    },
+    {
+      "name": "skill-hash-not-string",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "skill_hash": 1
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: skill_hash must be 16 lowercase hex digits"
+      }
+    },
+    {
+      "name": "skill-hash-uppercase",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "skill_hash": "0123456789ABCDEF"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: skill_hash must be 16 lowercase hex digits"
+      }
+    },
+    {
+      "name": "skill-hash-short",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "skill_hash": "0123456789abcde"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: skill_hash must be 16 lowercase hex digits"
+      }
+    },
+    {
+      "name": "skill-hash-trailing-newline",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "skill_hash": "0123456789abcdef\n"
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: skill_hash must be 16 lowercase hex digits"
+      }
+    },
+    {
+      "name": "stderr-discarded-not-boolean",
+      "message": {
+        "type": "hello",
+        "protocol": {
+          "major": 1,
+          "minors": [
+            0
+          ]
+        },
+        "role": "command",
+        "stderr_discarded": 0
+      },
+      "error": {
+        "code": "protocol_violation",
+        "detail": "invalid_handshake: stderr_discarded must be a boolean"
+      }
+    }
+  ]
+}

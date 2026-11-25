@@ -36,7 +36,13 @@ from betake.private_browsing import firefox_browsing
 from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.firefox_live_support import FirefoxCase, FixtureServer
-from tests.live_engines import Platform, engine_neutral, platform_specific
+from tests.live_engines import (
+    Platform,
+    engine_neutral,
+    parallel_live,
+    platform_specific,
+    serial_live,
+)
 from tests.live_support import LiveHarness
 
 PRIVATE_JAR = "fresh-tab"
@@ -224,6 +230,7 @@ class FailedCheck:
     release_on_disk: FirefoxRelease | None = None
 
 
+@parallel_live
 @engine_neutral
 class FirefoxChannelLiveTests(FirefoxCase):
     @platform_specific(Platform.DARWIN, needs=" ".join(PORT_RANGE_SYSCTL))
@@ -360,30 +367,6 @@ class FirefoxChannelLiveTests(FirefoxCase):
             ),
         )
 
-    async def test_refused_experiments_fail_within_the_deadline_without_dump(
-        self,
-    ) -> None:
-        config = self.config()
-        refused = dataclasses.replace(
-            config,
-            extra_prefs={**config.extra_prefs, "extensions.experiments.enabled": False},
-        )
-
-        began = time.monotonic()
-        cause = await self.refused_cause(FirefoxDriver(refused))
-        elapsed = time.monotonic() - began
-
-        self.assertIs(LaunchFailureCause.EXPERIMENTS_DISABLED, cause)
-        self.assertLess(elapsed, HANDSHAKE_TIMEOUT_SECONDS)
-        self.assertNotIn(
-            "browser.dom.window.dump.enabled",
-            (config.profile_dir / "user.js").read_text(),
-        )
-        driver = await self.started(FirefoxDriver(config))
-        await asyncio.sleep(ACCEPTED_EXPERIMENT_WATCH_SECONDS)
-        self.assertTrue(experiment_path(config.profile_dir).exists())
-        await driver.check_health()
-
     async def test_a_profile_from_an_earlier_experiment_starts_the_current_one(
         self,
     ) -> None:
@@ -500,6 +483,35 @@ class FirefoxChannelLiveTests(FirefoxCase):
                 self.assertEqual([], list((config.browser_home / "tmp").iterdir()))
 
 
+@serial_live(reason="asserts refused launch finishes within HANDSHAKE_TIMEOUT_SECONDS")
+@engine_neutral
+class FirefoxExperimentRefusalLiveTests(FirefoxCase):
+    async def test_refused_experiments_fail_within_the_deadline_without_dump(
+        self,
+    ) -> None:
+        config = self.config()
+        refused = dataclasses.replace(
+            config,
+            extra_prefs={**config.extra_prefs, "extensions.experiments.enabled": False},
+        )
+
+        began = time.monotonic()
+        cause = await self.refused_cause(FirefoxDriver(refused))
+        elapsed = time.monotonic() - began
+
+        self.assertIs(LaunchFailureCause.EXPERIMENTS_DISABLED, cause)
+        self.assertLess(elapsed, HANDSHAKE_TIMEOUT_SECONDS)
+        self.assertNotIn(
+            "browser.dom.window.dump.enabled",
+            (config.profile_dir / "user.js").read_text(),
+        )
+        driver = await self.started(FirefoxDriver(config))
+        await asyncio.sleep(ACCEPTED_EXPERIMENT_WATCH_SECONDS)
+        self.assertTrue(experiment_path(config.profile_dir).exists())
+        await driver.check_health()
+
+
+@parallel_live
 @engine_neutral
 class FirefoxFreshTabTests(FirefoxCase):
     async def test_a_fresh_tab_loads_only_what_the_driver_asks_for(self) -> None:
@@ -539,6 +551,7 @@ class FirefoxFreshTabTests(FirefoxCase):
                 self.assertEqual(0, report["resized"], report)
 
 
+@parallel_live
 @engine_neutral
 class FirefoxSupervisionLiveTests(LiveHarness, unittest.TestCase):
     def browser_tree(self) -> dict[int, str]:

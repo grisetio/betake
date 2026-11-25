@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import io
 import json
 import os
 import stat
@@ -755,7 +757,7 @@ class LeftoverCredentialTests(unittest.TestCase):
                 mock.patch.dict(os.environ, environment, clear=True),
                 mock.patch("betake.installation._serve_broker", side_effect=serve),
             ):
-                self.assertEqual(0, serve_installation_from_environment())
+                self.assertEqual(0, serve_installation_from_environment(()))
 
             self.assertEqual(
                 ("admin.credential", "administrator-authority.json"),
@@ -781,7 +783,34 @@ class LeftoverCredentialTests(unittest.TestCase):
                 mock.patch.dict(os.environ, environment, clear=True),
                 mock.patch("betake.installation._serve_broker", side_effect=serve),
             ):
-                self.assertEqual(0, serve_installation_from_environment())
+                self.assertEqual(0, serve_installation_from_environment(()))
+
+    def test_a_data_directory_that_is_a_file_is_refused_in_one_line(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_file = root / "data"
+            data_file.write_text("", encoding="utf-8")
+            environment = {
+                "BETAKE_DATA_DIR": str(data_file),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_FIREFOX_PATCHED_BROWSER_DIR": str(make_patched_build(root)),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
+            }
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=True),
+                mock.patch("betake.installation._serve_broker") as serve,
+                contextlib.redirect_stderr(stderr),
+            ):
+                status = serve_installation_from_environment(())
+
+            self.assertEqual(1, status)
+            self.assertEqual(
+                "betake-broker: BETAKE_DATA_DIR must hold a directory the broker "
+                f"can write: {data_file}\n",
+                stderr.getvalue(),
+            )
+            serve.assert_not_called()
 
 
 class ClockRoleLaunchTests(unittest.TestCase):

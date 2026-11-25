@@ -12,7 +12,7 @@ from tests.firefox_build_support import (
     run_browser,
 )
 from tests.firefox_live_support import FirefoxCase, needs_mozilla_build
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, engine_specific, serial_live
 from tests.test_live_firefox_eme import mozilla_app
 
 PATCHED_FIREFOX_ISSUE: Final = "#289"
@@ -28,6 +28,7 @@ MACOS_FONTS_OFF_THE_BASE_LIST: Final = (
 )
 
 
+@serial_live("compares font parity against Mozilla build")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
 @needs_mozilla_build
 class FontParityTests(FirefoxCase):

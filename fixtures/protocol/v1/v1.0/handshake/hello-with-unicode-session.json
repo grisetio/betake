@@ -1,0 +1,18 @@
+{
+  "kind": "handshake",
+  "message": {
+    "type": "hello",
+    "protocol": {
+      "major": 1,
+      "minors": [
+        0,
+        1
+      ]
+    },
+    "role": "events",
+    "session": "r\u00e9search \ud83d\ude00",
+    "client": "research-agent",
+    "package_version": "0.1.0"
+  },
+  "bytes_hex": "000000a17b2274797065223a2268656c6c6f222c2270726f746f636f6c223a7b226d616a6f72223a312c226d696e6f7273223a5b302c315d7d2c22726f6c65223a226576656e7473222c2273657373696f6e223a22725c7530306539736561726368205c75643833645c7564653030222c22636c69656e74223a2272657365617263682d6167656e74222c227061636b6167655f76657273696f6e223a22302e312e30227d"
+}

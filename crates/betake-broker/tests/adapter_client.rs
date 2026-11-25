@@ -643,6 +643,61 @@ fn a_stream_opened_after_its_cancel_is_closed_without_reaching_the_caller() {
 }
 
 #[test]
+fn a_stream_open_dropped_before_or_after_its_result_arrives_is_closed() {
+    let fake = Fake::new(
+        "unclaimed-open",
+        &json!({
+            "welcome": {"capabilities": ["core", "frame_stream"]},
+            "replies": [
+                {"operation": "stream_frames_open", "result": null, "repeat": true},
+                {"operation": "stream_close", "result": null, "repeat": true},
+                {"operation": "sync", "result": null, "repeat": true},
+            ],
+        }),
+    );
+
+    run(async {
+        let engine = Engine::start(&fake.command()).await;
+        let link = &engine.link;
+
+        let settled = link
+            .send(ops::StreamFramesOpen { tab_id: tab() }, &deadline())
+            .unwrap();
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+        drop(settled);
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+
+        drop(
+            link.send(ops::StreamFramesOpen { tab_id: tab() }, &deadline())
+                .unwrap(),
+        );
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+        assert_eq!(link.send(ops::Sync {}, &deadline()).unwrap().await, Ok(()));
+
+        assert_eq!((link.unanswered(), link.ended()), (0, None));
+        let seen = Rc::clone(&engine.seen);
+        assert_eq!(engine.close().await, LinkEnd::Closed);
+        assert_eq!(*seen.borrow(), []);
+    });
+
+    assert_eq!(
+        names(&sent(&fake.received())),
+        [
+            ("hello", Value::Null),
+            ("request stream_frames_open", json!(1)),
+            ("request sync", json!(2)),
+            ("request stream_close", json!(3)),
+            ("request sync", json!(4)),
+            ("request stream_frames_open", json!(5)),
+            ("cancel", json!(5)),
+            ("request sync", json!(6)),
+            ("request stream_close", json!(7)),
+            ("request sync", json!(8)),
+        ]
+    );
+}
+
+#[test]
 fn a_close_left_unanswered_past_the_deadline_of_its_open_breaks_the_protocol() {
     let fake = Fake::new(
         "unanswered-close",

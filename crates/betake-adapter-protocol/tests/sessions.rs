@@ -506,6 +506,51 @@ fn a_cleanup_does_not_arm_while_its_close_is_taken_but_not_yet_transmitted() {
 }
 
 #[test]
+fn a_stream_open_whose_success_no_caller_claims_is_closed_by_the_broker() {
+    let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
+    let open = broker
+        .send(ops::StreamFramesOpen { tab_id: tab() }, deadline())
+        .unwrap();
+    broker.send(ops::Sync {}, deadline()).unwrap();
+    to_adapter(&mut broker, &mut adapter);
+    let Ok(
+        [
+            FromBroker::Call(Received::StreamFramesOpen(incoming)),
+            FromBroker::Call(Received::Sync(sync)),
+        ],
+    ) = <[_; 2]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream open and sync");
+    };
+    adapter.answer(incoming.responder, Ok(())).unwrap();
+    adapter
+        .answer(sync.responder, Err(AdapterError::Cancelled))
+        .unwrap();
+    let [opened, failed] = to_broker(&mut adapter, &mut broker).try_into().unwrap();
+    let stream = StreamId::from(open.id());
+    assert!(broker.is_stream_open(stream));
+    assert_eq!(broker.discard(completion(failed)), Ok(false));
+
+    assert_eq!(broker.discard(completion(opened)), Ok(true));
+    assert!(!broker.is_stream_open(stream));
+    to_adapter(&mut broker, &mut adapter);
+    let Ok([FromBroker::Call(Received::StreamClose(close))]) =
+        <[_; 1]>::try_from(received(&mut adapter))
+    else {
+        panic!("no stream close");
+    };
+    assert_eq!(
+        (close.call.stream, close.responder.deadline()),
+        (stream, deadline())
+    );
+    adapter.event(frame(stream)).unwrap();
+    adapter.answer(close.responder, Ok(())).unwrap();
+    assert!(to_broker(&mut adapter, &mut broker).is_empty());
+    assert_eq!(broker.pending_requests(), 0);
+    assert!(broker.connection_lost().streams.is_empty());
+}
+
+#[test]
 fn an_answered_or_error_answered_cleanup_leaves_no_deadline() {
     let (mut broker, mut adapter) = connected(&[Capability::Core, Capability::FrameStream]);
     let (_, answered) = cancelled_across_its_open(&mut broker, &mut adapter, Consumed::Claimed);

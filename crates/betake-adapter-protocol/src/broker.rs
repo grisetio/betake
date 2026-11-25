@@ -144,7 +144,7 @@ pub struct BrokerSession {
     state: State,
     last_id: Option<RequestId>,
     pending: BTreeMap<RequestId, Pending>,
-    streams: BTreeMap<StreamId, TabId>,
+    streams: BTreeMap<StreamId, (TabId, DeadlineMs)>,
     closing: BTreeSet<StreamId>,
     holds: BTreeMap<HoldId, TabId>,
 }
@@ -296,6 +296,27 @@ impl BrokerSession {
         Ok(true)
     }
 
+    pub fn discard(&mut self, completion: Completion) -> Result<bool, SendError> {
+        if completion.session != self.key {
+            return Err(SendError::ForeignSession(completion.id));
+        }
+        let stream = StreamId::from(completion.id);
+        let Some(&(_, deadline)) = self.streams.get(&stream) else {
+            return Ok(false);
+        };
+        if !matches!(self.state, State::Ready { .. }) {
+            return Ok(false);
+        }
+        self.issue(
+            ops::StreamClose { stream },
+            deadline,
+            Origin::Session(Timer::Queued(deadline)),
+        )?;
+        self.streams.remove(&stream);
+        self.closing.insert(stream);
+        Ok(true)
+    }
+
     fn arm_cleanups(&mut self, now: MonotonicMs) -> Option<(MonotonicMs, RequestId, Operation)> {
         if matches!(self.state, State::Closed(_)) {
             return None;
@@ -441,7 +462,8 @@ impl BrokerSession {
                     outcome = pending.operation.failed(AdapterError::Cancelled);
                 }
                 SessionEffect::OpensStream(tab) => {
-                    self.streams.insert(StreamId::from(reply.id), tab);
+                    self.streams
+                        .insert(StreamId::from(reply.id), (tab, pending.deadline));
                 }
                 SessionEffect::ClosesStream(stream) => {
                     self.streams.remove(&stream);

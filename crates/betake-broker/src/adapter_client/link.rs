@@ -212,7 +212,10 @@ impl Shared {
                     state.slots.insert(id, settled);
                     None
                 }
-                Some(Slot::Abandoned) | None => None,
+                Some(Slot::Abandoned) | None => {
+                    let _ = state.session.discard(completion);
+                    None
+                }
             }
         };
         if let Some(waker) = waker {
@@ -222,17 +225,20 @@ impl Shared {
 
     fn abandon<C: Call>(&self, ticket: &Ticket<C>, cancel: bool) {
         let id = ticket.id();
-        let cancelled = {
+        let queued = {
             let mut state = self.state.borrow_mut();
             match state.slots.remove(&id) {
                 Some(Slot::Awaited(_)) => {
                     state.slots.insert(id, Slot::Abandoned);
                     cancel && matches!(state.session.cancel(ticket), Ok(true))
                 }
-                Some(Slot::Settled(_) | Slot::Abandoned) | None => false,
+                Some(Slot::Settled(Ok(completion))) => {
+                    matches!(state.session.discard(completion), Ok(true))
+                }
+                Some(Slot::Settled(Err(_)) | Slot::Abandoned) | None => false,
             }
         };
-        if cancelled {
+        if queued {
             self.outbox.notify_one();
         }
     }

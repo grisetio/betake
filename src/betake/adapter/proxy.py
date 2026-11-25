@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import sys
 import weakref
 from collections import deque
@@ -103,10 +104,12 @@ if TYPE_CHECKING:
 HANDSHAKE_TIMEOUT_SECONDS: Final = 30.0
 CANCEL_TIMEOUT_SECONDS: Final = 10.0
 CORE: Final = "core"
+PRIVATE_JARS: Final = "private_jars"
 NOT_RUNNING: Final = "the browser is not running"
 ADAPTER_BROKE_PROTOCOL: Final = "the browser adapter broke the protocol"
 TAB_NOT_FOUND: Final = "tab was not found"
 CANCEL_UNANSWERED: Final = "the adapter sent no result for a cancelled request in time"
+NO_PRIVATE_TABS: Final = "the browser adapter does not support private tabs"
 
 
 class AdapterReceiver(Protocol):
@@ -203,6 +206,7 @@ class AdapterProxy:
         self._requests = RequestsInFlight()
         self._opened_reports: dict[str, str | None] = {}
         self._report_tasks: set[asyncio.Task[None]] = set()
+        self._opening: set[asyncio.Task[None]] = set()
         self._page_opened_handler: PageOpenedHandler | None = None
         self._document_changed_handler: DocumentChangedHandler | None = None
         self._navigation_handler: NavigationHandler | None = None
@@ -327,6 +331,11 @@ class AdapterProxy:
                 pending.result.set_exception(error)
         connection.pending.clear()
         connection.streams.clear()
+        if connection is self._connection:
+            for task in self._opening:
+                task.cancel()
+            self._opened_reports.clear()
+            self._reset()
 
     def _report_tasks_add(self, task: asyncio.Task[None]) -> None:
         self._report_tasks.add(task)
@@ -418,6 +427,8 @@ class AdapterProxy:
         self._opened_reports[tab_id] = None
         task = asyncio.get_running_loop().create_task(self._report_opened(opened))
         self._report_tasks_add(task)
+        self._opening.add(task)
+        task.add_done_callback(self._opening.discard)
 
     async def _report_opened(self, opened: DriverPageOpened) -> None:
         tab_id = opened.tab.tab_id
@@ -550,6 +561,11 @@ class AdapterProxy:
         if isinstance(tab_id, str) and tab_id not in self._tabs:
             raise ProtocolError(NOT_FOUND, TAB_NOT_FOUND)
 
+    def _not_running(self, arguments: Mapping[str, object]) -> ProtocolError:
+        if self._connection is None:
+            self._tab_known(arguments)
+        return ProtocolError(BROWSER_CRASHED, NOT_RUNNING)
+
     async def _call(
         self,
         operation: str,
@@ -561,9 +577,7 @@ class AdapterProxy:
     ) -> object:
         connection = self._live()
         if connection is None:
-            if operation != "create_tab":
-                self._tab_known(arguments)
-            raise ProtocolError(BROWSER_CRASHED, NOT_RUNNING)
+            raise self._not_running({} if operation == "create_tab" else arguments)
         self._supported(connection, operation)
         request_id = connection.next_id
         connection.next_id += 1
@@ -602,6 +616,7 @@ class AdapterProxy:
             await asyncio.wait_for(asyncio.shield(result), CANCEL_TIMEOUT_SECONDS)
         except TimeoutError:
             if not result.done():
+                result.add_done_callback(_consume)
                 self._break(connection, CANCEL_UNANSWERED)
         except BaseException:  # noqa: BLE001
             return
@@ -711,8 +726,8 @@ class AdapterProxy:
     def _holding(self, tab_id: str) -> Iterator[None]:
         connection = self._live()
         if connection is None:
-            if tab_id not in self._tabs:
-                raise ProtocolError(NOT_FOUND, TAB_NOT_FOUND)
+            if self._connection is None:
+                self._tab_known({"tab_id": tab_id})
             yield
             return
         hold = self._ordered(connection, "hold_dialogs", {"tab_id": tab_id})
@@ -764,6 +779,14 @@ class AdapterProxy:
         tab_id: str | None = None,
         jar: str | None = None,
     ) -> DriverTab:
+        connection = self._live()
+        if (
+            jar is not None
+            and connection is not None
+            and connection.capabilities is not None
+            and PRIVATE_JARS not in connection.capabilities
+        ):
+            raise ProtocolError(UNSUPPORTED_OPERATION, NO_PRIVATE_TABS)
         tab = cast(
             "DriverTab",
             await self._call("create_tab", {"url": url, "tab_id": tab_id, "jar": jar}),
@@ -1364,8 +1387,7 @@ class AdapterProxy:
         tab_id = cast("str", arguments["tab_id"])
         connection = self._live()
         if connection is None:
-            self._tab_known(arguments)
-            raise ProtocolError(BROWSER_CRASHED, NOT_RUNNING)
+            raise self._not_running(arguments)
         stream = connection.next_id
         connection.streams[stream] = deliver
 
@@ -1436,21 +1458,27 @@ class AdapterProxy:
         crop: Crop | Unset | None = UNSET,
         keyframe: bool = False,
     ) -> Mapping[str, object]:
-        return cast(
-            "Mapping[str, object]",
-            await self._call(
-                "stream_control",
-                {
-                    "tab_id": tab_id,
-                    "bitrate": bitrate,
-                    "max_fps": max_fps,
-                    "width": width,
-                    "height": height,
-                    "crop": crop,
-                    "keyframe": keyframe,
-                },
-            ),
+        applied = dict(
+            cast(
+                "Mapping[str, object]",
+                await self._call(
+                    "stream_control",
+                    {
+                        "tab_id": tab_id,
+                        "bitrate": bitrate,
+                        "max_fps": max_fps,
+                        "width": width,
+                        "height": height,
+                        "crop": crop,
+                        "keyframe": keyframe,
+                    },
+                ),
+            )
         )
+        applied_crop = applied.get("crop")
+        if isinstance(applied_crop, Crop):
+            applied["crop"] = dataclasses.asdict(applied_crop)
+        return applied
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         await self._input("forward_input", {"tab_id": tab_id, "event": event})

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import errno
+import gc
 import json
 import os
 import stat
@@ -40,12 +42,16 @@ from betake.adapter.schema import load_schema
 from betake.adapter.server import AdapterServer
 from betake.broker import Broker
 from betake.driver import (
+    UNSET,
+    Crop,
     DriverDialog,
     DriverPageLoad,
+    DriverPageOpened,
     DriverPoint,
     DriverTab,
     FrameHandler,
     LoadState,
+    Unset,
 )
 from betake.firefox_channel import channel_lost
 from betake.installation import serve_installation_from_environment
@@ -58,12 +64,14 @@ from betake.page_loads import MAX_PENDING_LOADS_PER_TAB
 from betake.protocol import ProtocolError
 from betake.protocol.errors import (
     BROWSER_CRASHED,
+    BROWSER_UNAVAILABLE,
     OUTPUT_TOO_LARGE,
     UNEXPECTED_FAILURE_DETAIL,
     UNSUPPORTED_OPERATION,
 )
 from betake.protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL, MAX_FRAME_BYTES
-from tests import test_read_refs
+from betake.supervision import SupervisionPolicy
+from tests import test_private_browsing, test_read_refs
 from tests.adapter_loopback import (
     LOOPBACK_ENGINE,
     Loopback,
@@ -242,6 +250,17 @@ class _FailingDriver(FakeDriver):
         return "x" * MAX_FRAME_BYTES
 
 
+class _Cropping(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__("https://example.test/")
+
+    async def stream_control(
+        self, tab_id: str, *, crop: Crop | Unset | None = UNSET, **settings: Any
+    ) -> Mapping[str, object]:
+        assert isinstance(crop, Crop)
+        return {"crop": dataclasses.asdict(crop)}
+
+
 def _read_only() -> OSError:
     return OSError(errno.EROFS, "Read-only file system", "/private/profile")
 
@@ -294,6 +313,37 @@ class AdapterFailureTests(unittest.IsolatedAsyncioTestCase):
             (failed.exception.code, failed.exception.detail),
             (OUTPUT_TOO_LARGE, FRAME_OUTPUT_TOO_LARGE_DETAIL),
         )
+
+    async def test_a_private_browser_in_backoff_stays_unavailable_with_its_retry_hint(
+        self,
+    ) -> None:
+        routing = test_private_browsing.Routing(
+            supervision=SupervisionPolicy(initial_delay=60.0)
+        )
+        proxy = loopback_proxy(routing.router)
+        self.addAsyncCleanup(proxy.aclose)
+        await proxy.start()
+        routing.private.start_failures = 1
+
+        with contextlib.suppress(Exception):
+            await proxy.create_tab(jar="session-1")
+        with self.assertRaises(ProtocolError) as unavailable:
+            await proxy.create_tab(jar="session-1")
+
+        self.assertEqual(unavailable.exception.code, BROWSER_UNAVAILABLE)
+        self.assertRegex(unavailable.exception.detail, r"retry in about \d+ seconds$")
+
+    async def test_the_applied_crop_comes_back_as_the_driver_returned_it(
+        self,
+    ) -> None:
+        proxy = loopback_proxy(_Cropping())
+        self.addAsyncCleanup(proxy.aclose)
+        await proxy.start()
+        tab = await proxy.create_tab()
+
+        applied = await proxy.stream_control(tab.tab_id, crop=Crop(1, 2, 30, 40))
+
+        self.assertEqual(applied["crop"], {"x": 1, "y": 2, "width": 30, "height": 40})
 
 
 class _HeldClickDriver(FakeDriver):
@@ -488,6 +538,47 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(wire.since_welcome(), ["result 1", "event stream_frame"])
 
+    async def test_streams_end_with_their_tab_and_with_the_engine(self) -> None:
+        driver = FakeDriver("https://example.test/")
+        wire = self.wire(driver)
+        for request_id, tab_id in ((1, "tab-1"), (2, "tab-2"), (3, "tab-3")):
+            wire.server.feed(
+                wire.request(request_id, "stream_frames_open", {"tab_id": tab_id})
+            )
+        await _ticks()
+        wire.received.clear()
+
+        wire.server.feed(wire.request(4, "close_tab", {"tab_id": "tab-1"}))
+        await _ticks()
+        await driver.emit_page_closed("tab-2")
+        await _ticks()
+        wire.server.feed(wire.request(5, "stop", {}))
+        await _ticks()
+
+        ended = [
+            (message.data["stream"], message.data["reason"])
+            for message in wire.received
+            if isinstance(message, Event) and message.name == "stream_ended"
+        ]
+        self.assertEqual(
+            ended, [(1, "tab_closed"), (2, "tab_closed"), (3, "engine_stopped")]
+        )
+        self.assertEqual(
+            wire.since_welcome(),
+            [
+                "event stream_ended",
+                "result 4",
+                "event stream_ended",
+                "event page_closed",
+                "event stream_ended",
+                "result 5",
+            ],
+        )
+        self.assertEqual(
+            sorted(event for event in driver.stream_events if event[0] == "stop"),
+            [("stop", "tab-1"), ("stop", "tab-2"), ("stop", "tab-3")],
+        )
+
     async def test_a_failed_stream_open_sends_none_of_its_startup_frames(
         self,
     ) -> None:
@@ -501,11 +592,17 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class _Scripted:
-    def __init__(self, write: Callable[[bytes], None], welcome: Welcome) -> None:
+    def __init__(
+        self,
+        write: Callable[[bytes], None],
+        welcome: Welcome,
+        silent: frozenset[str] = frozenset(),
+    ) -> None:
         self._codec = AdapterCodec(load_schema(), PYTHON_BINDINGS)
         self._decoder = AdapterFrameDecoder()
         self._write = write
         self._welcome = welcome
+        self._silent = silent
         self.operations: list[str] = []
 
     def feed(self, data: bytes) -> None:
@@ -515,6 +612,8 @@ class _Scripted:
                 self._write(self._codec.encode(self._welcome))
             elif isinstance(message, Request):
                 self.operations.append(message.operation)
+                if message.operation in self._silent:
+                    continue
                 self._write(
                     self._codec.encode(Result(message.request_id, message.operation))
                 )
@@ -573,9 +672,11 @@ class _OpensDespiteCancel(FakeDriver):
 
 
 class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
-    def scripted(self, welcome: Welcome) -> tuple[AdapterProxy, Loopback]:
+    def scripted(
+        self, welcome: Welcome, silent: frozenset[str] = frozenset()
+    ) -> tuple[AdapterProxy, Loopback]:
         loopback = Loopback(
-            lambda write: cast("AdapterServer", _Scripted(write, welcome))
+            lambda write: cast("AdapterServer", _Scripted(write, welcome, silent))
         )
         proxy = AdapterProxy(loopback)
         self.addAsyncCleanup(proxy.aclose)
@@ -612,6 +713,66 @@ class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refused.exception.code, UNSUPPORTED_OPERATION)
         scripted = cast("_Scripted", loopback.links[0].server)
         self.assertEqual(scripted.operations, ["start"])
+
+    async def test_a_private_tab_is_not_sent_to_an_adapter_without_private_jars(
+        self,
+    ) -> None:
+        proxy, loopback = self.scripted(_welcome(capabilities=("core",)))
+        await proxy.start()
+
+        with self.assertRaises(ProtocolError) as refused:
+            await proxy.create_tab("https://example.test/", jar="session-1")
+
+        self.assertEqual(refused.exception.code, UNSUPPORTED_OPERATION)
+        scripted = cast("_Scripted", loopback.links[0].server)
+        self.assertEqual(scripted.operations, ["start"])
+
+    async def test_a_lost_connection_drops_its_mirrored_state_and_opening_reports(
+        self,
+    ) -> None:
+        proxy, loopback = self.scripted(_welcome(), frozenset({"get_url"}))
+        reporting = asyncio.Event()
+        abandoned: list[str] = []
+
+        async def report(opened: DriverPageOpened) -> None:
+            reporting.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                abandoned.append(opened.tab.tab_id)
+                raise
+
+        proxy.set_page_opened_handler(report)
+        await proxy.start()
+        scripted = cast("_Scripted", loopback.links[0].server)
+        tab = DriverTab("tab-1", "https://example.test/", "Example")
+        scripted.emit("page_opened", opened=DriverPageOpened(tab, None))
+        scripted.emit("pointer_held", tab_id="tab-1", point=DriverPoint(1, 2))
+        dialog = DriverDialog("alert", "held")
+        scripted.emit("dialog_opened", tab_id="tab-1", dialog=dialog, held=True)
+        await reporting.wait()
+        in_flight = asyncio.create_task(proxy.get_url("tab-1"))
+        await _ticks()
+
+        loopback.links[0].crash()
+        with self.assertRaises(ProtocolError) as lost:
+            await in_flight
+        await _ticks()
+        with self.assertRaises(ProtocolError) as afterwards:
+            await proxy.get_url("tab-1")
+
+        expected = channel_lost()
+        self.assertEqual(
+            (lost.exception.code, lost.exception.detail),
+            (expected.code, expected.detail),
+        )
+        self.assertEqual(abandoned, ["tab-1"])
+        self.assertIsNone(proxy.held_pointer("tab-1"))
+        self.assertIsNone(proxy.open_dialog("tab-1"))
+        self.assertEqual(
+            (afterwards.exception.code, afterwards.exception.detail),
+            (BROWSER_CRASHED, "the browser is not running"),
+        )
 
     async def test_mirrored_activity_keeps_its_bounds_and_leaves_with_its_tab(
         self,
@@ -658,6 +819,12 @@ class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
         driver = _Unanswering()
         proxy, loopback = self.through(driver)
         self.addCleanup(driver.released.set)
+        unhandled: list[str] = []
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(
+            lambda loop, context: unhandled.append(context["message"])
+        )
+        self.addCleanup(loop.set_exception_handler, None)
         await proxy.start()
         tab = await proxy.create_tab()
         call = asyncio.create_task(proxy.get_url(tab.tab_id))
@@ -673,9 +840,12 @@ class AdapterProxyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError) as probed:
             await proxy.check_health()
         driver.released.set()
+        del call
+        gc.collect()
 
         self.assertEqual(probed.exception.code, BROWSER_CRASHED)
         self.assertTrue(loopback.links[0].closed)
+        self.assertEqual(unhandled, [])
 
     async def test_a_cancelled_stream_open_that_succeeded_closes_its_stream(
         self,

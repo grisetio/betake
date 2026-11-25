@@ -24,78 +24,85 @@
     },
     {
       "value": {
-        "code": "identity_incompatible",
+        "code": "browser_unavailable",
         "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "identity_incompatible",
+        "detail": "text"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "invalid_target",
-        "detail": "text"
+        "detail": "é ✓"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "navigation_failed",
-        "detail": "é ✓"
+        "detail": "text"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "not_found",
-        "detail": "text"
+        "detail": "é ✓"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "observation_failed",
-        "detail": "é ✓"
+        "detail": "text"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "output_too_large",
-        "detail": "text"
+        "detail": "é ✓"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "profile_in_use",
-        "detail": "é ✓"
+        "detail": "text"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "security_update_pending",
-        "detail": "text"
+        "detail": "é ✓"
       },
       "attachments_hex": []
     },
     {
       "value": {
         "code": "stale_ref",
-        "detail": "é ✓"
-      },
-      "attachments_hex": []
-    },
-    {
-      "value": {
-        "code": "unsupported_operation",
         "detail": "text"
       },
       "attachments_hex": []
     },
     {
       "value": {
-        "code": "wait_timeout",
+        "code": "unsupported_operation",
         "detail": "é ✓"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "code": "wait_timeout",
+        "detail": "text"
       },
       "attachments_hex": []
     }

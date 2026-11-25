@@ -142,6 +142,12 @@ def _stream_applied(applied: Mapping[str, object]) -> dict[str, object]:
     }
 
 
+@dataclasses.dataclass(frozen=True)
+class _Stream:
+    tab_id: str
+    stack: AsyncExitStack
+
+
 @dataclasses.dataclass
 class _TabState:
     dialog: DriverDialog | None = None
@@ -184,7 +190,8 @@ class AdapterServer:
         self._closed = False
         self._tasks: dict[int, asyncio.Task[None]] = {}
         self._holds: dict[int, AbstractContextManager[None]] = {}
-        self._streams: dict[int, AsyncExitStack] = {}
+        self._streams: dict[int, _Stream] = {}
+        self._ending: set[asyncio.Task[None]] = set()
         self._starting: dict[int, list[Event]] = {}
         self._tabs: dict[str, _TabState] = {}
         self._configuration: LaunchConfiguration | None = None
@@ -217,10 +224,10 @@ class AdapterServer:
         for task in tuple(self._tasks.values()):
             task.cancel()
         await asyncio.gather(*self._tasks.values(), return_exceptions=True)
-        for stack in tuple(self._streams.values()):
-            with contextlib.suppress(Exception):
-                await stack.aclose()
+        streams = tuple(self._streams.values())
         self._streams.clear()
+        await self._close_streams(streams)
+        await asyncio.gather(*self._ending, return_exceptions=True)
         for hold in tuple(self._holds.values()):
             with contextlib.suppress(Exception):
                 hold.__exit__(None, None, None)
@@ -453,15 +460,20 @@ class AdapterServer:
         if operation == "stop":
             self._started = False
             self._tabs.clear()
+            await self._close_streams(self._end_streams("engine_stopped"))
             return await self._driver.stop()
         member, key = self._members[operation]
         if key == "open":
             return await self._open_stream(request, member, arguments)
         if key == "close":
-            stack = self._streams.pop(cast("int", arguments["stream"]), None)
-            if stack is not None:
-                await stack.aclose()
+            stream = self._streams.pop(cast("int", arguments["stream"]), None)
+            if stream is not None:
+                await stream.stack.aclose()
             return None
+        if operation == "close_tab":
+            await self._close_streams(
+                self._end_streams("tab_closed", cast("str", arguments["tab_id"]))
+            )
         call = cast("Callable[..., Awaitable[object]]", getattr(self._driver, member))
         callbacks = cast(
             "Mapping[str, object]",
@@ -483,6 +495,7 @@ class AdapterServer:
 
     async def _launch_engine(self, operation: str) -> None:
         self._tabs.clear()
+        await self._close_streams(self._end_streams("engine_stopped"))
         try:
             if self._launch is not None:
                 await asyncio.to_thread(self._launch.prepare)
@@ -508,15 +521,15 @@ class AdapterServer:
         def deliver(name: str, field: str, value: object) -> None:
             event = Event(name, {"stream": stream, field: value})
             starting = self._starting.get(stream)
-            if starting is None:
-                self._send(event)
-            else:
+            if starting is not None:
                 starting.append(event)
+            elif stream in self._streams:
+                self._send(event)
 
+        tab_id = cast("str", arguments.pop("tab_id"))
         if member == "stream_tab":
             context = self._driver.stream_tab(
-                cast("str", arguments.pop("tab_id")),
-                lambda frame: deliver("stream_frame", "frame", frame),
+                tab_id, lambda frame: deliver("stream_frame", "frame", frame)
             )
         else:
             open_encoded = cast(
@@ -524,7 +537,7 @@ class AdapterServer:
                 self._driver.stream_encoded,
             )
             context = open_encoded(
-                arguments.pop("tab_id"),
+                tab_id,
                 lambda message: deliver("stream_encoded", "message", message),
                 **arguments,
             )
@@ -535,7 +548,25 @@ class AdapterServer:
         except BaseException:
             del self._starting[stream]
             raise
-        self._streams[stream] = stack
+        self._streams[stream] = _Stream(tab_id, stack)
+
+    def _end_streams(
+        self, reason: str, tab_id: str | None = None
+    ) -> tuple[_Stream, ...]:
+        ended = tuple(
+            stream
+            for stream, state in self._streams.items()
+            if tab_id is None or state.tab_id == tab_id
+        )
+        for stream in ended:
+            self._event("stream_ended", stream=stream, reason=reason)
+        return tuple(self._streams.pop(stream) for stream in ended)
+
+    @staticmethod
+    async def _close_streams(streams: tuple[_Stream, ...]) -> None:
+        for stream in streams:
+            with contextlib.suppress(Exception):
+                await stream.stack.aclose()
 
     async def _page_opened(self, opened: DriverPageOpened) -> None:
         self.drain()
@@ -552,7 +583,12 @@ class AdapterServer:
     def _page_closed(self, tab_id: str) -> None:
         self.drain()
         self._tabs.pop(tab_id, None)
+        streams = self._end_streams("tab_closed", tab_id)
         self._event("page_closed", tab_id=tab_id)
+        if streams:
+            task = asyncio.get_running_loop().create_task(self._close_streams(streams))
+            self._ending.add(task)
+            task.add_done_callback(self._ending.discard)
 
     def _download_started(self, tab_id: str) -> None:
         self.drain()

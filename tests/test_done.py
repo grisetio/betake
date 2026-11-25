@@ -265,6 +265,11 @@ class CheckTests(unittest.TestCase):
             lines[1],
         )
 
+    def test_the_experiment_instructions_do_not_name_the_package_step(self) -> None:
+        changed = frozenset({"src/betake/firefox_experiment/AGENTS.md"})
+        _, lines = check(lambda: clean(changed), FakeRunner())
+        self.assertFalse(any(line.startswith("package:") for line in lines))
+
     def test_passing_without_a_base_says_the_live_gate_is_unknown(self) -> None:
         worktree = clean()
         unknown = Worktree(worktree.tracked, changed=None)

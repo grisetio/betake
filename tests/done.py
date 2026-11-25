@@ -56,6 +56,7 @@ PACKAGE_PATHS = (
     "fixtures/firefox/scripts/*",
     "src/betake/firefox_experiment/*",
 )
+UNPACKAGED_PATHS = ("src/betake/firefox_experiment/AGENTS.md",)
 LISTED_PATHS = 3
 
 Runner = Callable[[Sequence[str]], tuple[int, str]]
@@ -356,7 +357,11 @@ def live_gate_paths(changed: Iterable[str]) -> list[str]:
 
 
 def package_paths(changed: Iterable[str]) -> list[str]:
-    return matching(changed, PACKAGE_PATHS)
+    return [
+        path
+        for path in matching(changed, PACKAGE_PATHS)
+        if path not in UNPACKAGED_PATHS
+    ]
 
 
 def live_gate_lines(changed: frozenset[str] | None) -> list[str]:

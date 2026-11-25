@@ -30,7 +30,7 @@ from betake.registry import (
     SearchEngine,
 )
 from betake.security_hold import SecurityHold
-from tests.broker_test_support import RunningBroker, run_cli
+from tests.broker_test_support import RunningBroker, run_cli, workspace_id_for
 from tests.live_engines import (
     BrowsingSettings,
     LiveEngineCase,
@@ -1111,6 +1111,8 @@ class FixturePages:
 
     def close(self) -> None:
         with self._release_condition:
+            if self._closed:
+                return
             self._closed = True
             self._release_condition.notify_all()
         self._server.shutdown()
@@ -1209,40 +1211,40 @@ class LiveHarness(LiveEngineCase):
         cls = type(self)
         self._created_sessions: list[str] = []
         self._shared_index = 0
-        self._browser_started = False
+        self._started_broker: Broker | None = None
         if cls.shared_broker:
             self._temporary: tempfile.TemporaryDirectory[str] | None = None
             self.root = cls._ensure_shared_root()
             cls._shared_test_counter += 1
             self._shared_index = cls._shared_test_counter
             shutil.rmtree(self.root / "fixture-pages", ignore_errors=True)
+            shutil.rmtree(self.root / "uploads", ignore_errors=True)
             _clear_directory_contents(self.root / "downloads")
         else:
             self._temporary = tempfile.TemporaryDirectory()
             self.root = Path(self._temporary.name)
+            self.addCleanup(self._cleanup_temporary)
         self.pages = FixturePages(self.root)
+        self.addCleanup(self.pages.close)
         self.profile_dir = self.root / "profile"
         self.browser_output = self.root / "browser-output.log"
         self.kept_output_dir = browser_output_dir()
 
+    def _cleanup_temporary(self) -> None:
+        if self._temporary is None:
+            return
+        release_tree_acls(self.root)
+        self._temporary.cleanup()
+        self._temporary = None
+
     def _reset_shared_sessions(self) -> bool:
-        sessions = list(dict.fromkeys(self._created_sessions))
-        if not sessions:
-            sessions = [f"live-{self._shared_index}-health"]
-        for session in sessions:
-            listed = self.cli(session, "tab", "list", "--json")
-            if listed.returncode != 0:
-                return False
-            try:
-                payload = json.loads(listed.stdout)
-                tabs = payload["result"]["tabs"]
-            except (ValueError, KeyError, TypeError):
-                return False
-            for tab in tabs:
-                tab_id = str(tab["tab_id"])
-                closed = self.cli(session, "tab", "close", tab_id, "--json")
-                if closed.returncode != 0:
-                    return False
+        cls = type(self)
+        running = cls.__dict__.get("_shared_running")
+        if running is None:
+            return True
+        for session in dict.fromkeys(self._created_sessions):
+            running.forget_session(workspace_id_for(session))
+        running.check_health()
         return True
 
     def tearDown(self) -> None:
@@ -1250,6 +1252,7 @@ class LiveHarness(LiveEngineCase):
         self.pages.close()
         if cls.shared_broker:
             shutil.rmtree(self.root / "fixture-pages", ignore_errors=True)
+            shutil.rmtree(self.root / "uploads", ignore_errors=True)
             healthy = True
             if cls.__dict__.get("_shared_running") is not None:
                 try:
@@ -1267,9 +1270,7 @@ class LiveHarness(LiveEngineCase):
                 self.kept_output_dir / f"{self.id()}-{stamp}.log",
             )
         self.assert_no_browser_left(self.root)
-        release_tree_acls(self.root)
-        assert self._temporary is not None
-        self._temporary.cleanup()
+        self._cleanup_temporary()
 
     def cli(
         self, session: str | None, *arguments: str
@@ -1285,7 +1286,8 @@ class LiveHarness(LiveEngineCase):
                 try:
                     yield running
                 finally:
-                    self._browser_started = False
+                    if self._started_broker is self.current_broker:
+                        self._started_broker = None
             return
         running = cls.__dict__.get("_shared_running")
         if running is None:
@@ -1301,26 +1303,25 @@ class LiveHarness(LiveEngineCase):
             cls._shared_broker = broker
             cls._shared_running = running
         self.current_broker = cast("Broker", cls.__dict__["_shared_broker"])
-        self._browser_started = True
+        self._started_broker = self.current_broker
         yield running
 
     def start_browser(self) -> None:
         cls = type(self)
         if cls.shared_broker and cls.__dict__.get("_shared_running") is not None:
             return
-        if self._browser_started:
+        if self._started_broker is self.current_broker:
             return
         RunningBroker.of(self.current_broker).launch_browser(BROWSER_TIMEOUT_SECONDS)
-        self._browser_started = True
+        self._started_broker = self.current_broker
 
     def stop_browser(self) -> None:
         cls = type(self)
         if cls.shared_broker and cls.__dict__.get("_shared_running") is not None:
             return
-        if not self._browser_started:
-            return
         RunningBroker.of(self.current_broker).stop_browser(BROWSER_TIMEOUT_SECONDS)
-        self._browser_started = False
+        if self._started_broker is self.current_broker:
+            self._started_broker = None
 
     def session_result(self, session: str, *arguments: str) -> dict[str, object]:
         if "--json" not in arguments:

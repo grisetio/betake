@@ -17,7 +17,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import ClassVar, Self, cast
@@ -1119,10 +1119,21 @@ class RunningBroker:
 
     def __enter__(self) -> Self:
         self.thread.start()
-        asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
-        RunningBroker._entered[id(self.broker)] = self
-        if self.start_browser:
-            self.launch_browser()
+        try:
+            asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
+            RunningBroker._entered[id(self.broker)] = self
+            if self.start_browser:
+                self.launch_browser()
+        except BaseException:
+            RunningBroker._entered.pop(id(self.broker), None)
+            with suppress(Exception):
+                asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
+                    _broker_close_timeout(ShutdownPolicy())
+                )
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            self.thread.join(5)
+            self.loop.close()
+            raise
         return self
 
     def launch_browser(self, timeout: float = 5) -> None:
@@ -1133,6 +1144,20 @@ class RunningBroker:
     def stop_browser(self, timeout: float = 5) -> None:
         asyncio.run_coroutine_threadsafe(
             self.broker._stop_browser(None), self.loop
+        ).result(timeout)
+
+    def forget_session(self, workspace_id: str, timeout: float = 10.0) -> None:
+        async def _forget() -> None:
+            async with self.broker._tab_reclamation_turn(workspace_id):
+                await self.broker._tabs.forget(workspace_id)
+                self.broker._reader.forget(workspace_id)
+                self.broker._drop_session_state(workspace_id)
+
+        asyncio.run_coroutine_threadsafe(_forget(), self.loop).result(timeout)
+
+    def check_health(self, timeout: float = 10.0) -> None:
+        asyncio.run_coroutine_threadsafe(
+            self.broker._driver.check_health(), self.loop
         ).result(timeout)
 
     def __exit__(self, *args: object) -> None:

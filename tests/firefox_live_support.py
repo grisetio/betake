@@ -133,6 +133,7 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     _shared_temporary: ClassVar[tempfile.TemporaryDirectory[str] | None] = None
     _shared_root: ClassVar[Path | None] = None
     _shared_runs: ClassVar[int] = 0
+    _shared_in_class_setup: ClassVar[bool] = False
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -143,6 +144,7 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
             cls._shared_temporary = None
             cls._shared_root = None
             cls._shared_runs = 0
+            cls._shared_in_class_setup = True
             cls.addClassCleanup(cls._teardown_shared_driver)
 
     @classmethod
@@ -173,10 +175,15 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         cls._shared_runner = None
         cls._shared_temporary = None
         cls._shared_root = None
+        cls._shared_in_class_setup = False
         try:
             if driver is not None and runner is not None:
                 with contextlib.suppress(Exception):
-                    runner.run(driver.stop())
+                    runner.run(
+                        asyncio.wait_for(
+                            driver.stop(), SHARED_DRIVER_RESET_TIMEOUT_SECONDS
+                        )
+                    )
         finally:
             if runner is not None:
                 runner.close()
@@ -201,6 +208,16 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
             self._asyncioRunner = None
             return
         cast("Any", super())._tearDownAsyncioRunner()
+
+    def debug(self) -> None:
+        cls = type(self)
+        if cls.shared_driver and not cls.__dict__.get("_shared_in_class_setup"):
+            try:
+                super().debug()
+            finally:
+                cls._teardown_shared_driver()
+            return
+        super().debug()
 
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -234,10 +251,15 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     async def discard_shared_driver(self) -> None:
         cls = type(self)
         driver = cls.__dict__.get("_shared_driver")
+        root = cls.__dict__.get("_shared_root")
         cls._shared_driver = None
         if driver is not None:
-            with contextlib.suppress(Exception):
-                await driver.stop()
+            try:
+                async with asyncio.timeout(SHARED_DRIVER_RESET_TIMEOUT_SECONDS):
+                    await driver.stop()
+            except Exception:  # noqa: BLE001
+                if root is not None:
+                    await asyncio.to_thread(kill_browsers_launched_under, root)
 
     async def _reset_shared_driver(self) -> None:
         cls = type(self)

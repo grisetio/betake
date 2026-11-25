@@ -59,6 +59,44 @@ impl TabSurvey {
     pub(crate) fn page(&self) -> &PageSurvey {
         &self.survey
     }
+
+    pub(crate) fn document(&self) -> Document {
+        Document::at(self.tab, self.survey.token)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabHeldQuery {
+    document: Document,
+    query: HeldQuery,
+}
+
+impl TabHeldQuery {
+    pub fn known(&self) -> &[ElementTarget] {
+        self.query.known()
+    }
+
+    pub fn answer(self, same: &[Option<i64>]) -> TabHeldRefs {
+        TabHeldRefs {
+            document: self.document,
+            refs: self.query.answer(same),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabHeldRefs {
+    document: Document,
+    refs: HeldRefs,
+}
+
+impl TabHeldRefs {
+    pub fn none(document: Document) -> Self {
+        Self {
+            document,
+            refs: HeldRefs::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,17 +175,36 @@ impl WorkspaceRefs {
         }
     }
 
-    pub fn held_query(&self, tab: TabId, found: &[ElementTarget]) -> Option<HeldQuery> {
-        self.tabs.get(&tab)?.held_query(found)
+    pub fn held_query(&self, document: &Document, found: &[ElementTarget]) -> Option<TabHeldQuery> {
+        if !self.owns(*document) {
+            return None;
+        }
+        Some(TabHeldQuery {
+            document: *document,
+            query: self.tabs.get(&document.tab)?.held_query(found)?,
+        })
+    }
+
+    fn held<'h>(
+        &self,
+        document: &Document,
+        held: &'h TabHeldRefs,
+    ) -> Result<&'h HeldRefs, ObservationError> {
+        if held.document.tab == document.tab && self.owns(held.document) {
+            Ok(&held.refs)
+        } else {
+            Err(ObservationError::StateChanged)
+        }
     }
 
     pub fn snapshot(
         &mut self,
         document: &Document,
         page: &ObservedPage,
-        held: &HeldRefs,
+        held: &TabHeldRefs,
         request: SnapshotRequest,
     ) -> Result<Unpublished<Snapshot>, ObservationError> {
+        let held = self.held(document, held)?;
         let prepared = prepare_snapshot(
             document.token,
             &document.tab.to_string(),
@@ -166,13 +223,14 @@ impl WorkspaceRefs {
         &mut self,
         document: &Document,
         matches: &CheckedMatches,
-        held: &HeldRefs,
+        held: &TabHeldRefs,
         request: &FindRequest,
-    ) -> UnpublishedFind {
-        UnpublishedFind {
+    ) -> Result<UnpublishedFind, ObservationError> {
+        let held = self.held(document, held)?;
+        Ok(UnpublishedFind {
             tab: document.tab,
             pending: prepare_find(document.token, matches, held, &mut self.numbers, request),
-        }
+        })
     }
 
     pub fn include<T>(
@@ -197,9 +255,10 @@ impl WorkspaceRefs {
         &mut self,
         survey: &TabSurvey,
         elements: &[DescribedElement],
-        known: &HeldRefs,
+        known: &TabHeldRefs,
         supersede: bool,
     ) -> Result<Vec<Option<Ref>>, ObservationError> {
+        let known = self.held(&survey.document(), known)?;
         let (table, numbers) = self.parts(survey.tab);
         table.attach(numbers, survey.survey.token, elements, known, supersede)
     }

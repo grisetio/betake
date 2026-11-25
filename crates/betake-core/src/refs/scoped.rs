@@ -1,11 +1,11 @@
 use betake_observation::{
-    DescribedElement, ElementDescriptor, ElementTarget, HeldQuery, HeldRefs, ObservationKind, Ref,
-    RefStatus, Replacement as TableReplacement,
+    DescribedElement, ElementDescriptor, ElementTarget, HeldQuery, ObservationKind, Ref, RefStatus,
+    Replacement as TableReplacement,
 };
 
 use crate::ids::TabId;
 use crate::refs::refusal::{ListedControl, RefRefusal};
-use crate::refs::workspace::{Document, TabSurvey, WorkspaceRefs};
+use crate::refs::workspace::{Document, TabHeldRefs, TabSurvey, WorkspaceRefs};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScopedRef {
@@ -146,6 +146,10 @@ impl ReplacementListing {
         self.scoped.tab()
     }
 
+    pub fn document(&self) -> Document {
+        self.surveyed.document()
+    }
+
     pub fn targets(&self) -> Vec<ElementTarget> {
         self.shown
             .iter()
@@ -217,7 +221,8 @@ impl WorkspaceRefs {
     }
 
     pub fn search_held(&self, search: &ElementSearch) -> Option<HeldQuery> {
-        self.held_query(search.tab, std::slice::from_ref(&search.target))
+        self.table(search.tab)?
+            .held_query(std::slice::from_ref(&search.target))
     }
 
     pub fn held_answer(query: HeldQuery, same: &[Option<i64>]) -> HeldAnswer {
@@ -249,11 +254,16 @@ impl WorkspaceRefs {
             return None;
         };
         let element = (*present.get(index)?).clone();
-        self.attach(survey, &[element], &HeldRefs::default(), false)
-            .ok()?
-            .first()
-            .copied()
-            .flatten()
+        self.attach(
+            survey,
+            &[element],
+            &TabHeldRefs::none(survey.document()),
+            false,
+        )
+        .ok()?
+        .first()
+        .copied()
+        .flatten()
     }
 
     fn expire_owned(&mut self, document: Document, reference: Ref) {
@@ -328,7 +338,7 @@ impl WorkspaceRefs {
     pub fn replacement_listed(
         &mut self,
         listing: ReplacementListing,
-        held: &HeldRefs,
+        held: &TabHeldRefs,
     ) -> RefRefusal {
         let attached = self.attach(&listing.surveyed, &listing.shown, held, false);
         self.expire_owned(listing.scoped.document, listing.scoped.reference);

@@ -10,14 +10,14 @@ mod replay {
     use betake_core::TabId;
     use betake_core::refs::{
         Document, ElementSearch, HeldAnswer, ListedControl, ObservationRefusal, RefRefusal,
-        Replacement, StaleReplay, TabSurvey, Unpublished, Unresolved, WorkspaceRefs,
+        Replacement, StaleReplay, TabHeldRefs, TabSurvey, Unpublished, Unresolved, WorkspaceRefs,
     };
     use betake_observation::{
         ACTIVE_REFS_KEPT, CheckedMatches, DEFAULT_CONTENT_BYTES, DEFAULT_LIST_ITEMS, ElementMatch,
-        ElementTarget, Extent, FindExtent, FindRequest, HeldRefs, LookupKind, Mode,
-        ObservationError, ObservationFailure, ObservedPage, PageSnapshot, Ref, RefLimits, Role,
-        SUPERSEDED_REFS_KEPT, Scope, Snapshot, SnapshotDocument, SnapshotEntry, SnapshotFrame,
-        SnapshotNode, SnapshotRequest, split_join,
+        ElementTarget, Extent, FindExtent, FindRequest, LookupKind, Mode, ObservationError,
+        ObservationFailure, ObservedPage, PageSnapshot, Ref, RefLimits, Role, SUPERSEDED_REFS_KEPT,
+        Scope, Snapshot, SnapshotDocument, SnapshotEntry, SnapshotFrame, SnapshotNode,
+        SnapshotRequest, split_join,
     };
     use serde_json::{Value, json};
 
@@ -171,11 +171,16 @@ mod replay {
                 .collect()
         }
 
-        fn held(&mut self, workspace: &str, tab: TabId, found: &[ElementTarget]) -> HeldRefs {
-            let Some(query) = self.refs(workspace).held_query(tab, found) else {
-                return HeldRefs::default();
+        fn held(
+            &mut self,
+            workspace: &str,
+            document: &Document,
+            found: &[ElementTarget],
+        ) -> TabHeldRefs {
+            let Some(query) = self.refs(workspace).held_query(document, found) else {
+                return TabHeldRefs::none(*document);
             };
-            let same = self.same_elements(tab, query.known(), found);
+            let same = self.same_elements(document.tab(), query.known(), found);
             query.answer(&same)
         }
 
@@ -218,7 +223,7 @@ mod replay {
         ) -> Result<Value, ObservationError> {
             let scope = target(&step["target"]);
             let (document, page) = self.observe(workspace, tab, scope.as_ref())?;
-            let held = self.held(workspace, tab, &page.listed());
+            let held = self.held(workspace, &document, &page.listed());
             let request = SnapshotRequest {
                 mode: Mode::All,
                 scope: if scope.is_some() {
@@ -281,10 +286,10 @@ mod replay {
                     })
                     .collect(),
             )?;
-            let held = self.held(workspace, tab, &matches.listed());
+            let held = self.held(workspace, &document, &matches.listed());
             let refs = self.refs(workspace);
             let unpublished = refs
-                .find(&document, &matches, &held, &request)
+                .find(&document, &matches, &held, &request)?
                 .finish(Vec::new())?;
             let published = refs.publish(unpublished)?;
             Ok(json!({
@@ -349,7 +354,7 @@ mod replay {
             match self.refs(workspace).replace(replacing, surveyed, limit) {
                 Err(refused) => Err(ref_refused(&refused)),
                 Ok(Replacement::Listing(listing)) => {
-                    let held = self.held(workspace, listing.tab(), &listing.targets());
+                    let held = self.held(workspace, &listing.document(), &listing.targets());
                     Err(ref_refused(
                         &self.refs(workspace).replacement_listed(listing, &held),
                     ))

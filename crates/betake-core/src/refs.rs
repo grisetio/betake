@@ -7,4 +7,6 @@ pub use scoped::{
     ElementSearch, HeldAnswer, Replacement, ReplacementListing, Replacing, RetryRef, ScopedRef,
     StaleReplay, SupersededRef, Unresolved,
 };
-pub use workspace::{Document, TabSurvey, Unpublished, UnpublishedFind, WorkspaceRefs};
+pub use workspace::{
+    Document, TabHeldQuery, TabHeldRefs, TabSurvey, Unpublished, UnpublishedFind, WorkspaceRefs,
+};

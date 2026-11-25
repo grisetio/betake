@@ -286,14 +286,14 @@
    "arguments": {
     "key": "@e0"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e01"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
@@ -307,49 +307,49 @@
    "arguments": {
     "key": "@e9007199254740992"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e+1"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1x"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1\u0663"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e\u0661"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1\ud835\udfce"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
    "arguments": {
     "key": "@e1\u00b2"
    },
-   "refusal": null
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",
@@ -357,6 +357,20 @@
     "key": "@E1"
    },
    "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@"
+   },
+   "refusal": null
+  },
+  {
+   "operation": "page.press",
+   "arguments": {
+    "key": "@e"
+   },
+   "refusal": "@REF must be a broker ref such as @e1"
   },
   {
    "operation": "page.press",

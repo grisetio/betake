@@ -194,10 +194,20 @@ fn refuse_unless(accepted: bool, refusal: &'static str) -> Result<(), Refusal> {
     }
 }
 
+const REF_PREFIX: &str = "@e";
+
+fn is_ref_shaped(text: &JsonString) -> bool {
+    text.units()
+        .iter()
+        .copied()
+        .take(REF_PREFIX.len())
+        .eq(REF_PREFIX.encode_utf16())
+}
+
 pub fn is_ref(text: &JsonString) -> bool {
     let Some(number) = text
         .to_utf8()
-        .and_then(|text| text.strip_prefix("@e").map(str::to_owned))
+        .and_then(|text| text.strip_prefix(REF_PREFIX).map(str::to_owned))
     else {
         return false;
     };
@@ -296,10 +306,13 @@ impl Check {
             Self::DataPath { argument } => text(arguments, argument)
                 .map_or(Ok(()), |path| paths.check(path).map_err(Refusal::DataPath)),
             Self::HandoffReason => handoff_reason(arguments),
-            Self::KeyIsNotRef => refuse_unless(
-                !text(arguments, ArgumentName::Key).is_some_and(is_ref),
-                "KEY is missing after @REF",
-            ),
+            Self::KeyIsNotRef => match text(arguments, ArgumentName::Key) {
+                Some(key) if is_ref(key) => Err(Refusal::Rule("KEY is missing after @REF")),
+                Some(key) if is_ref_shaped(key) => {
+                    Err(Refusal::Rule("@REF must be a broker ref such as @e1"))
+                }
+                Some(_) | None => Ok(()),
+            },
             Self::DragEnds => drag_ends(arguments),
         }
     }

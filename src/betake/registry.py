@@ -88,6 +88,10 @@ def duration_ms(text: str, maximum: int) -> int:
     return milliseconds
 
 
+def is_ref_shaped(value: str) -> bool:
+    return value.startswith(REF_PREFIX)
+
+
 def has_lone_surrogate(value: object) -> bool:
     if isinstance(value, str):
         try:
@@ -642,8 +646,12 @@ class Command:
                 )
         if self.operation == "page.click" and not ({"ref", "at"} & values.keys()):
             raise ValueError("click needs a @REF or --at X,Y")
-        if self.operation == "page.press" and is_ref(str(values.get("key", ""))):
-            raise ValueError("KEY is missing after @REF")
+        key = values.get("key")
+        if self.operation == "page.press" and isinstance(key, str):
+            if is_ref(key):
+                raise ValueError("KEY is missing after @REF")
+            if is_ref_shaped(key):
+                raise ValueError("@REF must be a broker ref such as @e1")
         if self.operation == "page.drag" and values.get("release") is True:
             if values.get("hold") is True or _DRAG_ENDS & values.keys():
                 raise ValueError("drag --release takes no ref, point, offset or --hold")

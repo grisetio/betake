@@ -493,6 +493,23 @@ class RegistryContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^text has an invalid text value$"):
             typed.validate_wire_arguments({"ref": "@e1", "text": nested})
 
+    def test_a_ref_shaped_key_is_never_pressed(self) -> None:
+        press = registry.command_for_operation("page.press")
+        assert press is not None
+        refused = {
+            "@e1": "KEY is missing after @REF",
+            "@e1٣": "@REF must be a broker ref such as @e1",
+            f"@e{registry.WIRE_INTEGER_LIMIT + 1}": (
+                "@REF must be a broker ref such as @e1"
+            ),
+        }
+        for key, message in refused.items():
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, message):
+                press.validate_wire_arguments({"key": key})
+            with self.subTest(argv=key), self.assertRaisesRegex(ValueError, message):
+                parse_command(["press", key])
+        press.validate_wire_arguments({"key": "@"})
+
     def test_a_look_region_is_a_box_with_a_visible_area(self) -> None:
         look = registry.command_for_operation("page.look")
         assert look is not None

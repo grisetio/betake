@@ -77,6 +77,8 @@ CHECK_CASES: tuple[tuple[str, dict[str, object]], ...] = (
     ("page.press", {"key": "@e1\U0001d7ce"}),
     ("page.press", {"key": "@e1²"}),
     ("page.press", {"key": "@E1"}),
+    ("page.press", {"key": "@"}),
+    ("page.press", {"key": "@e"}),
     ("page.press", {"ref": REF, "key": "Enter"}),
     ("page.drag", {"release": True}),
     ("page.drag", {"release": True, "hold": True}),

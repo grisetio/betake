@@ -48,6 +48,12 @@ pub enum Failure {
     Wire(#[from] WireError),
 }
 
+impl Failure {
+    pub fn answered_by_the_browser(&self) -> bool {
+        matches!(self, Self::EngineFailed | Self::TabNotFound)
+    }
+}
+
 impl From<CallError> for Failure {
     fn from(error: CallError) -> Self {
         match error {

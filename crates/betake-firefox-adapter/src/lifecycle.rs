@@ -276,8 +276,8 @@ pub async fn sync(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Sync) -> R
         return Ok(());
     }
     match adapter.exchange(&request, "ping", Object::new()).await {
-        Err(Failure::Cancelled) => Err(Failure::Cancelled),
-        Err(Failure::DeadlineExpired) => Err(Failure::DeadlineExpired),
-        Ok(_) | Err(_) => Ok(()),
+        Ok(_) => Ok(()),
+        Err(failure) if failure.answered_by_the_browser() => Ok(()),
+        Err(failure) => Err(failure),
     }
 }

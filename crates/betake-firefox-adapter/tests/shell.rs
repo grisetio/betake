@@ -803,3 +803,22 @@ fn a_stalled_cleanup_does_not_hold_up_the_exit_when_the_brokers_end_closes() {
     );
     assert!(scene.browser_is_gone());
 }
+
+#[test]
+fn a_browser_that_exits_on_the_sync_ping_fails_the_sync() {
+    let scene = Scene::new("sync-lost");
+    let script = json!({"replies": [{"method": "ping", "silent": true, "exit": 0}]});
+    let mut adapter = Driven::start(&scene, Some(&script));
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    assert_eq!(
+        adapter.call(ops::Sync {}),
+        Err(AdapterError::DriverFailure(DriverFailure {
+            stage: DiagnosticStage::Transport,
+            cause: SanitizedCause::EngineTransportFailure,
+            code: ErrorCode::BrowserCrashed,
+            detail: "the browser channel closed".into(),
+        }))
+    );
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert!(adapter.close().0.success());
+}

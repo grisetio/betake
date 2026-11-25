@@ -35,21 +35,22 @@ impl<Error: Into<Refusal>> From<Error> for Stop {
     }
 }
 
-struct Messages {
+struct Peer {
+    stream: UnixStream,
     decoder: FrameDecoder,
     pending: VecDeque<Object>,
     closing: watch::Receiver<bool>,
 }
 
-impl Messages {
-    async fn receive(&mut self, stream: &mut UnixStream) -> Result<Object, Stop> {
+impl Peer {
+    async fn receive(&mut self) -> Result<Object, Stop> {
         let mut buffer = vec![0; READ_BYTES];
         loop {
             if let Some(message) = self.pending.pop_front() {
                 return Ok(message);
             }
             let closing = self.closing.wait_for(|closing| *closing);
-            let read = match first(stream.read(&mut buffer), closing).await {
+            let read = match first(self.stream.read(&mut buffer), closing).await {
                 First::Left(Ok(read)) if read > 0 => read,
                 First::Left(Ok(_) | Err(_)) | First::Right(_) => return Err(Stop::PeerGone),
             };
@@ -57,11 +58,19 @@ impl Messages {
             self.pending.extend(self.decoder.feed(received)?);
         }
     }
-}
 
-async fn send(stream: &mut UnixStream, message: &impl Message) -> Result<(), Stop> {
-    let frame = encode_frame(&message.to_object()).map_err(|_| Stop::PeerGone)?;
-    stream.write_all(&frame).await.map_err(|_| Stop::PeerGone)
+    async fn write(&mut self, frame: &[u8]) -> Result<(), Stop> {
+        let closing = self.closing.wait_for(|closing| *closing);
+        match first(self.stream.write_all(frame), closing).await {
+            First::Left(Ok(())) => Ok(()),
+            First::Left(Err(_)) | First::Right(_) => Err(Stop::PeerGone),
+        }
+    }
+
+    async fn send(&mut self, message: &impl Message) -> Result<(), Stop> {
+        let frame = encode_frame(&message.to_object()).map_err(|_| Stop::PeerGone)?;
+        self.write(&frame).await
+    }
 }
 
 fn session_of(hello: &Hello) -> Result<SessionId, Stop> {
@@ -128,17 +137,15 @@ fn terminal_frame(recorded: &Recorded, debug: bool) -> Vec<u8> {
     with_trace.unwrap_or_else(|| recorded.frame.clone())
 }
 
-async fn converse(broker: &Rc<Broker>, stream: &mut UnixStream) -> Result<(), Stop> {
-    let peer = stream.peer_cred().map_err(|_| Refusal::PeerNotAccepted)?;
-    if peer.uid() != broker.effective_uid {
+async fn converse(broker: &Rc<Broker>, peer: &mut Peer) -> Result<(), Stop> {
+    let credentials = peer
+        .stream
+        .peer_cred()
+        .map_err(|_| Refusal::PeerNotAccepted)?;
+    if credentials.uid() != broker.effective_uid {
         return Err(Refusal::PeerNotAccepted.into());
     }
-    let mut messages = Messages {
-        decoder: FrameDecoder::default(),
-        pending: VecDeque::new(),
-        closing: broker.closing.subscribe(),
-    };
-    let hello = Hello::parse(&messages.receive(stream).await?)?;
+    let hello = Hello::parse(&peer.receive().await?)?;
     admit(hello.role, false)?;
     let session = session_of(&hello)?;
     let version = negotiate(&hello.protocol, &ProtocolRange::supported())?;
@@ -150,9 +157,9 @@ async fn converse(broker: &Rc<Broker>, stream: &mut UnixStream) -> Result<(), St
         name(session.to_string())?,
         name(session.to_string())?,
     );
-    send(stream, &welcome).await?;
+    peer.send(&welcome).await?;
 
-    let request = Request::parse(&messages.receive(stream).await?)?;
+    let request = Request::parse(&peer.receive().await?)?;
     let admitted = admitted(broker, &request, &minor)?;
     let client = ClientUsage {
         skill_hash: hello
@@ -168,17 +175,15 @@ async fn converse(broker: &Rc<Broker>, stream: &mut UnixStream) -> Result<(), St
         .wait_for(|progress| !progress.is_queued())
         .await
         .map_err(|_| Stop::PeerGone)?;
-    send(stream, &Accepted::new(request.request_id.clone())).await?;
+    peer.send(&Accepted::new(request.request_id.clone()))
+        .await?;
     let recorded = progress
         .wait_for(|progress| progress.terminal().is_some())
         .await
         .ok()
         .and_then(|progress| progress.terminal().cloned())
         .ok_or(Stop::PeerGone)?;
-    stream
-        .write_all(&terminal_frame(&recorded, request.debug))
-        .await
-        .map_err(|_| Stop::PeerGone)
+    peer.write(&terminal_frame(&recorded, request.debug)).await
 }
 
 fn failure_reply(failure: &AdmissionError) -> Option<ErrorReply> {
@@ -188,14 +193,83 @@ fn failure_reply(failure: &AdmissionError) -> Option<ErrorReply> {
     }))
 }
 
-pub async fn serve(broker: Rc<Broker>, mut stream: UnixStream) {
-    let reply = match converse(&broker, &mut stream).await {
+pub async fn serve(broker: Rc<Broker>, stream: UnixStream) {
+    let mut peer = Peer {
+        stream,
+        decoder: FrameDecoder::default(),
+        pending: VecDeque::new(),
+        closing: broker.closing.subscribe(),
+    };
+    let reply = match converse(&broker, &mut peer).await {
         Ok(()) | Err(Stop::PeerGone) => None,
         Err(Stop::Refused(refusal)) => Some(refusal.to_reply()),
         Err(Stop::Failed(failure)) => failure_reply(&failure),
     };
     if let Some(reply) = reply {
-        let _ = send(&mut stream, &reply).await;
+        let _ = peer.send(&reply).await;
     }
-    let _ = stream.shutdown().await;
+    let _ = peer.stream.shutdown().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use betake_core::{SessionId, Span};
+    use betake_protocol::{Object, Outcome, TerminalResult};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixStream;
+
+    use super::serve;
+    use crate::broker::tests::{on_broker, request_id};
+    use crate::race::{First, first};
+    use crate::requests::{Progress, Recorded};
+
+    fn frame(json: &str) -> Vec<u8> {
+        let mut frame = u32::try_from(json.len())
+            .expect("short")
+            .to_be_bytes()
+            .to_vec();
+        frame.extend_from_slice(json.as_bytes());
+        frame
+    }
+
+    #[test]
+    fn a_stop_does_not_wait_for_a_peer_that_never_reads_its_reply() {
+        on_broker("unread-reply", |broker, _| async move {
+            let id = request_id("unread");
+            let (progress, _attached) = broker
+                .requests
+                .borrow_mut()
+                .open((SessionId::for_session(None), id.clone()));
+            progress.send_replace(Progress::Terminal(Rc::new(Recorded {
+                terminal: TerminalResult::new(id, Outcome::Succeeded(Object::new())),
+                frame: vec![0; 16 * 1024 * 1024],
+                debug: None,
+            })));
+            let (mut client, server) = UnixStream::pair().expect("pair");
+            broker.connections.spawn(serve(Rc::clone(&broker), server));
+            client
+                .write_all(&frame(
+                    r#"{"type":"hello","protocol":{"major":1,"minors":[0]},"role":"command"}"#,
+                ))
+                .await
+                .expect("hello");
+            client
+                .write_all(&frame(
+                    r#"{"type":"request","request_id":"unread","operation":"view.status","arguments":{}}"#,
+                ))
+                .await
+                .expect("request");
+            let mut received = 0;
+            let mut buffer = vec![0; 64 * 1024];
+            while received < 64 * 1024 {
+                received += client.read(&mut buffer).await.expect("reply");
+            }
+            let patience = broker.clock.monotonic().saturating_add(Span::from_secs(5));
+            let stopped = first(broker.stop(), broker.clock.sleep_until(patience)).await;
+            assert_eq!(First::Left(()), stopped);
+            drop(client);
+        });
+    }
 }

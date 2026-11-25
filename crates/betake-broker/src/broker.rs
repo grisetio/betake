@@ -57,7 +57,7 @@ pub struct Broker {
     requests_running: Tasks,
     recorder: RefCell<Recorder>,
     usage: RefCell<UsageTracker>,
-    requests: RefCell<RequestRegistry>,
+    pub requests: RefCell<RequestRegistry>,
     turns: RefCell<SessionTurns>,
     breakers: Vec<SiteBreaker>,
 }

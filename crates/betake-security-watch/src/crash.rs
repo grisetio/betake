@@ -6,6 +6,8 @@ pub enum Crash {
     AttributeError,
     #[error("IndexError")]
     IndexError,
+    #[error("InvalidURL")]
+    InvalidURL,
     #[error("KeyError")]
     KeyError,
     #[error("OverflowError")]

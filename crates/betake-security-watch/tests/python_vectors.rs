@@ -292,8 +292,8 @@ mod python_watch {
         fn fetch(&mut self, url: &str) -> Result<Vec<u8>, FetchError> {
             self.requests.push(url.to_owned());
             match self.responses.get(url).map(body) {
-                None => Err(FetchError { status: Some(404) }),
-                Some(Body::Status(code)) => Err(FetchError { status: Some(code) }),
+                None => Err(FetchError::Refused { status: Some(404) }),
+                Some(Body::Status(code)) => Err(FetchError::Refused { status: Some(code) }),
                 Some(Body::Bytes(bytes)) => Ok(bytes),
             }
         }

@@ -124,10 +124,17 @@ with its license, source repository, pinned version, and local changes.
   `src/advisory.rs` follows `html.unescape` and `_strptime` for `%B %d, %Y`;
   `src/proxy.rs` follows `getproxies_environment` and
   `_proxy_bypass_macosx_sysconf` in `Lib/urllib/request.py`, `translate` in
-  `Lib/fnmatch.py`, and the settings `Modules/_scproxy.c` reads.
+  `Lib/fnmatch.py`, and the settings `Modules/_scproxy.c` reads;
+  `src/pyurl.rs` and the redirect loop of `src/fetch.rs` follow
+  `HTTPRedirectHandler`, `Request.full_url` and `Request._parse` in
+  `Lib/urllib/request.py`, `urlparse`, `urlunparse`, `urljoin`, `quote`
+  and `unquote` in `Lib/urllib/parse.py`, and
+  `HTTPConnection._get_hostport` and `_validate_host` in
+  `Lib/http/client.py`.
 - Local changes: only the behaviour the security watch reaches is ported;
   macOS proxy settings come from `scutil --proxy` instead of the
-  SystemConfiguration framework.
+  SystemConfiguration framework; redirect headers arrive from ureq with
+  trailing whitespace already trimmed.
 
 ## HowardHinnant/HowardHinnant.github.io civil date algorithms
 

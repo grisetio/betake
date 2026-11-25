@@ -33,8 +33,11 @@ impl From<Crash> for Failure {
 }
 
 impl From<FetchError> for Failure {
-    fn from(_: FetchError) -> Self {
-        Self::Fetch
+    fn from(error: FetchError) -> Self {
+        match error {
+            FetchError::Refused { .. } => Self::Fetch,
+            FetchError::Crash(crash) => Self::Crash(crash),
+        }
     }
 }
 
@@ -60,7 +63,7 @@ fn advisory_names(years: &[i64], fetch: &mut dyn Fetch) -> Result<Vec<String>, F
     for &year in years {
         let payload = match fetch.fetch(&listing_url(year)) {
             Ok(payload) => payload,
-            Err(FetchError { status: Some(404) }) => continue,
+            Err(FetchError::Refused { status: Some(404) }) => continue,
             Err(error) => return Err(error.into()),
         };
         let JsonValue::List(entries) = loads_bytes(&payload).map_err(json_failure)? else {
@@ -228,7 +231,8 @@ pub fn watch(
             Err(JsonError::TooDeep) => return Err(Crash::RecursionError),
             Err(JsonError::Malformed | JsonError::Undecodable | JsonError::IntegerTooLong) => None,
         },
-        Err(_) => None,
+        Err(FetchError::Refused { .. }) => None,
+        Err(FetchError::Crash(crash)) => return Err(crash),
     };
     let upstream = match fetched {
         Some(releases) => {

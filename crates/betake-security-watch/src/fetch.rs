@@ -8,11 +8,13 @@ use std::time::Duration;
 use ureq::config::AutoHeaderValue;
 use ureq::http::Uri;
 use ureq::http::header::LOCATION;
-use ureq::http::uri::Authority;
+use ureq::http::uri::{Authority, PathAndQuery};
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig, TlsProvider, parse_pem};
 use ureq::{Agent, Proxy};
 
+use crate::crash::Crash;
 use crate::proxy::{ProxySettings, SystemProxies, environment_proxies};
+use crate::pyurl::{Redirect, Request, connection_host, has_control_character, redirect_url};
 
 pub const USER_AGENT: &str = "betake";
 const ACCEPT_ENCODING: &str = "identity";
@@ -28,9 +30,11 @@ const DEFAULT_CERT_FILE: &str = "/nix/var/nix/profiles/default/etc/ssl/certs/ca-
 const DEFAULT_CERT_FILE: &str = "/etc/ssl/certs/ca-certificates.crt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("could not fetch the document")]
-pub struct FetchError {
-    pub status: Option<u16>,
+pub enum FetchError {
+    #[error("could not fetch the document")]
+    Refused { status: Option<u16> },
+    #[error("{0}")]
+    Crash(Crash),
 }
 
 pub trait Fetch {
@@ -150,60 +154,21 @@ fn bypasses_proxy(host: &str, no_proxy: &str) -> bool {
         })
 }
 
-fn remove_dot_segments(path: &str) -> String {
-    let segments: Vec<&str> = path.split('/').collect();
-    let mut kept: Vec<&str> = Vec::new();
-    for (index, segment) in segments.iter().enumerate() {
-        match *segment {
-            "." | ".." => {
-                if *segment == ".." && kept.len() > 1 {
-                    kept.pop();
-                }
-                if index + 1 == segments.len() {
-                    kept.push("");
-                }
-            }
-            _ => kept.push(segment),
-        }
+fn request_uri(request: &Request, host: &str) -> Option<Uri> {
+    if host.contains('@') {
+        return None;
     }
-    kept.join("/")
-}
-
-fn redirect_target(base: &Uri, location: &str) -> Option<Uri> {
-    let location = location.split('#').next().unwrap_or(location);
-    if let Ok(target) = location.parse::<Uri>()
-        && target.scheme().is_some()
-    {
-        return Some(target);
-    }
-    if location.starts_with("//") {
-        return format!("{}:{location}", base.scheme_str()?).parse().ok();
-    }
-    let (reference, query) = match location.split_once('?') {
-        Some((reference, query)) => (reference, Some(query)),
-        None => (location, None),
-    };
-    let (path, query) = if reference.is_empty() {
-        (base.path().to_owned(), query.or_else(|| base.query()))
-    } else if reference.starts_with('/') {
-        (remove_dot_segments(reference), query)
+    let selector = if request.selector.is_empty() {
+        "/"
     } else {
-        let directory = base
-            .path()
-            .rsplit_once('/')
-            .map_or("", |(directory, _)| directory);
-        (
-            remove_dot_segments(&format!("{directory}/{reference}")),
-            query,
-        )
+        request.selector.as_str()
     };
-    let path_and_query = match query {
-        Some(query) => format!("{path}?{query}"),
-        None => path,
-    };
-    let mut parts = base.clone().into_parts();
-    parts.path_and_query = Some(path_and_query.parse().ok()?);
-    Uri::from_parts(parts).ok()
+    let uri: Uri = format!("{}://{host}{selector}", request.scheme)
+        .parse()
+        .ok()?;
+    let carried = uri.authority().map(Authority::as_str) == Some(host)
+        && uri.path_and_query().map(PathAndQuery::as_str) == Some(selector);
+    carried.then_some(uri)
 }
 
 pub struct PublicFetch {
@@ -251,38 +216,51 @@ impl PublicFetch {
 }
 
 impl PublicFetch {
-    fn agent_for(&self, host: &str) -> Option<&Agent> {
-        let direct = match &self.proxies {
+    fn route(&self, host: &str) -> Option<(&Agent, bool)> {
+        let bypassed = match &self.proxies {
             ProxySettings::Environment { no_proxy, .. } => no_proxy
                 .as_deref()
                 .is_some_and(|no_proxy| bypasses_proxy(host, no_proxy)),
             ProxySettings::System(system) => system.bypasses(host),
         };
-        if direct {
-            Some(&self.no_proxy_agent)
-        } else {
-            self.agent.as_ref()
+        if bypassed {
+            return Some((&self.no_proxy_agent, true));
         }
+        let direct = self.proxies.https().is_none();
+        self.agent.as_ref().map(|agent| (agent, direct))
     }
 }
 
 impl Fetch for PublicFetch {
     fn fetch(&mut self, url: &str) -> Result<Vec<u8>, FetchError> {
-        let refused = FetchError { status: None };
+        let refused = FetchError::Refused { status: None };
+        let invalid_url = FetchError::Crash(Crash::InvalidURL);
         if !url.starts_with("https://") || !url.is_ascii() {
             return Err(refused);
         }
-        let mut uri: Uri = url.parse().map_err(|_| refused)?;
+        let mut request = Request::new(url).map_err(|_| refused)?;
         let mut visited: BTreeMap<String, u32> = BTreeMap::new();
         let response = loop {
-            let host = uri.authority().map_or("", Authority::as_str);
-            let agent = self.agent_for(host).ok_or(refused)?;
+            if request.scheme != "https" {
+                return Err(refused);
+            }
+            let host = request
+                .host
+                .clone()
+                .filter(|host| !host.is_empty())
+                .ok_or(refused)?;
+            let (agent, direct) = self.route(&host).ok_or(refused)?;
+            let name = connection_host(&host).map_err(|_| invalid_url)?;
+            if direct && has_control_character(name) {
+                return Err(invalid_url);
+            }
+            let uri = request_uri(&request, &host).ok_or(refused)?;
             let response = agent.get(&uri).call().map_err(|_| refused)?;
             let status = response.status().as_u16();
             if !REDIRECT_STATUSES.contains(&status) {
                 break response;
             }
-            let declined = FetchError {
+            let declined = FetchError::Refused {
                 status: Some(status),
             };
             let headers = response.headers();
@@ -291,21 +269,23 @@ impl Fetch for PublicFetch {
                 .iter()
                 .next()
                 .or_else(|| headers.get_all(URI).iter().next())
-                .ok_or(declined)?
-                .to_str()
-                .map_err(|_| refused)?;
-            let target = redirect_target(&uri, location).ok_or(refused)?;
-            let key = target.to_string();
-            let repeats = visited.get(&key).copied().unwrap_or(0);
+                .ok_or(declined)?;
+            let target = match redirect_url(&request.full_url, location.as_bytes()) {
+                Ok(Redirect::To(target)) => target,
+                Ok(Redirect::SchemeRefused) => return Err(declined),
+                Err(_) => return Err(refused),
+            };
+            let next = Request::new(&target).map_err(|_| refused)?;
+            let repeats = visited.get(&target).copied().unwrap_or(0);
             if repeats >= MAX_REPEATS || visited.len() >= MAX_REDIRECTIONS {
                 return Err(declined);
             }
-            visited.insert(key, repeats + 1);
-            uri = target;
+            visited.insert(target, repeats + 1);
+            request = next;
         };
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
-            return Err(FetchError {
+            return Err(FetchError::Refused {
                 status: Some(status),
             });
         }
@@ -325,9 +305,8 @@ impl Fetch for PublicFetch {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Environment, Fetch, FetchError, PublicFetch, bypasses_proxy, hashed_name, redirect_target,
-    };
+    use super::{Environment, Fetch, FetchError, PublicFetch, bypasses_proxy, hashed_name};
+    use crate::crash::Crash;
     use crate::proxy::{ProxySettings, SystemProxies};
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -409,6 +388,13 @@ mod tests {
     }
 
     fn fetch_through(responses: Vec<Vec<u8>>) -> (Result<Vec<u8>, FetchError>, Vec<String>) {
+        fetch_from("/start", responses)
+    }
+
+    fn fetch_from(
+        start: &str,
+        responses: Vec<Vec<u8>>,
+    ) -> (Result<Vec<u8>, FetchError>, Vec<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = thread::spawn(move || {
@@ -421,7 +407,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         });
-        let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}/start"));
+        let result = direct_fetch().fetch(&format!("https://127.0.0.1:{port}{start}"));
         (result, server.join().unwrap())
     }
 
@@ -444,7 +430,7 @@ mod tests {
         for status in [300, 304, 305, 306] {
             let (result, paths) = fetch_through(vec![redirect(status, "/done")]);
             assert_eq!(
-                Err(FetchError {
+                Err(FetchError::Refused {
                     status: Some(status)
                 }),
                 result
@@ -453,7 +439,25 @@ mod tests {
         }
         let unplaced = b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         let (result, _) = fetch_through(vec![unplaced.to_vec()]);
-        assert_eq!(Err(FetchError { status: Some(302) }), result);
+        assert_eq!(Err(FetchError::Refused { status: Some(302) }), result);
+    }
+
+    #[test]
+    fn redirects_go_where_urllib_sends_them() {
+        let latin1 = b"HTTP/1.1 302 Found\r\nURI: /not-this\r\nLocation: a//caf\xe9 here\r\nLocation: /second\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (result, paths) = fetch_from("/base/relative", vec![latin1.to_vec(), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/base/relative", "/base/a/caf%E9%20here"], paths);
+        let uri_only = b"HTTP/1.1 302 Found\r\nURI: /via-uri\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let (result, paths) = fetch_through(vec![uri_only.to_vec(), ok()]);
+        assert_eq!(Ok(b"ok".to_vec()), result);
+        assert_eq!(vec!["/start", "/via-uri"], paths);
+        let (result, _) = fetch_through(vec![redirect(302, "javascript:alert(1)")]);
+        assert_eq!(Err(FetchError::Refused { status: Some(302) }), result);
+        let (result, _) = fetch_through(vec![redirect(302, "https://127.0.0.1:abc/x")]);
+        assert_eq!(Err(FetchError::Crash(Crash::InvalidURL)), result);
+        let (result, _) = fetch_through(vec![redirect(302, "https://u@127.0.0.1/x")]);
+        assert_eq!(Err(FetchError::Refused { status: None }), result);
     }
 
     #[test]
@@ -469,12 +473,12 @@ mod tests {
             ten.iter().map(|location| redirect(302, location)).collect();
         eleventh_target.push(redirect(302, "/11"));
         let (result, paths) = fetch_through(eleventh_target);
-        assert_eq!(Err(FetchError { status: Some(302) }), result);
+        assert_eq!(Err(FetchError::Refused { status: Some(302) }), result);
         assert_eq!(11, paths.len());
 
         let fifth_visit = vec![redirect(302, "/same"); 5];
         let (result, paths) = fetch_through(fifth_visit);
-        assert_eq!(Err(FetchError { status: Some(302) }), result);
+        assert_eq!(Err(FetchError::Refused { status: Some(302) }), result);
         assert_eq!(vec!["/start", "/same", "/same", "/same", "/same"], paths);
     }
 
@@ -531,19 +535,6 @@ mod tests {
         assert!(tunnel.join().unwrap().starts_with("CONNECT 127.0.0.1:1 "));
         assert_eq!(Ok(b"ok".to_vec()), body);
         assert!(server.join().unwrap().starts_with("GET /firefox.json "));
-    }
-
-    #[test]
-    fn redirect_locations_resolve_against_the_previous_url() {
-        let base = "https://a.example/x/y.json?q".parse().unwrap();
-        let resolve = |location| redirect_target(&base, location).unwrap().to_string();
-        assert_eq!("https://b.example/z", resolve("https://b.example/z"));
-        assert_eq!("https://b.example/z", resolve("//b.example/z"));
-        assert_eq!("https://a.example/z?r", resolve("/z?r#f"));
-        assert_eq!("https://a.example/x/z", resolve("z"));
-        assert_eq!("https://a.example/z", resolve("../../z"));
-        assert_eq!("https://a.example/x/y.json?r", resolve("?r"));
-        assert_eq!("https://a.example/x/y.json?q", resolve(""));
     }
 
     #[test]

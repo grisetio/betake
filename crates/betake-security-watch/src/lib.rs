@@ -11,6 +11,7 @@ pub mod pyjson;
 pub mod pynum;
 mod pytext;
 mod python_tables;
+mod pyurl;
 pub mod releases;
 pub mod version;
 pub mod watch;

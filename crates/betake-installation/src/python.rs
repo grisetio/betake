@@ -1,9 +1,12 @@
 use std::ffi::{OsStr, OsString};
+use std::fs::{self, Metadata};
+use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 use betake_core::python::text::is_printable;
 use betake_protocol::JsonString;
+use rustix::io::Errno;
 
 const SEPARATOR: u8 = b'/';
 
@@ -85,6 +88,18 @@ const DECIMAL_ZEROS: [u32; 67] = [
     0x1FBF0,
 ];
 
+const IGNORED_STAT_ERRORS: [Errno; 4] = [Errno::NOENT, Errno::NOTDIR, Errno::BADF, Errno::LOOP];
+
+pub(crate) fn decimal_digit(character: char) -> Option<u32> {
+    if character.is_ascii() {
+        return character.to_digit(10);
+    }
+    let code = u32::from(character);
+    DECIMAL_ZEROS
+        .iter()
+        .find_map(|zero| code.checked_sub(*zero).filter(|digit| *digit < 10))
+}
+
 fn ascii_form(character: char) -> Option<char> {
     if character.is_ascii() {
         return Some(character);
@@ -92,11 +107,44 @@ fn ascii_form(character: char) -> Option<char> {
     if character.is_whitespace() {
         return Some(' ');
     }
-    let code = u32::from(character);
-    DECIMAL_ZEROS
-        .iter()
-        .find_map(|zero| code.checked_sub(*zero).filter(|digit| *digit < 10))
-        .and_then(|digit| char::from_digit(digit, 10))
+    decimal_digit(character).and_then(|digit| char::from_digit(digit, 10))
+}
+
+fn stat(path: &Path) -> io::Result<Option<Metadata>> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error)
+            if error.raw_os_error().is_none_or(|number| {
+                IGNORED_STAT_ERRORS
+                    .iter()
+                    .any(|ignored| ignored.raw_os_error() == number)
+            }) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn is_dir(path: &Path) -> io::Result<bool> {
+    stat(path).map(|found| found.is_some_and(|metadata| metadata.is_dir()))
+}
+
+pub(crate) fn is_file(path: &Path) -> io::Result<bool> {
+    stat(path).map(|found| found.is_some_and(|metadata| metadata.is_file()))
+}
+
+pub(crate) fn os_error(source: &io::Error, path: &Path) -> String {
+    let path = repr(&JsonString::from(path.to_string_lossy().as_ref()));
+    match source.raw_os_error() {
+        Some(number) => {
+            let described = io::Error::from_raw_os_error(number).to_string();
+            let suffix = format!(" (os error {number})");
+            let message = described.strip_suffix(&suffix).unwrap_or(&described);
+            format!("[Errno {number}] {message}: {path}")
+        }
+        None => format!("{source}: {path}"),
+    }
 }
 
 pub(crate) fn float(text: &str) -> Option<f64> {

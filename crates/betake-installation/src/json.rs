@@ -14,6 +14,72 @@ pub(crate) enum Json {
     Object(Vec<(JsonString, Json)>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsonContainer {
+    Array,
+    Object,
+}
+
+impl JsonContainer {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Array => "array",
+            Self::Object => "object",
+        }
+    }
+
+    const fn closing(self) -> u8 {
+        match self {
+            Self::Array => b']',
+            Self::Object => b'}',
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unloadable {
+    Malformed,
+    TooDeep(JsonContainer),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Member {
+    Null,
+    Bool(bool),
+    Integer(String),
+    Float(f64),
+    Text(JsonString),
+    Array,
+    Object,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TopLevel {
+    Object(Vec<(JsonString, Member)>),
+    Other,
+}
+
+pub(crate) fn top_level(bytes: &[u8], nesting: usize) -> Result<TopLevel, Unloadable> {
+    let text = std::str::from_utf8(bytes).map_err(|_| Unloadable::Malformed)?;
+    let mut reader = Reader {
+        bytes: text.as_bytes(),
+        position: 0,
+    };
+    reader.skip_whitespace();
+    let top = if reader.peek() == Some(b'{') {
+        reader.top_object(nesting)?
+    } else {
+        reader.member(&mut Vec::new(), nesting)?;
+        TopLevel::Other
+    };
+    reader.skip_whitespace();
+    if reader.position == reader.bytes.len() {
+        Ok(top)
+    } else {
+        Err(Unloadable::Malformed)
+    }
+}
+
 pub(crate) fn loads(bytes: &[u8]) -> Option<Json> {
     let mut reader = Reader {
         bytes: std::str::from_utf8(bytes).ok()?.as_bytes(),
@@ -162,6 +228,131 @@ impl Reader<'_> {
                 _ => return None,
             };
             units.push(unit);
+        }
+    }
+
+    fn scalar(&mut self) -> Result<Member, Unloadable> {
+        let start = self.position;
+        let value = self.value(0).ok_or(Unloadable::Malformed)?;
+        Ok(match value {
+            Json::Null => Member::Null,
+            Json::Bool(held) => Member::Bool(held),
+            Json::Integer(digits) => Member::Integer(digits),
+            Json::Text(text) => Member::Text(text),
+            Json::Float => Member::Float(self.float_since(start)?),
+            Json::Array | Json::Object(_) => return Err(Unloadable::Malformed),
+        })
+    }
+
+    fn float_since(&self, start: usize) -> Result<f64, Unloadable> {
+        let written = self
+            .bytes
+            .get(start..self.position)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .ok_or(Unloadable::Malformed)?;
+        Ok(match written {
+            "NaN" => f64::NAN,
+            "Infinity" => f64::INFINITY,
+            "-Infinity" => f64::NEG_INFINITY,
+            number => number.parse().map_err(|_| Unloadable::Malformed)?,
+        })
+    }
+
+    fn key(&mut self) -> Result<JsonString, Unloadable> {
+        let name = self.string().ok_or(Unloadable::Malformed)?;
+        self.skip_whitespace();
+        self.take(b':').ok_or(Unloadable::Malformed)?;
+        self.skip_whitespace();
+        Ok(name)
+    }
+
+    fn container(&self) -> Option<JsonContainer> {
+        match self.peek()? {
+            b'[' => Some(JsonContainer::Array),
+            b'{' => Some(JsonContainer::Object),
+            _ => None,
+        }
+    }
+
+    fn member(
+        &mut self,
+        open: &mut Vec<JsonContainer>,
+        nesting: usize,
+    ) -> Result<Member, Unloadable> {
+        match self.container() {
+            Some(JsonContainer::Array) => self.skip_value(open, nesting).map(|()| Member::Array),
+            Some(JsonContainer::Object) => self.skip_value(open, nesting).map(|()| Member::Object),
+            None => self.scalar(),
+        }
+    }
+
+    fn skip_value(
+        &mut self,
+        open: &mut Vec<JsonContainer>,
+        nesting: usize,
+    ) -> Result<(), Unloadable> {
+        let base = open.len();
+        loop {
+            if let Some(container) = self.container() {
+                if open.len() >= nesting {
+                    return Err(Unloadable::TooDeep(container));
+                }
+                self.position += 1;
+                open.push(container);
+                self.skip_whitespace();
+                if self.take(container.closing()).is_none() {
+                    if container == JsonContainer::Object {
+                        self.key()?;
+                    }
+                    continue;
+                }
+                open.pop();
+            } else {
+                self.scalar()?;
+            }
+            while let Some(&container) = open.get(base..).and_then(<[_]>::last) {
+                self.skip_whitespace();
+                if self.take(container.closing()).is_some() {
+                    open.pop();
+                    continue;
+                }
+                self.take(b',').ok_or(Unloadable::Malformed)?;
+                self.skip_whitespace();
+                if container == JsonContainer::Object {
+                    self.key()?;
+                }
+                break;
+            }
+            if open.len() == base {
+                return Ok(());
+            }
+        }
+    }
+
+    fn top_object(&mut self, nesting: usize) -> Result<TopLevel, Unloadable> {
+        if nesting == 0 {
+            return Err(Unloadable::TooDeep(JsonContainer::Object));
+        }
+        self.position += 1;
+        let mut open = vec![JsonContainer::Object];
+        let mut members: Vec<(JsonString, Member)> = Vec::new();
+        self.skip_whitespace();
+        if self.take(b'}').is_some() {
+            return Ok(TopLevel::Object(members));
+        }
+        loop {
+            let name = self.key()?;
+            let value = self.member(&mut open, nesting)?;
+            match members.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, held)) => *held = value,
+                None => members.push((name, value)),
+            }
+            self.skip_whitespace();
+            if self.take(b'}').is_some() {
+                return Ok(TopLevel::Object(members));
+            }
+            self.take(b',').ok_or(Unloadable::Malformed)?;
+            self.skip_whitespace();
         }
     }
 

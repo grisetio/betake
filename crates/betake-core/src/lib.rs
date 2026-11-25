@@ -7,6 +7,7 @@ pub mod browser_gate;
 pub mod capability;
 pub mod capability_set;
 pub mod challenge_kind;
+pub mod custody;
 pub mod date_keys;
 pub mod deadline;
 pub mod downloads;
@@ -28,6 +29,7 @@ pub mod shown_documents;
 pub mod site_refusal;
 pub mod supervision;
 pub mod tab;
+pub mod tab_slot;
 pub mod time;
 pub mod told_apart;
 

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::time::Instant;
 
@@ -29,4 +29,14 @@ impl Deadline {
             .unwrap_or(u64::MAX)
             .max(1)
     }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the clock module is where the wall time is read"
+)]
+pub fn wall_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis())
 }

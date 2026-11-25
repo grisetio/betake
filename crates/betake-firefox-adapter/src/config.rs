@@ -5,6 +5,8 @@ use serde_json::Value;
 
 const CONFIG_OPTION: &str = "--config";
 const SCRIPTED_BROWSER_OPTION: &str = "--scripted-browser";
+const CHANNEL_OPTION: &str = "--channel";
+const PLAN_COMMAND: &str = "plan";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -21,7 +23,10 @@ pub struct Config {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("usage: betake-firefox-adapter --config <file> [--scripted-browser <executable>]")]
+    #[error(
+        "usage: betake-firefox-adapter --config <file> [--scripted-browser <executable>], \
+         or betake-firefox-adapter plan --config <file> --channel <path>"
+    )]
     Usage,
     #[error("cannot read {path}: {source}")]
     Unreadable {
@@ -38,10 +43,17 @@ pub enum ConfigError {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Invocation {
+    Serve(Config),
+    Plan { config: Config, channel: PathBuf },
+}
+
 #[derive(Debug, Default)]
 struct Arguments {
     config: Option<PathBuf>,
     scripted_browser: Option<PathBuf>,
+    channel: Option<PathBuf>,
 }
 
 impl Arguments {
@@ -57,6 +69,7 @@ impl Arguments {
             let slot = match name {
                 CONFIG_OPTION => &mut parsed.config,
                 SCRIPTED_BROWSER_OPTION => &mut parsed.scripted_browser,
+                CHANNEL_OPTION => &mut parsed.channel,
                 _ => return Err(ConfigError::Usage),
             };
             let value = inline
@@ -94,11 +107,32 @@ impl Fields<'_> {
     }
 }
 
-impl Config {
+impl Invocation {
     pub fn from_arguments(
         arguments: impl IntoIterator<Item = OsString>,
     ) -> Result<Self, ConfigError> {
+        let mut arguments = arguments.into_iter().peekable();
+        let planning = arguments.next_if(|first| first == PLAN_COMMAND).is_some();
         let arguments = Arguments::parse(arguments)?;
+        if !planning {
+            if arguments.channel.is_some() {
+                return Err(ConfigError::Usage);
+            }
+            return Config::read(arguments).map(Self::Serve);
+        }
+        if arguments.scripted_browser.is_some() {
+            return Err(ConfigError::Usage);
+        }
+        let channel = arguments.channel.clone().ok_or(ConfigError::Usage)?;
+        Ok(Self::Plan {
+            config: Config::read(arguments)?,
+            channel,
+        })
+    }
+}
+
+impl Config {
+    fn read(arguments: Arguments) -> Result<Self, ConfigError> {
         let path = arguments.config.ok_or(ConfigError::Usage)?;
         let text = std::fs::read(&path).map_err(|source| ConfigError::Unreadable {
             path: path.clone(),

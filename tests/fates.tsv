@@ -94,6 +94,7 @@ tests.test_element_actions	broker-core	broker-boundary	open
 tests.test_encoded_stream.EncodedStreamTests	firefox-adapter	rust-unit	open	the stream bookkeeping of the handoff, which waits for the streams slice of #619; its stream_start and stream_control requests are in fixtures/firefox/wire/requests.json
 tests.test_encoded_stream.WireFormatTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/stream-headers.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
 tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v1
+tests.test_firefox_adapter_shell	firefox-adapter	dropped	open	compares the Rust adapter's plan output with betake.firefox_driver.plan_launch and drives the built adapter from asyncio; goes with betake.firefox_driver once the Rust plan is the only one
 tests.test_firefox_addons	firefox-adapter	rust-unit	open	
 tests.test_firefox_channel.ChannelListenerTests	firefox-adapter	rust-unit	open	needs the channel's sockets and timers, so it waits for the adapter shell of #619
 tests.test_firefox_channel.DriverErrorMappingTests.test_a_page_closed_to_content_scripts_is_a_browser_page	firefox-adapter	rust-unit	open	fixtures/firefox/wire/errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs

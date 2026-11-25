@@ -40,6 +40,12 @@ impl SystemClock {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reading {
+    pub wall: Wall,
+    pub monotonic: Monotonic,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum Clock {
     System(SystemClock),
@@ -62,6 +68,13 @@ impl Clock {
         }
     }
 
+    pub fn read(&self) -> Reading {
+        Reading {
+            wall: self.wall(),
+            monotonic: self.monotonic(),
+        }
+    }
+
     pub async fn sleep_until(&self, at: Monotonic) {
         match self {
             Self::System(clock) => {
@@ -78,8 +91,8 @@ impl MonotonicSource for Clock {
     }
 }
 
-fn seconds(wall: Wall) -> f64 {
-    wall.as_micros() as f64 / MICROS_PER_SECOND
+fn seconds(monotonic: Monotonic) -> f64 {
+    monotonic.as_micros() as f64 / MICROS_PER_SECOND
 }
 
 fn whole(scaled: f64) -> i64 {
@@ -90,24 +103,24 @@ fn whole(scaled: f64) -> i64 {
     }
 }
 
-pub fn elapsed_micros(from: Wall, to: Wall) -> i64 {
+pub fn elapsed_micros(from: Monotonic, to: Monotonic) -> i64 {
     whole((seconds(to) - seconds(from)) * MICROS_PER_SECOND)
 }
 
-pub fn elapsed_millis(from: Wall, to: Wall) -> i64 {
+pub fn elapsed_millis(from: Monotonic, to: Monotonic) -> i64 {
     whole((seconds(to) - seconds(from)) * MILLIS_PER_SECOND)
 }
 
 #[cfg(test)]
 mod tests {
-    use betake_core::Wall;
+    use betake_core::Monotonic;
 
     use super::{elapsed_micros, elapsed_millis};
 
     #[test]
     fn spans_are_cut_the_way_python_cuts_a_difference_of_float_seconds() {
-        let from = Wall::from_micros(1_780_106_012_127_733);
-        let to = Wall::from_micros(1_780_106_012_657_112);
+        let from = Monotonic::from_micros(1_780_106_012_127_733);
+        let to = Monotonic::from_micros(1_780_106_012_657_112);
         assert_eq!(529_378, elapsed_micros(from, to));
         assert_eq!(529, elapsed_millis(from, to));
         assert_eq!(0, elapsed_micros(to, from));

@@ -112,7 +112,7 @@ impl Broker {
             admitted.operation(),
             client,
             random_uuid().map_err(|_| AdmissionError::JournalFailed)?,
-            self.clock.wall(),
+            self.clock.read(),
         )?;
         let (sender, receiver) = self.requests.borrow_mut().open(key);
         let broker = Rc::clone(self);
@@ -191,7 +191,7 @@ impl Broker {
         let debug = trace.reject(
             &mut self.recorder.borrow_mut(),
             &mut self.usage.borrow_mut(),
-            self.clock.wall(),
+            self.clock.read(),
             failure.code(),
         );
         Some(Recorded {
@@ -216,7 +216,7 @@ impl Broker {
         if queue_deadline.check(self.clock.monotonic()).is_err() {
             return self.reject(request_id, trace, &AdmissionError::QueueTimeout.into());
         }
-        let started = trace.start(&mut self.recorder.borrow_mut(), self.clock.wall());
+        let started = trace.start(&mut self.recorder.borrow_mut(), self.clock.read());
         let mut trace = match started {
             Ok(trace) => trace,
             Err(trace) => {
@@ -242,7 +242,7 @@ impl Broker {
         let debug = trace.finish(
             &mut self.recorder.borrow_mut(),
             &mut self.usage.borrow_mut(),
-            self.clock.wall(),
+            self.clock.read(),
             failure.as_ref().map(RequestFailure::code),
         );
         Some(Recorded {

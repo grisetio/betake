@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use betake_core::{SessionId, Wall};
+use betake_core::{Monotonic, SessionId};
 use betake_journal::{
     Answer, EventOutcome, GapBucket, Hint, Invalid, NonNegative, RecoveryTag, RequestUsage,
     SkillHash, UNKNOWN_VALUE, UsageCount, UsageTable,
@@ -52,7 +52,7 @@ pub struct CommandStep<'a> {
 
 #[derive(Debug, Default)]
 struct SessionUsage {
-    last_at: Option<Wall>,
+    last_at: Option<Monotonic>,
 }
 
 #[derive(Debug)]
@@ -72,7 +72,7 @@ impl UsageTracker {
     pub fn finish(
         &mut self,
         step: CommandStep<'_>,
-        now: Wall,
+        now: Monotonic,
     ) -> Result<(RequestUsage, Vec<UsageCount>), Invalid> {
         let session = self.sessions.entry(step.session).or_default();
         let gap_ms = session.last_at.map(|last_at| elapsed_millis(last_at, now));
@@ -120,7 +120,7 @@ impl UsageTracker {
 
 #[cfg(test)]
 mod tests {
-    use betake_core::{SessionId, Wall};
+    use betake_core::{Monotonic, SessionId};
     use betake_journal::{EventOutcome, GapBucket};
     use betake_registry::Operation;
 
@@ -164,14 +164,14 @@ mod tests {
         let (first, counts) = tracker
             .finish(
                 step(EventOutcome::Succeeded, None),
-                Wall::from_micros(1_000_000),
+                Monotonic::from_micros(1_000_000),
             )
             .expect("valid usage");
         assert_eq!((None, 1), (first.gap_ms, counts.len()));
         let (second, _) = tracker
             .finish(
                 step(EventOutcome::Failed, Some("unknown_outcome")),
-                Wall::from_micros(3_500_000),
+                Monotonic::from_micros(3_500_000),
             )
             .expect("valid usage");
         assert_eq!(Some(2_500), second.gap_ms.map(|gap| gap.get()));

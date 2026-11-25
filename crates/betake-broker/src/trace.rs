@@ -1,4 +1,4 @@
-use betake_core::{AdmissionError, ErrorCode, SessionId, Wall};
+use betake_core::{AdmissionError, ErrorCode, Monotonic, SessionId, Wall};
 use betake_journal::{
     Conclusion, Context, ErrorCode as JournalCode, EventOutcome, Kind, NonNegative, Request,
     RequestOperation, RequestStage, Scope, Terminal, UNRECOGNIZED_OPERATION, Uuid, WorkspaceId,
@@ -9,7 +9,7 @@ use betake_protocol::{
 };
 use betake_registry::Operation;
 
-use crate::clock::elapsed_micros;
+use crate::clock::{Reading, elapsed_micros};
 use crate::recorder::Recorder;
 use crate::usage::{ClientUsage, CommandStep, UsageTracker};
 
@@ -18,7 +18,7 @@ pub struct Queued;
 
 #[derive(Debug)]
 pub struct Running {
-    started_at: Wall,
+    started_at: Monotonic,
     queue_duration_us: i64,
 }
 
@@ -29,7 +29,7 @@ pub struct Trace<Stage> {
     session: SessionId,
     operation: Option<Operation>,
     client: ClientUsage,
-    accepted_at: Wall,
+    accepted_at: Monotonic,
     journaled: bool,
     events: Vec<DebugEvent>,
     stage: Stage,
@@ -63,10 +63,10 @@ impl<Stage> Trace<Stage> {
         mut self,
         recorder: &mut Recorder,
         usage: &mut UsageTracker,
-        now: Wall,
+        now: Reading,
         code: Option<ErrorCode>,
         queue_duration_us: i64,
-        started_at: Option<Wall>,
+        started_at: Option<Monotonic>,
     ) -> Option<DebugTrace> {
         let code_name = code.map(|code| code.to_string());
         let stable = code_name
@@ -92,7 +92,7 @@ impl<Stage> Trace<Stage> {
                         error_code: code_name.as_deref(),
                         client: &self.client,
                     };
-                    usage.finish(step, now).ok()
+                    usage.finish(step, now.monotonic).ok()
                 })
                 .map_or((None, Vec::new()), |(usage, counts)| (Some(usage), counts));
             let error_code = code_name
@@ -107,17 +107,18 @@ impl<Stage> Trace<Stage> {
                         stage: RequestStage::Terminal(Box::new(Terminal {
                             conclusion,
                             queue_duration_us: duration(queue_duration_us),
-                            execution_duration_us: started_at
-                                .and_then(|started_at| duration(elapsed_micros(started_at, now))),
+                            execution_duration_us: started_at.and_then(|started_at| {
+                                duration(elapsed_micros(started_at, now.monotonic))
+                            }),
                             usage: request_usage,
                         })),
                     })
                 });
             match terminal {
                 Some(kind) => {
-                    let _ = recorder.append(self.context.clone(), kind, &counts, now);
+                    let _ = recorder.append(self.context.clone(), kind, &counts, now.wall);
                 }
-                None => recorder.latch(now),
+                None => recorder.latch(now.wall),
             }
         }
         Some(DebugTrace {
@@ -135,7 +136,7 @@ impl Trace<Queued> {
         operation: Option<Operation>,
         client: ClientUsage,
         trace_id: Uuid,
-        now: Wall,
+        now: Reading,
     ) -> Result<Self, AdmissionError> {
         let workspace =
             WorkspaceId::new(&session.to_string()).map_err(|_| AdmissionError::JournalFailed)?;
@@ -150,7 +151,7 @@ impl Trace<Queued> {
             session,
             operation,
             client,
-            accepted_at: now,
+            accepted_at: now.monotonic,
             journaled: !recorder.is_latched(),
             events: vec![
                 DebugEvent::Request(RequestPhase::Accepted),
@@ -159,8 +160,8 @@ impl Trace<Queued> {
             stage: Queued,
         };
         if trace.journaled
-            && !(trace.append(recorder, RequestStage::Accepted, now)
-                && trace.append(recorder, RequestStage::Queued, now))
+            && !(trace.append(recorder, RequestStage::Accepted, now.wall)
+                && trace.append(recorder, RequestStage::Queued, now.wall))
         {
             return Err(AdmissionError::JournalFailed);
         }
@@ -170,13 +171,13 @@ impl Trace<Queued> {
     pub fn start(
         mut self,
         recorder: &mut Recorder,
-        now: Wall,
+        now: Reading,
     ) -> Result<Trace<Running>, Box<Self>> {
-        let queue_duration_us = elapsed_micros(self.accepted_at, now);
+        let queue_duration_us = elapsed_micros(self.accepted_at, now.monotonic);
         let started = RequestStage::ExecutionStarted {
             queue_duration_us: duration(queue_duration_us),
         };
-        if self.journaled && !self.append(recorder, started, now) {
+        if self.journaled && !self.append(recorder, started, now.wall) {
             return Err(Box::new(self));
         }
         self.events
@@ -191,7 +192,7 @@ impl Trace<Queued> {
             journaled: self.journaled,
             events: self.events,
             stage: Running {
-                started_at: now,
+                started_at: now.monotonic,
                 queue_duration_us,
             },
         })
@@ -201,10 +202,10 @@ impl Trace<Queued> {
         self,
         recorder: &mut Recorder,
         usage: &mut UsageTracker,
-        now: Wall,
+        now: Reading,
         code: ErrorCode,
     ) -> Option<DebugTrace> {
-        let queue_duration_us = elapsed_micros(self.accepted_at, now);
+        let queue_duration_us = elapsed_micros(self.accepted_at, now.monotonic);
         self.conclude(recorder, usage, now, Some(code), queue_duration_us, None)
     }
 }
@@ -238,7 +239,7 @@ impl Trace<Running> {
         self,
         recorder: &mut Recorder,
         usage: &mut UsageTracker,
-        now: Wall,
+        now: Reading,
         code: Option<ErrorCode>,
     ) -> Option<DebugTrace> {
         let queue_duration_us = self.stage.queue_duration_us;
@@ -251,5 +252,108 @@ impl Trace<Running> {
             queue_duration_us,
             Some(started_at),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_core::{Monotonic, SessionId, Wall};
+    use betake_journal::{Kind, Query, QueryLimit, Request, RequestStage, Terminal, WorkspaceId};
+    use betake_registry::Operation;
+
+    use super::Trace;
+    use crate::clock::Reading;
+    use crate::identity::random_uuid;
+    use crate::recorder::Recorder;
+    use crate::usage::{ClientUsage, UsageTracker};
+
+    fn at(wall_s: i64, monotonic_ms: u64) -> Reading {
+        Reading {
+            wall: Wall::from_micros(1_780_000_000_000_000 + wall_s * 1_000_000),
+            monotonic: Monotonic::from_micros(monotonic_ms * 1_000),
+        }
+    }
+
+    fn served(recorder: &mut Recorder, usage: &mut UsageTracker, readings: [Reading; 3]) {
+        let [accepted, started, finished] = readings;
+        let trace = Trace::begin(
+            recorder,
+            SessionId::DEFAULT,
+            Some(Operation::RequestStatus),
+            ClientUsage::default(),
+            random_uuid().expect("uuid"),
+            accepted,
+        )
+        .expect("queued");
+        let running = trace.start(recorder, started).expect("running");
+        running.finish(recorder, usage, finished, None);
+    }
+
+    #[test]
+    fn durations_and_gaps_follow_the_monotonic_clock_when_the_wall_clock_steps_back() {
+        let directory = std::env::temp_dir().join(format!("betake-trace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let mut recorder =
+            Recorder::open(&directory, random_uuid().expect("uuid"), at(100, 0).wall)
+                .expect("journal");
+        let mut usage = UsageTracker::new("0.1.0");
+        served(
+            &mut recorder,
+            &mut usage,
+            [at(100, 1_000), at(90, 1_250), at(80, 2_000)],
+        );
+        served(
+            &mut recorder,
+            &mut usage,
+            [at(70, 3_000), at(60, 3_100), at(50, 3_500)],
+        );
+        let workspace = WorkspaceId::new(&SessionId::DEFAULT.to_string()).expect("workspace");
+        let query = Query {
+            limit: QueryLimit::new(20).expect("limit"),
+            before_sequence: None,
+            since: None,
+            operation: None,
+            failed_only: false,
+            trace_id: None,
+        };
+        let page = recorder
+            .journal()
+            .expect("open")
+            .query(&workspace, &query)
+            .expect("page");
+        let mut spans: Vec<(i64, i64, Option<i64>)> = page
+            .records
+            .iter()
+            .filter_map(|record| {
+                let Kind::Request(Request {
+                    stage: RequestStage::Terminal(terminal),
+                    ..
+                }) = record.event.kind()
+                else {
+                    return None;
+                };
+                let Terminal {
+                    queue_duration_us,
+                    execution_duration_us,
+                    usage,
+                    ..
+                } = terminal.as_ref();
+                Some((
+                    queue_duration_us.map_or(-1, |span| span.get()),
+                    execution_duration_us.map_or(-1, |span| span.get()),
+                    usage
+                        .as_ref()
+                        .and_then(|usage| usage.gap_ms)
+                        .map(|gap| gap.get()),
+                ))
+            })
+            .collect();
+        spans.reverse();
+        recorder.close();
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+        assert_eq!(
+            vec![(250_000, 750_000, None), (100_000, 399_999, Some(1_500))],
+            spans
+        );
     }
 }

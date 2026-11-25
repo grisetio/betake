@@ -237,6 +237,7 @@ tests.test_launch_failures.ClassifyLaunchFailureTests.test_os_error_subclasses_w
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_profile_and_identity_protocol_errors_keep_their_cause	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_launch_failures.ClassifyLaunchFailureTests.test_unknown_failures_are_unclassified	firefox-adapter	dropped	open	duplicates the failure-causes vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors
 tests.test_launch_failures.LaunchFailureTests	firefox-adapter	rust-unit	open	
+tests.test_launch_preparation_vectors	install-supervision	dropped	open	records what setup_firefox_installation and the removal of leftover credential files do in fixtures/installation/preparation.json, which crates/betake-installation replays; goes with betake.installation, and the file stays as the record
 tests.test_live_date_input	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.date_keys
 tests.test_live_downloads	stays-python	stays	open	runs through BETAKE_BIN and BETAKE_BROKER_BIN (#614); loses betake.downloads
 tests.test_live_firefox_addons	stays-python	stays	open	drives the adapter directly, so needs the Firefox adapter as a process over the adapter protocol (#612); loses betake.driver, betake.firefox_driver

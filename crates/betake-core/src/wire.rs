@@ -155,6 +155,15 @@ fn positive_within(value: &Value, maximum: u64) -> bool {
     digits.parse::<u64>().is_ok_and(|number| number <= maximum)
 }
 
+fn is_utf8(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.to_utf8().is_some(),
+        Value::Array(items) => items.iter().all(is_utf8),
+        Value::Object(fields) => fields.iter().all(|(_, value)| is_utf8(value)),
+        Value::Null | Value::Bool(_) | Value::Integer(_) | Value::Float(_) => true,
+    }
+}
+
 fn pixels(value: &Value, count: usize, minimum: i64) -> Option<Vec<i64>> {
     let Value::Array(items) = value else {
         return None;
@@ -364,6 +373,9 @@ pub fn check(command: &Command, arguments: &Object) -> Result<CheckedArguments, 
     for (key, value) in arguments.iter() {
         if let Some(argument) = find(key) {
             check_value(argument, value)?;
+            if !is_utf8(value) {
+                return Err(Refusal::NotUtf8(key.to_string()).into());
+            }
             pairs.push((argument, value));
         }
     }
@@ -404,4 +416,56 @@ pub fn check(command: &Command, arguments: &Object) -> Result<CheckedArguments, 
         }
     }
     Ok(CheckedArguments(kept))
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_protocol::{Integer, JsonString, Object, Value};
+    use betake_registry::Operation;
+
+    use super::check;
+
+    fn refusal(arguments: &[(&str, Value)]) -> Option<String> {
+        let mut object = Object::new();
+        for (name, value) in arguments {
+            object.insert(*name, value.clone());
+        }
+        check(Operation::TabHandoff.command(), &object)
+            .err()
+            .map(|refusal| refusal.to_string())
+    }
+
+    fn whole(number: i64) -> Value {
+        Value::Integer(Integer::from(number))
+    }
+
+    #[test]
+    fn a_lone_surrogate_is_refused_in_argument_order_beside_the_kind_checks() {
+        let lone = Value::String(JsonString::from_units(vec![0xD800]));
+        assert_eq!(
+            Some("reason must be valid UTF-8".to_owned()),
+            refusal(&[("reason", lone.clone()), ("timeout_ms", whole(0))])
+        );
+        assert_eq!(
+            Some("timeout_ms has an invalid duration value".to_owned()),
+            refusal(&[("timeout_ms", whole(0)), ("reason", lone)])
+        );
+    }
+
+    #[test]
+    fn a_duration_above_its_limit_is_an_invalid_value() {
+        let reason = || ("reason", Value::String(JsonString::from("r")));
+        assert_eq!(
+            Some("timeout_ms has an invalid duration value".to_owned()),
+            refusal(&[reason(), ("timeout_ms", whole(2_147_483_648))])
+        );
+        assert_eq!(
+            Some("queue_timeout_ms has an invalid duration value".to_owned()),
+            refusal(&[reason(), ("queue_timeout_ms", whole(9_007_199_254_740_992))])
+        );
+        assert_eq!(
+            None,
+            refusal(&[reason(), ("queue_timeout_ms", whole(9_007_199_254_740_991))])
+        );
+    }
 }

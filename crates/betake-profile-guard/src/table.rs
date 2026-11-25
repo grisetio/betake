@@ -66,7 +66,11 @@ pub enum Signal {
     Kill,
 }
 
-pub trait ProcessTable {
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
+pub trait ProcessTable: sealed::Sealed {
     fn snapshot(&self) -> Result<Vec<ProcessRecord>, ProcessTableError>;
     fn send(&self, process: &ProcessKey, signal: Signal);
 }
@@ -118,7 +122,7 @@ pub struct PsProcessTable {
 }
 
 impl PsProcessTable {
-    pub fn new(environment: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
+    pub(crate) fn new(environment: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
         Self {
             environment: start_time_stable_environment(environment),
         }
@@ -144,6 +148,8 @@ impl PsProcessTable {
         (fields.len() == START_FIELDS).then(|| fields.join(" "))
     }
 }
+
+impl sealed::Sealed for PsProcessTable {}
 
 impl ProcessTable for PsProcessTable {
     fn snapshot(&self) -> Result<Vec<ProcessRecord>, ProcessTableError> {

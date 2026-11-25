@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
-use crate::authority::Authority;
+use crate::authority::{Authority, ProfileLease};
 use crate::clock::Clock;
 use crate::error::ProfileGuardError;
-use crate::proof::{ExitProof, LeftoversCleared};
+use crate::proof::{ClaimId, ExitProof, LeftoversCleared};
 use crate::python::{is_space, path_text, resolve, split_fields};
 use crate::table::{ProcessRecord, ProcessTable, ProcessTableError, Signal};
 
@@ -101,6 +101,7 @@ pub enum CloseOutcome {
 #[must_use]
 pub struct GracefulWindow {
     deadline: Duration,
+    claim: ClaimId,
 }
 
 type Live<'a> = BTreeMap<i64, &'a ProcessRecord>;
@@ -226,14 +227,24 @@ impl BrowserProcesses {
         }
     }
 
-    pub fn begin_close(&mut self, table: &impl ProcessTable, clock: &impl Clock) -> GracefulWindow {
-        let window = self.graceful_window(clock);
+    pub fn begin_close(
+        &mut self,
+        lease: &ProfileLease,
+        table: &impl ProcessTable,
+        clock: &impl Clock,
+    ) -> GracefulWindow {
+        let window = self.graceful_window(lease, clock);
         self.adopt(table);
         window
     }
 
-    pub fn close(&mut self, table: &impl ProcessTable, clock: &impl Clock) -> CloseOutcome {
-        let window = self.graceful_window(clock);
+    pub fn close(
+        &mut self,
+        lease: &ProfileLease,
+        table: &impl ProcessTable,
+        clock: &impl Clock,
+    ) -> CloseOutcome {
+        let window = self.graceful_window(lease, clock);
         self.finish_close(window, table, clock)
     }
 
@@ -262,7 +273,7 @@ impl BrowserProcesses {
             Some(phase) => {
                 self.members.clear();
                 CloseOutcome::Exited {
-                    proof: ExitProof::of(self.profile.clone()),
+                    proof: ExitProof::of(self.profile.clone(), window.claim),
                     phase,
                 }
             }
@@ -277,8 +288,11 @@ impl BrowserProcesses {
         table: &impl ProcessTable,
         clock: &impl Clock,
     ) -> Result<LeftoversCleared, ProfileGuardError> {
+        let claim = authority
+            .claim_id()
+            .ok_or(ProfileGuardError::ProfileInUse)?;
         if self.reap(authority.held(), executable, table, clock) {
-            Ok(LeftoversCleared::of(self.profile.clone()))
+            Ok(LeftoversCleared::of(self.profile.clone(), claim))
         } else {
             Err(ProfileGuardError::OutsideBrowser)
         }
@@ -316,9 +330,10 @@ impl BrowserProcesses {
         self.terminate_leftovers(&mut known, table, clock)
     }
 
-    fn graceful_window(&self, clock: &impl Clock) -> GracefulWindow {
+    fn graceful_window(&self, lease: &ProfileLease, clock: &impl Clock) -> GracefulWindow {
         GracefulWindow {
             deadline: clock.now() + self.policy.graceful_timeout,
+            claim: lease.claim_id(),
         }
     }
 

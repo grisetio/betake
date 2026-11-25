@@ -99,13 +99,15 @@ fn a_release_leaves_a_record_that_replaced_ours_and_a_successor_takes_it_over() 
     fs::rename(&replacement_file, &space.authority_path).unwrap();
     let lost = lease.held();
 
-    lease.release(exit_proof(&space.profile_dir)).unwrap();
+    let proof = exit_proof(&space.profile_dir, &lease);
+    lease.release(proof).unwrap();
 
     assert!(!lost);
     assert_eq!(replacement, fs::read(&space.authority_path).unwrap());
     assert_eq!(replacement_identity, identity(&space.authority_path));
     let successor = acquire(&space, &probe).unwrap();
-    successor.release(exit_proof(&space.profile_dir)).unwrap();
+    let proof = exit_proof(&space.profile_dir, &successor);
+    successor.release(proof).unwrap();
     assert!(!space.authority_path.exists());
 }
 
@@ -171,9 +173,11 @@ fn a_lease_keeps_its_record_until_a_proof_for_its_own_profile_releases_it() {
 
     let lease = claim().unwrap();
     let other_profile = space.root.join("other-profile");
-    let lease = lease.release(exit_proof(&other_profile)).unwrap_err();
+    let foreign = exit_proof(&other_profile, &lease);
+    let lease = lease.release(foreign).unwrap_err();
     let kept_after_foreign_proof = lease.held();
-    lease.release(exit_proof(&space.profile_dir)).unwrap();
+    let proof = exit_proof(&space.profile_dir, &lease);
+    lease.release(proof).unwrap();
 
     assert!(kept_after_drop);
     assert_eq!(Some(ProfileGuardError::ProfileInUse), second_claim);
@@ -198,5 +202,24 @@ fn leftovers_cleared_for_another_profile_do_not_verify_this_one() {
     let verified = authority.verify(elsewhere, &probe);
 
     assert_eq!(Some(ProfileGuardError::ProfileInUse), verified.err());
+    assert!(!space.authority_path.exists());
+}
+
+#[test]
+fn a_proof_for_an_earlier_lease_does_not_release_a_later_one_on_the_same_profile() {
+    let space = Workspace::new();
+    let probe = probe();
+    let earlier = acquire(&space, &probe).unwrap();
+    let earlier_proof = exit_proof(&space.profile_dir, &earlier);
+    drop(earlier);
+    fs::remove_file(&space.authority_path).unwrap();
+    let later = acquire(&space, &probe).unwrap();
+
+    let later = later.release(earlier_proof).unwrap_err();
+    let kept = later.held();
+    let proof = exit_proof(&space.profile_dir, &later);
+    later.release(proof).unwrap();
+
+    assert!(kept);
     assert!(!space.authority_path.exists());
 }

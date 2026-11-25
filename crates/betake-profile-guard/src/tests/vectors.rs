@@ -203,5 +203,6 @@ fn a_parent_lock_held_through_fcntl_by_another_process_refuses_the_claim_until_i
     assert_eq!(Some(ProfileGuardError::ProfileInUse), while_locked);
     assert!(!record_left);
     assert!(lease.held());
-    lease.release(exit_proof(&space.profile_dir)).unwrap();
+    let proof = exit_proof(&space.profile_dir, &lease);
+    lease.release(proof).unwrap();
 }

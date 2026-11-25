@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::support::{FakeClock, FakeTable, repository_root};
+use crate::authority::ProfileLease;
 use crate::probe::start_time_stable_environment;
 use crate::processes::{BrowserProcesses, CloseOutcome, ShutdownPolicy};
 use crate::table::{PROCESS_COLUMNS, ProcessRecord, STATE_COLUMNS, Signal, parse_process_table};
@@ -245,11 +246,9 @@ fn a_close_and_a_reaping_end_as_pythons_do() {
         let name = &scenario["name"];
         let table = scripted(scenario);
         let clock = FakeClock::default();
-        let mut tracked = BrowserProcesses::new(
-            Path::new(scenario["profile"].as_str().unwrap()),
-            owner,
-            policy,
-        );
+        let profile = scenario["profile"].as_str().unwrap();
+        let lease = ProfileLease::unbacked(profile);
+        let mut tracked = BrowserProcesses::new(Path::new(profile), owner, policy);
         for (index, step) in scenario["steps"].as_array().unwrap().iter().enumerate() {
             let at = format!("{name} step {index}");
             match step["do"].as_str().unwrap() {
@@ -263,9 +262,9 @@ fn a_close_and_a_reaping_end_as_pythons_do() {
                 }
                 "close" => {
                     let outcome = if step["shutdown"].is_null() {
-                        tracked.close(&table, &clock)
+                        tracked.close(&lease, &table, &clock)
                     } else {
-                        let window = tracked.begin_close(&table, &clock);
+                        let window = tracked.begin_close(&lease, &table, &clock);
                         let graceful = policy.graceful_timeout();
                         request_shutdown(&table, &clock, &step["shutdown"], graceful);
                         tracked.finish_close(window, &table, &clock)

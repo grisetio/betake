@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use super::support::{Holder, Workspace, acquire, fast_policy, private_directory, probe};
-use crate::authority::Authority;
+use crate::authority::{Authority, ProfileLease};
 use crate::clock::{Clock, SystemClock};
 use crate::error::ProfileGuardError;
 use crate::probe::{ProcessProbe, SystemProbe, run_ps};
@@ -16,7 +16,7 @@ use crate::processes::{BrowserProcesses, CloseOutcome, ClosePhase, ShutdownPolic
 use crate::python::strip;
 use crate::table::{
     PROCESS_COLUMNS, ProcessKey, ProcessRecord, ProcessTable, ProcessTableError, PsProcessTable,
-    Signal,
+    Signal, sealed::Sealed,
 };
 
 const LEAVES_WHEN_ASKED: &str = "import sys;print('ready',flush=True);sys.stdin.read()";
@@ -49,6 +49,8 @@ impl<T: ProcessTable> OnlySpawned<T> {
         sent
     }
 }
+
+impl<T: ProcessTable> Sealed for OnlySpawned<T> {}
 
 impl<T: ProcessTable> ProcessTable for OnlySpawned<T> {
     fn snapshot(&self) -> Result<Vec<ProcessRecord>, ProcessTableError> {
@@ -101,7 +103,7 @@ fn a_close_terminates_the_tree_kills_the_child_that_ignores_it_and_frees_the_lea
     let clock = SystemClock::new();
     let mut processes = tracked(&space, patient_policy());
 
-    let window = processes.begin_close(&table, &clock);
+    let window = processes.begin_close(&lease, &table, &clock);
     let tracking_before = processes.tracking();
     let outcome = processes.finish_close(window, &table, &clock);
 
@@ -127,12 +129,13 @@ fn a_close_terminates_the_tree_kills_the_child_that_ignores_it_and_frees_the_lea
 #[test]
 fn a_child_that_leaves_when_asked_ends_the_close_without_a_signal() {
     let space = Workspace::new();
+    let lease = acquire(&space, &probe()).unwrap();
     let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
     let table = real_table(&[&child]);
     let clock = SystemClock::new();
     let mut processes = tracked(&space, patient_policy());
 
-    let window = processes.begin_close(&table, &clock);
+    let window = processes.begin_close(&lease, &table, &clock);
     child.close_input();
     let left = child.exit();
     let outcome = processes.finish_close(window, &table, &clock);
@@ -151,11 +154,12 @@ fn a_child_that_leaves_when_asked_ends_the_close_without_a_signal() {
 #[test]
 fn a_child_that_stays_is_terminated() {
     let space = Workspace::new();
+    let lease = acquire(&space, &probe()).unwrap();
     let mut child = browser_child(&space, LEAVES_WHEN_ASKED);
     let table = real_table(&[&child]);
     let mut processes = tracked(&space, patient_policy());
 
-    let outcome = processes.close(&table, &SystemClock::new());
+    let outcome = processes.close(&lease, &table, &SystemClock::new());
 
     assert!(matches!(
         outcome,
@@ -171,6 +175,7 @@ fn a_child_that_stays_is_terminated() {
 #[test]
 fn a_pid_now_held_by_a_process_with_another_start_is_not_signalled() {
     let space = Workspace::new();
+    let lease = acquire(&space, &probe()).unwrap();
     let mut child = Holder::python(LEAVES_WHEN_ASKED, &[]).ready();
     let table = real_table(&[&child]);
     let now = table
@@ -190,7 +195,7 @@ fn a_pid_now_held_by_a_process_with_another_start_is_not_signalled() {
 
     let survey = processes.classify(std::slice::from_ref(&earlier));
     let tracking_before = processes.tracking();
-    let outcome = processes.close(&table, &SystemClock::new());
+    let outcome = processes.close(&lease, &table, &SystemClock::new());
 
     assert_ne!(earlier.started, now.started);
     assert_eq!(vec![earlier], survey.members);
@@ -219,9 +224,10 @@ fn without_ps_nothing_is_signalled_and_no_proof_or_clearance_is_returned() {
     let clock = SystemClock::new();
     let mut processes = tracked(&space, fast_policy());
     let authority = Authority::claim(&space.profile_dir, &space.authority_path, &probe()).unwrap();
+    let lease = ProfileLease::unbacked(space.profile_dir.to_str().unwrap());
 
     let listed = table.snapshot();
-    let window = processes.begin_close(&table, &clock);
+    let window = processes.begin_close(&lease, &table, &clock);
     let outcome = processes.finish_close(window, &table, &clock);
     let cleared = processes.reap_leftovers(&authority, &space.root.join("firefox"), &table, &clock);
 

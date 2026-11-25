@@ -8,7 +8,7 @@ use crate::host::hostname;
 use crate::native_lock::native_lock_is_safe;
 use crate::private::{ensure_private_directory, verify_private_file};
 use crate::probe::ProcessProbe;
-use crate::proof::{ExitProof, LeftoversCleared};
+use crate::proof::{ClaimId, ExitProof, LeftoversCleared};
 use crate::python::resolve;
 use crate::record::AuthorityRecord;
 
@@ -36,6 +36,7 @@ struct Claim {
     profile: String,
     authority_path: PathBuf,
     identity: FileIdentity,
+    id: ClaimId,
 }
 
 impl Claim {
@@ -97,6 +98,7 @@ impl Authority {
                     profile: record.profile,
                     authority_path: authority_path.to_path_buf(),
                     identity: FileIdentity::of(&metadata),
+                    id: ClaimId::next(),
                 }),
             };
             return match file.write_all(&payload).and_then(|()| file.sync_all()) {
@@ -112,13 +114,17 @@ impl Authority {
         self.claim.as_ref().is_some_and(Claim::held)
     }
 
+    pub(crate) fn claim_id(&self) -> Option<ClaimId> {
+        self.claim.as_ref().map(|claim| claim.id)
+    }
+
     pub fn verify(
         mut self,
         leftovers: LeftoversCleared,
         probe: &impl ProcessProbe,
     ) -> Result<ProfileLease, ProfileGuardError> {
         let claim = self.claim.take().ok_or(ProfileGuardError::ProfileInUse)?;
-        if leftovers.covers(&claim.profile)
+        if leftovers.covers(&claim.profile, claim.id)
             && claim.held()
             && native_lock_is_safe(&claim.profile_dir, probe)
         {
@@ -159,12 +165,34 @@ impl ProfileLease {
         &self.claim.profile_dir
     }
 
+    pub(crate) const fn claim_id(&self) -> ClaimId {
+        self.claim.id
+    }
+
     pub fn release(self, proof: ExitProof) -> Result<(), Self> {
-        if proof.covers(&self.claim.profile) {
+        if proof.covers(&self.claim.profile, self.claim.id) {
             self.claim.unlink();
             Ok(())
         } else {
             Err(self)
+        }
+    }
+}
+
+#[cfg(test)]
+impl ProfileLease {
+    pub(crate) fn unbacked(profile: &str) -> Self {
+        Self {
+            claim: Claim {
+                profile_dir: PathBuf::from(profile),
+                profile: profile.to_owned(),
+                authority_path: PathBuf::new(),
+                identity: FileIdentity {
+                    device: 0,
+                    inode: 0,
+                },
+                id: ClaimId::next(),
+            },
         }
     }
 }

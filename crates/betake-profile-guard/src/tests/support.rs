@@ -15,6 +15,7 @@ use crate::probe::{ProcessProbe, SystemProbe};
 use crate::processes::{BrowserProcesses, CloseOutcome, ShutdownPolicy};
 use crate::proof::ExitProof;
 use crate::python::resolve;
+use crate::table::sealed::Sealed;
 use crate::table::{ProcessKey, ProcessRecord, ProcessTable, ProcessTableError, Signal};
 
 static NEXT_ROOT: AtomicUsize = AtomicUsize::new(0);
@@ -213,6 +214,8 @@ impl FakeTable {
     }
 }
 
+impl Sealed for FakeTable {}
+
 impl ProcessTable for FakeTable {
     fn snapshot(&self) -> Result<Vec<ProcessRecord>, ProcessTableError> {
         if self.failing.get() {
@@ -263,8 +266,8 @@ pub(crate) fn processes_of(profile_dir: &Path) -> BrowserProcesses {
     BrowserProcesses::new(profile_dir, std::process::id(), fast_policy())
 }
 
-pub(crate) fn exit_proof(profile_dir: &Path) -> ExitProof {
-    match processes_of(profile_dir).close(&FakeTable::default(), &FakeClock::default()) {
+pub(crate) fn exit_proof(profile_dir: &Path, lease: &ProfileLease) -> ExitProof {
+    match processes_of(profile_dir).close(lease, &FakeTable::default(), &FakeClock::default()) {
         CloseOutcome::Exited { proof, .. } => proof,
         CloseOutcome::Stuck => panic!("an empty process table left the close stuck"),
     }

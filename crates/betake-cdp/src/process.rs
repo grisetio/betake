@@ -28,6 +28,7 @@ const EXECUTABLE_IN_DIRECTORY: &str = "chrome";
 pub const LAUNCH_FLAGS: &[&str] = &[
     "--headless",
     "--remote-debugging-pipe",
+    "--disable-frame-rate-limit",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-sync",
@@ -308,6 +309,11 @@ mod tests {
             .filter_map(|rule| rule.strip_prefix("EXCLUDE "))
             .collect();
         assert_eq!(vec!["localhost", "127.0.0.1", "::1"], excluded);
+    }
+
+    #[test]
+    fn headless_launch_does_not_wait_on_display_vsync() {
+        assert!(LAUNCH_FLAGS.contains(&"--disable-frame-rate-limit"));
     }
 
     #[test]

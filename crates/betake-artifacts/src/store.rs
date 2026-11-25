@@ -18,7 +18,6 @@ const NANOS_PER_SECOND: i128 = 1_000_000_000;
 const RETENTION_NANOS: i128 = 24 * 60 * 60 * NANOS_PER_SECOND;
 const DIRECTORY_MODE: Mode = Mode::RWXU;
 const FILE_MODE: Mode = Mode::RUSR.union(Mode::WUSR);
-const PERMISSION_BITS: u32 = 0o7777;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -87,14 +86,6 @@ struct Listed<N> {
     metadata: Stat,
 }
 
-fn permissions(metadata: &Stat) -> u32 {
-    u32::from(metadata.st_mode) & PERMISSION_BITS
-}
-
-fn bits(mode: Mode) -> u32 {
-    u32::from(mode.bits())
-}
-
 fn is_regular(metadata: &Stat) -> bool {
     FileType::from_raw_mode(metadata.st_mode) == FileType::RegularFile
 }
@@ -108,7 +99,7 @@ fn modified_nanos(metadata: &Stat) -> i128 {
 }
 
 fn is_private_artifact(metadata: &Stat) -> bool {
-    permissions(metadata) == bits(FILE_MODE)
+    Mode::from_raw_mode(metadata.st_mode) == FILE_MODE
         && owned_by_us(metadata)
         && u64::try_from(metadata.st_size).is_ok_and(|size| size <= MAX_ARTIFACT_BYTES)
 }
@@ -404,14 +395,23 @@ impl<L: Layout> Entry<'_, L> {
                 Err(errno) => return Err(errno.into()),
             }
         };
-        let settled = fs::unlinkat(self.directory, temporary.as_str(), AtFlags::empty())
-            .inspect(|()| self.temporary = None)
-            .and_then(|()| fs::fsync(self.directory));
-        if let Err(errno) = settled {
+        if let Err(error) = self.settle(&temporary, &published) {
             let _ = fs::unlinkat(self.directory, published.as_str(), AtFlags::empty());
-            return Err(errno.into());
+            return Err(error);
         }
         Ok(self.id)
+    }
+
+    fn settle(&mut self, temporary: &str, published: &str) -> Result<(), StoreError> {
+        let held = fs::fstat(&self.file)?;
+        let linked = fs::statat(self.directory, published, AtFlags::SYMLINK_NOFOLLOW)?;
+        if !is_regular(&linked) || !same_object(&linked, &held) {
+            return Err(StoreError::UnsafeArtifact);
+        }
+        fs::unlinkat(self.directory, temporary, AtFlags::empty())?;
+        self.temporary = None;
+        fs::fsync(self.directory)?;
+        Ok(())
     }
 }
 

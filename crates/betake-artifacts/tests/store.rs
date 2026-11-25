@@ -279,6 +279,25 @@ fn an_entry_dropped_before_it_is_published_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_symlink_swapped_in_for_the_temporary_is_refused_and_not_published() {
+    let scratch = Scratch::new("temporary-link").unwrap();
+    let path = scratch.join("captures");
+    let mut store = ArtifactStore::<Captures>::open(&path, at(NOW)).unwrap();
+    let target = scratch.join("outside");
+    write_file(&target, b"keep", 0o600, None).unwrap();
+    let temporary = path.join(format!(".{}.tmp", id(1)));
+
+    let mut entry = store.begin(ids(1), (), at(NOW)).unwrap();
+    entry.write_all(b"written").unwrap();
+    fs::remove_file(&temporary).unwrap();
+    symlink(&target, &temporary).unwrap();
+
+    assert!(matches!(entry.publish(), Err(StoreError::UnsafeArtifact)));
+    assert!(names(&path).unwrap().is_empty());
+    assert_eq!(b"keep".as_slice(), fs::read(&target).unwrap());
+}
+
+#[test]
 fn a_taken_id_moves_the_write_to_the_next_until_eight_are_spent() {
     let scratch = Scratch::new("taken").unwrap();
     let path = scratch.join("captures");

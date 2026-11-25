@@ -1,0 +1,1 @@
+(limit) => [document.title, (limit => { const text = document.body ? document.body.innerText : ''; return [text.slice(0, limit), text.length, document.links.length, document.querySelectorAll('button, input:not([type=hidden]), select, textarea, [role=button]').length, document.contentType]; })(limit)]

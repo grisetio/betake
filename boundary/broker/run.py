@@ -41,8 +41,10 @@ UMASK: Final = 0o022
 ROOT: Final = "<root>"
 READY_SECONDS: Final = 90.0
 STOP_SECONDS: Final = 30.0
+SETTLE_SECONDS: Final = 0.2
 POLL_SECONDS: Final = 0.05
 LOG_TAIL_BYTES: Final = 3000
+PLACED_MARK: Final = " placed"
 STUB_RELEASE: Final = "[App]\nVersion=1.0\nBuildID=1\n"
 STUB_LAYOUTS: Final = (
     (Path("Contents/MacOS/firefox"), Path("Contents/Resources")),
@@ -94,6 +96,10 @@ class Places:
     @property
     def log(self) -> Path:
         return self.root / "broker.log"
+
+    @property
+    def placed(self) -> Path:
+        return self.root / "placed"
 
 
 def environment(places: Places) -> dict[str, str]:
@@ -185,7 +191,23 @@ def _kind(mode: int) -> str:
     return "other"
 
 
-def tree(root: Path) -> dict[str, str]:
+type Identity = tuple[int, int]
+
+
+def identity(path: Path) -> Identity:
+    found = path.lstat()
+    return found.st_dev, found.st_ino
+
+
+def keep(places: Places, number: int, path: str, placed: Placed) -> Identity:
+    target = places.root / path
+    if placed.kind != "directory":
+        places.placed.mkdir(mode=0o700, exist_ok=True)
+        os.link(target, places.placed / str(number))
+    return identity(target)
+
+
+def tree(root: Path, placed: Mapping[str, Identity]) -> dict[str, str]:
     found: dict[str, str] = {}
     for top in PLACES:
         start = root / top
@@ -193,9 +215,9 @@ def tree(root: Path) -> dict[str, str]:
             continue
         for path in [start, *sorted(start.rglob("*"))]:
             mode = path.lstat().st_mode
-            found[path.relative_to(root).as_posix()] = (
-                f"{_kind(mode)} {stat.S_IMODE(mode):04o}"
-            )
+            name = path.relative_to(root).as_posix()
+            mark = PLACED_MARK if placed.get(name) == identity(path) else ""
+            found[name] = f"{_kind(mode)} {stat.S_IMODE(mode):04o}{mark}"
     return dict(sorted(found.items()))
 
 
@@ -209,6 +231,7 @@ class Seen:
 class Outcome:
     root: Path
     observations: list[object] = field(default_factory=list)
+    exited: int | str | None = None
     stopped: int | str | None = None
     problem: str | None = None
     log: str = ""
@@ -219,12 +242,20 @@ def _status(code: int) -> int | str:
 
 
 class _Conversation:
-    def __init__(self, case: Case, places: Places, process: subprocess.Popen[bytes]):
+    def __init__(
+        self,
+        case: Case,
+        places: Places,
+        process: subprocess.Popen[bytes],
+        placed: Mapping[str, Identity],
+    ):
         self._case = case
         self._places = places
         self._process = process
+        self._placed = placed
         self._sockets: dict[str, socket.socket] = {}
         self._readers: dict[str, FrameReader] = {}
+        self.exited = False
 
     def close(self) -> None:
         for connection in self._sockets.values():
@@ -288,7 +319,7 @@ class _Conversation:
                 except JournalUnreadable as error:
                     return str(error)
             case Files():
-                return tree(self._places.root)
+                return tree(self._places.root, self._placed)
             case Signal(name=name):
                 if self._process.poll() is not None:
                     return "the broker had already exited"
@@ -296,25 +327,74 @@ class _Conversation:
                 return None
             case Exit():
                 try:
-                    return _status(self._process.wait(self._case.timeout))
+                    status = _status(self._process.wait(self._case.timeout))
                 except subprocess.TimeoutExpired:
                     return "timed out"
+                self.exited = True
+                return status
             case _:
                 raise AssertionError(step)
 
 
-def _listening(path: Path) -> bool:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-        try:
-            probe.connect(str(path))
-        except OSError:
-            return False
-        return True
-
-
-def _stop(process: subprocess.Popen[bytes]) -> int | str | None:
-    if process.poll() is not None:
+def _ended_probe(path: Path) -> socket.socket | None:
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    probe.settimeout(POLL_SECONDS)
+    try:
+        probe.connect(str(path))
+        probe.shutdown(socket.SHUT_WR)
+    except OSError:
+        probe.close()
         return None
+    return probe
+
+
+def _readiness(
+    path: Path, process: subprocess.Popen[bytes], deadline: float
+) -> str | None:
+    probe: socket.socket | None = None
+    try:
+        while process.poll() is None:
+            if time.monotonic() > deadline:
+                return (
+                    "the broker did not close an ended connection within "
+                    f"{READY_SECONDS:g} s"
+                )
+            if probe is None:
+                probe = _ended_probe(path)
+                if probe is None:
+                    time.sleep(POLL_SECONDS)
+                continue
+            try:
+                received = probe.recv(1)
+            except TimeoutError:
+                continue
+            except OSError:
+                probe.close()
+                probe = None
+                continue
+            if received:
+                return (
+                    "the broker answered a connection that sent no hello "
+                    "instead of closing it"
+                )
+            return None
+        return None
+    finally:
+        if probe is not None:
+            probe.close()
+
+
+def _ended(process: subprocess.Popen[bytes]) -> int | str | None:
+    try:
+        return _status(process.wait(SETTLE_SECONDS))
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def _stop(process: subprocess.Popen[bytes]) -> int | str:
+    code = process.poll()
+    if code is not None:
+        return _status(code)
     process.send_signal(signal.SIGTERM)
     try:
         return _status(process.wait(STOP_SECONDS))
@@ -337,15 +417,17 @@ def run(case: Case, executable: Path) -> Outcome:
     places = Places(root)
     outcome = Outcome(root)
     held: list[socket.socket] = []
+    placed: dict[str, Identity] = {}
     process: subprocess.Popen[bytes] | None = None
     conversation: _Conversation | None = None
     try:
         places.home.mkdir(mode=0o700)
         make_stub_browser(places.browser)
-        for path, placed in case.place.items():
-            listener = place(root, path, placed)
+        for number, (path, entry) in enumerate(case.place.items()):
+            listener = place(root, path, entry)
             if listener is not None:
                 held.append(listener)
+            placed[path] = keep(places, number, path, entry)
         with places.log.open("wb") as log:
             process = subprocess.Popen(
                 arguments(case, executable),
@@ -356,26 +438,25 @@ def run(case: Case, executable: Path) -> Outcome:
                 stderr=subprocess.STDOUT,
                 umask=UMASK,
             )
-        deadline = time.monotonic() + READY_SECONDS
-        while process.poll() is None and not _listening(places.socket):
-            if time.monotonic() > deadline:
-                outcome.problem = (
-                    f"the broker did not listen within {READY_SECONDS:g} s"
-                )
-                return outcome
-            time.sleep(POLL_SECONDS)
-        conversation = _Conversation(case, places, process)
+        outcome.problem = _readiness(
+            places.socket, process, time.monotonic() + READY_SECONDS
+        )
+        if outcome.problem is not None:
+            return outcome
+        conversation = _Conversation(case, places, process, placed)
         outcome.observations = [conversation.step(step) for step in case.steps]
         conversation.close()
-        outcome.stopped = _stop(process)
+        ended = _ended(process)
+        if ended is None:
+            outcome.stopped = _stop(process)
+        elif not conversation.exited:
+            outcome.exited = ended
         return outcome
     finally:
         if conversation is not None:
             conversation.close()
         if process is not None:
-            stopped = _stop(process)
-            if outcome.stopped is None:
-                outcome.stopped = stopped
+            _stop(process)
         for listener in held:
             listener.close()
         outcome.log = _tail(places.log)
@@ -499,8 +580,16 @@ def differences(case: Case, outcome: Outcome) -> list[str]:
         for name in sorted(open_connections)
     )
     found.extend(bindings.repeated_uuids())
+    if outcome.exited is not None:
+        found.append(
+            f"the broker exited with {outcome.exited} before the runner stopped it, "
+            "and no exit step expects it"
+        )
     if outcome.stopped not in (None, 0):
-        found.append(f"the broker stopped after the last step with {outcome.stopped}")
+        found.append(
+            f"the broker ended with {outcome.stopped} when the runner stopped it "
+            "after the last step"
+        )
     return found
 
 

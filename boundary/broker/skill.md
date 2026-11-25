@@ -6,7 +6,9 @@ A case judges any broker binary from outside: it starts the broker, speaks the c
 
 1. Makes a temporary root holding `home/` and a stub browser app that no browser-free command starts, then places the case's `place` entries.
 2. Starts the binary `BETAKE_BROKER_BIN` names, or the project's `betake-broker`, with `--controllable-clock` when `launch.clock` is true, umask 022, the root as working directory and only this environment: `PATH=/usr/bin:/bin`, `HOME=<root>/home`, `BETAKE_DATA_DIR=<root>/data`, `BETAKE_RUNTIME_DIR=<root>/runtime`, `BETAKE_SOCKET_PATH=<root>/run/broker.sock`, `BETAKE_FIREFOX_PATCHED_BROWSER_DIR=<root>/browser`. Nothing is inherited, so no case reaches the user's broker or data.
-3. Waits until the socket accepts a connection or the broker exits, runs the steps in order, sends SIGTERM to the broker's pid if it still runs, and deletes the root. The broker must exit 0 then.
+3. Waits until the broker exits or closes a connection the runner opened and ended at once, which the Python broker does only once its startup, socket mode included, is complete, and fails if the broker sends anything on it instead; then runs the steps in order, sends SIGTERM to the broker's pid if it still runs, and deletes the root. The broker must exit 0 then, and a broker that exits before then fails, whatever its status, unless an `exit` step waited for that exit.
+
+Without a browser no operation holds a session's turn, so no case here makes two requests overlap. `boundary/broker/cases/session-order-and-separation/case.json` pins only the journal order of one session's requests and that sessions keep their request ids and rows apart; order under contention, sessions that do not wait for each other and the queue timeout wait for the cases with the fake adapter (branch `broker-cases-b1`).
 
 ## case.json
 
@@ -26,7 +28,7 @@ Each step has one action:
 | `{"closed": "a"}` | Expects the broker to close `a`. |
 | `{"hang_up": "a"}` | Closes `a` from the client side. Every connection ends with `closed` or `hang_up`. |
 | `{"journal": "events", "rows": [...]}` | Reads the journal with a fixed query from `boundary/broker/journal.py` and compares every row. A row lists its non-null columns. |
-| `{"files": {...}}` | Compares the whole tree under `data/`, `runtime/`, `run/` and `home/`, path to `"kind mode"`. |
+| `{"files": {...}}` | Compares the whole tree under `data/`, `runtime/`, `run/` and `home/`, path to `"kind mode"`, with ` placed` after an entry that is still the one `place` made, by device and inode. |
 | `{"signal": "TERM"}` | Sends that signal to the broker. |
 | `{"exit": 0}` | Waits for the broker to exit with that status, or `"signal N"`. |
 
@@ -38,7 +40,7 @@ Review the diff. It is what every broker must reproduce. An expectation that loo
 
 ## Placeholders
 
-Values that differ between runs are written as `<uuid:NAME>` (a UUIDv4), `<time:NAME>` (a UTC time with six fraction digits and `Z`) or `<int:NAME>` (a non-negative integer; a whole JSON number is written as the string `"<int:NAME>"`). The value must have that shape, a name that recurs anywhere in the case must have the same value each time, and two `uuid` names must have different values.
+Values that differ between runs are written as `<uuid:NAME>` (a UUIDv4), `<time:NAME>` (a UTC time with six fraction digits and `Z`) or `<int:NAME>` (a non-negative integer; a whole JSON number is written as the string `"<int:NAME>"`). The value must have that shape, a name that recurs anywhere in the case must have the same value each time, whether it stands for a JSON number or for text inside a string, and two `uuid` names must have different values. A `time` and an `int` that share a name are one instant, the `int` in microseconds since the epoch, so a timestamp in a reply and `timestamp_us` in the journal must agree.
 
 The recorder writes every UUID as a placeholder, and without the clock also every time and every `_us`, `_ms` and `record_bytes` number, since those follow the system clock. It writes any other value that differed between its two runs as a placeholder, and stops with the path of a value it cannot pin, such as text that changed shape. A broker started with the clock writes the same times and durations every run, so its cases pin them literally.
 

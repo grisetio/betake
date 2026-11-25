@@ -3315,7 +3315,7 @@
         "status"
       ],
       "operation": "security.status",
-      "summary": "Show the patched Firefox version, the newest Firefox release on its line, how long it has been behind, and whether browsing is paused for a security update.",
+      "summary": "Show the patched Firefox version, the newest Firefox release on its line, how long it has been behind, and whether browsing warns about a security update.",
       "audience": "maintenance",
       "kind": "observation",
       "input_lane": "not_required",

@@ -1,0 +1,12 @@
+{
+ "scripts": [
+  [120,3,[["put","w",["https://a.test/","https://a.test/final"],"body",100.0],["get","w","https://a.test/",219.0,"body"],["get","w","https://a.test/final",219.0,"body"],["get","w","https://a.test/",220.0,null],["get","w","https://a.test/final",219.0,"body"]]],
+  [120,3,[["put","w",["https://a.test/"],"body",100.0],["get","other","https://a.test/",100.0,null],["get","w","https://a.test/",100.0,"body"]]],
+  [120,3,[["put","w",["https://a.test/"],"mine",100.0],["put","other",["https://a.test/"],"theirs",100.0],["forget","w"],["get","w","https://a.test/",100.0,null],["get","other","https://a.test/",100.0,"theirs"],["forget","nobody"],["get","other","https://a.test/",100.0,"theirs"]]],
+  [120,3,[["put","w",["https://a.test/0"],"0",100.0],["put","w",["https://a.test/1"],"1",100.0],["put","w",["https://a.test/2"],"2",100.0],["put","w",["https://a.test/0"],"0 again",101.0],["put","w",["https://a.test/3"],"3",102.0],["get","w","https://a.test/1",102.0,null],["get","w","https://a.test/0",102.0,"0 again"],["get","w","https://a.test/2",102.0,"2"],["get","w","https://a.test/3",102.0,"3"]]],
+  [120,2,[["put","w",["a","b","c","a"],"many",0.0],["get","w","b",0.0,null],["get","w","c",0.0,"many"],["get","w","a",0.0,"many"]]],
+  [10,2,[["put","w",["a"],"old",0.0],["put","w",["b"],"new",5.0],["get","w","a",10.0,null],["put","w",["c"],"newer",10.0],["get","w","b",10.0,"new"],["get","w","c",10.0,"newer"],["get","w","b",14.999,"new"],["get","w","b",15.0,null]]],
+  [0,1,[["put","w",["a"],"now",5.0],["get","w","a",5.0,null],["put","w",["b"],"clock back",5.0],["get","w","b",4.0,"clock back"]]],
+  [120,0,[["put","w",["a"],"gone",0.0],["get","w","a",0.0,null],["put","w",[],"nothing",0.0]]]
+ ]
+}

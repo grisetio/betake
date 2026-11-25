@@ -1143,6 +1143,7 @@ def refused_values() -> Script:
         (count("usage_after_error_daily", "", "", "", "unknown", "", "n/a"),),
     ):
         script.append(request("accepted"), *usage)
+    fields: dict[str, Any]
     for fields in (
         {"limit": 0},
         {"limit": MAX_QUERY_RECORDS + 1},

@@ -233,20 +233,11 @@
     {
       "variant": "GateError::SecurityUpdatePending",
       "params": {
-        "newest": "146.0.2",
+        "newest": "159.0",
         "reason": "exploited_in_the_wild"
       },
       "code": "security_update_pending",
-      "detail": "the browser is waiting for a security update to Firefox 146.0.2 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
-    },
-    {
-      "variant": "GateError::SecurityUpdatePending",
-      "params": {
-        "newest": "146.0.2",
-        "reason": "tolerance_spent"
-      },
-      "code": "security_update_pending",
-      "detail": "the browser is waiting for a security update to Firefox 146.0.2 because the running build has been behind for 7 days; retry in about 60 minutes"
+      "detail": "the browser is waiting for a security update to Firefox 159.0 because Mozilla reports a flaw it fixes as exploited in the wild; retry in about 60 minutes"
     },
     {
       "variant": "GateError::TransitionConflict",

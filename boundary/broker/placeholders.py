@@ -5,6 +5,7 @@ import itertools
 import json
 import re
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Final, cast
 
 UUID: Final = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
@@ -20,6 +21,9 @@ VARYING: Final = re.compile(
 )
 EMBEDDED_KEY: Final = re.compile(r'"([a-z_]+)\\?":$')
 SHOWN_DIFF_LINES: Final = 14
+TIME_FORMAT: Final = "%Y-%m-%dT%H:%M:%S.%fZ"
+EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
+MICROSECOND: Final = timedelta(microseconds=1)
 
 
 def timed_key(key: str) -> bool:
@@ -36,22 +40,29 @@ class Unpinned(ValueError):
     pass
 
 
+def common(kind: str, value: object) -> str:
+    if kind == "time":
+        instant = datetime.strptime(str(value), TIME_FORMAT).replace(tzinfo=UTC)
+        return str((instant - EPOCH) // MICROSECOND)
+    return str(value)
+
+
 class Bindings:
     def __init__(self) -> None:
-        self._values: dict[tuple[str, str], str] = {}
+        self._values: dict[str, tuple[str, str]] = {}
 
     def bind(self, kind: str, name: str, value: str) -> str | None:
-        bound = self._values.setdefault((kind, name), value)
-        if bound != value:
-            return f"<{kind}:{name}> was {bound} before and is {value} here"
+        bound_kind, bound = self._values.setdefault(name, (kind, value))
+        if common(bound_kind, bound) != common(kind, value):
+            return (
+                f"<{kind}:{name}> is {value} here, but <{bound_kind}:{name}> "
+                f"was {bound} before"
+            )
         return None
-
-    def known(self, kind: str, name: str) -> str | None:
-        return self._values.get((kind, name))
 
     def repeated_uuids(self) -> list[str]:
         names: dict[str, list[str]] = {}
-        for (kind, name), value in self._values.items():
+        for name, (kind, value) in self._values.items():
             if kind == "uuid":
                 names.setdefault(value, []).append(name)
         return [
@@ -116,20 +127,20 @@ def shown_diff(part: str, expected: object, actual: object) -> str:
 
 class Namer:
     def __init__(self) -> None:
-        self._names: dict[tuple[str, object, object], str] = {}
-        self._taken: set[tuple[str, str]] = set()
+        self._names: dict[tuple[str, str], str] = {}
+        self._taken: set[str] = set()
 
     def name(self, kind: str, hint: str, first: object, second: object) -> str:
-        key = (kind, first, second)
+        key = (common(kind, first), common(kind, second))
         if key in self._names and shares_name(kind, hint, first, second):
             return self._names[key]
         base = re.sub(r"[^a-z0-9_]", "_", hint.lower()) or kind
         name = base
         number = 1
-        while (kind, name) in self._taken:
+        while name in self._taken:
             number += 1
             name = f"{base}-{number}"
-        self._taken.add((kind, name))
+        self._taken.add(name)
         self._names[key] = name
         return name
 

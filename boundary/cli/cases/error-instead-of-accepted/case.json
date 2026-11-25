@@ -40,9 +40,9 @@
           "request_id": "<request-id>",
           "operation": "page.click",
           "arguments": {
-            "queue_timeout_ms": 120000,
             "ref": "@e1",
-            "timeout_ms": 10000
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
           }
         },
         "send": [

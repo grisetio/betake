@@ -1,0 +1,1020 @@
+{
+  "classes": [
+    {
+      "name": "class-content-failed",
+      "payload": {
+        "class": "content_failed"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-content-unavailable",
+      "payload": {
+        "class": "content_unavailable"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "browser_page",
+        "detail": "this is a browser page, such as New Tab, that betake cannot read or drive"
+      }
+    },
+    {
+      "name": "class-dropdown-closed",
+      "payload": {
+        "class": "dropdown_closed"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the select's dropdown closed before the option was chosen"
+      }
+    },
+    {
+      "name": "class-focus-changed",
+      "payload": {
+        "class": "focus_changed"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "class-focus-moved",
+      "payload": {
+        "class": "focus_moved"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus moved off the field before the keys, so none were sent; run look again"
+      }
+    },
+    {
+      "name": "class-input-refused",
+      "payload": {
+        "class": "input_refused"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-internal",
+      "payload": {
+        "class": "internal"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-invalid-download-limit",
+      "payload": {
+        "class": "invalid_download_limit"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-invalid-download-wait",
+      "payload": {
+        "class": "invalid_download_wait"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-invalid-plan",
+      "payload": {
+        "class": "invalid_plan"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-invalid-stream",
+      "payload": {
+        "class": "invalid_stream"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-invalid-url",
+      "payload": {
+        "class": "invalid_url"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the browser cannot load this URL"
+      }
+    },
+    {
+      "name": "class-invalid-window",
+      "payload": {
+        "class": "invalid_window"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-navigation-failed",
+      "payload": {
+        "class": "navigation_failed"
+      },
+      "error": {
+        "kind": "navigation_failed",
+        "reason": "failed"
+      }
+    },
+    {
+      "name": "class-no-jar",
+      "payload": {
+        "class": "no_jar"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-no-tab",
+      "payload": {
+        "class": "no_tab"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "not_found",
+        "detail": "tab was not found"
+      }
+    },
+    {
+      "name": "class-not-focused",
+      "payload": {
+        "class": "not_focused"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-not-headless",
+      "payload": {
+        "class": "not_headless"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "class-stale",
+      "payload": {
+        "class": "stale"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "stale_ref",
+        "detail": "element is detached"
+      }
+    },
+    {
+      "name": "class-target-covered",
+      "payload": {
+        "class": "target_covered"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: None"
+      }
+    },
+    {
+      "name": "class-target-moved",
+      "payload": {
+        "class": "target_moved"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "stale_ref",
+        "detail": "the element moved before the input started; run look again"
+      }
+    },
+    {
+      "name": "class-timeout",
+      "payload": {
+        "class": "timeout"
+      },
+      "error": {
+        "kind": "deadline_expired"
+      }
+    },
+    {
+      "name": "class-unsupported",
+      "payload": {
+        "class": "unsupported"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "unsupported_operation",
+        "detail": "the browser's driver does not support this request"
+      }
+    },
+    {
+      "name": "class-unsupported-codec",
+      "payload": {
+        "class": "unsupported_codec"
+      },
+      "error": {
+        "kind": "unsupported_codec"
+      }
+    },
+    {
+      "name": "class-viewer",
+      "payload": {
+        "class": "viewer"
+      },
+      "error": {
+        "kind": "viewer_shown"
+      }
+    },
+    {
+      "name": "navigation-status",
+      "payload": {
+        "class": "navigation_failed",
+        "status": "NS_ERROR_UNKNOWN_HOST"
+      },
+      "error": {
+        "kind": "navigation_failed",
+        "reason": "name_not_resolved"
+      }
+    },
+    {
+      "name": "navigation-without-a-status",
+      "payload": {
+        "class": "navigation_failed"
+      },
+      "error": {
+        "kind": "navigation_failed",
+        "reason": "failed"
+      }
+    },
+    {
+      "name": "navigation-status-not-text",
+      "payload": {
+        "class": "navigation_failed",
+        "status": 5
+      },
+      "error": {
+        "kind": "navigation_failed",
+        "reason": "failed"
+      }
+    },
+    {
+      "name": "keys-stopped-by-a-new-page",
+      "payload": {
+        "class": "focus_changed",
+        "document": true
+      },
+      "error": {
+        "kind": "failed",
+        "code": "stale_ref",
+        "detail": "the page changed during the keys, so the rest were not sent; run look again"
+      }
+    },
+    {
+      "name": "keys-stopped-by-focus",
+      "payload": {
+        "class": "focus_changed",
+        "document": false
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "focus-changed-without-a-document",
+      "payload": {
+        "class": "focus_changed"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "focus-changed-document-one",
+      "payload": {
+        "class": "focus_changed",
+        "document": 1
+      },
+      "error": {
+        "kind": "failed",
+        "code": "stale_ref",
+        "detail": "the page changed during the keys, so the rest were not sent; run look again"
+      }
+    },
+    {
+      "name": "focus-changed-document-zero",
+      "payload": {
+        "class": "focus_changed",
+        "document": 0
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "focus-changed-document-zero-float",
+      "payload": {
+        "class": "focus_changed",
+        "document": 0.0
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "focus-changed-document-text",
+      "payload": {
+        "class": "focus_changed",
+        "document": "no"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "stale_ref",
+        "detail": "the page changed during the keys, so the rest were not sent; run look again"
+      }
+    },
+    {
+      "name": "focus-changed-document-empty-text",
+      "payload": {
+        "class": "focus_changed",
+        "document": ""
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "focus-changed-document-empty-list",
+      "payload": {
+        "class": "focus_changed",
+        "document": []
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "focus-changed-document-list",
+      "payload": {
+        "class": "focus_changed",
+        "document": [
+          0
+        ]
+      },
+      "error": {
+        "kind": "failed",
+        "code": "stale_ref",
+        "detail": "the page changed during the keys, so the rest were not sent; run look again"
+      }
+    },
+    {
+      "name": "focus-changed-document-empty-object",
+      "payload": {
+        "class": "focus_changed",
+        "document": {}
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "focus-changed-document-null",
+      "payload": {
+        "class": "focus_changed",
+        "document": null
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "focus left the page or frame during the keys, so the rest were not sent"
+      }
+    },
+    {
+      "name": "covered",
+      "payload": {
+        "class": "target_covered",
+        "by": "button \"Accept all\" é"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: button \"Accept all\" é"
+      }
+    },
+    {
+      "name": "covered-by-nothing-named",
+      "payload": {
+        "class": "target_covered"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: None"
+      }
+    },
+    {
+      "name": "covered-by-null",
+      "payload": {
+        "class": "target_covered",
+        "by": null
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: None"
+      }
+    },
+    {
+      "name": "covered-by-true",
+      "payload": {
+        "class": "target_covered",
+        "by": true
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: True"
+      }
+    },
+    {
+      "name": "covered-by-false",
+      "payload": {
+        "class": "target_covered",
+        "by": false
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: False"
+      }
+    },
+    {
+      "name": "covered-by-a-number",
+      "payload": {
+        "class": "target_covered",
+        "by": -12
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: -12"
+      }
+    },
+    {
+      "name": "covered-by-braces",
+      "payload": {
+        "class": "target_covered",
+        "by": "{by} {0}"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: {by} {0}"
+      }
+    },
+    {
+      "name": "covered-by-an-object",
+      "payload": {
+        "class": "target_covered",
+        "by": {
+          "a": 1
+        }
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: {\"a\":1}"
+      },
+      "python": {
+        "kind": "driver_failure",
+        "stage": "target_validation",
+        "cause": "invalid_target",
+        "code": "invalid_target",
+        "detail": "the input point is covered by another element: {'a': 1}"
+      },
+      "divergence": "Python prints a covering value that is not text with repr; the extension sends text, and Rust prints any other value as JSON"
+    },
+    {
+      "name": "content-unavailable-with-a-detail",
+      "payload": {
+        "class": "content_unavailable",
+        "detail": "Missing host permission"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "browser_page",
+        "detail": "this is a browser page, such as New Tab, that betake cannot read or drive"
+      }
+    },
+    {
+      "name": "extra-fields",
+      "payload": {
+        "class": "stale",
+        "detail": "x",
+        "status": "NS_ERROR_FAILURE"
+      },
+      "error": {
+        "kind": "failed",
+        "code": "stale_ref",
+        "detail": "element is detached"
+      }
+    },
+    {
+      "name": "unknown-class",
+      "payload": {
+        "class": "never_raised"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "empty-class",
+      "payload": {
+        "class": ""
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "numeric-class",
+      "payload": {
+        "class": 5
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "null-class",
+      "payload": {
+        "class": null
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "no-class",
+      "payload": {
+        "status": "NS_ERROR_UNKNOWN_HOST"
+      },
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "empty-object",
+      "payload": {},
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "text",
+      "payload": "boom",
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "null",
+      "payload": null,
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "number",
+      "payload": 5,
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    },
+    {
+      "name": "list",
+      "payload": [
+        "stale"
+      ],
+      "error": {
+        "kind": "driver_failure",
+        "stage": "transport",
+        "cause": "engine_page_failure",
+        "code": "browser_crashed",
+        "detail": "the browser failed the request"
+      }
+    }
+  ],
+  "channel_lost": {
+    "kind": "driver_failure",
+    "stage": "transport",
+    "cause": "engine_transport_failure",
+    "code": "browser_crashed",
+    "detail": "the browser channel closed"
+  },
+  "navigation": [
+    {
+      "status": "NS_ERROR_UNKNOWN_HOST",
+      "reason": "name_not_resolved"
+    },
+    {
+      "status": "NS_ERROR_UNKNOWN_PROXY_HOST",
+      "reason": "name_not_resolved"
+    },
+    {
+      "status": "NS_ERROR_CONNECTION_REFUSED",
+      "reason": "connection_refused"
+    },
+    {
+      "status": "NS_ERROR_PROXY_CONNECTION_REFUSED",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "NS_ERROR_NET_RESET",
+      "reason": "connection_reset"
+    },
+    {
+      "status": "NS_ERROR_NET_INTERRUPT",
+      "reason": "connection_reset"
+    },
+    {
+      "status": "NS_ERROR_NET_PARTIAL_TRANSFER",
+      "reason": "connection_reset"
+    },
+    {
+      "status": "NS_ERROR_NET_TIMEOUT",
+      "reason": "connection_timed_out"
+    },
+    {
+      "status": "NS_ERROR_NET_TIMEOUT_EXTERNAL",
+      "reason": "connection_timed_out"
+    },
+    {
+      "status": "NS_ERROR_REDIRECT_LOOP",
+      "reason": "redirect_loop"
+    },
+    {
+      "status": "NS_BINDING_ABORTED",
+      "reason": "aborted"
+    },
+    {
+      "status": "NS_BINDING_RETARGETED",
+      "reason": "download_started"
+    },
+    {
+      "status": "NS_ERROR_OFFLINE",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "SSL_ERROR_",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "SEC_ERROR_",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "MOZILLA_PKIX_ERROR_",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "NS_ERROR_SSL",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "NS_ERROR_BLOCKED",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_CSP",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_MALWARE",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_PHISHING",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_UNWANTED",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_HARMFUL",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_TRACKING",
+      "reason": "blocked"
+    },
+    {
+      "status": "0x805a",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "NS_ERROR_NET_",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "NS_ERROR_PROXY_",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "SSL_ERROR_X",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "SEC_ERROR_X",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "MOZILLA_PKIX_ERROR_X",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "NS_ERROR_SSLX",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "NS_ERROR_BLOCKEDX",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_CSPX",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_MALWAREX",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_PHISHINGX",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_UNWANTEDX",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_HARMFULX",
+      "reason": "blocked"
+    },
+    {
+      "status": "NS_ERROR_TRACKINGX",
+      "reason": "blocked"
+    },
+    {
+      "status": "0x805aX",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "NS_ERROR_NET_X",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "NS_ERROR_PROXY_X",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "SSL_ERROR_BAD_CERT_DOMAIN",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "SEC_ERROR_UNKNOWN_ISSUER",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "MOZILLA_PKIX_ERROR_SELF_SIGNED_CERT",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "NS_ERROR_NET_ON_RESOLVED",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "NS_ERROR_PROXY_BAD_GATEWAY",
+      "reason": "connection_failed"
+    },
+    {
+      "status": "NS_ERROR_UNKNOWN_HOSTS",
+      "reason": "failed"
+    },
+    {
+      "status": "NS_ERROR_FAILURE",
+      "reason": "failed"
+    },
+    {
+      "status": "NS_ERROR_NET",
+      "reason": "failed"
+    },
+    {
+      "status": "NS_BINDING_ABORTED_",
+      "reason": "failed"
+    },
+    {
+      "status": "ns_error_unknown_host",
+      "reason": "failed"
+    },
+    {
+      "status": "ssl_error_bad_cert_domain",
+      "reason": "failed"
+    },
+    {
+      "status": " NS_ERROR_UNKNOWN_HOST",
+      "reason": "failed"
+    },
+    {
+      "status": "0x805a1ff3",
+      "reason": "tls_failed"
+    },
+    {
+      "status": "0x805A1FF3",
+      "reason": "failed"
+    },
+    {
+      "status": "0x80004005",
+      "reason": "failed"
+    },
+    {
+      "status": "",
+      "reason": "failed"
+    },
+    {
+      "status": null,
+      "reason": "failed"
+    },
+    {
+      "status": 5,
+      "reason": "failed"
+    },
+    {
+      "status": true,
+      "reason": "failed"
+    },
+    {
+      "status": [
+        "NS_ERROR_UNKNOWN_HOST"
+      ],
+      "reason": "failed"
+    }
+  ]
+}

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from typing import Self
 from urllib.parse import urlsplit
 
+from tests.hang_guard import HANG_GUARD_SECONDS
+
 LOOPBACK = "127.0.0.1"
 REQUEST_LINE_LIMIT = 8192
 READ_TIMEOUT_SECONDS = 5.0
@@ -156,7 +158,7 @@ class OutsideRequestRecorder:
     def close(self) -> None:
         self._server.shutdown()
         self._server.server_close()
-        self._thread.join(5)
+        self._thread.join(HANG_GUARD_SECONDS)
 
     def __enter__(self) -> Self:
         return self

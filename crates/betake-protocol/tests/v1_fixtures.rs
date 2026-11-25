@@ -13,7 +13,7 @@ mod v1 {
         result_reply, welcome_reply,
     };
 
-    const KINDS: [&str; 11] = [
+    const KINDS: [&str; 12] = [
         "handshake",
         "malformed-frame",
         "negotiation",
@@ -25,6 +25,7 @@ mod v1 {
         "message-rejection",
         "role-refusal",
         "clock-exchange",
+        "reserialization",
     ];
 
     fn root() -> PathBuf {
@@ -520,6 +521,70 @@ mod v1 {
             "request",
             "result",
             "welcome",
+        ]
+        .map(String::from)
+        .into();
+        assert_eq!(expected, parsers);
+    }
+
+    fn reserialized(parser: &str, message: &Object, name: &str) -> Vec<u8> {
+        let request_id = || RequestId::new(json(field(message, "request_id"))).unwrap();
+        let encoded = match parser {
+            "request" => Request::parse(message).unwrap().encode(),
+            "accepted" => match accepted_reply(message, &request_id()) {
+                Ok(Reply::Message(accepted)) => accepted.encode(),
+                other => panic!("{name}: {other:?}"),
+            },
+            "result" => match result_reply(message, &request_id()) {
+                Ok(Reply::Message(result)) => result.encode(),
+                other => panic!("{name}: {other:?}"),
+            },
+            "clock-request" => {
+                let request = Request::parse(message).unwrap();
+                ClockCommand::parse(&request)
+                    .unwrap()
+                    .to_request(request.request_id)
+                    .encode()
+            }
+            "clock-result" => {
+                let Ok(Reply::Message(result)) = result_reply(message, &request_id()) else {
+                    panic!("{name}: the client refuses this result")
+                };
+                let Outcome::Succeeded(fields) = &result.outcome else {
+                    panic!("{name}: the clock answered with a failure")
+                };
+                let reading = ClockReading::parse(fields).unwrap();
+                TerminalResult::new(result.request_id, Outcome::Succeeded(reading.to_result()))
+                    .encode()
+            }
+            other => panic!("{name}: unknown parser {other}"),
+        };
+        encoded.unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    #[test]
+    fn parsed_messages_serialize_to_the_bytes_python_writes() {
+        let mut parsers = BTreeSet::new();
+        for (name, fixture) in fixtures("reserialization") {
+            for case in items(field(&fixture, "cases")) {
+                let case = object(case);
+                let label = format!("{name} {}", text(field(case, "name")));
+                let parser = text(field(case, "parser"));
+                let bytes_hex = bytes(field(case, "bytes_hex"));
+                assert_eq!(
+                    bytes_hex,
+                    reserialized(&parser, object(field(case, "message")), &label),
+                    "{label}"
+                );
+                parsers.insert(parser);
+            }
+        }
+        let expected: BTreeSet<String> = [
+            "accepted",
+            "clock-request",
+            "clock-result",
+            "request",
+            "result",
         ]
         .map(String::from)
         .into();

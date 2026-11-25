@@ -12,7 +12,7 @@ from tests.firefox_live_support import (
     mozilla_app,
     needs_mozilla_build,
 )
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, engine_specific, serial_live
 from tests.network_fingerprint import Record, differences
 from tests.network_fingerprint_fixture import (
     PAGE,
@@ -25,6 +25,7 @@ from tests.network_fingerprint_fixture import (
 PATCHED_FIREFOX_ISSUE: Final = "#289"
 
 
+@serial_live("compares network fingerprint against Mozilla build")
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=PATCHED_FIREFOX_ISSUE)
 @needs_mozilla_build
 class NetworkFingerprintTests(FirefoxAddonCase):

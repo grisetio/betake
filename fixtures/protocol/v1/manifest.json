@@ -44,6 +44,7 @@
     "machine_identity_changed",
     "machine_identity_set_up",
     "popup_closed_tab_limit",
+    "security_update_pending",
     "tabs_reclaimed"
   ],
   "fixtures": [
@@ -125,11 +126,13 @@
     "v1.0/requests/request-with-debug.json",
     "v1.0/requests/request.json",
     "v1.0/requests/succeeded.json",
+    "v1.0/reserialized/messages.json",
     "v1.0/warnings/browser_restarted.json",
     "v1.0/warnings/handoff_view_fell_back.json",
     "v1.0/warnings/machine_identity_changed.json",
     "v1.0/warnings/machine_identity_set_up.json",
     "v1.0/warnings/popup_closed_tab_limit.json",
+    "v1.0/warnings/security_update_pending.json",
     "v1.0/warnings/tabs_reclaimed.json"
   ]
 }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -7,7 +8,8 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
 from http.server import (
@@ -16,7 +18,7 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import ClassVar, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from betake.broker import Broker
@@ -28,13 +30,14 @@ from betake.registry import (
     SearchEngine,
 )
 from betake.security_hold import SecurityHold
-from tests.broker_test_support import RunningBroker, run_cli
+from tests.broker_test_support import RunningBroker, run_cli, workspace_id_for
 from tests.live_engines import (
     BrowsingSettings,
     LiveEngineCase,
     PublicTarget,
     browser_output_dir,
     declaration_of,
+    kill_browsers_launched_under,
     release_tree_acls,
 )
 
@@ -1108,11 +1111,23 @@ class FixturePages:
 
     def close(self) -> None:
         with self._release_condition:
+            if self._closed:
+                return
             self._closed = True
             self._release_condition.notify_all()
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(5)
+
+
+def _clear_directory_contents(directory: Path) -> None:
+    if not directory.is_dir():
+        return
+    for child in directory.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
 
 
 class LiveHarness(LiveEngineCase):
@@ -1124,17 +1139,132 @@ class LiveHarness(LiveEngineCase):
     search_engines: tuple[SearchEngine, ...] | None = None
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     firefox_prefs: Mapping[str, object] = {}
+    shared_broker: ClassVar[bool] = False
+    _shared_temporary: ClassVar[tempfile.TemporaryDirectory[str] | None] = None
+    _shared_root: ClassVar[Path | None] = None
+    _shared_broker: ClassVar[Broker | None] = None
+    _shared_running: ClassVar[RunningBroker | None] = None
+    _shared_test_counter: ClassVar[int] = 0
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        if cls.shared_broker:
+            cls._shared_temporary = None
+            cls._shared_root = None
+            cls._shared_broker = None
+            cls._shared_running = None
+            cls._shared_test_counter = 0
+            cls.addClassCleanup(cls._teardown_shared_broker)
+
+    @classmethod
+    def _ensure_shared_root(cls) -> Path:
+        root = cls.__dict__.get("_shared_root")
+        if root is None:
+            temporary = tempfile.TemporaryDirectory()
+            cls._shared_temporary = temporary
+            root = Path(temporary.name)
+            cls._shared_root = root
+        return root
+
+    @classmethod
+    def _stop_shared_running(cls) -> None:
+        running = cls.__dict__.get("_shared_running")
+        cls._shared_running = None
+        cls._shared_broker = None
+        if running is not None:
+            try:
+                with contextlib.suppress(Exception):
+                    running.stop_browser(BROWSER_TIMEOUT_SECONDS)
+            finally:
+                with contextlib.suppress(Exception):
+                    running.__exit__(None, None, None)
+
+    @classmethod
+    def _teardown_shared_broker(cls) -> None:
+        root = cls.__dict__.get("_shared_root")
+        temporary = cls.__dict__.get("_shared_temporary")
+        try:
+            cls._stop_shared_running()
+        finally:
+            cls._shared_root = None
+            cls._shared_temporary = None
+            if root is not None:
+                kept_output_dir = browser_output_dir()
+                browser_output = root / "browser-output.log"
+                if kept_output_dir is not None and browser_output.is_file():
+                    stamp = time.strftime("%Y%m%dT%H%M%S")
+                    shutil.copyfile(
+                        browser_output,
+                        kept_output_dir / f"{cls.__name__}-{stamp}.log",
+                    )
+                left = [record.command for record in kill_browsers_launched_under(root)]
+                release_tree_acls(root)
+                if temporary is not None:
+                    temporary.cleanup()
+                if left:
+                    raise AssertionError(
+                        f"{cls.__name__} left shared browsers running: {left}"
+                    )
 
     def setUp(self) -> None:
-        self._temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self._temporary.name)
+        cls = type(self)
+        self._created_sessions: list[str] = []
+        self._shared_index = 0
+        self._started_broker: Broker | None = None
+        if cls.shared_broker:
+            self._temporary: tempfile.TemporaryDirectory[str] | None = None
+            self.root = cls._ensure_shared_root()
+            cls._shared_test_counter += 1
+            self._shared_index = cls._shared_test_counter
+            shutil.rmtree(self.root / "fixture-pages", ignore_errors=True)
+            shutil.rmtree(self.root / "uploads", ignore_errors=True)
+            _clear_directory_contents(self.root / "downloads")
+        else:
+            self._temporary = tempfile.TemporaryDirectory()
+            self.root = Path(self._temporary.name)
+            self.addCleanup(self._cleanup_temporary)
         self.pages = FixturePages(self.root)
+        self.addCleanup(self.pages.close)
         self.profile_dir = self.root / "profile"
         self.browser_output = self.root / "browser-output.log"
         self.kept_output_dir = browser_output_dir()
 
+    def _cleanup_temporary(self) -> None:
+        if self._temporary is None:
+            return
+        release_tree_acls(self.root)
+        self._temporary.cleanup()
+        self._temporary = None
+
+    def _reset_shared_sessions(self) -> bool:
+        cls = type(self)
+        running = cls.__dict__.get("_shared_running")
+        if running is None:
+            return True
+        for session in dict.fromkeys(self._created_sessions):
+            running.forget_session(workspace_id_for(session))
+        if running.has_open_cooldowns():
+            return False
+        running.check_health()
+        return True
+
     def tearDown(self) -> None:
+        cls = type(self)
         self.pages.close()
+        if cls.shared_broker:
+            shutil.rmtree(self.root / "fixture-pages", ignore_errors=True)
+            shutil.rmtree(self.root / "uploads", ignore_errors=True)
+            healthy = True
+            if cls.__dict__.get("_shared_running") is not None:
+                try:
+                    healthy = self._reset_shared_sessions()
+                except Exception:  # noqa: BLE001
+                    healthy = False
+            _clear_directory_contents(self.root / "downloads")
+            if not healthy:
+                cls._teardown_shared_broker()
+            return
         if self.kept_output_dir is not None and self.browser_output.is_file():
             stamp = time.strftime("%Y%m%dT%H%M%S")
             shutil.copyfile(
@@ -1142,19 +1272,58 @@ class LiveHarness(LiveEngineCase):
                 self.kept_output_dir / f"{self.id()}-{stamp}.log",
             )
         self.assert_no_browser_left(self.root)
-        release_tree_acls(self.root)
-        self._temporary.cleanup()
+        self._cleanup_temporary()
 
     def cli(
         self, session: str | None, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
         return run_cli(self.root, arguments, session=session, timeout=PROCESS_TIMEOUT)
 
+    @contextmanager
+    def running_broker(self) -> Iterator[RunningBroker]:
+        cls = type(self)
+        if not cls.shared_broker:
+            with RunningBroker(self.broker(), start_browser=False) as running:
+                self.start_browser()
+                try:
+                    yield running
+                finally:
+                    if self._started_broker is self.current_broker:
+                        self._started_broker = None
+            return
+        running = cls.__dict__.get("_shared_running")
+        if running is None:
+            broker = self.broker()
+            running = RunningBroker(broker, start_browser=False)
+            running.__enter__()
+            try:
+                running.launch_browser(BROWSER_TIMEOUT_SECONDS)
+            except BaseException:
+                with contextlib.suppress(Exception):
+                    running.__exit__(None, None, None)
+                raise
+            cls._shared_broker = broker
+            cls._shared_running = running
+        self.current_broker = cast("Broker", cls.__dict__["_shared_broker"])
+        self._started_broker = self.current_broker
+        yield running
+
     def start_browser(self) -> None:
+        cls = type(self)
+        if cls.shared_broker and cls.__dict__.get("_shared_running") is not None:
+            return
+        if self._started_broker is self.current_broker:
+            return
         RunningBroker.of(self.current_broker).launch_browser(BROWSER_TIMEOUT_SECONDS)
+        self._started_broker = self.current_broker
 
     def stop_browser(self) -> None:
+        cls = type(self)
+        if cls.shared_broker and cls.__dict__.get("_shared_running") is not None:
+            return
         RunningBroker.of(self.current_broker).stop_browser(BROWSER_TIMEOUT_SECONDS)
+        if self._started_broker is self.current_broker:
+            self._started_broker = None
 
     def session_result(self, session: str, *arguments: str) -> dict[str, object]:
         if "--json" not in arguments:
@@ -1216,6 +1385,10 @@ class LiveHarness(LiveEngineCase):
         return None
 
     def session_name(self, label: str = "agent") -> str:
+        if type(self).shared_broker:
+            name = f"live-{self._shared_index}-{label}"
+            self._created_sessions.append(name)
+            return name
         return f"live-{label}"
 
 

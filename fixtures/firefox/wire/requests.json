@@ -1,0 +1,1268 @@
+{
+  "cases": [
+    {
+      "name": "startup-report-at-launch",
+      "method": "startup_report",
+      "request": {
+        "type": "request",
+        "id": 1,
+        "method": "startup_report",
+        "params": {}
+      }
+    },
+    {
+      "name": "webgl-renderer",
+      "method": "webgl_renderer",
+      "request": {
+        "type": "request",
+        "id": 2,
+        "method": "webgl_renderer",
+        "params": {}
+      }
+    },
+    {
+      "name": "download-limit",
+      "method": "download_limit",
+      "request": {
+        "type": "request",
+        "id": 3,
+        "method": "download_limit",
+        "params": {
+          "maxBytes": 26214400
+        }
+      }
+    },
+    {
+      "name": "data-watch",
+      "method": "data_watch",
+      "request": {
+        "type": "request",
+        "id": 4,
+        "method": "data_watch",
+        "params": {
+          "json": {
+            "kinds": [
+              "fetch",
+              "xhr"
+            ],
+            "types": [
+              "application/json",
+              "application/x-json",
+              "text/json"
+            ],
+            "family": [
+              "application/",
+              "+json"
+            ],
+            "maxBodyBytes": 2097152,
+            "maxReading": 8
+          },
+          "media": {
+            "maxEntries": 256,
+            "maxBytes": 33554432,
+            "maxBodyBytes": 26214400
+          },
+          "document": {
+            "pageTypes": [
+              "application/xhtml+xml",
+              "text/html"
+            ],
+            "maxBodyBytes": 26214400
+          }
+        }
+      }
+    },
+    {
+      "name": "ping",
+      "method": "ping",
+      "request": {
+        "type": "request",
+        "id": 5,
+        "method": "ping",
+        "params": {}
+      }
+    },
+    {
+      "name": "quit",
+      "method": "quit",
+      "request": {
+        "type": "request",
+        "id": 6,
+        "method": "quit",
+        "params": {}
+      }
+    },
+    {
+      "name": "startup-report",
+      "method": "startup_report",
+      "request": {
+        "type": "request",
+        "id": 7,
+        "method": "startup_report",
+        "params": {
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "open-tab",
+      "method": "open_tab",
+      "request": {
+        "type": "request",
+        "id": 8,
+        "method": "open_tab",
+        "params": {
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "open-jar",
+      "method": "open_jar",
+      "request": {
+        "type": "request",
+        "id": 9,
+        "method": "open_jar",
+        "params": {
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "open-jar-tab",
+      "method": "open_jar_tab",
+      "request": {
+        "type": "request",
+        "id": 10,
+        "method": "open_jar_tab",
+        "params": {
+          "jar": 7,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "close-jar",
+      "method": "close_jar",
+      "request": {
+        "type": "request",
+        "id": 11,
+        "method": "close_jar",
+        "params": {
+          "jar": 7,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "navigate",
+      "method": "navigate",
+      "request": {
+        "type": "request",
+        "id": 12,
+        "method": "navigate",
+        "params": {
+          "tab": "t1",
+          "url": "https://example.test/a?b=é&c=%20",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "traverse-back",
+      "method": "traverse",
+      "request": {
+        "type": "request",
+        "id": 13,
+        "method": "traverse",
+        "params": {
+          "tab": "t1",
+          "direction": "back",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "traverse-forward",
+      "method": "traverse",
+      "request": {
+        "type": "request",
+        "id": 14,
+        "method": "traverse",
+        "params": {
+          "tab": "t1",
+          "direction": "forward",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "reload",
+      "method": "reload",
+      "request": {
+        "type": "request",
+        "id": 15,
+        "method": "reload",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "describe-tab",
+      "method": "describe_tab",
+      "request": {
+        "type": "request",
+        "id": 16,
+        "method": "describe_tab",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "close-tab",
+      "method": "close_tab",
+      "request": {
+        "type": "request",
+        "id": 17,
+        "method": "close_tab",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "dialog-answer-prompt",
+      "method": "dialog_answer",
+      "request": {
+        "type": "request",
+        "id": 18,
+        "method": "dialog_answer",
+        "params": {
+          "dialog": "d1",
+          "accept": true,
+          "text": "typed é",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "dialog-answer-accept",
+      "method": "dialog_answer",
+      "request": {
+        "type": "request",
+        "id": 19,
+        "method": "dialog_answer",
+        "params": {
+          "dialog": "d1",
+          "accept": true,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "dialog-answer-dismiss",
+      "method": "dialog_answer",
+      "request": {
+        "type": "request",
+        "id": 20,
+        "method": "dialog_answer",
+        "params": {
+          "dialog": "d1",
+          "accept": false,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "download-await",
+      "method": "download_await",
+      "request": {
+        "type": "request",
+        "id": 21,
+        "method": "download_await",
+        "params": {
+          "tab": "t1",
+          "sinceMs": 0,
+          "waitMs": 250,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "download-discard",
+      "method": "download_discard",
+      "request": {
+        "type": "request",
+        "id": 22,
+        "method": "download_discard",
+        "params": {
+          "download": "download-4",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "document-shown",
+      "method": "document_shown",
+      "request": {
+        "type": "request",
+        "id": 23,
+        "method": "document_shown",
+        "params": {
+          "tab": "t1",
+          "waitMs": 15000,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "document-described",
+      "method": "document_described",
+      "request": {
+        "type": "request",
+        "id": 24,
+        "method": "document_described",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "media-received",
+      "method": "media_received",
+      "request": {
+        "type": "request",
+        "id": 25,
+        "method": "media_received",
+        "params": {
+          "tab": "t1",
+          "url": "https://example.test/a.png",
+          "waitMs": 2000,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "media-expect",
+      "method": "media_expect",
+      "request": {
+        "type": "request",
+        "id": 26,
+        "method": "media_expect",
+        "params": {
+          "tab": "t1",
+          "url": "https://example.test/a.png",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "media-arrived",
+      "method": "media_arrived",
+      "request": {
+        "type": "request",
+        "id": 27,
+        "method": "media_arrived",
+        "params": {
+          "tab": "t1",
+          "url": "https://example.test/a.png",
+          "waitMs": 2000,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "media-cached",
+      "method": "media_cached",
+      "request": {
+        "type": "request",
+        "id": 28,
+        "method": "media_cached",
+        "params": {
+          "tab": "t1",
+          "url": "https://example.test/a.png",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "media-unexpect",
+      "method": "media_unexpect",
+      "request": {
+        "type": "request",
+        "id": 29,
+        "method": "media_unexpect",
+        "params": {
+          "tab": "t1",
+          "url": "https://example.test/a.png",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "page-cookies",
+      "method": "page_cookies",
+      "request": {
+        "type": "request",
+        "id": 30,
+        "method": "page_cookies",
+        "params": {
+          "tab": "t1",
+          "patterns": [
+            "_abck",
+            "cf_clearance",
+            "__cf_bm",
+            "__cflb",
+            "datadome",
+            "_px*",
+            "incap_ses_*",
+            "visid_incap_*",
+            "reese84",
+            "aws-waf-token"
+          ],
+          "abck": {
+            "name": "_abck",
+            "markers": [
+              [
+                "~-1~",
+                "invalid"
+              ],
+              [
+                "~0~",
+                "valid"
+              ]
+            ]
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "page-run",
+      "method": "page_run",
+      "request": {
+        "type": "request",
+        "id": 31,
+        "method": "page_run",
+        "params": {
+          "tab": "t1",
+          "frame": 0,
+          "source": "() => document.title",
+          "receiver": null,
+          "arg": null,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "page-run-on-an-element",
+      "method": "page_run",
+      "request": {
+        "type": "request",
+        "id": 32,
+        "method": "page_run",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "source": "(element, arg) => arg",
+          "receiver": {
+            "$element": "element-3",
+            "$document": "document-7"
+          },
+          "arg": {
+            "limit": 5,
+            "ratio": 0.5,
+            "targets": [
+              {
+                "$element": "element-3",
+                "$document": "document-7"
+              }
+            ],
+            "on": true
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "page-frames",
+      "method": "page_frames",
+      "request": {
+        "type": "request",
+        "id": 33,
+        "method": "page_frames",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "viewer-text",
+      "method": "viewer_text",
+      "request": {
+        "type": "request",
+        "id": 34,
+        "method": "viewer_text",
+        "params": {
+          "tab": "t1",
+          "waitMs": 500,
+          "maxChars": 16777216,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "viewer-view",
+      "method": "viewer_view",
+      "request": {
+        "type": "request",
+        "id": 35,
+        "method": "viewer_view",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "page-image",
+      "method": "page_image",
+      "request": {
+        "type": "request",
+        "id": 36,
+        "method": "page_image",
+        "params": {
+          "tab": "t1",
+          "rect": {
+            "x": 0.0,
+            "y": 12.5,
+            "width": 800.0,
+            "height": 600.25
+          },
+          "scale": 2.0,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-read",
+      "method": "input_read",
+      "request": {
+        "type": "request",
+        "id": 37,
+        "method": "input_read",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "name": "scale",
+          "args": {},
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-read-with-arguments",
+      "method": "input_read",
+      "request": {
+        "type": "request",
+        "id": 38,
+        "method": "input_read",
+        "params": {
+          "tab": "t1",
+          "frame": 0,
+          "name": "scroller",
+          "args": {
+            "target": {
+              "$element": "element-9",
+              "$document": "document-1"
+            },
+            "horizontal": false
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-frames",
+      "method": "input_frames",
+      "request": {
+        "type": "request",
+        "id": 39,
+        "method": "input_frames",
+        "params": {
+          "tab": "t1",
+          "name": "focused",
+          "args": {},
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-segments",
+      "method": "input_segments",
+      "request": {
+        "type": "request",
+        "id": 40,
+        "method": "input_segments",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "target": {
+            "$element": "element-3",
+            "$document": "document-7"
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-activate",
+      "method": "input_activate",
+      "request": {
+        "type": "request",
+        "id": 41,
+        "method": "input_activate",
+        "params": {
+          "tab": "t1",
+          "deadline": 1795000000123.25,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-pointer",
+      "method": "input_pointer",
+      "request": {
+        "type": "request",
+        "id": 42,
+        "method": "input_pointer",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-covered",
+      "method": "input_covered",
+      "request": {
+        "type": "request",
+        "id": 43,
+        "method": "input_covered",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "target": {
+            "$element": "element-3",
+            "$document": "document-7"
+          },
+          "point": [
+            10.5,
+            20.0
+          ],
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-dropdown",
+      "method": "input_dropdown",
+      "request": {
+        "type": "request",
+        "id": 44,
+        "method": "input_dropdown",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-run",
+      "method": "input_run",
+      "request": {
+        "type": "request",
+        "id": 45,
+        "method": "input_run",
+        "params": {
+          "tab": "t1",
+          "frames": [],
+          "steps": [
+            {
+              "kind": "move",
+              "at": 0.0,
+              "x": 10.5,
+              "y": 20.0
+            },
+            {
+              "kind": "mousedown",
+              "at": 12.345,
+              "x": 10.5,
+              "y": 20.0,
+              "button": 0
+            },
+            {
+              "kind": "keydown",
+              "at": 80.0,
+              "key": "a",
+              "code": "KeyA"
+            }
+          ],
+          "deadline": 1795000000123.25,
+          "check": null,
+          "dropdown": false,
+          "hold": false,
+          "noteFocus": null,
+          "focus": null,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-run-checked",
+      "method": "input_run",
+      "request": {
+        "type": "request",
+        "id": 46,
+        "method": "input_run",
+        "params": {
+          "tab": "t1",
+          "frames": [
+            0,
+            4294967301
+          ],
+          "steps": [
+            {
+              "kind": "move",
+              "at": 0.0,
+              "x": 10.5,
+              "y": 20.0
+            },
+            {
+              "kind": "mousedown",
+              "at": 12.345,
+              "x": 10.5,
+              "y": 20.0,
+              "button": 0
+            },
+            {
+              "kind": "keydown",
+              "at": 80.0,
+              "key": "a",
+              "code": "KeyA"
+            }
+          ],
+          "deadline": 1795000000123.25,
+          "check": {
+            "target": {
+              "$element": "element-3",
+              "$document": "document-7"
+            },
+            "frame": 4294967301,
+            "uncovered": true
+          },
+          "dropdown": true,
+          "hold": true,
+          "noteFocus": 4294967301,
+          "focus": {
+            "frame": 4294967301,
+            "target": {
+              "$element": "element-3",
+              "$document": "document-7"
+            }
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-run-from-the-viewer",
+      "method": "input_run",
+      "request": {
+        "type": "request",
+        "id": 47,
+        "method": "input_run",
+        "params": {
+          "tab": "t1",
+          "frames": [],
+          "steps": [
+            {
+              "kind": "move",
+              "at": 0.0,
+              "x": 10.5,
+              "y": 20.0
+            },
+            {
+              "kind": "mousedown",
+              "at": 12.345,
+              "x": 10.5,
+              "y": 20.0,
+              "button": 0
+            },
+            {
+              "kind": "keydown",
+              "at": 80.0,
+              "key": "a",
+              "code": "KeyA"
+            }
+          ],
+          "deadline": 1795000000123.25,
+          "check": null,
+          "hold": true,
+          "queue": true,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-run-stoppable",
+      "method": "input_run",
+      "request": {
+        "type": "request",
+        "id": 48,
+        "method": "input_run",
+        "params": {
+          "tab": "t1",
+          "frames": [],
+          "steps": [
+            {
+              "kind": "move",
+              "at": 0.0,
+              "x": 10.5,
+              "y": 20.0
+            },
+            {
+              "kind": "mousedown",
+              "at": 12.345,
+              "x": 10.5,
+              "y": 20.0,
+              "button": 0
+            },
+            {
+              "kind": "keydown",
+              "at": 80.0,
+              "key": "a",
+              "code": "KeyA"
+            }
+          ],
+          "deadline": 1795000000123.25,
+          "check": null,
+          "hold": true,
+          "queue": true,
+          "stop": "aim-3",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-stop",
+      "method": "input_stop",
+      "request": {
+        "type": "request",
+        "id": 49,
+        "method": "input_stop",
+        "params": {
+          "token": "aim-3",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-release",
+      "method": "input_release",
+      "request": {
+        "type": "request",
+        "id": 50,
+        "method": "input_release",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-close-choosers-on-press",
+      "method": "input_close_choosers_on_press",
+      "request": {
+        "type": "request",
+        "id": 51,
+        "method": "input_close_choosers_on_press",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "input-keep-choosers",
+      "method": "input_keep_choosers",
+      "request": {
+        "type": "request",
+        "id": 52,
+        "method": "input_keep_choosers",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "upload-arm",
+      "method": "upload_arm",
+      "request": {
+        "type": "request",
+        "id": 53,
+        "method": "upload_arm",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "name": "é report.pdf",
+          "content": "APv/JVBERi0xLjcK",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "upload-arm-empty-file",
+      "method": "upload_arm",
+      "request": {
+        "type": "request",
+        "id": 54,
+        "method": "upload_arm",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "name": "empty",
+          "content": "",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "upload-answered",
+      "method": "upload_answered",
+      "request": {
+        "type": "request",
+        "id": 55,
+        "method": "upload_answered",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "window": 12884901890,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "upload-answered-without-a-window",
+      "method": "upload_answered",
+      "request": {
+        "type": "request",
+        "id": 56,
+        "method": "upload_answered",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "window": null,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "upload-disarm",
+      "method": "upload_disarm",
+      "request": {
+        "type": "request",
+        "id": 57,
+        "method": "upload_disarm",
+        "params": {
+          "tab": "t1",
+          "frame": 4294967301,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "pan-alike",
+      "method": "pan_alike",
+      "request": {
+        "type": "request",
+        "id": 58,
+        "method": "pan_alike",
+        "params": {
+          "tab": "t1",
+          "pointer": [
+            10.5,
+            20.0
+          ],
+          "finger": [
+            300.0,
+            410.25
+          ],
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "field-focused",
+      "method": "field_focused",
+      "request": {
+        "type": "request",
+        "id": 59,
+        "method": "field_focused",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "field-paste",
+      "method": "field_paste",
+      "request": {
+        "type": "request",
+        "id": 60,
+        "method": "field_paste",
+        "params": {
+          "tab": "t1",
+          "text": "pasted\ntext é",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "field-fill",
+      "method": "field_fill",
+      "request": {
+        "type": "request",
+        "id": 61,
+        "method": "field_fill",
+        "params": {
+          "tab": "t1",
+          "username": "user",
+          "password": "secret",
+          "code": "123456",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "field-fill-code-only",
+      "method": "field_fill",
+      "request": {
+        "type": "request",
+        "id": 62,
+        "method": "field_fill",
+        "params": {
+          "tab": "t1",
+          "code": "123456",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-start-encoded",
+      "method": "stream_start",
+      "request": {
+        "type": "request",
+        "id": 63,
+        "method": "stream_start",
+        "params": {
+          "stream": 1,
+          "tab": "t1",
+          "source": "compositor",
+          "encoded": {
+            "codec": "h264",
+            "stills": true,
+            "profile": "constrained-baseline",
+            "bitrate": 2000000,
+            "max_fps": 30,
+            "width": 756,
+            "height": 491
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-start-stills-only",
+      "method": "stream_start",
+      "request": {
+        "type": "request",
+        "id": 64,
+        "method": "stream_start",
+        "params": {
+          "stream": 2,
+          "tab": "t1",
+          "source": "compositor",
+          "encoded": {
+            "codec": "png",
+            "stills": false,
+            "profile": "constrained-high"
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-start-frames",
+      "method": "stream_start",
+      "request": {
+        "type": "request",
+        "id": 65,
+        "method": "stream_start",
+        "params": {
+          "stream": 3,
+          "tab": "t1",
+          "width": 1920,
+          "height": 1080,
+          "quality": 0.7,
+          "intervalMs": 33.333333333333336,
+          "snapshotSpacing": 10,
+          "source": "snapshot",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-control-bitrate-and-keyframe",
+      "method": "stream_control",
+      "request": {
+        "type": "request",
+        "id": 66,
+        "method": "stream_control",
+        "params": {
+          "stream": 1,
+          "bitrate": 500000,
+          "keyframe": true,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-control-crop",
+      "method": "stream_control",
+      "request": {
+        "type": "request",
+        "id": 67,
+        "method": "stream_control",
+        "params": {
+          "stream": 1,
+          "crop": {
+            "x": 4,
+            "y": 8,
+            "width": 640,
+            "height": 360
+          },
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-control-clear-crop",
+      "method": "stream_control",
+      "request": {
+        "type": "request",
+        "id": 68,
+        "method": "stream_control",
+        "params": {
+          "stream": 1,
+          "max_fps": 30,
+          "crop": null,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-control-size",
+      "method": "stream_control",
+      "request": {
+        "type": "request",
+        "id": 69,
+        "method": "stream_control",
+        "params": {
+          "stream": 1,
+          "width": 756,
+          "height": 491,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-control-nothing",
+      "method": "stream_control",
+      "request": {
+        "type": "request",
+        "id": 70,
+        "method": "stream_control",
+        "params": {
+          "stream": 1,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "stream-stop",
+      "method": "stream_stop",
+      "request": {
+        "type": "request",
+        "id": 71,
+        "method": "stream_stop",
+        "params": {
+          "stream": 1,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "window-room",
+      "method": "window_room",
+      "request": {
+        "type": "request",
+        "id": 72,
+        "method": "window_room",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "window-size",
+      "method": "window_size",
+      "request": {
+        "type": "request",
+        "id": 73,
+        "method": "window_size",
+        "params": {
+          "tab": "t1",
+          "width": 1280,
+          "height": 720,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "name": "window-size-restore",
+      "method": "window_size",
+      "request": {
+        "type": "request",
+        "id": 74,
+        "method": "window_size",
+        "params": {
+          "tab": "t1",
+          "timeoutMs": 30000
+        }
+      }
+    }
+  ]
+}

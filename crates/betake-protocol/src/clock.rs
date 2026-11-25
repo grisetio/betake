@@ -170,7 +170,6 @@ impl ClockCommand {
             operation: NonEmptyText::wire(self.operation().as_str()),
             arguments,
             debug: false,
-            extra: Object::new(),
         }
     }
 }

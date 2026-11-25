@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,13 +13,29 @@ from unittest import mock
 from .cases import (
     CASE_FILE,
     CASES_DIRECTORY,
+    DEFAULT_TIMEOUT_SECONDS,
+    Case,
     CaseError,
+    Closed,
+    Files,
+    Receive,
+    Send,
+    Step,
     canonical,
     case_names,
     load,
     relative,
 )
-from .run import BINARY_VARIABLE, Outcome, Places, binary, environment, failure, run
+from .run import (
+    BINARY_VARIABLE,
+    Outcome,
+    Places,
+    binary,
+    differences,
+    environment,
+    failure,
+    run,
+)
 
 __unittest = True
 
@@ -40,7 +58,13 @@ class BrokerCases(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.executable = binary()
         names = case_names()
-        with ThreadPoolExecutor(max_workers=min(WORKERS, os.cpu_count() or 4)) as pool:
+        configured = os.environ.get("BETAKE_BOUNDARY_WORKERS")
+        workers = (
+            max(1, int(configured))
+            if configured and configured.isdigit()
+            else min(WORKERS, os.cpu_count() or 4)
+        )
+        with ThreadPoolExecutor(max_workers=workers) as pool:
             cls.outcomes = dict(
                 zip(
                     names,
@@ -96,6 +120,134 @@ class EnvironmentTests(unittest.TestCase):
             os.environ, {BINARY_VARIABLE: "target/debug/betake-broker"}
         ):
             self.assertEqual(Path.cwd() / "target/debug/betake-broker", binary())
+
+
+STAND_IN: Final = """
+import os, signal, socket, sys, time
+path = os.environ["BETAKE_SOCKET_PATH"]
+os.makedirs(os.path.dirname(path), mode=0o700)
+signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(0))
+server = socket.socket(socket.AF_UNIX)
+server.bind(path)
+server.listen()
+time.sleep({pause})
+os.chmod(path, 0o600)
+while True:
+    connection, _ = server.accept()
+    frame = connection.recv(65536)
+    if frame:
+        connection.sendall(frame)
+        if {exit_status} is not None:
+            os._exit({exit_status})
+    else:
+        connection.sendall({greeting!r})
+        time.sleep({linger})
+    connection.close()
+"""
+STAND_IN_PAUSE_SECONDS: Final = 2.0
+STAND_IN_LINGER_SECONDS: Final = 1.2
+STAND_IN_READY_SECONDS: Final = 6.0
+STAND_IN_HANG_SECONDS: Final = 3600.0
+HELLO: Final = {"type": "hello"}
+STARTED_TREE: Final = {
+    "home": "directory 0700",
+    "run": "directory 0700",
+    "run/broker.sock": "socket 0600",
+}
+
+
+def _stand_in_differences(
+    steps: tuple[Step, ...],
+    *,
+    pause: float = 0.0,
+    exit_status: int | None = None,
+    linger: float = 0.0,
+    greeting: bytes = b"",
+) -> list[str]:
+    case = Case("stand-in", CASES_DIRECTORY, False, {}, steps, DEFAULT_TIMEOUT_SECONDS)
+    with tempfile.TemporaryDirectory() as scratch:
+        stand_in = Path(scratch) / "betake-broker"
+        stand_in.write_text(
+            f"#!{sys.executable}\n"
+            + STAND_IN.format(
+                pause=pause, exit_status=exit_status, linger=linger, greeting=greeting
+            )
+        )
+        stand_in.chmod(0o755)
+        return differences(case, run(case, stand_in))
+
+
+class StandInTests(unittest.TestCase):
+    def test_the_stand_in_passes_when_it_does_what_the_steps_expect(self) -> None:
+        self.assertEqual(
+            [],
+            _stand_in_differences((Send("a", HELLO), Receive("a", HELLO), Closed("a"))),
+        )
+
+    def test_a_broker_that_exits_on_its_own_after_the_last_step_fails(
+        self,
+    ) -> None:
+        expected = (
+            "the broker exited with 3 before the runner stopped it, "
+            "and no exit step expects it"
+        )
+        self.assertEqual(
+            [expected],
+            _stand_in_differences(
+                (
+                    Send("a", HELLO),
+                    Receive("a", HELLO),
+                    Closed("a"),
+                    Files(STARTED_TREE),
+                ),
+                exit_status=3,
+            ),
+        )
+
+    def test_a_broker_that_exits_0_on_its_own_fails(self) -> None:
+        self.assertEqual(
+            [
+                (
+                    "the broker exited with 0 before the runner stopped it, "
+                    "and no exit step expects it"
+                )
+            ],
+            _stand_in_differences(
+                (Send("a", HELLO), Receive("a", HELLO), Closed("a")), exit_status=0
+            ),
+        )
+
+    def test_files_are_compared_once_the_broker_answers_not_once_it_listens(
+        self,
+    ) -> None:
+        self.assertEqual(
+            [],
+            _stand_in_differences((Files(STARTED_TREE),), pause=STAND_IN_PAUSE_SECONDS),
+        )
+
+    def test_a_broker_that_closes_an_ended_connection_late_becomes_ready(
+        self,
+    ) -> None:
+        with mock.patch(f"{run.__module__}.READY_SECONDS", STAND_IN_READY_SECONDS):
+            self.assertEqual(
+                [],
+                _stand_in_differences(
+                    (Files(STARTED_TREE),), linger=STAND_IN_LINGER_SECONDS
+                ),
+            )
+
+    def test_a_broker_that_answers_an_ended_connection_fails(self) -> None:
+        self.assertEqual(
+            [
+                (
+                    "the broker answered a connection that sent no hello "
+                    "instead of closing it"
+                )
+            ],
+            _stand_in_differences(
+                (Files(STARTED_TREE),), linger=STAND_IN_HANG_SECONDS, greeting=b"x"
+            ),
+        )
 
 
 class CaseFileTests(unittest.TestCase):

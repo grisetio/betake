@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use super::YamlError;
+use super::{PyText, YamlError};
 use crate::crash::Crash;
 
 const PYTHON_INT_MAX_STR_DIGITS: usize = 4300;
@@ -38,7 +38,7 @@ pub enum Token {
         suffix: String,
     },
     Scalar {
-        value: String,
+        value: PyText,
         plain: bool,
     },
 }
@@ -739,7 +739,7 @@ impl Scanner {
             chunks.push_str(&breaks);
         }
         Ok(Token::Scalar {
-            value: chunks,
+            value: PyText::from(chunks.as_str()),
             plain: false,
         })
     }
@@ -811,7 +811,7 @@ impl Scanner {
     }
 
     fn scan_flow_scalar(&mut self, double: bool) -> Result<Token, YamlError> {
-        let mut chunks = String::new();
+        let mut chunks = PyText::default();
         let quote = self.peek();
         self.forward(1);
         self.scan_flow_scalar_non_spaces(double, &mut chunks)?;
@@ -829,7 +829,7 @@ impl Scanner {
     fn scan_flow_scalar_non_spaces(
         &mut self,
         double: bool,
-        chunks: &mut String,
+        chunks: &mut PyText,
     ) -> Result<(), YamlError> {
         loop {
             let mut length = 0;
@@ -863,10 +863,7 @@ impl Scanner {
                     }
                     let code = u32::from_str_radix(&self.prefix(length), 16)
                         .map_err(|_| YamlError::Refused)?;
-                    if code > 0x0010_ffff {
-                        return Err(Crash::ValueError.into());
-                    }
-                    chunks.push(char::from_u32(code).ok_or(YamlError::Refused)?);
+                    chunks.push_point(code)?;
                     self.forward(length);
                 } else if is_break(escaped) {
                     self.scan_line_break();
@@ -880,7 +877,7 @@ impl Scanner {
         }
     }
 
-    fn scan_flow_scalar_spaces(&mut self, chunks: &mut String) -> Result<(), YamlError> {
+    fn scan_flow_scalar_spaces(&mut self, chunks: &mut PyText) -> Result<(), YamlError> {
         let mut length = 0;
         while matches!(self.peek_at(length), ' ' | '\t') {
             length += 1;
@@ -961,7 +958,7 @@ impl Scanner {
             }
         }
         Token::Scalar {
-            value: chunks,
+            value: PyText::from(chunks.as_str()),
             plain: true,
         }
     }

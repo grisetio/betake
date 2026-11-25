@@ -1740,6 +1740,22 @@ WATCH_SCENARIOS: tuple[tuple[str, tuple[Step, ...]], ...] = (
         (step(T0, mozilla(**{advisory_file_url("mfsa2026-118"): exploited_159()})),),
     ),
     (
+        "escaped-surrogate-in-a-description-still-reports-exploitation",
+        (
+            step(
+                T0,
+                mozilla(
+                    **{
+                        advisory_file_url("mfsa2026-118"): exploited_159_as(
+                            "advisories:\n  CVE-2024-9680:\n    description: "
+                            '"actively exploited in the wild \\uD800"\n'
+                        )
+                    }
+                ),
+            ),
+        ),
+    ),
+    (
         "tab-after-a-description-key-leaves-advisories-unread",
         (
             step(

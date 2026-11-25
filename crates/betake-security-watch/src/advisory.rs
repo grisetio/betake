@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use crate::crash::Crash;
 use crate::pydate::{Date, local_isoformat, offset_isoformat};
-use crate::pyjson::INTEGER_DIGIT_LIMIT;
+use crate::pyjson::{INTEGER_DIGIT_LIMIT, PyStr};
 use crate::pynum::float_repr;
 use crate::pytext::{
     compare_decimal, decimal_digits, decimal_value, is_decimal, is_space, is_word,
@@ -10,7 +10,7 @@ use crate::pytext::{
 };
 use crate::python_tables::{HTML5, INVALID_CHARREFS, INVALID_CODEPOINTS};
 use crate::version::{FirefoxVersion, ReleaseLine};
-use crate::yaml::{Document, Value, ValueId, YamlError, safe_load};
+use crate::yaml::{Document, PyText, Value, ValueId, YamlError, safe_load};
 
 pub const LISTING_URL_PREFIX: &str =
     "https://api.github.com/repos/mozilla/foundation-security-advisories/contents/announce/";
@@ -595,7 +595,7 @@ fn announced_on(document: &Document, value: Option<ValueId>) -> Option<Announced
             offset: *offset,
         }),
         Value::Str(text) => {
-            let cleaned = without_ordinals(&normalise_spaces(text));
+            let cleaned = without_ordinals(&normalise_spaces(&text.to_text_replacing_surrogates()));
             strptime(&cleaned, false)
                 .or_else(|| strptime(&cleaned, true))
                 .map(Announced::Date)
@@ -612,11 +612,14 @@ fn announced_on(document: &Document, value: Option<ValueId>) -> Option<Announced
     }
 }
 
-fn text_of(document: &Document, id: ValueId) -> Result<String, AdvisoryProblem> {
+fn text_of(document: &Document, id: ValueId) -> Result<PyText, AdvisoryProblem> {
     match document.value(id) {
         Value::Str(text) => Ok(text.clone()),
-        Value::Int(number) => number.decimal().map_err(|_| Crash::ValueError.into()),
-        Value::Float(number) => Ok(float_repr(*number)),
+        Value::Int(number) => number
+            .decimal()
+            .map(|digits| PyText::from(digits.as_str()))
+            .map_err(|_| Crash::ValueError.into()),
+        Value::Float(number) => Ok(PyText::from(float_repr(*number).as_str())),
         Value::Null
         | Value::Bool(_)
         | Value::Bytes(_)
@@ -633,8 +636,8 @@ fn text_of(document: &Document, id: ValueId) -> Result<String, AdvisoryProblem> 
 pub struct Advisory {
     pub name: String,
     pub announced: Option<Announced>,
-    pub fixed_in: Vec<String>,
-    pub exploited: Vec<String>,
+    pub fixed_in: Vec<PyText>,
+    pub exploited: Vec<PyStr>,
 }
 
 pub fn parse_advisory(name: &str, source: &str) -> Result<Advisory, AdvisoryProblem> {
@@ -667,9 +670,9 @@ pub fn parse_advisory(name: &str, source: &str) -> Result<Advisory, AdvisoryProb
     let mut exploited = Vec::new();
     if let Some(summary) = document.get(root, "description")
         && !matches!(document.value(summary), Value::Null)
-        && reports_exploitation(&text_of(&document, summary)?)?
+        && reports_exploitation(&text_of(&document, summary)?.to_text_replacing_surrogates())?
     {
-        exploited.push(name.to_owned());
+        exploited.push(PyStr::from(name));
     }
     for (identifier, flaw) in flaws {
         if !matches!(document.value(flaw), Value::Dict(_)) {
@@ -677,9 +680,11 @@ pub fn parse_advisory(name: &str, source: &str) -> Result<Advisory, AdvisoryProb
         }
         if let Some(description) = document.get(flaw, "description")
             && !matches!(document.value(description), Value::Null)
-            && reports_exploitation(&text_of(&document, description)?)?
+            && reports_exploitation(
+                &text_of(&document, description)?.to_text_replacing_surrogates(),
+            )?
         {
-            exploited.push(text_of(&document, identifier)?);
+            exploited.push(text_of(&document, identifier)?.to_pystr());
         }
     }
     let announced = announced_on(&document, document.get(root, "announced"));
@@ -724,7 +729,7 @@ pub fn entry_fixes(
 impl Advisory {
     pub fn fixes(&self, line: ReleaseLine, version: &FirefoxVersion) -> Result<bool, Crash> {
         for entry in &self.fixed_in {
-            if entry_fixes(entry, line, version)? {
+            if entry_fixes(&entry.to_text_replacing_surrogates(), line, version)? {
                 return Ok(true);
             }
         }

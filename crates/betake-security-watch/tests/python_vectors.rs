@@ -221,8 +221,27 @@ mod python_watch {
                 });
                 JsonValue::Object(vec![
                     (PyStr::from("announced"), announced),
-                    (PyStr::from("fixed_in"), texts(&advisory.fixed_in)),
-                    (PyStr::from("exploited"), texts(&advisory.exploited)),
+                    (
+                        PyStr::from("fixed_in"),
+                        JsonValue::List(
+                            advisory
+                                .fixed_in
+                                .iter()
+                                .map(|entry| JsonValue::Str(entry.to_pystr()))
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        PyStr::from("exploited"),
+                        JsonValue::List(
+                            advisory
+                                .exploited
+                                .iter()
+                                .cloned()
+                                .map(JsonValue::Str)
+                                .collect(),
+                        ),
+                    ),
                 ])
             }
         }

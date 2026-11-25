@@ -6522,6 +6522,45 @@
    ]
   },
   {
+   "name": "escaped-surrogate-in-a-description-still-reports-exploitation",
+   "steps": [
+    {
+     "now": "2026-10-28T12:00:00+00:00",
+     "responses": {
+      "https://product-details.mozilla.org/1.0/firefox.json": {
+       "fixture": "mozilla-product-details/firefox.json"
+      },
+      "https://api.github.com/repos/mozilla/foundation-security-advisories/contents/announce/2026": {
+       "text": "[{\"name\": \"mfsa2026-67.yml\", \"type\": \"file\"}, {\"name\": \"mfsa2026-118.yml\", \"type\": \"file\"}, {\"name\": \"mfsa2026-120.yml\", \"type\": \"file\"}, {\"name\": \"README.md\", \"type\": \"file\"}]"
+      },
+      "https://raw.githubusercontent.com/mozilla/foundation-security-advisories/main/announce/2026/mfsa2026-67.yml": {
+       "fixture": "mozilla-security-advisories/mfsa2026-67.yml"
+      },
+      "https://raw.githubusercontent.com/mozilla/foundation-security-advisories/main/announce/2026/mfsa2026-118.yml": {
+       "text": "announced: October 27, 2026\nimpact: high\nfixed_in:\n- Firefox 159\ntitle: Security Vulnerabilities fixed in Firefox 159\ndescription: |\n  **Note**: We have changed how we publish advisories. We no longer roll all internally identified memory safety vulnerabilities into a single CVE and are now issuing an advisory for every individual bug.\nadvisories:\n  CVE-2024-9680:\n    description: \"actively exploited in the wild \\uD800\"\n  CVE-2026-117860:\n    title: 'Same-origin policy bypass in the DOM: Navigation component'\n    impact: high\n    reporter: satyamasd\n    bugs:\n      - url: 2046558\n  CVE-2026-117861:\n    title: 'Sandbox escape in the DOM: Navigation component'\n    impact: high\n    reporter: Mozilla\n    bugs:\n      - url: 2053240\n"
+      },
+      "https://raw.githubusercontent.com/mozilla/foundation-security-advisories/main/announce/2026/mfsa2026-120.yml": {
+       "fixture": "mozilla-security-advisories/mfsa2026-120.yml"
+      }
+     }
+    }
+   ],
+   "outcomes": [
+    {
+     "exit": 0,
+     "stdout": "4 rapid releases; newest 159.0; exploited in the wild: 159.0\n",
+     "stderr": "",
+     "requests": [
+      "https://product-details.mozilla.org/1.0/firefox.json",
+      "https://api.github.com/repos/mozilla/foundation-security-advisories/contents/announce/2026",
+      "https://raw.githubusercontent.com/mozilla/foundation-security-advisories/main/announce/2026/mfsa2026-120.yml",
+      "https://raw.githubusercontent.com/mozilla/foundation-security-advisories/main/announce/2026/mfsa2026-118.yml"
+     ],
+     "state": "{\n  \"advisories_failed_at\": null,\n  \"format\": 1,\n  \"line\": \"rapid\",\n  \"releases\": [\n    {\n      \"advisory\": null,\n      \"exploited\": [],\n      \"published_on\": \"2026-10-06\",\n      \"verdict\": \"unknown\",\n      \"version\": \"157.0.1\"\n    },\n    {\n      \"advisory\": null,\n      \"exploited\": [],\n      \"published_on\": \"2026-10-13\",\n      \"verdict\": \"unknown\",\n      \"version\": \"158.0\"\n    },\n    {\n      \"advisory\": null,\n      \"exploited\": [],\n      \"published_on\": \"2026-10-20\",\n      \"verdict\": \"unknown\",\n      \"version\": \"158.0.1\"\n    },\n    {\n      \"advisory\": \"mfsa2026-118\",\n      \"exploited\": [\n        \"CVE-2024-9680\"\n      ],\n      \"published_on\": \"2026-10-27\",\n      \"verdict\": \"exploited\",\n      \"version\": \"159.0\"\n    }\n  ],\n  \"releases_checked_at\": \"2026-10-28T12:00:00+00:00\",\n  \"releases_failed_at\": null\n}\n"
+    }
+   ]
+  },
+  {
    "name": "tab-after-a-description-key-leaves-advisories-unread",
    "steps": [
     {

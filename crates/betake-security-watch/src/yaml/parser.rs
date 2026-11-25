@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::mem::discriminant;
 
-use super::YamlError;
 use super::scanner::{Directive, Scanner, Token};
+use super::{PyText, YamlError};
 
 const SECONDARY_HANDLE: &str = "tag:yaml.org,2002:";
 
@@ -17,7 +17,7 @@ pub enum Event {
         anchor: Option<String>,
         tag: Option<String>,
         implicit: bool,
-        value: String,
+        value: PyText,
     },
     SequenceStart {
         anchor: Option<String>,
@@ -63,12 +63,12 @@ fn default_tag_handles() -> HashMap<String, String> {
     ])
 }
 
-const fn empty_scalar() -> Event {
+fn empty_scalar() -> Event {
     Event::Scalar {
         anchor: None,
         tag: None,
         implicit: true,
-        value: String::new(),
+        value: PyText::default(),
     }
 }
 
@@ -305,7 +305,7 @@ impl Parser {
             return Ok(Event::SequenceStart { anchor, tag });
         }
         if self.check(&[Token::Scalar {
-            value: String::new(),
+            value: PyText::default(),
             plain: false,
         }])? {
             let Token::Scalar { value, plain } = self.get_token()? else {
@@ -346,7 +346,7 @@ impl Parser {
                 anchor,
                 tag,
                 implicit: non_specific,
-                value: String::new(),
+                value: PyText::default(),
             });
         } else {
             return Err(YamlError::Refused);

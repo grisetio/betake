@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::crash::Crash;
 use crate::pydate::{Date, MAX_OFFSET, local_micros};
+use crate::pyjson::PyStr;
 use crate::pynum::{PyInt, parse_float, parse_int};
 use parser::{Event, Parser};
 
@@ -45,12 +46,74 @@ impl From<Crash> for YamlError {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct PyText(Vec<u32>);
+
+impl PyText {
+    fn push(&mut self, character: char) {
+        self.0.push(u32::from(character));
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.0.extend(text.chars().map(u32::from));
+    }
+
+    fn push_point(&mut self, point: u32) -> Result<(), Crash> {
+        if point > u32::from(char::MAX) {
+            return Err(Crash::ValueError);
+        }
+        self.0.push(point);
+        Ok(())
+    }
+
+    fn is(&self, text: &str) -> bool {
+        self.0.iter().copied().eq(text.chars().map(u32::from))
+    }
+
+    pub fn to_text(&self) -> Option<String> {
+        self.0.iter().map(|&point| char::from_u32(point)).collect()
+    }
+
+    pub fn to_text_replacing_surrogates(&self) -> String {
+        self.0
+            .iter()
+            .map(|&point| char::from_u32(point).unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect()
+    }
+
+    pub fn to_pystr(&self) -> PyStr {
+        let mut units = Vec::with_capacity(self.0.len());
+        for &point in &self.0 {
+            match char::from_u32(point) {
+                Some(character) => {
+                    let mut buffer = [0; 2];
+                    units.extend_from_slice(character.encode_utf16(&mut buffer));
+                }
+                None => units.extend(u16::try_from(point)),
+            }
+        }
+        PyStr::from_units(units)
+    }
+}
+
+impl From<&str> for PyText {
+    fn from(text: &str) -> Self {
+        Self(text.chars().map(u32::from).collect())
+    }
+}
+
+impl Extend<char> for PyText {
+    fn extend<I: IntoIterator<Item = char>>(&mut self, characters: I) {
+        self.0.extend(characters.into_iter().map(u32::from));
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct NodeId(usize);
 
 #[derive(Debug, Clone)]
 enum Body {
-    Scalar(String),
+    Scalar(PyText),
     Sequence(Vec<NodeId>),
     Mapping(Vec<(NodeId, NodeId)>),
 }
@@ -70,7 +133,7 @@ pub enum Value {
     Bool(bool),
     Int(PyInt),
     Float(f64),
-    Str(String),
+    Str(PyText),
     Bytes(Vec<u8>),
     Date(Date),
     DateTime { local: i64, offset: Option<i64> },
@@ -98,7 +161,7 @@ impl Document {
     pub fn get(&self, dict: ValueId, key: &str) -> Option<ValueId> {
         match self.value(dict) {
             Value::Dict(pairs) => pairs.iter().find_map(|&(name, value)| {
-                matches!(self.value(name), Value::Str(text) if text == key).then_some(value)
+                matches!(self.value(name), Value::Str(text) if text.is(key)).then_some(value)
             }),
             Value::Null
             | Value::Bool(_)
@@ -521,7 +584,10 @@ impl Composer {
                 } => {
                     let resolved = match tag {
                         Some(tag) if tag != "!" => tag,
-                        Some(_) | None if implicit => resolve_scalar(&value).to_owned(),
+                        Some(_) | None if implicit => value
+                            .to_text()
+                            .map_or(STR, |text| resolve_scalar(&text))
+                            .to_owned(),
                         Some(_) | None => STR.to_owned(),
                     };
                     let node = self.add(Node {
@@ -693,7 +759,11 @@ impl Constructor {
         }
     }
 
-    fn scalar(&self, id: NodeId, frame: usize) -> Result<String, YamlError> {
+    fn scalar_text(&self, id: NodeId, frame: usize) -> Result<String, YamlError> {
+        Ok(self.scalar(id, frame)?.to_text_replacing_surrogates())
+    }
+
+    fn scalar(&self, id: NodeId, frame: usize) -> Result<PyText, YamlError> {
         if frame > PYTHON_FRAMES {
             return Err(Crash::RecursionError.into());
         }
@@ -723,7 +793,7 @@ impl Constructor {
                 self.document.push(Value::Null)
             }
             BOOL => {
-                let text = self.scalar(id, scalar_frame)?.to_lowercase();
+                let text = self.scalar_text(id, scalar_frame)?.to_lowercase();
                 let flag = match text.as_str() {
                     "yes" | "true" | "on" => true,
                     "no" | "false" | "off" => false,
@@ -732,10 +802,10 @@ impl Constructor {
                 self.document.push(Value::Bool(flag))
             }
             INT => {
-                let value = Value::Int(construct_int(&self.scalar(id, scalar_frame)?)?);
+                let value = Value::Int(construct_int(&self.scalar_text(id, scalar_frame)?)?);
                 self.document.push(value)
             }
-            FLOAT => match construct_float(&self.scalar(id, scalar_frame)?)? {
+            FLOAT => match construct_float(&self.scalar_text(id, scalar_frame)?)? {
                 Some(number) => self.document.push(Value::Float(number)),
                 None => match self.nan {
                     Some(shared) => shared,
@@ -747,7 +817,7 @@ impl Constructor {
                 },
             },
             BINARY => {
-                let text = self.scalar(id, scalar_frame)?;
+                let text = self.scalar_text(id, scalar_frame)?;
                 if !text.is_ascii() {
                     return Err(YamlError::Refused);
                 }
@@ -759,7 +829,7 @@ impl Constructor {
                 let Body::Scalar(text) = &self.node(id).body else {
                     return Err(Crash::TypeError.into());
                 };
-                let value = construct_timestamp(text)?;
+                let value = construct_timestamp(&text.to_text_replacing_surrogates())?;
                 self.document.push(value)
             }
             STR => {
@@ -1121,6 +1191,30 @@ mod tests {
         );
         assert_eq!(Err(YamlError::Refused), safe_load("&a.b x").map(|_| ()));
         assert_eq!(Err(YamlError::Refused), safe_load("{[a]: 1}").map(|_| ()));
+    }
+
+    #[test]
+    fn escaped_surrogates_stay_code_points_of_their_own() {
+        let document =
+            safe_load(r#"{"\ud83d\ude00": 1, "\U0001F600": 2, "\uD800": !!str 3}"#).unwrap();
+        let root = document.root().unwrap();
+        let Value::Dict(pairs) = document.value(root) else {
+            panic!("{:?}", document.value(root));
+        };
+        assert_eq!(3, pairs.len());
+        let Value::Str(lone) = document.value(pairs[2].0) else {
+            panic!("{:?}", document.value(pairs[2].0));
+        };
+        assert_eq!(None, lone.to_text());
+        assert_eq!(&[0xd800], lone.to_pystr().units());
+        assert_eq!(
+            Err(YamlError::Crash(Crash::ValueError)),
+            safe_load(r#"!!int "\uD800""#).map(|_| ())
+        );
+        assert_eq!(
+            Err(YamlError::Refused),
+            safe_load(r#"!!binary "\uD800""#).map(|_| ())
+        );
     }
 
     #[test]

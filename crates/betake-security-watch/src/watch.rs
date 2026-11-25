@@ -166,11 +166,7 @@ fn record(
 }
 
 fn verdict(release: &UpstreamRelease, advisory: &Advisory) -> WatchedRelease {
-    let exploited: Vec<PyStr> = advisory
-        .exploited
-        .iter()
-        .map(|flaw| PyStr::from(flaw.as_str()))
-        .collect();
+    let exploited = advisory.exploited.clone();
     WatchedRelease {
         release: release.clone(),
         verdict: if exploited.is_empty() {

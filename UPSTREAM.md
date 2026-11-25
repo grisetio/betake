@@ -105,8 +105,8 @@ with its license, source repository, pinned version, and local changes.
   and the composer follows `lib/yaml/composer.py`.
 - Local changes: Python's recursion limit is modelled as a frame count;
   Python exceptions become `Crash` values; scanner, parser and composer
-  errors carry no marks or messages; escapes of lone surrogates are refused,
-  because a Rust string cannot hold them.
+  errors carry no marks or messages; scalars are sequences of code points,
+  so escapes of lone surrogates survive as they do in a Python string.
 
 ## python/cpython text, date and number semantics
 

@@ -545,29 +545,32 @@ class AdapterServer:
         self._started = False
 
     async def _launch_engine(self, operation: str) -> None:
-        async with self._lifecycle:
-            await self._launch_locked(operation)
-
-    async def _launch_locked(self, operation: str) -> None:
+        await self._lifecycle.acquire()
         self._tabs.clear()
-        await self._close_streams(self._end_streams("engine_stopped"))
+        step = self._close_later(self._end_streams("engine_stopped"))
         try:
+            if step is not None:
+                await asyncio.shield(step)
+            try:
+                if self._launch is not None:
+                    step = self._track(asyncio.to_thread(self._launch.prepare))
+                    await asyncio.shield(step)
+                if operation == "start":
+                    await self._driver.start()
+                else:
+                    await self._driver.recover()
+            except Exception as error:
+                failure = _classified_launch_failure(error)
+                if failure is error:
+                    raise
+                raise failure from error
+            self._started = True
+            self._stopped = False
             if self._launch is not None:
-                await asyncio.to_thread(self._launch.prepare)
-            if operation == "start":
-                await self._driver.start()
-            else:
-                await self._driver.recover()
-        except Exception as error:
-            failure = _classified_launch_failure(error)
-            if failure is error:
-                raise
-            raise failure from error
-        self._started = True
-        self._stopped = False
-        if self._launch is not None:
-            for report in self._launch.take_reports():
-                self._event("machine_report", report=machine_report_fields(report))
+                for report in self._launch.take_reports():
+                    self._event("machine_report", report=machine_report_fields(report))
+        finally:
+            self._release_lifecycle_after(step)
 
     async def _open_stream(
         self, request: Request, member: str, arguments: dict[str, object]

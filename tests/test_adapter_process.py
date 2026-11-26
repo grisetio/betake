@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -483,6 +484,21 @@ class _GatedStream(FakeDriver):
             self.stream_events.append(("stop", tab_id))
 
 
+class _GatedPreparation:
+    def __init__(self) -> None:
+        self.entered = threading.Event()
+        self.released = threading.Event()
+        self.prepared: list[None] = []
+
+    def prepare(self) -> None:
+        self.prepared.append(None)
+        self.entered.set()
+        self.released.wait(5)
+
+    def take_reports(self) -> tuple[SetupReport, ...]:
+        return ()
+
+
 class _Pinged:
     def __init__(self, pings: list[str], name: str) -> None:
         self._pings = pings
@@ -771,6 +787,35 @@ class AdapterServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(driver.stream_events, [("start", "tab-1"), ("stop", "tab-1")])
         self.assertEqual((driver.stop_calls, driver.recover_calls), ([], [None]))
         self.assertIsNone(wire.results()[4].error)
+
+    async def test_a_launch_cancelled_while_it_prepares_holds_off_the_next_launch(
+        self,
+    ) -> None:
+        for operation in ("start", "recover"):
+            with self.subTest(operation):
+                driver = FakeDriver("https://example.test/")
+                preparation = _GatedPreparation()
+                wire = self.wire(driver, launch=preparation)
+
+                wire.server.feed(wire.request(1, operation, {}))
+                self.assertTrue(await asyncio.to_thread(preparation.entered.wait, 5))
+                wire.server.feed(wire.cancel(1))
+                await _ticks()
+                wire.server.feed(wire.request(2, "recover", {}))
+                await _ticks()
+                early = (len(preparation.prepared), list(driver.recover_calls))
+                preparation.released.set()
+                async with asyncio.timeout(5):
+                    while 2 not in wire.results():
+                        await asyncio.sleep(0.01)
+
+                self.assertEqual(early, (1, []))
+                self.assertIsInstance(wire.results()[1].error, asyncio.CancelledError)
+                self.assertIsNone(wire.results()[2].error)
+                self.assertEqual(len(preparation.prepared), 2)
+                self.assertEqual(
+                    (driver.start_calls, driver.recover_calls), ([], [None])
+                )
 
     async def test_a_stop_cancelled_while_the_driver_stops_still_stops_the_engine(
         self,

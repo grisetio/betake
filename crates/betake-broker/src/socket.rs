@@ -112,10 +112,22 @@ fn existing(directory: &Path) -> &Path {
 fn shields_entries(metadata: &Metadata) -> bool {
     let euid = rustix::process::geteuid().as_raw();
     let mode = metadata.mode();
-    let owned_alone = metadata.uid() == euid && mode & SHARED_WRITE_BITS == 0;
-    let sticky_under_trusted_owner =
-        mode & STICKY_BIT != 0 && (metadata.uid() == euid || metadata.uid() == ROOT_UID);
-    metadata.is_dir() && (owned_alone || sticky_under_trusted_owner)
+    let trusted_owner = metadata.uid() == euid || metadata.uid() == ROOT_UID;
+    let closed_or_sticky = mode & SHARED_WRITE_BITS == 0 || mode & STICKY_BIT != 0;
+    metadata.is_dir() && trusted_owner && closed_or_sticky
+}
+
+fn shielded(anchor: &Path, device: u64) -> Option<PathBuf> {
+    let anchor = existing(anchor);
+    if fs::symlink_metadata(anchor).ok()?.is_symlink() {
+        return None;
+    }
+    let resolved = fs::canonicalize(anchor).ok()?;
+    let on_device = fs::symlink_metadata(&resolved).is_ok_and(|metadata| metadata.dev() == device);
+    let every_step_shields = resolved
+        .ancestors()
+        .all(|step| fs::symlink_metadata(step).is_ok_and(|metadata| shields_entries(&metadata)));
+    (on_device && every_step_shields).then_some(resolved)
 }
 
 fn anchors(parent: &Path) -> Vec<PathBuf> {
@@ -147,22 +159,24 @@ impl Staging {
         mut name: impl FnMut(usize) -> io::Result<String>,
     ) -> io::Result<(Self, UnixListener)> {
         let parent = beside.parent().unwrap_or_else(|| Path::new(""));
-        let device = fs::metadata(existing(parent))?.dev();
+        let resolved_parent = fs::canonicalize(existing(parent))?;
+        let device = fs::metadata(&resolved_parent)?.dev();
+        let public = beside
+            .file_name()
+            .map_or_else(|| beside.to_owned(), |name| resolved_parent.join(name));
         let mut refused = None;
         for anchor in anchors {
+            let Some(anchor) = shielded(&anchor, device) else {
+                continue;
+            };
             let Some(bytes) = room(&anchor)
                 .checked_sub(STAGED_NAME.len() + 1)
                 .filter(|&bytes| bytes > 0)
             else {
                 continue;
             };
-            let qualifies = fs::symlink_metadata(existing(&anchor))
-                .is_ok_and(|metadata| metadata.dev() == device && shields_entries(&metadata));
-            if !qualifies {
-                continue;
-            }
             let bytes = bytes.min(STAGING_DIRECTORY_BYTES);
-            match Self::create_directory(&anchor, bytes, beside, &mut name) {
+            match Self::create_directory(&anchor, bytes, &public, &mut name) {
                 Ok(directory) => return Self::bind_inside(directory),
                 Err(error) => refused = Some(error),
             }
@@ -302,7 +316,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).expect("scratch directory");
         fs::set_permissions(&directory, Permissions::from_mode(0o700)).expect("scratch mode");
-        directory
+        fs::canonicalize(&directory).expect("scratch resolved")
     }
 
     fn entries(directory: &Path) -> Vec<PathBuf> {
@@ -520,6 +534,46 @@ mod tests {
             runtime.block_on(async { Staging::bind_among(&path, [linked.clone()], staging_name) });
         assert!(staged.is_err());
         assert!(entries(&target).is_empty());
+        let inner = target.join("inner");
+        fs::create_dir(&inner).expect("inner");
+        fs::set_permissions(&inner, Permissions::from_mode(0o700)).expect("inner mode");
+        let through = linked.join("inner");
+        let path = through.join("broker.sock");
+        let (staging, listener) = runtime
+            .block_on(async { Staging::bind_among(&path, [through.clone()], staging_name) })
+            .expect("staged");
+        assert_eq!(Some(inner.as_path()), staging.directory.parent());
+        drop(staging);
+        drop(listener);
+        assert!(entries(&inner).is_empty());
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn a_private_anchor_inside_a_directory_other_users_can_write_is_refused() {
+        let directory = scratch("ancestor");
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        for (name, parent_mode, accepted) in [
+            ("shared", 0o777, false),
+            ("group", 0o770, false),
+            ("sticky", 0o1777, true),
+            ("private", 0o700, true),
+        ] {
+            let parent = directory.join(name);
+            let anchor = parent.join("anchor");
+            fs::create_dir_all(&anchor).expect("anchor");
+            fs::set_permissions(&anchor, Permissions::from_mode(0o700)).expect("anchor mode");
+            fs::set_permissions(&parent, Permissions::from_mode(parent_mode)).expect("mode");
+            let path = anchor.join("broker.sock");
+            let staged = runtime
+                .block_on(async { Staging::bind_among(&path, [anchor.clone()], staging_name) });
+            assert_eq!(accepted, staged.is_ok(), "{name}");
+            drop(staged);
+            assert!(entries(&anchor).is_empty(), "{name}");
+        }
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }
 

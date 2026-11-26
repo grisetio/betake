@@ -568,7 +568,9 @@ with its license, source repository, pinned version, and local changes.
 - Adapted, as the Rust crate `crates/betake-classifier`:
   - `urlsplit`, `_checknetloc`, `_check_bracketed_netloc`,
     `_check_bracketed_host` and `SplitResult.hostname` from
-    `Lib/urllib/parse.py` as `src/url.rs`, for `http` and `https` URLs only.
+    `Lib/urllib/parse.py` as `src/url.rs`, for `http` and `https` URLs only,
+    and `urldefrag` with the `urlparse`, `_splitparams`, `urlunparse` and
+    `urlunsplit` steps it takes, for any scheme.
   - `ip_address`, the IPv4 and IPv6 string parsers, `_compress_hextets`, the
     `is_loopback`, `is_private`, `is_link_local` and `is_unspecified`
     properties and their network tables from `Lib/ipaddress.py` as `src/ip.rs`.

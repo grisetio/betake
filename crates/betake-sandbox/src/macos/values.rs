@@ -140,6 +140,7 @@ mod tests {
     use std::ffi::OsStr;
     use std::net::{Ipv4Addr, SocketAddrV4};
     use std::os::unix::ffi::OsStrExt;
+    use std::path::PathBuf;
 
     use super::{
         LoopbackProxy, MachService, PathRefused, ProxyRefused, REVIEWED_SERVICES, SandboxPath,
@@ -198,12 +199,22 @@ mod tests {
         );
     }
 
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn a_resolved_path_names_the_target_of_its_links() {
         let base = std::env::temp_dir()
             .canonicalize()
             .unwrap()
             .join(format!("betake-sandbox-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let scratch = Scratch(base.clone());
         std::fs::create_dir_all(base.join("target")).unwrap();
         std::fs::create_dir_all(base.join("quote\"d")).unwrap();
         std::os::unix::fs::symlink(base.join("target"), base.join("link")).unwrap();
@@ -211,7 +222,7 @@ mod tests {
         let resolved = SandboxPath::resolve(base.join("link").join(".").join("..").join("link"));
         let missing = SandboxPath::resolve(base.join("missing"));
         let unquotable = SandboxPath::resolve(base.join("plain"));
-        std::fs::remove_dir_all(&base).unwrap();
+        drop(scratch);
         assert_eq!(
             resolved.map(|path| path.as_str().to_owned()),
             Ok(base.join("target").display().to_string())

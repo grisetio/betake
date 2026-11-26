@@ -1,0 +1,10 @@
+{
+  "args": [
+    "request",
+    "status",
+    "r1",
+    "--tab",
+    "tab-1"
+  ],
+  "exit": 2
+}

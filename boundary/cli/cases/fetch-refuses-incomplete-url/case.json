@@ -1,0 +1,8 @@
+{
+  "args": [
+    "fetch",
+    "https://a.example/",
+    "example.com"
+  ],
+  "exit": 2
+}

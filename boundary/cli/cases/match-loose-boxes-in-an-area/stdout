@@ -1,0 +1,8 @@
+in pixels of the latest look:
+box 1 at 10,10 size 20x20
+1. centre 122,162, turned 30° anticlockwise, 1.2x the box's size, score 0.91, stands out 2.4
+2. centre 310,210, turned 90° clockwise, 1x the box's size, score 0.88, stands out 1.1
+box 2 at 40,10 size 20x20
+1. centre 122,162, turned 0° clockwise, 0.85x the box's size, score 0.8, stands out 1.5
+2. centre 209,129, turned 15° clockwise, 0.9x the box's size, score 0.79, stands out 1.4
+best distinct places, in box order: 122,162; 209,129

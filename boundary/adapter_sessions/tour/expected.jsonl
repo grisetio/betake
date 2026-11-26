@@ -1,0 +1,14 @@
+{"type":"welcome","protocol":{"name":"betake-adapter","major":1,"minor":0},"engine":{"name":"fake","version":"1"},"capabilities":["core","observe","view","uploads","frame_stream"]}
+{"type":"event","event":"launch_configuration","data":{"configuration":null}}
+{"type":"event","event":"page_loaded","data":{"tab_id":"tab-1","load":{"url":"https://example.test/","status":200}}}
+{"type":"result","request_id":1,"operation":"create_tab","status":"succeeded","result":{"tab_id":"tab-1","url":"https://example.test/","title":"Example"}}
+{"type":"result","request_id":2,"operation":"capture_view","status":"succeeded","result":{"png":0,"width":1,"height":1,"marks":[],"clickables":[],"origin":{"x":0.0,"y":0.0},"scroll":{"x":0.0,"y":0.0},"media":[]},"attachments":[{"bytes":8,"sha256":"4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"}]}
+{"type":"event","event":"input_visible","data":{"request_id":3}}
+{"type":"result","request_id":3,"operation":"upload","status":"succeeded","result":null}
+{"type":"result","request_id":4,"operation":"wait_for_text","status":"failed","error":{"kind":"cancelled"}}
+{"type":"result","request_id":5,"operation":"stream_frames_open","status":"succeeded","result":null}
+{"type":"event","event":"stream_frame","data":{"stream":5,"frame":{"jpeg":0,"width":2,"height":1}},"attachments":[{"bytes":4,"sha256":"32461d5bd1773012acef0ba15636752949bd7c2ce50f9172159d9f56cf0dd9af"}]}
+{"type":"event","event":"stream_frame","data":{"stream":5,"frame":{"jpeg":0,"width":2,"height":1}},"attachments":[{"bytes":5,"sha256":"03c22a84246650c1b7cbb38bf66c0923d29a333c8c89e4bf7ab575a23bdddff8"}]}
+{"type":"result","request_id":6,"operation":"sync","status":"succeeded","result":null}
+{"type":"result","request_id":7,"operation":"stream_close","status":"succeeded","result":null}
+{"type":"exit","code":0}

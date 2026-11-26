@@ -24,6 +24,7 @@ let
     '';
     dontFixup = true;
   };
+  chromeForTesting = pkgs.callPackage ./engine/chrome/package.nix { };
 in
 {
   packages = [
@@ -65,7 +66,9 @@ in
 
   env.RUSTC_WRAPPER = lib.getExe pkgs.sccache;
 
-  env.GOFLAGS = "-tags=ts_omit_peerapiserver,ts_omit_portmapper";
+  env.BETAKE_TZPATH = "${pkgs.tzdata}/share/zoneinfo";
+
+  env.GOFLAGS = "-tags=${lib.concatStringsSep "," (import ./nix/tailnet-tags.nix)}";
 
   env.UV_PYTHON_DOWNLOADS = "never";
 
@@ -79,9 +82,13 @@ in
     PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH" ci/tier1 typecheck "$@"
   '';
 
-  enterShell = lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
-    export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
-  '';
+  enterShell =
+    lib.optionalString (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") ''
+      export BETAKE_FIREFOX_MOZILLA_APP="''${BETAKE_FIREFOX_MOZILLA_APP:-${mozillaBuild}/Firefox.app}"
+    ''
+    + lib.optionalString (lib.meta.availableOn pkgs.stdenv.hostPlatform chromeForTesting) ''
+      export BETAKE_CHROME_FOR_TESTING_DIR="''${BETAKE_CHROME_FOR_TESTING_DIR:-${chromeForTesting}}"
+    '';
 
   enterTest = ''
     uv lock --check
@@ -93,6 +100,7 @@ in
     ci/tier1 go
     ci/tier1 rust-lint
     ci/tier1 rust-test
+    ci/tier1 package
     python --version
     uv --version
     cargo --version

@@ -437,6 +437,86 @@ class RegistryContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "click needs a @REF or --at X,Y"):
             click.validate_wire_arguments({})
 
+    def test_the_broker_refuses_the_values_the_cli_refuses(self) -> None:
+        refused = {
+            "page.type": {"ref": "@e1٣", "text": "hi"},
+            "page.scroll": {"direction": "down", "pixels": 10**23},
+            "page.click": {"ref": "@e1", "timeout_ms": 2**31},
+            "page.hover": {"ref": "@e1", "queue_timeout_ms": 2**53},
+            "page.fill": {"ref": "@e1", "text": "caf\udce9"},
+            "web.search": {"query": "news", "limit": True},
+        }
+        for operation, arguments in refused.items():
+            command = registry.command_for_operation(operation)
+            assert command is not None
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                command.validate_wire_arguments(arguments)
+        scroll = registry.command_for_operation("page.scroll")
+        assert scroll is not None
+        scroll.validate_wire_arguments(
+            {"direction": "down", "pixels": registry.WIRE_INTEGER_LIMIT}
+        )
+
+    def test_the_broker_refuses_a_path_index_the_cli_refuses(self) -> None:
+        data = registry.command_for_operation("page.data")
+        assert data is not None
+
+        data.validate_wire_arguments(
+            {"source": "s", "path": f"$.a[0][{registry.WIRE_INTEGER_LIMIT}]"}
+        )
+        refused = {
+            "$.a[03]": r"^PATH index \[03\] has leading zeros; write \[3\]$",
+            "$.a[99999999999999999999999]": (
+                rf"^PATH index must be at most {registry.WIRE_INTEGER_LIMIT}$"
+            ),
+        }
+        for path, message in refused.items():
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, message):
+                data.validate_wire_arguments({"source": "s", "path": path})
+
+    def test_durations_resolve_exactly_to_whole_milliseconds(self) -> None:
+        timeout = registry.COMMON_ARGUMENTS[registry.CommonOption.TIMEOUT]
+        self.assertEqual(1_500, timeout.parse_cli_value("1.50s"))
+        self.assertEqual(9, timeout.parse_cli_value("0.0000025h"))
+        self.assertEqual(500, timeout.parse_cli_value(".5s"))
+        self.assertEqual(5_000, timeout.parse_cli_value("5.s"))
+        for text in ("1.0000001s", "0.5ms", ".s", "s", ".٥s", "05s", "1s "):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                timeout.parse_cli_value(text)
+
+    def test_a_queue_timeout_may_run_past_the_browser_timer(self) -> None:
+        hover = registry.command_for_operation("page.hover")
+        assert hover is not None
+        hover.validate_wire_arguments(
+            {"ref": "@e1", "queue_timeout_ms": registry.BROWSER_TIMER_LIMIT_MS + 1}
+        )
+
+    def test_a_deeply_nested_value_is_an_invalid_shape(self) -> None:
+        typed = registry.command_for_operation("page.type")
+        assert typed is not None
+        nested: list[object] = []
+        for _ in range(10_000):
+            nested = [nested]
+        with self.assertRaisesRegex(ValueError, "^text has an invalid text value$"):
+            typed.validate_wire_arguments({"ref": "@e1", "text": nested})
+
+    def test_a_ref_shaped_key_is_never_pressed(self) -> None:
+        press = registry.command_for_operation("page.press")
+        assert press is not None
+        refused = {
+            "@e1": "KEY is missing after @REF",
+            "@e1٣": "@REF must be a broker ref such as @e1",
+            f"@e{registry.WIRE_INTEGER_LIMIT + 1}": (
+                "@REF must be a broker ref such as @e1"
+            ),
+        }
+        for key, message in refused.items():
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, message):
+                press.validate_wire_arguments({"key": key})
+            with self.subTest(argv=key), self.assertRaisesRegex(ValueError, message):
+                parse_command(["press", key])
+        press.validate_wire_arguments({"key": "@"})
+
     def test_a_look_region_is_a_box_with_a_visible_area(self) -> None:
         look = registry.command_for_operation("page.look")
         assert look is not None

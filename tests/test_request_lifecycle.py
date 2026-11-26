@@ -34,6 +34,7 @@ from tests.broker_test_support import (
     result_of,
     run_cli,
 )
+from tests.hang_guard import HANG_GUARD_SECONDS
 
 
 def debug_of(message: Mapping[str, object]) -> dict[str, object]:
@@ -98,7 +99,7 @@ class _AcceptedThenCloseBroker:
         if self.listener is None:
             raise RuntimeError("listener was not initialized")
         self.listener.close()
-        self.thread.join(5)
+        self.thread.join(HANG_GUARD_SECONDS)
         if self.thread.is_alive():
             raise RuntimeError("test broker did not stop")
         if self.error is not None:
@@ -390,7 +391,7 @@ class RequestLifecycleContractTests(unittest.TestCase):
                         )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page("tab-1"), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 with open_command_request(
                     root / "broker.sock",
                     request_id="warning-debug-replay",
@@ -439,7 +440,7 @@ class RequestLifecycleContractTests(unittest.TestCase):
                         )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page("tab-1"), running.loop
-                ).result(2)
+                ).result(HANG_GUARD_SECONDS)
                 with open_command_request(
                     root / "broker.sock",
                     request_id="warning-replay-too-large",
@@ -646,7 +647,7 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     arguments={},
                 )
                 self.assertEqual("accepted", receive_message(interrupted)["type"])
-                self.assertTrue(driver.title_gate.entered.wait(2))
+                self.assertTrue(driver.title_gate.entered.wait(HANG_GUARD_SECONDS))
                 interrupted.shutdown(socket.SHUT_RDWR)
                 interrupted.close()
                 driver.title_gate.release()
@@ -687,7 +688,9 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     arguments={"ref": "@e1"},
                 )
                 self.assertEqual("accepted", receive_message(interrupted)["type"])
-                self.assertTrue(driver.actionability_gate.entered.wait(2))
+                self.assertTrue(
+                    driver.actionability_gate.entered.wait(HANG_GUARD_SECONDS)
+                )
                 interrupted.shutdown(socket.SHUT_RDWR)
                 interrupted.close()
                 driver.actionability_gate.release()
@@ -730,7 +733,9 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     arguments={"ref": "@e1"},
                 )
                 self.assertEqual("accepted", receive_message(interrupted)["type"])
-                self.assertTrue(driver.visible_input_gate.entered.wait(2))
+                self.assertTrue(
+                    driver.visible_input_gate.entered.wait(HANG_GUARD_SECONDS)
+                )
                 interrupted.shutdown(socket.SHUT_RDWR)
                 interrupted.close()
                 driver.visible_input_gate.release()

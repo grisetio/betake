@@ -1,0 +1,9 @@
+already handed over: this is that handoff; nothing new started
+tab_id: tab-1
+link: https://betake.tailnet.ts.net/v/abc
+ends: at 2026-11-20T11:00:00Z, in 1 minute
+view open: yes
+view_warning: the tailnet node key expires on 2026-11-30, in 9 days; the person should run betake setup again or turn key expiry off for the node in the tailnet's admin console before then
+view_fallback: the view fell back to frames over its WebSocket because the person's browser could not connect over WebRTC in time, as when a browser setting, extension, firewall or VPN blocks it; tell them that allowing WebRTC in that browser, in its settings or an extension that blocks it, makes the view sharper and quicker once they reload the link
+Next: put the link in your reply with what the person must do there, then end your turn and wait for their reply in chat; take the tab back only after they reply.
+Only after the person replies: betake takeback

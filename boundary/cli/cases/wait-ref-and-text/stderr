@@ -1,0 +1,1 @@
+betake: error: arguments do not match betake wait @REF [--state visible|hidden] or betake wait --url GLOB or betake wait --text TEXT or betake wait --download

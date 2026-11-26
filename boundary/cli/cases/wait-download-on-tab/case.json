@@ -1,0 +1,10 @@
+{
+  "args": [
+    "wait",
+    "--download",
+    "--tab",
+    "tab-1"
+  ],
+  "exit": 2,
+  "issue": 725
+}

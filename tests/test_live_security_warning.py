@@ -8,14 +8,11 @@ from typing import cast
 from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
 from betake.security_hold import (
     AdvisoryVerdict,
-    SecurityHold,
     WatchedRelease,
     WatchState,
-    patched_build_hold,
     watch_state_path,
     write_watch_state,
 )
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import (
     FIREFOX_BUILDS,
     Engine,
@@ -33,18 +30,17 @@ EXPLOITED_FLAW = "CVE-2026-0001"
     Engine.FIREFOX_PATCHED, covered_by="tests/test_security_warning_broker.py"
 )
 class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
-    def security_hold(self) -> SecurityHold | None:
+    def running_version(self) -> FirefoxVersion:
         config = firefox_config(
             FIREFOX_BUILDS[self.engine.name],
             self.engine.browser_dir,
             self.browsing_settings(),
         )
-        self.hold = patched_build_hold(config, self.root / "data", ReleaseLine.RAPID)
-        return self.hold
+        return FirefoxVersion.parse(config.release.version)
 
     def write_state(self, *releases: WatchedRelease) -> None:
         write_watch_state(
-            watch_state_path(self.root / "data"),
+            watch_state_path(self.data_dir),
             WatchState(
                 ReleaseLine.RAPID, releases, releases_checked_at=datetime.now(UTC)
             ),
@@ -74,12 +70,10 @@ class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
         self,
     ) -> None:
         session = self.session_name("security")
-        with RunningBroker(self.broker(), start_browser=False):
-            assert self.hold is not None
-            running = self.hold.running
+        with self.broker():
+            running = self.running_version()
             newer = FirefoxVersion.parse(f"{running}.1")
             self.write_state(self.release(running, 3))
-            self.start_browser()
             opened = self.session_result(session, "tab", "new", self.pages.index_url)
             current = self.session_result(session, "security", "status")
 
@@ -94,7 +88,7 @@ class PatchedFirefoxSecurityWarningTests(LiveHarness, unittest.TestCase):
             self.write_state(self.release(running, 3))
             after_list = self.session_payload(session, "tab", "list")
             after = self.session_result(session, "security", "status")
-            self.stop_browser()
+            self.stop_broker()
 
         self.assertIn("tab_id", opened)
         self.assertEqual(str(running), current["running_version"])

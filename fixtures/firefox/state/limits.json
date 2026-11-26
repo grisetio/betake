@@ -1,0 +1,11 @@
+{
+ "max_body_bytes": 2097152,
+ "max_bytes": 8388608,
+ "max_entries": 64,
+ "max_reading": 8,
+ "fresh_document_ms": 1000,
+ "loading_poll_ms": 50,
+ "request_hold_ms": 1500,
+ "in_flight_window_ms": 60000,
+ "pending_downloads_per_tab": 8
+}

@@ -301,8 +301,10 @@ impl AdapterSession {
                 }
             }
             Event::LaunchConfiguration { .. }
+            | Event::MachineReport { .. }
             | Event::PageOpened { .. }
             | Event::TabNavigated { .. }
+            | Event::DocumentChanged { .. }
             | Event::PageClosed { .. }
             | Event::PageLoaded { .. }
             | Event::NetworkRequestStarted { .. }

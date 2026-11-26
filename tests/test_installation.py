@@ -24,6 +24,7 @@ from betake.firefox_driver import (
     FirefoxDriver,
     FirefoxDriverConfig,
 )
+from betake.firefox_private import PrivateFirefoxDriver
 from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
 from betake.handoff import HandoffServer
 from betake.installation import (
@@ -858,15 +859,21 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             with mock.patch.dict(
                 os.environ, {live_engines.APP_COPY_HOME_ENV: str(root / "copies")}
             ):
-                config = firefox_driver_config(
-                    InstallationPaths.from_environment(harness.launch_environment())
-                )
+                paths = InstallationPaths.from_environment(harness.launch_environment())
                 expected = live_engines.app_copy_home_for(
                     live_engines.find_app(browser_dir)
                 )
+            config = firefox_driver_config(paths)
+            driving = create_production_broker(harness.socket_path, paths)._driver
+            assert isinstance(driving, PrivateBrowsing)
+            private = driving._private
+            assert isinstance(private, PrivateFirefoxDriver)
+            asyncio.run(private._claim_profile())
+            self.addCleanup(private._release_profile_lock)
 
         self.assertIsNotNone(expected)
         self.assertEqual(expected, config.app_copy_home)
+        self.assertEqual(expected, private._config.app_copy_home)
 
     def test_the_broker_accepts_the_signed_builds_launch_settings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

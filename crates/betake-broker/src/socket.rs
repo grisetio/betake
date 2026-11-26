@@ -1,4 +1,3 @@
-use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, Metadata, Permissions};
 use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
@@ -138,8 +137,13 @@ fn anchors(parent: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn same_name_ignoring_ascii_case(first: &OsStr, second: &OsStr) -> bool {
-    first.as_bytes().eq_ignore_ascii_case(second.as_bytes())
+fn folded_components(path: &Path) -> impl Iterator<Item = Vec<u8>> + '_ {
+    path.components()
+        .map(|component| component.as_os_str().as_bytes().to_ascii_lowercase())
+}
+
+fn same_path_ignoring_ascii_case(first: &Path, second: &Path) -> bool {
+    folded_components(first).eq(folded_components(second))
 }
 
 struct Staging {
@@ -197,12 +201,11 @@ impl Staging {
         let mut attempts = 1;
         loop {
             let directory = anchor.join(name(bytes)?);
-            let created =
-                if same_name_ignoring_ascii_case(directory.as_os_str(), beside.as_os_str()) {
-                    Err(io::Error::from(ErrorKind::AlreadyExists))
-                } else {
-                    DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)
-                };
+            let created = if same_path_ignoring_ascii_case(&directory, beside) {
+                Err(io::Error::from(ErrorKind::AlreadyExists))
+            } else {
+                DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)
+            };
             match created {
                 Err(error)
                     if attempts < STAGING_ATTEMPTS && error.kind() == ErrorKind::AlreadyExists =>
@@ -297,6 +300,7 @@ impl Drop for SocketFile {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
     use std::fs::{self, Permissions};
     use std::io;
     use std::os::unix::fs::PermissionsExt;
@@ -307,7 +311,7 @@ mod tests {
 
     use super::{
         Listening, STAGED_NAME, STAGING_DIRECTORY_BYTES, SocketError, Staging, claim, room,
-        staging_name,
+        same_path_ignoring_ascii_case, staging_name,
     };
 
     fn scratch(name: &str) -> PathBuf {
@@ -632,6 +636,59 @@ mod tests {
         drop(staging);
         assert_eq!(vec![path.clone()], entries(&parent));
         drop(listener);
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn paths_match_by_component_whatever_their_separators_and_ascii_case() {
+        for (first, second, same) in [
+            ("/parent/s", "/parent//s", true),
+            ("/parent/s", "/parent//S", true),
+            ("parent//S/", "parent/s", true),
+            ("/parent/s", "/parent/t", false),
+            ("/parent/s", "/parent/s/t", false),
+            ("/parent/s", "parent/s", false),
+        ] {
+            assert_eq!(
+                same,
+                same_path_ignoring_ascii_case(Path::new(first), Path::new(second)),
+                "{first} {second}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_staging_name_that_matches_the_public_name_behind_a_doubled_separator_is_drawn_again() {
+        let directory = scratch("separator");
+        let parent = directory.join("d".repeat(room(&directory) - 1 - 3));
+        fs::create_dir(&parent).expect("parent");
+        fs::set_permissions(&parent, Permissions::from_mode(0o700)).expect("parent mode");
+        for public in ["s", "S"] {
+            let mut doubled = OsString::from(parent.as_os_str());
+            doubled.push("//");
+            doubled.push(public);
+            let path = PathBuf::from(doubled);
+            let mut drawn = ["s", "t"].into_iter();
+            let runtime = Builder::new_current_thread()
+                .enable_io()
+                .build()
+                .expect("runtime");
+            let (staging, listener) = runtime
+                .block_on(async {
+                    Staging::bind_among(&path, [parent.clone()], |bytes| {
+                        assert_eq!(1, bytes);
+                        Ok(drawn.next().expect("name").to_owned())
+                    })
+                })
+                .expect("staged");
+            assert_eq!(parent.join("t"), staging.directory, "{public}");
+            assert_eq!(None, drawn.next(), "{public}");
+            fs::hard_link(&staging.socket, &path).expect("linked");
+            drop(staging);
+            assert_eq!(vec![parent.join(public)], entries(&parent), "{public}");
+            drop(listener);
+            fs::remove_file(&path).expect("public removed");
+        }
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }
 }

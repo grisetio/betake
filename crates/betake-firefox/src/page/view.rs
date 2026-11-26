@@ -70,7 +70,7 @@ impl<H: Host> Page<'_, H> {
             .ok_or(Fault::Malformed)
     }
 
-    async fn image(&mut self, area: Area, scale: Option<f64>) -> Step<Bytes> {
+    pub(crate) async fn image(&mut self, area: Area, scale: Option<f64>) -> Step<Bytes> {
         let scale = match scale {
             Some(scale) => scale,
             None => self.device_scale().await?,

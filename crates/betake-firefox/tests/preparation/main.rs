@@ -414,6 +414,14 @@ fn claiming_a_held_scratch_follows_its_open_handle_not_a_replaced_path() {
     let (_, _) = held.claim_profile(&OwnerOnlyFiles, installation()).unwrap();
     assert!(moved_outside.join("profile").is_dir());
     assert!(!original.join("profile").exists());
+
+    let equal = Scratch::create(&OwnerOnlyFiles, outer.path()).unwrap();
+    let equal_installation = prepare(&OwnerOnlyFiles, &equal.profile()).unwrap();
+    let refused_equal = equal.claim_profile(&OwnerOnlyFiles, equal_installation);
+    assert!(matches!(
+        refused_equal,
+        Err(PrepareError::PrivateProfileInsidePersistent)
+    ));
     outer.remove();
 }
 

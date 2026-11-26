@@ -86,15 +86,19 @@ impl Scratch {
     ) -> Result<(PreparedInstallation, Vec<&'static str>), PrepareError> {
         let profile = self.profile();
         let claimed = if let Some(held) = &self.held {
-            let inside = installation
-                .profile()
-                .directory()
+            let persistent = installation.profile().directory();
+            let inside = persistent
                 .encloses_directory(&held.directory)
-                .at(&profile)?;
+                .at(&profile)?
+                || held.directory.holds(OsStr::new(PROFILE_NAME), persistent);
             if inside {
                 return Err(PrepareError::PrivateProfileInsidePersistent);
             }
-            ensure_directory_in(files, &held.directory, OsStr::new(PROFILE_NAME))?
+            let claimed = ensure_directory_in(files, &held.directory, OsStr::new(PROFILE_NAME))?;
+            if persistent.encloses_directory(&claimed).at(&profile)? {
+                return Err(PrepareError::PrivateProfileInsidePersistent);
+            }
+            claimed
         } else {
             let inside = installation
                 .profile()

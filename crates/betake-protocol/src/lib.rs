@@ -25,7 +25,9 @@ pub use debug::{
     DiagnosticStage, MAX_DEBUG_EVENTS, RecoveryPhase, RequestPhase, SanitizedCause,
     TerminalOutcome, TraceId,
 };
-pub use decode::{DuplicateKeys, FrameProblem, MAX_NESTING, Violation};
+pub use decode::{
+    DuplicateKeys, FrameProblem, JsonProblem, MAX_NESTING, TextPosition, Utf8Problem, Violation,
+};
 pub use encode::{EncodeError, float_repr};
 pub use framing::{
     FrameDecoder, MAX_FRAME_BYTES, decode_frame, decode_payload, decode_payload_with, encode_frame,

@@ -256,8 +256,8 @@ mod tests {
 
     #[test]
     fn a_major_is_positive_and_a_minor_is_not_negative() {
-        assert_eq!(None, Major::parse(&Integer::from(0)));
-        assert_eq!(None, Minor::parse(&Integer::from(-1)));
-        assert_eq!(Some(Minor::new(0)), Minor::parse(&Integer::from(0)));
+        assert_eq!(None, Major::parse(&Integer::from(0_u64)));
+        assert_eq!(None, Minor::parse(&Integer::from(-1_i64)));
+        assert_eq!(Some(Minor::new(0)), Minor::parse(&Integer::from(0_u64)));
     }
 }

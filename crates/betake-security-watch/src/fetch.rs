@@ -310,8 +310,9 @@ impl PublicFetch {
         self.agent.as_ref().map(|agent| (agent, direct))
     }
 
-    fn framing(&self) -> Framing {
+    fn framing(&self, status: u16) -> Framing {
         pyhttp::framing(
+            status,
             self.wire.header(TRANSFER_ENCODING).as_deref(),
             self.wire.header(CONTENT_LENGTH).as_deref(),
         )
@@ -346,7 +347,7 @@ impl Fetch for PublicFetch {
                 .header(HOST, HOST_PLACEHOLDER)
                 .call()
                 .map_err(|_| self.wire.stop().map_or(refused, stop_error))?;
-            let status = response.status().as_u16();
+            let status = self.wire.status().ok_or(refused)?;
             if !REDIRECT_STATUSES.contains(&status) {
                 break (response, status);
             }
@@ -372,7 +373,7 @@ impl Fetch for PublicFetch {
                 return Err(declined);
             }
             visited.insert(target, repeats + 1);
-            pyhttp::drain(response.into_body().into_reader(), self.framing())
+            pyhttp::drain(response.into_body().into_reader(), self.framing(status))
                 .map_err(body_error)?;
             request = next;
         };
@@ -383,7 +384,7 @@ impl Fetch for PublicFetch {
         }
         let payload = pyhttp::read(
             response.into_body().into_reader(),
-            self.framing(),
+            self.framing(status),
             u64::try_from(MAX_RESPONSE_BYTES + 1).unwrap_or(u64::MAX),
         )
         .map_err(body_error)?;
@@ -952,6 +953,25 @@ mod tests {
             ]
             .concat()
         };
+        let no_content = |framing: &[u8], body: &[u8]| {
+            [
+                &b"HTTP/1.1 204 No Content\r\n"[..],
+                framing,
+                b"Connection: close\r\n\r\n",
+                body,
+            ]
+            .concat()
+        };
+        for (response, read) in [
+            (
+                no_content(b"Transfer-Encoding: chunked\r\n", b"2\r\nok\r\n0\r\n\r\n"),
+                b"ok".to_vec(),
+            ),
+            (no_content(b"Content-Length: 2\r\n", b"ok"), Vec::new()),
+            (no_content(b"", b"ok"), Vec::new()),
+        ] {
+            assert_eq!(Ok(read), fetch_through(vec![response]).0);
+        }
         for (body, read) in [
             (&b"2\r\nok\r\n0\r\n\r\n"[..], Ok(b"ok".to_vec())),
             (b"5\r\nab", Err(FetchError::Crash(Crash::IncompleteRead))),

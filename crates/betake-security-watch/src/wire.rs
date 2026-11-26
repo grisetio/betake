@@ -16,6 +16,7 @@ const STATUS_VERSION_START: &str = "HTTP/";
 const HTTP1_VERSION_START: &str = "HTTP/1.";
 const OLD_VERSIONS: [&str; 2] = ["HTTP/1.0", "HTTP/0.9"];
 const HEAD_ENDS: [&[u8]; 2] = [b"\r\n", b"\n"];
+const FORWARDED_HEAD: &[u8] = b"HTTP/1.1 200 \r\n\r\n";
 const HOST_FIELD: &[u8] = b"host: ";
 const LINE_ENDS: &[u8] = b"\r\n";
 const FOLD_STARTS: &[u8] = b" \t";
@@ -51,6 +52,7 @@ struct Exchange {
     request: Option<(Vec<u8>, Vec<u8>)>,
     head: Vec<u8>,
     head_read: bool,
+    status: Option<u16>,
     continues: usize,
     stop: Option<Stop>,
 }
@@ -68,6 +70,7 @@ impl Wire {
         exchange.request = Some((target.as_bytes().to_vec(), host));
         exchange.head.clear();
         exchange.head_read = false;
+        exchange.status = None;
         exchange.continues = 0;
         exchange.stop = None;
     }
@@ -78,6 +81,10 @@ impl Wire {
 
     pub fn stop(&self) -> Option<Stop> {
         self.exchange().stop()
+    }
+
+    pub fn status(&self) -> Option<u16> {
+        self.exchange().status
     }
 }
 
@@ -104,8 +111,11 @@ impl Exchange {
                 }
                 continue;
             }
-            self.head = input.splice(..length, forwarded_head(status)).collect();
+            self.head = input
+                .splice(..length, FORWARDED_HEAD.iter().copied())
+                .collect();
             self.head_read = true;
+            self.status = Some(status);
             if INTERIM_STATUSES.contains(&status) {
                 self.stop = Some(Stop::Interim(status));
             }
@@ -171,10 +181,6 @@ fn with_request(prelude: &[u8], target: &[u8], host: &[u8]) -> Option<Vec<u8>> {
         }
     }
     host_written.then_some(written)
-}
-
-fn forwarded_head(status: u16) -> Vec<u8> {
-    format!("HTTP/1.1 {status} \r\n\r\n").into_bytes()
 }
 
 fn line_end(input: &[u8], start: usize, ended: bool) -> Result<Option<usize>, Stop> {
@@ -651,26 +657,29 @@ mod tests {
         let mut input = b"HTTP/1.1 100 Continue\r\n\r\n".repeat(99);
         input.extend_from_slice(b"HTTP/1.1 302 Found\r\n\r\n");
         fewer.capture(&mut input, false);
-        assert_eq!(b"HTTP/1.1 302 \r\n\r\n".to_vec(), input);
+        assert_eq!(b"HTTP/1.1 200 \r\n\r\n".to_vec(), input);
         assert!(fewer.head_read);
+        assert_eq!(Some(302), fewer.status);
         assert_eq!(None, fewer.stop());
     }
 
     #[test]
-    fn a_final_head_reaches_ureq_as_its_status_alone() {
-        for (head, forwarded) in [
+    fn a_final_head_reaches_ureq_as_a_bare_200_and_keeps_its_status() {
+        for (head, status) in [
             (
                 &b"HTTP/1.1 302 Found\r\nTransfer-Encoding: chunked\r\ncontent-length: 5\r\nLocation: /x\r\n\r\n"[..],
-                &b"HTTP/1.1 302 \r\n\r\n"[..],
+                302,
             ),
-            (b"HTTP/1.5 +0200 Fine\r\nContent-Length: 2\r\n\r\n", b"HTTP/1.1 200 \r\n\r\n"),
-            (b"HTTP/1.0 999\n\n", b"HTTP/1.1 999 \r\n\r\n"),
+            (b"HTTP/1.5 +0200 Fine\r\nContent-Length: 2\r\n\r\n", 200),
+            (b"HTTP/1.1 204 No Content\r\nTransfer-Encoding: chunked\r\n\r\n", 204),
+            (b"HTTP/1.0 999\n\n", 999),
         ] {
             let mut input = [head, b"Content-Length: 1"].concat();
             let mut exchange = Exchange::default();
             exchange.capture(&mut input, false);
-            assert_eq!([forwarded, b"Content-Length: 1"].concat(), input);
+            assert_eq!(b"HTTP/1.1 200 \r\n\r\nContent-Length: 1".to_vec(), input);
             assert_eq!(head.to_vec(), exchange.head);
+            assert_eq!(Some(status), exchange.status);
         }
     }
 

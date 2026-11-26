@@ -7,6 +7,7 @@ const MAX_TRAILERS: usize = 100;
 const CHUNK_END: u64 = 2;
 const CHUNKED: &[u8] = b"chunked";
 const READ_TO_END: u64 = 1;
+const EMPTY_STATUSES: [u16; 2] = [204, 304];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Framing {
@@ -35,9 +36,16 @@ fn latin1(value: &[u8]) -> String {
     value.iter().copied().map(char::from).collect()
 }
 
-pub fn framing(transfer_encoding: Option<&[u8]>, content_length: Option<&[u8]>) -> Framing {
+pub fn framing(
+    status: u16,
+    transfer_encoding: Option<&[u8]>,
+    content_length: Option<&[u8]>,
+) -> Framing {
     if transfer_encoding.is_some_and(|value| value.eq_ignore_ascii_case(CHUNKED)) {
         return Framing::Chunked;
+    }
+    if EMPTY_STATUSES.contains(&status) {
+        return Framing::Length(0);
     }
     content_length
         .filter(|value| !value.is_empty())
@@ -181,16 +189,21 @@ mod tests {
 
     #[test]
     fn framing_is_read_from_the_headers_http_client_reads() {
-        assert_eq!(Framing::Chunked, framing(Some(b"ChUnKeD"), Some(b"5")));
+        assert_eq!(Framing::Chunked, framing(200, Some(b"ChUnKeD"), Some(b"5")));
         assert_eq!(
             Framing::Length(5),
-            framing(Some(b"gzip, chunked"), Some(b" 5\xa0"))
+            framing(200, Some(b"gzip, chunked"), Some(b" 5\xa0"))
         );
-        assert_eq!(Framing::Length(10), framing(None, Some(b"1_0")));
-        assert_eq!(Framing::UntilClose, framing(None, Some(b"-1")));
-        assert_eq!(Framing::UntilClose, framing(None, Some(b"five")));
-        assert_eq!(Framing::UntilClose, framing(None, Some(b"")));
-        assert_eq!(Framing::UntilClose, framing(Some(b"chunked "), None));
+        assert_eq!(Framing::Length(10), framing(200, None, Some(b"1_0")));
+        assert_eq!(Framing::UntilClose, framing(200, None, Some(b"-1")));
+        assert_eq!(Framing::UntilClose, framing(200, None, Some(b"five")));
+        assert_eq!(Framing::UntilClose, framing(200, None, Some(b"")));
+        assert_eq!(Framing::UntilClose, framing(200, Some(b"chunked "), None));
+        for status in [204, 304] {
+            assert_eq!(Framing::Chunked, framing(status, Some(b"chunked"), None));
+            assert_eq!(Framing::Length(0), framing(status, None, Some(b"5")));
+            assert_eq!(Framing::Length(0), framing(status, None, None));
+        }
     }
 
     #[test]

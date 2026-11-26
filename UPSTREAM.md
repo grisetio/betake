@@ -147,15 +147,17 @@ with its license, source repository, pinned version, and local changes.
   macOS proxy settings come from `scutil --proxy` instead of the
   SystemConfiguration framework; a redirect away from HTTPS is refused with
   its status, as `fetch_public` in `src/betake/security_watch.py` refuses
-  it; ureq receives no response bytes until the head is read whole, so a
-  redirect head hides its framing headers from ureq, `100 Continue` heads
-  are removed before ureq reads them, and an interim status or a head
-  http.client refuses ends the request through a transport error; a reset
-  or aborted connection fails the read as the socket error does in Python,
-  where ureq would end the body; a redirect body is drained and discarded instead of read into memory; a
-  Python exception that `fetch_public` catches as `OSError` or `ValueError`,
-  such as the `ValueError` for a negative read length, becomes a refusal,
-  and any other exception becomes a `Crash` value.
+  it; ureq receives no response bytes until the head is read whole, and
+  every final head reaches ureq as a bare `200` with no headers, so ureq
+  hands over each body, even that of a `204`, for the framing http.client
+  reads, `100 Continue` heads are removed before ureq reads them, and an
+  interim status or a head http.client refuses ends the request through a
+  transport error; a reset or aborted connection fails the read as the
+  socket error does in Python, where ureq would end the body; a redirect
+  body is drained and discarded instead of read into memory; a Python
+  exception that `fetch_public` catches as `OSError` or `ValueError`, such
+  as the `ValueError` for a negative read length, becomes a refusal, and any
+  other exception becomes a `Crash` value.
 
 ## HowardHinnant/HowardHinnant.github.io civil date algorithms
 

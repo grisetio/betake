@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use betake_adapter_protocol::types::{
@@ -10,7 +10,7 @@ use betake_adapter_protocol::{Event, Operation, TabId, ops};
 use betake_firefox::state::Effect;
 use betake_firefox::state::responses::Redacted;
 use betake_firefox::state::standin::{
-    DialogHandle as StateDialogHandle, DialogKind as StateDialogKind,
+    Dialog as StateDialog, DialogHandle as StateDialogHandle, DialogKind as StateDialogKind,
     DownloadHandle as StateDownloadHandle, Event as StateEvent, Finished, NetworkRequest,
     PageEvent, Response as StateResponse, TabId as StateTabId,
 };
@@ -35,15 +35,24 @@ use crate::request::Request;
 type Closed = Result<(), Failure>;
 
 const MAX_EXTERNAL_APP_SCHEMES_PER_TAB: usize = 8;
+const MAX_PENDING_DIALOGS_PER_TAB: usize = 8;
 
 #[derive(Debug, Default)]
 struct HeldActivity {
+    dismissed_dialogs: VecDeque<StateDialog>,
     file_chooser_opened: bool,
     external_app_schemes: Vec<String>,
     print_requested: bool,
 }
 
 impl HeldActivity {
+    fn record_dismissed(&mut self, dialog: StateDialog) {
+        if self.dismissed_dialogs.len() == MAX_PENDING_DIALOGS_PER_TAB {
+            self.dismissed_dialogs.pop_front();
+        }
+        self.dismissed_dialogs.push_back(dialog);
+    }
+
     fn record_external_app(&mut self, scheme: String) {
         if self.external_app_schemes.len() < MAX_EXTERNAL_APP_SCHEMES_PER_TAB
             && !self.external_app_schemes.contains(&scheme)
@@ -181,7 +190,19 @@ impl Drop for Reservation<'_> {
     }
 }
 
-fn from_state_event(event: StateEvent) -> Event {
+fn protocol_dialog(dialog: StateDialog) -> ProtocolDialog {
+    ProtocolDialog {
+        kind: match dialog.kind {
+            StateDialogKind::Alert => ProtocolDialogKind::Alert,
+            StateDialogKind::Confirm => ProtocolDialogKind::Confirm,
+            StateDialogKind::Prompt => ProtocolDialogKind::Prompt,
+        },
+        message: dialog.message,
+        default_value: dialog.default_value,
+    }
+}
+
+pub(crate) fn from_state_event(event: StateEvent) -> Event {
     match event {
         StateEvent::DialogOpened {
             tab_id,
@@ -189,15 +210,7 @@ fn from_state_event(event: StateEvent) -> Event {
             held,
         } => Event::DialogOpened {
             tab_id: TabId::new(tab_id.as_str()),
-            dialog: ProtocolDialog {
-                kind: match dialog.kind {
-                    StateDialogKind::Alert => ProtocolDialogKind::Alert,
-                    StateDialogKind::Confirm => ProtocolDialogKind::Confirm,
-                    StateDialogKind::Prompt => ProtocolDialogKind::Prompt,
-                },
-                message: dialog.message,
-                default_value: dialog.default_value,
-            },
+            dialog: protocol_dialog(dialog),
             held,
         },
         StateEvent::DialogClosed { tab_id } => Event::DialogClosed {
@@ -580,13 +593,21 @@ impl Adapter {
     }
 
     fn finish_forgetting_tab(&self, tab_id: &TabId, was_creating: bool) {
+        let state_id = state_tab_id(tab_id);
+        let had_open_dialog =
+            !was_creating && self.bookkeeping.borrow().dialogs.open(&state_id).is_some();
+        if had_open_dialog {
+            self.bookkeeping.borrow_mut().dialogs.forget(&state_id);
+            self.emit(Event::DialogClosed {
+                tab_id: tab_id.clone(),
+            });
+        }
         if self.input.borrow_mut().forget(tab_id) {
             self.emit(Event::PointerHeld {
                 tab_id: tab_id.clone(),
                 point: None,
             });
         }
-        let state_id = state_tab_id(tab_id);
         let ended: Vec<String> = {
             let mut bookkeeping = self.bookkeeping.borrow_mut();
             let ended = if was_creating {
@@ -614,6 +635,13 @@ impl Adapter {
         let Some(held) = self.tabs.borrow_mut().finish_creating(tab_id, handle) else {
             return;
         };
+        for dialog in held.dismissed_dialogs {
+            self.emit(Event::DialogOpened {
+                tab_id: tab_id.clone(),
+                dialog: protocol_dialog(dialog),
+                held: false,
+            });
+        }
         if held.file_chooser_opened {
             self.emit(Event::FileChooserOpened {
                 tab_id: tab_id.clone(),
@@ -631,6 +659,14 @@ impl Adapter {
             });
         }
         let state_id = state_tab_id(tab_id);
+        let open = self.bookkeeping.borrow().dialogs.open(&state_id).cloned();
+        if let Some(dialog) = open {
+            self.emit(Event::DialogOpened {
+                tab_id: tab_id.clone(),
+                dialog: protocol_dialog(dialog),
+                held: true,
+            });
+        }
         let active: Vec<String> = self
             .bookkeeping
             .borrow()
@@ -680,9 +716,17 @@ impl Adapter {
                                     held.print_requested = true;
                                     None
                                 }
-                                other @ (StateEvent::DialogOpened { .. }
-                                | StateEvent::DialogClosed { .. }
-                                | StateEvent::DownloadStarted { .. }
+                                StateEvent::DialogOpened {
+                                    dialog,
+                                    held: false,
+                                    ..
+                                } => {
+                                    held.record_dismissed(dialog);
+                                    None
+                                }
+                                StateEvent::DialogOpened { held: true, .. }
+                                | StateEvent::DialogClosed { .. } => None,
+                                other @ (StateEvent::DownloadStarted { .. }
                                 | StateEvent::PageLoaded { .. }) => Some(other),
                             }
                         } else {

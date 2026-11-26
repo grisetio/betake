@@ -8,6 +8,7 @@ mod measure;
 mod python;
 mod resample;
 mod types;
+mod webp;
 
 pub use codec::{MAX_IMAGE_PIXELS, decode_gray, decode_rgb, encode_png_rgb};
 pub use error::{ErrorCode, ImageError};

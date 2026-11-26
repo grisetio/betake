@@ -6,13 +6,11 @@ use png::{BitDepth, ColorType, Compression, Filter, Transformations};
 use crate::buffer::{copied, filled, product, reserved, room};
 use crate::error::ImageError;
 use crate::types::{GrayBuffer, RgbBuffer};
+use crate::webp::{self, Sides};
 
 pub const MAX_IMAGE_PIXELS: u64 = 89_478_485;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const LARGEST_SAMPLE_BYTES: u64 = 8;
-const RIFF_HEADER_BYTES: usize = 12;
-const CHUNK_HEADER_BYTES: usize = 8;
-const ANMF_FLAGS_OFFSET: usize = 15;
 const ANMF_NO_BLEND: u8 = 0b10;
 const WEBP_DECODE_BYTES_PER_PIXEL: usize = 14;
 const VP8_MACROBLOCK_SIDE: usize = 16;
@@ -161,24 +159,8 @@ fn decode_png(bytes: &[u8]) -> Result<Decoded, ImageError> {
     })
 }
 
-fn first_frame_flags(bytes: &[u8]) -> Option<usize> {
-    let mut offset = RIFF_HEADER_BYTES;
-    while let Some(header) = bytes.get(offset..offset.checked_add(CHUNK_HEADER_BYTES)?) {
-        let size = usize::try_from(u32::from_le_bytes(header[4..].try_into().ok()?)).ok()?;
-        if &header[..4] == b"ANMF" {
-            let flags = offset + CHUNK_HEADER_BYTES + ANMF_FLAGS_OFFSET;
-            return (size > ANMF_FLAGS_OFFSET && flags < bytes.len()).then_some(flags);
-        }
-        offset = offset
-            .checked_add(CHUNK_HEADER_BYTES)?
-            .checked_add(size)?
-            .checked_add(size % 2)?;
-    }
-    None
-}
-
 fn unblended_first_frame(bytes: &[u8]) -> Result<Option<Vec<u8>>, ImageError> {
-    let Some(flags) = first_frame_flags(bytes) else {
+    let Some(flags) = webp::first_frame_flags(bytes) else {
         return Ok(None);
     };
     if bytes[flags] & ANMF_NO_BLEND != 0 {
@@ -191,6 +173,9 @@ fn unblended_first_frame(bytes: &[u8]) -> Result<Option<Vec<u8>>, ImageError> {
 
 fn decode_webp(bytes: &[u8]) -> Result<Decoded, ImageError> {
     let decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(|_| ImageError::Unidentified)?;
+    let (width, height) = decoder.dimensions();
+    checked_size(width, height)?;
+    let bitstream_bytes = webp::bitstream_bytes(bytes, Sides { width, height })?;
     let unblended = if decoder.is_animated() {
         unblended_first_frame(bytes)?
     } else {
@@ -199,8 +184,9 @@ fn decode_webp(bytes: &[u8]) -> Result<Decoded, ImageError> {
     match unblended {
         Some(patched) => decode_webp_with(
             WebPDecoder::new(Cursor::new(&patched[..])).map_err(|_| ImageError::Unidentified)?,
+            bitstream_bytes,
         ),
-        None => decode_webp_with(decoder),
+        None => decode_webp_with(decoder, bitstream_bytes),
     }
 }
 
@@ -215,10 +201,14 @@ fn webp_decode_bytes(width: u32, height: u32) -> Result<usize, ImageError> {
     pixels.checked_add(macroblocks).ok_or(ImageError::TooLarge)
 }
 
-fn decode_webp_with(mut decoder: WebPDecoder<Cursor<&[u8]>>) -> Result<Decoded, ImageError> {
+fn decode_webp_with(
+    mut decoder: WebPDecoder<Cursor<&[u8]>>,
+    bitstream_bytes: usize,
+) -> Result<Decoded, ImageError> {
     let (width, height) = decoder.dimensions();
-    checked_size(width, height)?;
-    let decode_bytes = webp_decode_bytes(width, height)?;
+    let decode_bytes = webp_decode_bytes(width, height)?
+        .checked_add(bitstream_bytes)
+        .ok_or(ImageError::TooLarge)?;
     let channels = if decoder.has_alpha() {
         Channels::Rgba
     } else {
@@ -293,6 +283,74 @@ mod tests {
     use crate::error::ImageError;
 
     const LARGEST_SIDE: u32 = 1 << 30;
+    const VP8X_ALPHA: u8 = 0b1_0000;
+    const VP8X_ANIMATION: u8 = 0b10;
+    const VP8_TWO_BY_TWO: [u8; 46] = [
+        0xf0, 0x01, 0x00, 0x9d, 0x01, 0x2a, 0x02, 0x00, 0x02, 0x00, 0x01, 0x40, 0x26, 0x25, 0xa0,
+        0x02, 0x74, 0xba, 0x01, 0xf8, 0x00, 0x04, 0xc8, 0x00, 0x00, 0xfe, 0xae, 0x17, 0xff, 0x36,
+        0x04, 0x0c, 0xd0, 0xfa, 0x60, 0xff, 0xd2, 0x6c, 0xf1, 0x36, 0x78, 0x9b, 0x3e, 0x39, 0x80,
+        0x00,
+    ];
+
+    fn chunk(fourcc: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut bytes = fourcc.to_vec();
+        bytes.extend_from_slice(
+            &u32::try_from(payload.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        bytes.extend_from_slice(payload);
+        if payload.len() % 2 == 1 {
+            bytes.push(0);
+        }
+        bytes
+    }
+
+    fn riff(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let body = chunks.concat();
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend_from_slice(
+            &u32::try_from(body.len() + 4)
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        bytes.extend_from_slice(b"WEBP");
+        bytes.extend(body);
+        bytes
+    }
+
+    fn le24(value: u32) -> [u8; 3] {
+        let [low, middle, high, _] = value.to_le_bytes();
+        [low, middle, high]
+    }
+
+    fn vp8x(flags: u8, width: u32, height: u32) -> Vec<u8> {
+        let mut payload = vec![flags, 0, 0, 0];
+        payload.extend(le24(width - 1));
+        payload.extend(le24(height - 1));
+        chunk(b"VP8X", &payload)
+    }
+
+    fn animated(canvas: u32, frame: u32) -> Vec<u8> {
+        let mut alpha = vec![0];
+        alpha.resize(1 + (frame * frame) as usize, u8::MAX);
+        let mut anmf = [
+            le24(0),
+            le24(0),
+            le24(frame - 1),
+            le24(frame - 1),
+            le24(100),
+        ]
+        .concat();
+        anmf.push(0);
+        anmf.extend(chunk(b"ALPH", &alpha));
+        anmf.extend(chunk(b"VP8 ", &VP8_TWO_BY_TWO));
+        riff(&[
+            vp8x(VP8X_ALPHA | VP8X_ANIMATION, canvas, canvas),
+            chunk(b"ANIM", &[0; 6]),
+            chunk(b"ANMF", &anmf),
+        ])
+    }
 
     fn vp8x_header(width: u32, height: u32) -> Vec<u8> {
         let mut bytes = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0".to_vec();
@@ -324,6 +382,57 @@ mod tests {
                 pixels: u64::from(width) * u64::from(height)
             }),
             decode_rgb(&vp8x_header(width, height)).map(|_| ())
+        );
+    }
+
+    #[test]
+    fn animated_webp_whose_frame_matches_its_bitstream_decodes() -> Result<(), ImageError> {
+        let rgb = decode_rgb(&animated(2, 2))?;
+        assert_eq!((2, 2, 12), (rgb.width, rgb.height, rgb.data.len()));
+        Ok(())
+    }
+
+    #[test]
+    fn animated_webp_whose_bitstream_disagrees_with_its_frame_fails_before_decoding() {
+        assert_eq!(
+            Err(ImageError::Decode(
+                "VP8 bitstream is 2x2 where its header gives 1x1".to_owned()
+            )),
+            decode_rgb(&animated(2, 1)).map(|_| ())
+        );
+    }
+
+    #[test]
+    fn animated_webp_frame_outside_its_canvas_fails_before_decoding() {
+        assert_eq!(
+            Err(ImageError::Decode(
+                "2x2 frame at (0, 0) lies outside the 1x1 canvas".to_owned()
+            )),
+            decode_rgb(&animated(1, 2)).map(|_| ())
+        );
+    }
+
+    #[test]
+    fn webp_bitstream_larger_than_its_canvas_fails_before_decoding() {
+        let mut huge = VP8_TWO_BY_TWO;
+        huge[6..10].copy_from_slice(&[0xff, 0x3f, 0xff, 0x3f]);
+        assert_eq!(
+            Err(ImageError::Decode(
+                "VP8 bitstream is 16383x16383 where its header gives 1x1".to_owned()
+            )),
+            decode_rgb(&riff(&[vp8x(0, 1, 1), chunk(b"VP8 ", &huge)])).map(|_| ())
+        );
+    }
+
+    #[test]
+    fn vp8_first_partition_past_its_chunk_fails_before_decoding() {
+        let mut long = VP8_TWO_BY_TWO;
+        long[..3].copy_from_slice(&le24((0x7_ffff << 5) | 0b1_0000));
+        assert_eq!(
+            Err(ImageError::Decode(
+                "VP8 first partition of 524287 bytes runs past its chunk".to_owned()
+            )),
+            decode_rgb(&riff(&[chunk(b"VP8 ", &long)])).map(|_| ())
         );
     }
 }

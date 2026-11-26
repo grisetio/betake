@@ -197,10 +197,7 @@ impl Mirror {
                 }
             }
             BackendEvent::PageClosed { page } => {
-                let Some(tab_id) = tabs.of_page(page).cloned() else {
-                    return;
-                };
-                let Some(state) = tabs.close(&tab_id) else {
+                let Some((tab_id, state)) = tabs.close_page(page) else {
                     return;
                 };
                 for stream in state.streams {
@@ -209,8 +206,10 @@ impl Mirror {
                         reason: StreamEndReason::TabClosed,
                     });
                 }
-                if !state.closing {
+                if state.closing == 0 {
                     self.emit(Event::PageClosed { tab_id });
+                } else {
+                    tabs.withhold_close(page);
                 }
             }
             BackendEvent::Navigated { page, url } => {

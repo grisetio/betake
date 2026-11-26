@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use betake_adapter_protocol::types::{Dialog, Tab};
@@ -76,7 +76,7 @@ pub(crate) struct TabState {
     pub(crate) dialog: Option<Dialog>,
     pub(crate) holds: BTreeSet<HoldId>,
     pub(crate) streams: BTreeSet<StreamId>,
-    pub(crate) closing: bool,
+    pub(crate) closing: usize,
     changed: watch::Sender<u64>,
 }
 
@@ -91,7 +91,7 @@ impl TabState {
             dialog: None,
             holds: BTreeSet::new(),
             streams: BTreeSet::new(),
-            closing: false,
+            closing: 0,
             changed: watch::Sender::new(0),
         }
     }
@@ -117,6 +117,7 @@ impl TabState {
 pub(crate) struct Tabs {
     tabs: HashMap<TabId, TabState>,
     pages: HashMap<PageKey, TabId>,
+    withheld: HashSet<PageKey>,
     minted: u64,
 }
 
@@ -152,6 +153,20 @@ impl Tabs {
         self.pages.remove(&state.page);
         state.touch();
         Some(state)
+    }
+
+    pub(crate) fn close_page(&mut self, page: PageKey) -> Option<(TabId, TabState)> {
+        let tab = self.pages.get(&page)?.clone();
+        let state = self.close(&tab)?;
+        Some((tab, state))
+    }
+
+    pub(crate) fn withhold_close(&mut self, page: PageKey) {
+        self.withheld.insert(page);
+    }
+
+    pub(crate) fn take_withheld_close(&mut self, page: PageKey) -> bool {
+        self.withheld.remove(&page)
     }
 
     pub(crate) fn drain(&mut self) -> Vec<(TabId, TabState)> {

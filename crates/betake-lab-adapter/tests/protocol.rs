@@ -751,6 +751,71 @@ async fn a_closing_tab_opens_no_stream_and_a_cancelled_close_leaves_its_engine_c
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_tab_stays_closing_until_its_last_close_ends_and_its_engine_close_is_reported_once() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let first = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    let second = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&first).unwrap());
+    assert_eq!(
+        lab.finish(&first).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    let open = lab.send(ops::StreamFramesOpen { tab_id: tab() }, 30_000);
+    assert_eq!(
+        lab.finish(&open).await.1,
+        Err(failed(
+            ErrorCode::BrowserStateChanged,
+            "the tab closed during the request"
+        ))
+    );
+
+    lab.backend.close_pages();
+    lab.quiet().await;
+    assert!(lab.session.cancel(&second).unwrap());
+    assert_eq!(
+        lab.finish(&second).await,
+        (
+            vec![Event::PageClosed { tab_id: tab() }],
+            Err(AdapterError::Cancelled)
+        )
+    );
+    lab.quiet().await;
+    assert!(!lab.backend.calls().contains(&"start_frames".to_owned()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_close_cut_short_by_engine_shutdown_adds_no_second_page_closed() {
+    let mut lab = Lab::started().await;
+    let _gate = lab.backend.gate("close_page");
+
+    let close = lab.send(ops::CloseTab { tab_id: tab() }, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(
+        lab.call(ops::Stop {}).await,
+        (
+            vec![
+                Event::PageClosed { tab_id: tab() },
+                Event::LaunchConfiguration {
+                    configuration: None
+                },
+            ],
+            Ok(())
+        )
+    );
+    assert!(lab.session.cancel(&close).unwrap());
+    assert_eq!(
+        lab.finish(&close).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    assert_eq!(lab.call(ops::Sync {}).await.0, []);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_held_dialog_waits_for_its_answer_and_an_unheld_one_is_dismissed() {
     let mut lab = Lab::started().await;
     let confirm = Dialog {

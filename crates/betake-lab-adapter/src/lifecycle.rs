@@ -153,17 +153,19 @@ pub(crate) async fn get_title<B: Backend>(
 
 struct Closing<B: Backend> {
     core: Arc<Shared<B>>,
-    tab: Option<TabId>,
+    tab: Option<(TabId, PageKey)>,
 }
 
 impl<B: Backend> Drop for Closing<B> {
     fn drop(&mut self) {
-        let Some(tab_id) = self.tab.take() else {
+        let Some((tab_id, page)) = self.tab.take() else {
             return;
         };
-        match self.core.tabs().get_mut(&tab_id) {
-            Ok(state) => state.closing = false,
-            Err(_) => self.core.mirror.emit(Event::PageClosed { tab_id }),
+        let mut tabs = self.core.tabs();
+        if let Some((_, state)) = tabs.on_page(page) {
+            state.closing -= 1;
+        } else if tabs.take_withheld_close(page) {
+            self.core.mirror.emit(Event::PageClosed { tab_id });
         }
     }
 }
@@ -175,12 +177,12 @@ pub(crate) async fn close_tab<B: Backend>(
     let (page, streaming) = {
         let mut tabs = core.tabs();
         let state = tabs.get_mut(&call.tab_id)?;
-        state.closing = true;
+        state.closing += 1;
         (state.page, !state.streams.is_empty())
     };
     let mut closing = Closing {
         core: Arc::clone(&core),
-        tab: Some(call.tab_id.clone()),
+        tab: Some((call.tab_id, page)),
     };
     if streaming {
         let _serial = core.streaming.lock().await;
@@ -188,7 +190,9 @@ pub(crate) async fn close_tab<B: Backend>(
     }
     core.backend.close_page(page).await?;
     closing.tab = None;
-    if let Some(state) = core.tabs().close(&call.tab_id) {
+    let mut tabs = core.tabs();
+    tabs.take_withheld_close(page);
+    if let Some((_, state)) = tabs.close_page(page) {
         for stream in state.streams {
             core.mirror.emit(Event::StreamEnded {
                 stream,
@@ -327,7 +331,7 @@ pub(crate) async fn stream_frames_open<B: Backend>(
     let page = {
         let mut tabs = core.tabs();
         let state = tabs.get_mut(&call.tab_id)?;
-        if state.closing {
+        if state.closing > 0 {
             return Err(Refusal::TabClosed);
         }
         state.streams.insert(stream);

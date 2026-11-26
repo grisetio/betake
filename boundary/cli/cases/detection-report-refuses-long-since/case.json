@@ -1,0 +1,9 @@
+{
+  "args": [
+    "detection",
+    "report",
+    "--since",
+    "87841h"
+  ],
+  "exit": 2
+}

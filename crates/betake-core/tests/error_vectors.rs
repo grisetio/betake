@@ -5,8 +5,8 @@ use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 use betake_core::{
     AdmissionError, ChallengeKind, ErrorCode, GateError, HandoffError, LaunchFailureCause,
-    NavigationFailureReason, OutcomeError, PageError, PauseReason, RequestId, SessionValue,
-    SiteRefusal, TabError, TabId, TabLimit, UtcSecond,
+    NavigationFailureReason, OutcomeError, PageError, PauseReason, RequestId, RequestedTab,
+    SessionValue, SiteRefusal, TabError, TabId, TabLimit, UtcSecond,
 };
 use serde_json::Value;
 
@@ -129,10 +129,7 @@ fn constructed(variant: &str, params: &Value) -> Option<(ErrorCode, String)> {
         }),
         "HandoffError::HandedBack" => shown!(HandoffError::HandedBack),
         "HandoffError::NothingToTakeBack" => shown!(HandoffError::NothingToTakeBack {
-            tab: match params["tab"].as_str() {
-                Some(tab) => Some(TabId::parse(tab)?),
-                None => None,
-            },
+            tab: params["tab"].as_str().map(RequestedTab::parse),
         }),
         _ => None,
     }

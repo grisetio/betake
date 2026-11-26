@@ -1,0 +1,4 @@
+== https://a.example/ => https://a.example/home "A" (bytes 0-4 of 9)
+body
+truncated at byte 4 of 9; continue: betake fetch https://a.example/ --from 4 --full
+== https://b.example/ failed: site_cooling_down: wait

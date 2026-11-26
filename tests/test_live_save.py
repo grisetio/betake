@@ -22,7 +22,10 @@ from benchmark.server import FixtureServer
 from benchmark.studio_fixtures import png_image
 from benchmark.tasks import KNOWN_TASKS
 from tests.live_engines import engine_neutral, parallel_live
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 
 HERO = png_image(30, 20, (220, 40, 40))
 POSTER = png_image(32, 18, (20, 40, 220))
@@ -233,7 +236,7 @@ class LiveSaveTests(LiveHarness, unittest.TestCase):
 
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:
-        with FixtureServer() as server, self.running_broker():
+        with FixtureServer() as server, self.broker():
             yield server, self.session_name()
 
     def ref(self, session: str, name: str) -> str:

@@ -1,0 +1,13 @@
+{
+  "args": [
+    "upload",
+    "@e2",
+    "pipe"
+  ],
+  "files": {
+    "pipe": {
+      "kind": "fifo"
+    }
+  },
+  "exit": 2
+}

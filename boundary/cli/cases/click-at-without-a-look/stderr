@@ -1,0 +1,6 @@
+invalid_target: points without a ref are in pixels of the page's look; run look first
+Try:
+  betake snapshot -i
+  betake find role ROLE
+  betake find label LABEL
+  betake find text TEXT

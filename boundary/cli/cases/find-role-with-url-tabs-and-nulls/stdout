@@ -1,0 +1,2 @@
+@e1	link	"Save\tchanges"	"https://example.test/a?q=one\ttwo"
+@e2	link	null	null	at 0,0 size 10x10

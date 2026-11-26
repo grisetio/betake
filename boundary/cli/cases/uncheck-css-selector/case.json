@@ -1,0 +1,7 @@
+{
+  "args": [
+    "uncheck",
+    "#terms"
+  ],
+  "exit": 2
+}

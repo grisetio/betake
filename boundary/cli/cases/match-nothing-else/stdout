@@ -1,0 +1,5 @@
+in pixels of the latest look:
+box 1 at 10,10 size 20x20
+nothing else matches the box
+box 2 at 40,10 size 20x20
+1. at 10,10, centre 20,20, offset -30,0 from the box, score 0.5

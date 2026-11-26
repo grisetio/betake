@@ -1,0 +1,106 @@
+{
+  "args": [
+    "drag",
+    "@e1",
+    "--by",
+    "40,0",
+    "--measure",
+    "10,20,100,50"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.drag",
+          "arguments": {
+            "ref": "@e1",
+            "by": [
+              40,
+              0
+            ],
+            "hold": false,
+            "release": false,
+            "measure": [
+              10,
+              20,
+              100,
+              50
+            ],
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "changed": true,
+              "moved": [
+                {
+                  "ref": "@e1",
+                  "by": [
+                    40,
+                    0
+                  ]
+                }
+              ],
+              "measured": {
+                "box": [
+                  10,
+                  20,
+                  100,
+                  50
+                ],
+                "moved": [
+                  12.5,
+                  -3
+                ],
+                "turned": -4.5,
+                "move_score": 0.93,
+                "turn_score": 0.81
+              }
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

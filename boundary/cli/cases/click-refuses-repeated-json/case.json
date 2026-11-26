@@ -1,0 +1,9 @@
+{
+  "args": [
+    "click",
+    "@e1",
+    "--json",
+    "--json"
+  ],
+  "exit": 2
+}

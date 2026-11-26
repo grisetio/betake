@@ -52,6 +52,12 @@ impl From<i64> for Integer {
     }
 }
 
+impl From<u64> for Integer {
+    fn from(value: u64) -> Self {
+        Self(value.to_string())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FiniteF64(f64);
 
@@ -285,7 +291,12 @@ mod tests {
 
     #[test]
     fn negative_zero_integer_is_zero() {
-        assert_eq!(Integer::from(0), Integer::from_literal(true, "0"));
+        assert_eq!(Integer::from(0_i64), Integer::from_literal(true, "0"));
+    }
+
+    #[test]
+    fn an_integer_above_the_signed_range_keeps_its_digits() {
+        assert_eq!("18446744073709551615", Integer::from(u64::MAX).as_str());
     }
 
     #[test]

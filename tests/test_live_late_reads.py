@@ -171,7 +171,7 @@ class LiveLateReadTests(LiveHarness, unittest.TestCase):
         super().setUp()
         self.web = LatePages()
         self.addCleanup(self.web.close)
-        self.enterContext(self.running_broker())
+        self.enterContext(self.broker())
 
     def fetched(self, path: str) -> dict[str, object]:
         result = self.session_result(self.session_name(), "fetch", self.web.url(path))

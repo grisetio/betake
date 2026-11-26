@@ -1,0 +1,10 @@
+{
+  "args": [
+    "tab",
+    "close",
+    "tab-2",
+    "--timeout",
+    "0s"
+  ],
+  "exit": 2
+}

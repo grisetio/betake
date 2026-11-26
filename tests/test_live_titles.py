@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import unittest
 
-from tests.broker_test_support import RunningBroker
 from tests.live_engines import engine_neutral, parallel_live
 from tests.live_support import (
     DEFERRED_TITLE,
@@ -17,8 +16,7 @@ class LiveTitleTests(LiveHarness, unittest.TestCase):
     def test_every_navigation_returns_the_title_its_document_loaded_with(
         self,
     ) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
 
             created = self.session_result(
@@ -45,4 +43,4 @@ class LiveTitleTests(LiveHarness, unittest.TestCase):
             self.assertEqual(
                 MARKUP_TITLE, self.session_result(session, "forward")["title"]
             )
-            self.stop_browser()
+            self.stop_broker()

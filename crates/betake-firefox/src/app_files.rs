@@ -57,8 +57,10 @@ mod tests {
     #[test]
     fn a_browser_directory_without_search_permission_is_denied_at_its_executable() {
         let root = std::env::temp_dir().join(format!("betake-app-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
         let browser_dir = root.join("browser");
         std::fs::create_dir_all(&browser_dir).unwrap();
+        std::fs::write(browser_dir.join("firefox"), b"").unwrap();
         std::fs::set_permissions(&browser_dir, std::fs::Permissions::from_mode(0o600)).unwrap();
 
         let reachable = std::fs::metadata(browser_dir.join("firefox")).is_ok();

@@ -114,7 +114,7 @@ fn stat(path: &Path) -> io::Result<Option<Metadata>> {
     match fs::metadata(path) {
         Ok(metadata) => Ok(Some(metadata)),
         Err(error)
-            if error.raw_os_error().is_none_or(|number| {
+            if error.raw_os_error().is_some_and(|number| {
                 IGNORED_STAT_ERRORS
                     .iter()
                     .any(|ignored| ignored.raw_os_error() == number)

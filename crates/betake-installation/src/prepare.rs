@@ -37,8 +37,15 @@ impl PrepareError {
     pub fn code(&self) -> Option<ErrorCode> {
         match self {
             Self::AddonMissing { .. } => Some(ErrorCode::BrowserCrashed),
-            Self::Addons(error) => (!matches!(error, LaunchError::MissingAttribute { .. }))
-                .then_some(ErrorCode::BrowserCrashed),
+            Self::Addons(error) => match error {
+                LaunchError::MissingAttribute { .. } => None,
+                LaunchError::Os(_)
+                | LaunchError::OsAt { .. }
+                | LaunchError::Check { .. }
+                | LaunchError::Refused { .. }
+                | LaunchError::TimedOut
+                | LaunchError::Failed { .. } => Some(ErrorCode::BrowserCrashed),
+            },
             Self::AddonUnreadable { .. } => None,
             Self::Installation(_) => Some(ErrorCode::IdentityIncompatible),
             Self::PatchedBuild(error) => error.code(),

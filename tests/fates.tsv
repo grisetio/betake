@@ -4,6 +4,7 @@ tests.adapter_vectors	broker-core	dropped	open	writes fixtures/adapter/v2 from t
 tests.artifact_store_steps	broker-core	dropped	open	runs betake.capture_store for crates/betake-artifacts/tests/languages.rs, where Python and Rust stores each read what the other wrote on one directory (#646); goes with betake.capture_store
 tests.broker_test_support	broker-core	dropped	open	its fake driver gives way to the scripted fake adapter (#612) and its socket helpers to the frame codec the boundary runner carries (#608); goes with its last user
 tests.browser_process_fakes	firefox-adapter	dropped	open	fakes the process table for the tests ported to Rust units; goes with its last user
+tests.core_browser_recorder	broker-core	dropped	open	records each lifecycle decision of the running Python broker for tests.test_core_browser_vectors; goes with it
 tests.firefox_build_support	stays-python	stays	open	serves the engine/ and live tests; needs the driver prefs and frame gates from the Firefox adapter; loses betake.firefox_driver, betake.firefox_identity
 tests.firefox_embedded	firefox-adapter	dropped	open	writes fixtures/firefox/scripts and fixtures/firefox/extension from the Python adapter and compares the Rust adapter's extension archive with Python's; the files stay as what the Rust adapter embeds and the generator goes with the Python adapter
 tests.firefox_eme	stays-python	stays	open	serves the EME tests; needs the driver prefs from the Firefox adapter; loses betake.firefox_driver
@@ -88,12 +89,14 @@ tests.test_cli.ParserContractTests	cli	cli-boundary	open
 tests.test_client	cli	dropped	open	the session BETAKE_SESSION names is pinned by the CLI boundary's BETAKE_SESSION case (#608) and by tests.test_sessions
 tests.test_coordination	broker-core	broker-boundary	open	
 tests.test_core_action_change_vectors	broker-core	dropped	open	records the elements Python reports as appeared or gone after an action, and how it describes a page, in fixtures/core/action-changes.json, which crates/betake-core replays; goes with betake.action_changes, and the file stays as the record
+tests.test_core_browser_vectors	broker-core	dropped	open	records the Python broker's browser lifecycle, call by call, in fixtures/core/browser.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
 tests.test_core_date_key_vectors	broker-core	dropped	open	records the date and time fields Python lays out and the keys it types in fixtures/core/date-keys.json, which crates/betake-core replays; goes with betake.date_keys, and the file stays as the record
 tests.test_core_deadline_vectors	broker-core	dropped	open	records how Python's Deadline expires, pauses and wakes in fixtures/core/deadlines.json, which crates/betake-core replays; goes with betake.deadlines, and the file stays as the record
 tests.test_core_error_vectors	broker-core	dropped	open	records the code and detail text of each error Python raises in fixtures/core/errors.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
 tests.test_core_ref_vectors	broker-core	dropped	open	records which refs the Python broker resolves, expires, replaces and refuses, with the text an agent reads, in fixtures/core/refs.json, which crates/betake-core replays; goes with betake.broker, and the file stays as the record
 tests.test_core_session_vectors	broker-core	dropped	open	records Python's session ids and text rules in fixtures/core/, which crates/betake-core replays; goes with betake.session, and the files stay as the record
 tests.test_core_supervision_vectors	broker-core	dropped	open	records the restart delays, retry hints and failure streaks Python decides in fixtures/core/supervision.json, which crates/betake-core replays; goes with betake.supervision, and the file stays as the record
+tests.test_core_tab_vectors	broker-core	dropped	open	records each step of Python's TabState, with the driver calls it makes and its records after, in fixtures/core/tabs.json, which crates/betake-core replays; goes with betake.tab_state, and the file stays as the record
 tests.test_data_broker	broker-core	broker-boundary	open	
 tests.test_date_keys	broker-core	rust-unit	open	covered by crates/betake-core/tests/date_key_vectors.rs on fixtures/core/date-keys.json
 tests.test_deadlines.ControllableClockTests	broker-core	rust-unit	open	

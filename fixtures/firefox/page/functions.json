@@ -1,0 +1,1307 @@
+{
+ "tokens": [
+  {
+   "frame": 0,
+   "document": "top",
+   "handle": "e1",
+   "token": "[0, \"top\", \"e1\"]",
+   "marker": {
+    "$element": "e1",
+    "$document": "top"
+   }
+  },
+  {
+   "frame": 4294967303,
+   "document": "d\"o\\c",
+   "handle": "é 😀 \u0000",
+   "token": "[4294967303, \"d\\\"o\\\\c\", \"\\u00e9\\u2028\\ud83d\\ude00 \\u0000\"]",
+   "marker": {
+    "$element": "é 😀 \u0000",
+    "$document": "d\"o\\c"
+   }
+  },
+  {
+   "frame": -1,
+   "document": "",
+   "handle": "",
+   "token": "[-1, \"\", \"\"]",
+   "marker": {
+    "$element": "",
+    "$document": ""
+   }
+  }
+ ],
+ "refused_tokens": [
+  "",
+  "[]",
+  "[0, \"top\"]",
+  "[\"0\", \"top\", \"e1\"]",
+  "[true, \"top\", \"e1\"]",
+  "[0.0, \"top\", \"e1\"]",
+  "[0, 1, \"e1\"]",
+  "[0, \"top\", null]",
+  "{\"frame\": 0}",
+  "7",
+  "not json",
+  "[0, \"top\", \"e1\"] x"
+ ],
+ "look_zoom": [
+  {
+   "width": 45.0,
+   "height": 23.0,
+   "zoom": 4.0
+  },
+  {
+   "width": 400.0,
+   "height": 200.0,
+   "zoom": 1.6
+  },
+  {
+   "width": 800.0,
+   "height": 600.0,
+   "zoom": 1.0
+  },
+  {
+   "width": 1280.0,
+   "height": 720.0,
+   "zoom": 1.0
+  },
+  {
+   "width": 2000.0,
+   "height": 100.0,
+   "zoom": 0.64
+  },
+  {
+   "width": 1.0,
+   "height": 1.0,
+   "zoom": 4.0
+  },
+  {
+   "width": 640.0,
+   "height": 640.0,
+   "zoom": 1.0
+  },
+  {
+   "width": 333.3,
+   "height": 1000.7,
+   "zoom": 1.0
+  }
+ ],
+ "document_key": [
+  {
+   "url": "http://127.0.0.1/challenge",
+   "key": "http://127.0.0.1/challenge"
+  },
+  {
+   "url": "http://127.0.0.1/challenge#done",
+   "key": "http://127.0.0.1/challenge"
+  },
+  {
+   "url": "http://127.0.0.1/challenge?x=1#a#b",
+   "key": "http://127.0.0.1/challenge?x=1"
+  },
+  {
+   "url": "#only",
+   "key": ""
+  },
+  {
+   "url": "",
+   "key": ""
+  },
+  {
+   "url": "about:blank#x",
+   "key": "about:blank"
+  },
+  {
+   "url": "http://[::1]/#",
+   "key": "http://[::1]/"
+  },
+  {
+   "url": "HTTP://Example.TEST/a b#c",
+   "key": "http://Example.TEST/a b"
+  },
+  {
+   "url": "//host/path#f",
+   "key": "//host/path"
+  },
+  {
+   "url": "path;params?q#f",
+   "key": "path;params?q"
+  },
+  {
+   "url": "http://host?#",
+   "key": "http://host"
+  },
+  {
+   "url": "http://host/#?",
+   "key": "http://host/"
+  },
+  {
+   "url": " http://host/a#b ",
+   "key": "http://host/a"
+  },
+  {
+   "url": "http://ho\tst/a\n#b",
+   "key": "http://host/a"
+  },
+  {
+   "url": "mailto:a@b#c",
+   "key": "mailto:a@b"
+  },
+  {
+   "url": "é://x#y",
+   "key": "é://x"
+  },
+  {
+   "url": "http://host/a?",
+   "key": "http://host/a?"
+  },
+  {
+   "url": "http://[::1/#x",
+   "key": null
+  },
+  {
+   "url": "http://::1]/#x",
+   "key": null
+  },
+  {
+   "url": "http://[1.2.3.4]/#x",
+   "key": null
+  },
+  {
+   "url": "http://[v1.x]/#x",
+   "key": "http://[v1.x]/"
+  },
+  {
+   "url": "http://[v1x]/#x",
+   "key": null
+  },
+  {
+   "url": "http://a[::1]/#x",
+   "key": null
+  },
+  {
+   "url": "http://[::1]x/#x",
+   "key": null
+  },
+  {
+   "url": "http://user@[fe80::1%eth0]:80/#x",
+   "key": "http://user@[fe80::1%eth0]:80/"
+  },
+  {
+   "url": "http://[::ffff:1.2.3.4]/#x",
+   "key": "http://[::ffff:1.2.3.4]/"
+  },
+  {
+   "url": "http://[::1/x",
+   "key": "http://[::1/x"
+  },
+  {
+   "url": "x:#",
+   "key": "x:"
+  },
+  {
+   "url": "1x://h#f",
+   "key": "1x://h"
+  },
+  {
+   "url": "a+b.c-d://h#f",
+   "key": "a+b.c-d://h"
+  },
+  {
+   "url": ":x#f",
+   "key": ":x"
+  },
+  {
+   "url": "http://h/a;#f",
+   "key": "http://h/a"
+  },
+  {
+   "url": "http://h/a;b#f",
+   "key": "http://h/a;b"
+  },
+  {
+   "url": "http://h/a;/b;#f",
+   "key": "http://h/a;/b"
+  },
+  {
+   "url": "http://h/a;b;#f",
+   "key": "http://h/a;b;"
+  },
+  {
+   "url": "x:/a;#f",
+   "key": "x:/a;"
+  },
+  {
+   "url": "a;#f",
+   "key": "a"
+  },
+  {
+   "url": ";#f",
+   "key": ""
+  }
+ ],
+ "page_type": [
+  {
+   "type": "text/html",
+   "page": true
+  },
+  {
+   "type": "text/html; charset=utf-8",
+   "page": true
+  },
+  {
+   "type": " Application/XHTML+XML ;q=1",
+   "page": true
+  },
+  {
+   "type": "application/pdf",
+   "page": false
+  },
+  {
+   "type": "text/plain",
+   "page": false
+  },
+  {
+   "type": "",
+   "page": false
+  },
+  {
+   "type": null,
+   "page": false
+  },
+  {
+   "type": 7,
+   "page": false
+  }
+ ],
+ "document_watch": {
+  "pageTypes": [
+   "application/xhtml+xml",
+   "text/html"
+  ],
+  "maxBodyBytes": 26214400
+ },
+ "aria_roles": [
+  "alert",
+  "alertdialog",
+  "application",
+  "article",
+  "banner",
+  "blockquote",
+  "button",
+  "caption",
+  "cell",
+  "checkbox",
+  "code",
+  "columnheader",
+  "combobox",
+  "complementary",
+  "contentinfo",
+  "definition",
+  "deletion",
+  "dialog",
+  "directory",
+  "document",
+  "emphasis",
+  "feed",
+  "figure",
+  "form",
+  "generic",
+  "grid",
+  "gridcell",
+  "group",
+  "heading",
+  "img",
+  "insertion",
+  "link",
+  "list",
+  "listbox",
+  "listitem",
+  "log",
+  "main",
+  "mark",
+  "marquee",
+  "math",
+  "menu",
+  "menubar",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "meter",
+  "navigation",
+  "none",
+  "note",
+  "option",
+  "paragraph",
+  "presentation",
+  "progressbar",
+  "radio",
+  "radiogroup",
+  "region",
+  "row",
+  "rowgroup",
+  "rowheader",
+  "scrollbar",
+  "search",
+  "searchbox",
+  "separator",
+  "slider",
+  "spinbutton",
+  "status",
+  "strong",
+  "subscript",
+  "superscript",
+  "switch",
+  "tab",
+  "table",
+  "tablist",
+  "tabpanel",
+  "term",
+  "textbox",
+  "time",
+  "timer",
+  "toolbar",
+  "tooltip",
+  "tree",
+  "treegrid",
+  "treeitem"
+ ],
+ "fnmatch": {
+  "names": [
+   "",
+   "a",
+   "b",
+   "z",
+   "-",
+   "]",
+   "[",
+   "\\",
+   "^",
+   "!",
+   "&",
+   "abc",
+   "_px3",
+   "_px",
+   "_p",
+   "incap_ses_1_2",
+   "x\ny",
+   "é",
+   "ê",
+   "https://h.example.test/a?b"
+  ],
+  "patterns": [
+   {
+    "pattern": "_px*",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "incap_ses_*",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "*",
+    "matches": [
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true
+    ]
+   },
+   {
+    "pattern": "",
+    "matches": [
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "?",
+    "matches": [
+     false,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false
+    ]
+   },
+   {
+    "pattern": "a?c",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "a*c",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "**c",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "*a*b*c*",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "x?y",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[abc]",
+    "matches": [
+     false,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[!abc]",
+    "matches": [
+     false,
+     false,
+     false,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false
+    ]
+   },
+   {
+    "pattern": "[a-c]",
+    "matches": [
+     false,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[!a-c]",
+    "matches": [
+     false,
+     false,
+     false,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false
+    ]
+   },
+   {
+    "pattern": "[]a]",
+    "matches": [
+     false,
+     true,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[!]a]",
+    "matches": [
+     false,
+     false,
+     true,
+     true,
+     true,
+     false,
+     true,
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false
+    ]
+   },
+   {
+    "pattern": "[!]",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[]",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[]-]",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[a",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "a[",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[z-a]",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[a-c-e]",
+    "matches": [
+     false,
+     true,
+     true,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[--0]",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[a--b]",
+    "matches": [
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[a-]",
+    "matches": [
+     false,
+     true,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[!-]",
+    "matches": [
+     false,
+     true,
+     true,
+     true,
+     false,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false
+    ]
+   },
+   {
+    "pattern": "[\\]",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[a\\-z]",
+    "matches": [
+     false,
+     true,
+     true,
+     true,
+     false,
+     true,
+     false,
+     true,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[^a]",
+    "matches": [
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[[a]",
+    "matches": [
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[&-z]",
+    "matches": [
+     false,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     false,
+     true,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ]
+   },
+   {
+    "pattern": "[é-ê]",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true,
+     true,
+     false
+    ]
+   },
+   {
+    "pattern": "*.example.test/*",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true
+    ]
+   },
+   {
+    "pattern": "https://*/a?b",
+    "matches": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     true
+    ]
+   }
+  ]
+ },
+ "constants": {
+  "engine_timeout_ms": 30000,
+  "hard_output_bytes": 16777216,
+  "download_max_bytes": 26214400,
+  "media_wait_ms": 2000,
+  "look_clickable_limit": 60,
+  "look_frame_limit": 16,
+  "wait_poll_ms": 100,
+  "replacement_poll_ms": 20,
+  "frame_ready_ms": 1000
+ }
+}

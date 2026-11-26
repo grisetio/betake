@@ -1,0 +1,28 @@
+[package]
+name = "betake-firefox-adapter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "betake-firefox-adapter"
+path = "src/main.rs"
+
+[[bin]]
+name = "betake-fake-browser"
+path = "src/bin/betake-fake-browser.rs"
+
+[dependencies]
+betake-adapter-protocol = { path = "../betake-adapter-protocol" }
+betake-firefox = { path = "../betake-firefox" }
+betake-protocol = { path = "../betake-protocol" }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "process", "time", "sync", "signal", "io-util", "macros"] }
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["process"] }
+
+[lints]
+workspace = true

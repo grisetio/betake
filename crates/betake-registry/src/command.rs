@@ -1,7 +1,9 @@
-use crate::argument::{Argument, ArgumentName, CommonOption, Milliseconds};
+use crate::argument::{Argument, ArgumentName, CommonOption, Milliseconds, ValueType};
+use crate::engine::{Engine, Installed, TabKind};
 use crate::named::named;
 use crate::operation::Operation;
 use crate::recovery::RecoveryTag;
+use crate::runs_on::RunsOn;
 use crate::table::COMMANDS;
 
 named! {
@@ -226,14 +228,39 @@ impl Command {
         )
     }
 
-    pub fn syntax(&self) -> String {
+    pub const fn runs_on(&self) -> RunsOn {
+        self.operation.runs_on()
+    }
+
+    pub fn offered_engines(&self, installed: Installed) -> impl Iterator<Item = Engine> {
+        self.runs_on()
+            .engines(installed)
+            .filter(|engine| engine.kind() == TabKind::Lab)
+    }
+
+    fn words(&self, engines: Option<&str>) -> String {
         let full = self
             .accepts(CommonOption::Full)
             .then(|| CommonOption::Full.argument());
         let mut words: Vec<String> = vec!["betake".to_owned()];
         words.extend(self.path.iter().map(|word| (*word).to_owned()));
-        words.extend(self.arguments.iter().chain(full).map(Argument::usage));
+        words.extend(self.arguments.iter().chain(full).map(|argument| {
+            argument.usage_naming(engines.filter(|_| argument.value() == Some(ValueType::Engine)))
+        }));
         words.join(" ")
+    }
+
+    pub fn syntax(&self) -> String {
+        self.words(None)
+    }
+
+    pub fn syntax_on(&self, installed: Installed) -> String {
+        let engines = self
+            .offered_engines(installed)
+            .map(Engine::name)
+            .collect::<Vec<_>>()
+            .join("|");
+        self.words(Some(engines.as_str()).filter(|names| !names.is_empty()))
     }
 }
 

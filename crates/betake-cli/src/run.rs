@@ -3,6 +3,7 @@ use std::io::Write;
 
 use betake_client::Usage;
 use betake_protocol::SkillHash;
+use betake_registry::Installed;
 use betake_values::UploadError;
 use sha2::{Digest, Sha256};
 
@@ -66,12 +67,16 @@ fn refuse(err: &mut dyn Write, error: &UsageError) -> u8 {
         | UsageError::Positionals
         | UsageError::Value(_)
         | UsageError::UndecodableValue(_)
-        | UsageError::Refused(_) => fail(err, &format!("betake: error: {error}"), USAGE_STATUS),
+        | UsageError::Refused(_)
+        | UsageError::NotInstalled { .. }
+        | UsageError::EngineNotOffered { .. } => {
+            fail(err, &format!("betake: error: {error}"), USAGE_STATUS)
+        }
     }
 }
 
-fn usage() -> Option<Usage> {
-    let digest = Sha256::digest(render_skill().as_bytes());
+fn usage(installed: Installed) -> Option<Usage> {
+    let digest = Sha256::digest(render_skill(installed).as_bytes());
     let hex: String = digest
         .iter()
         .take(SKILL_HASH_HEX / 2)
@@ -92,18 +97,19 @@ fn client_command(parsed: ParsedCommand) -> betake_client::ParsedCommand {
 }
 
 pub fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let installed = Installed::from_environment();
     let tokens = match decoded(arguments) {
         Ok(tokens) => tokens,
         Err(error) => return refuse(err, &error),
     };
     if let Some(topic) = help_topic(&tokens) {
-        return match render_help(&topic) {
+        return match render_help(&topic, installed) {
             Ok(help) => print(out, &help),
             Err(error) => refuse(err, &error),
         };
     }
-    match parse_command(&tokens) {
-        Ok(parsed) => match usage() {
+    match parse_command(&tokens, installed) {
+        Ok(parsed) => match usage(installed) {
             Some(usage) => betake_client::run(&client_command(parsed), &usage),
             None => FAILURE_STATUS,
         },

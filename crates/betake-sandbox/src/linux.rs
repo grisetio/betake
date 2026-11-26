@@ -4,10 +4,13 @@ mod values;
 
 use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddrV4};
+use std::path::Path;
 
 pub use check::{Unavailable, read_start_check, start_check};
 pub use seccomp::{Architecture, filter};
-pub use values::{PathRefused, SandboxPath};
+pub use values::{
+    HostRoots, PathRefused, ProxySocket, ReadOnlySource, SandboxPath, ScratchDirectory,
+};
 
 use crate::SandboxedCommand;
 
@@ -65,31 +68,31 @@ pub struct LabSandbox {
     pub adapter: SandboxPath,
     pub adapter_arguments: Vec<OsString>,
     pub environment: Vec<(OsString, OsString)>,
-    pub engine_directory: SandboxPath,
-    pub readable: Vec<SandboxPath>,
-    pub fonts: Option<SandboxPath>,
-    pub scratch: SandboxPath,
-    pub proxy_socket: SandboxPath,
+    pub engine_directory: ReadOnlySource,
+    pub readable: Vec<ReadOnlySource>,
+    pub fonts: Option<ReadOnlySource>,
+    pub scratch: ScratchDirectory,
+    pub proxy_socket: ProxySocket,
 }
 
 impl LabSandbox {
     pub fn command(&self) -> SandboxedCommand {
         let mut inside = EMPTY_ROOT.map(OsString::from).to_vec();
-        let mut bind = |kind: &str, outside: &SandboxPath, inside_at: Option<&str>| {
-            inside.extend([
-                OsString::from(kind),
-                outside.as_os_str().to_owned(),
-                inside_at.map_or_else(|| outside.as_os_str().to_owned(), OsString::from),
-            ]);
+        let mut bind = |kind: &str, outside: &Path, inside_at: &Path| {
+            inside.extend([OsString::from(kind), outside.into(), inside_at.into()]);
         };
-        for path in std::iter::once(&self.engine_directory).chain(&self.readable) {
-            bind("--ro-bind", path, None);
+        for source in std::iter::once(&self.engine_directory).chain(&self.readable) {
+            bind("--ro-bind", source.outside(), source.inside());
         }
         if let Some(fonts) = &self.fonts {
-            bind("--ro-bind", fonts, Some(FONTS));
+            bind("--ro-bind", fonts.outside(), Path::new(FONTS));
         }
-        bind("--bind", &self.scratch, Some(SCRATCH));
-        bind("--ro-bind", &self.proxy_socket, Some(PROXY_SOCKET));
+        bind("--bind", self.scratch.outside(), Path::new(SCRATCH));
+        bind(
+            "--ro-bind",
+            self.proxy_socket.outside(),
+            Path::new(PROXY_SOCKET),
+        );
         for (name, value) in &self.environment {
             inside.extend([OsString::from("--setenv"), name.clone(), value.clone()]);
         }
@@ -111,10 +114,16 @@ impl LabSandbox {
 mod tests {
     use std::ffi::OsString;
 
-    use super::{LabSandbox, PROXY, SCRATCH, SandboxPath};
+    use super::{
+        LabSandbox, PROXY, ProxySocket, ReadOnlySource, SCRATCH, SandboxPath, ScratchDirectory,
+    };
 
     fn path(text: &str) -> SandboxPath {
         SandboxPath::new(text).unwrap()
+    }
+
+    fn source(text: &str) -> ReadOnlySource {
+        ReadOnlySource::unchecked(text)
     }
 
     fn chrome() -> LabSandbox {
@@ -125,11 +134,11 @@ mod tests {
             adapter: path("/nix/store/betake/bin/betake-chrome-adapter"),
             adapter_arguments: vec![OsString::from("--engine"), OsString::from("chrome")],
             environment: vec![(OsString::from("HOME"), OsString::from(SCRATCH))],
-            engine_directory: path("/nix/store/chrome-for-testing"),
-            readable: vec![path("/nix/store/betake"), path("/nix/store/glibc")],
-            fonts: Some(path("/nix/store/fonts-conf")),
-            scratch: path("/run/user/1000/betake/lab/1"),
-            proxy_socket: path("/run/user/1000/betake/lab/1.sock"),
+            engine_directory: source("/nix/store/chrome-for-testing"),
+            readable: vec![source("/nix/store/betake"), source("/nix/store/glibc")],
+            fonts: Some(source("/nix/store/fonts-conf")),
+            scratch: ScratchDirectory::unchecked("/tmp/betake-lab-1/scratch"),
+            proxy_socket: ProxySocket::unchecked("/tmp/betake-lab-1/proxy.sock"),
         }
     }
 
@@ -181,10 +190,10 @@ mod tests {
                 "/nix/store/fonts-conf",
                 "/etc/fonts",
                 "--bind",
-                "/run/user/1000/betake/lab/1",
+                "/tmp/betake-lab-1/scratch",
                 "/scratch",
                 "--ro-bind",
-                "/run/user/1000/betake/lab/1.sock",
+                "/tmp/betake-lab-1/proxy.sock",
                 "/run/proxy.sock",
                 "--setenv",
                 "HOME",
@@ -221,7 +230,7 @@ mod tests {
         assert_eq!(
             binds,
             [(
-                &OsString::from("/run/user/1000/betake/lab/1"),
+                &OsString::from("/tmp/betake-lab-1/scratch"),
                 &OsString::from("/scratch")
             )]
         );

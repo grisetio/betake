@@ -15,15 +15,17 @@ use std::time::Duration;
 
 use betake_sandbox::SandboxedCommand;
 use betake_sandbox::linux::{
-    Architecture, LabSandbox, PROXY, SCRATCH, SHELL, SandboxPath, Unavailable, filter,
-    read_start_check, start_check,
+    Architecture, HostRoots, LabSandbox, PROXY, ProxySocket, ReadOnlySource, SCRATCH, SHELL,
+    SandboxPath, ScratchDirectory, Unavailable, filter, read_start_check, start_check,
 };
 
 const PROBE: &str = env!("CARGO_BIN_EXE_betake-sandbox-probe");
+const PROBE_NAME: &str = "betake-sandbox-probe";
 const INIT: &str = "betake-lab-init";
 const LAUNCHER_VARIABLE: &str = "BETAKE_BUBBLEWRAP";
 const LAUNCHER: &str = "bwrap";
 const REQUIRED_VARIABLE: &str = "BETAKE_LAB_SANDBOX_REQUIRED";
+const LABS: &str = "/tmp";
 const SYSTEM_DIRECTORIES: [&str; 5] = ["/nix/store", "/usr", "/lib", "/lib64", "/bin"];
 const SETTINGS_THAT_FORBID_USER_NAMESPACES: [(&str, &str); 3] = [
     ("/proc/sys/kernel/unprivileged_userns_clone", "0"),
@@ -52,7 +54,7 @@ struct Directory(PathBuf);
 
 impl Directory {
     fn new() -> io::Result<Self> {
-        let path = std::env::temp_dir().canonicalize()?.join(unique_name());
+        let path = Path::new(LABS).canonicalize()?.join(unique_name());
         std::fs::create_dir(&path)?;
         Ok(Self(path))
     }
@@ -95,7 +97,7 @@ fn programs() -> io::Result<PathBuf> {
         .to_path_buf())
 }
 
-fn init() -> io::Result<SandboxPath> {
+fn copy_programs(into: &Path) -> io::Result<()> {
     let init = programs()?.join(INIT);
     if !init.is_file() {
         return Err(io::Error::other(format!(
@@ -103,7 +105,9 @@ fn init() -> io::Result<SandboxPath> {
             init.display()
         )));
     }
-    path(init)
+    std::fs::copy(init, into.join(INIT))?;
+    std::fs::copy(PROBE, into.join(PROBE_NAME))?;
+    Ok(())
 }
 
 fn forbidding_setting() -> Option<String> {
@@ -157,22 +161,24 @@ impl Host {
     }
 
     fn sandbox(&self, lab: &Lab, routes: &[Route]) -> io::Result<SandboxedCommand> {
+        let roots = HostRoots::of_this_host();
+        let refused = io::Error::other;
         Ok(LabSandbox {
             launcher: self.launcher.clone(),
             filter: self.filter.clone(),
-            init: init()?,
-            adapter: path(PROBE)?,
+            init: path(lab.programs.join(INIT))?,
+            adapter: path(lab.programs.join(PROBE_NAME))?,
             adapter_arguments: routes.iter().map(|route| route.argument().into()).collect(),
             environment: Vec::new(),
-            engine_directory: path(programs()?)?,
+            engine_directory: ReadOnlySource::resolve(&lab.programs, &roots).map_err(refused)?,
             readable: SYSTEM_DIRECTORIES
                 .iter()
                 .filter(|directory| Path::new(directory).is_dir())
-                .map(path)
+                .map(|directory| ReadOnlySource::resolve(directory, &roots).map_err(refused))
                 .collect::<io::Result<_>>()?,
             fonts: None,
-            scratch: path(&lab.scratch)?,
-            proxy_socket: path(&lab.proxy_socket)?,
+            scratch: ScratchDirectory::resolve(&lab.scratch, &roots).map_err(refused)?,
+            proxy_socket: ProxySocket::resolve(&lab.proxy_socket, &roots).map_err(refused)?,
         }
         .command())
     }
@@ -302,6 +308,7 @@ fn own_address() -> Option<Ipv4Addr> {
 }
 
 struct Lab {
+    programs: PathBuf,
     scratch: PathBuf,
     outside: PathBuf,
     proxy_socket: PathBuf,
@@ -316,6 +323,8 @@ struct Lab {
 
 impl Lab {
     fn new(directory: &Directory) -> io::Result<Self> {
+        let programs = directory.make("programs")?;
+        copy_programs(&programs)?;
         let scratch = directory.make("scratch")?;
         let outside = directory.make("outside")?;
         std::fs::write(outside.join("canary"), PAYLOAD)?;
@@ -330,6 +339,7 @@ impl Lab {
             unix: Greeter::unix(UnixListener::bind(outside.join("socket"))?, "canary"),
             abstract_socket: Greeter::unix(UnixListener::bind_addr(&abstract_address)?, "canary"),
             abstract_name,
+            programs,
             scratch,
             outside,
             proxy_socket,
@@ -338,7 +348,7 @@ impl Lab {
 
     fn routes(&self) -> io::Result<Vec<Route>> {
         let outside = |name: &str| self.outside.join(name).display().to_string();
-        let beside_the_programs = programs()?.join(unique_name());
+        let beside_the_programs = self.programs.join(unique_name());
         let mut routes = vec![
             Route::new("relay", "tcp", PROXY, &["reached"], &[]),
             Route::new(

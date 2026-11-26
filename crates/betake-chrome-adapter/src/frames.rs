@@ -5,13 +5,13 @@ use betake_cdp::Page as CdpPage;
 use betake_cdp::protocol::dom::{GetFrameOwner, ResolveNode};
 use betake_cdp::protocol::page::{FrameId, FrameTree};
 use betake_cdp::protocol::runtime::{ExecutionContextId, ObjectGroup, RemoteObjectId};
-use betake_cdp::protocol::target::TargetId;
+use betake_cdp::protocol::target::SessionId;
 use betake_lab_adapter::{FrameInfo, FrameKey};
 use tokio::task::JoinSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct World {
-    pub(crate) session: TargetId,
+    pub(crate) session: SessionId,
     pub(crate) context: ExecutionContextId,
 }
 
@@ -21,7 +21,7 @@ pub(crate) struct Worlds {
 }
 
 impl Worlds {
-    pub(crate) fn get(&self, frame: &FrameId, session: &TargetId) -> Option<ExecutionContextId> {
+    pub(crate) fn get(&self, frame: &FrameId, session: &SessionId) -> Option<ExecutionContextId> {
         self.worlds
             .get(frame)
             .filter(|world| world.session == *session)
@@ -36,12 +36,12 @@ impl Worlds {
         self.worlds.remove(frame);
     }
 
-    pub(crate) fn destroyed(&mut self, session: &TargetId, context: ExecutionContextId) {
+    pub(crate) fn destroyed(&mut self, session: &SessionId, context: ExecutionContextId) {
         self.worlds
             .retain(|_, world| world.session != *session || world.context != context);
     }
 
-    pub(crate) fn cleared(&mut self, session: &TargetId) {
+    pub(crate) fn cleared(&mut self, session: &SessionId) {
         self.worlds.retain(|_, world| world.session != *session);
     }
 }
@@ -49,31 +49,41 @@ impl Worlds {
 #[derive(Debug, Default)]
 pub(crate) struct Listing {
     pub(crate) frames: Vec<FrameInfo>,
-    pub(crate) hosts: HashMap<FrameId, TargetId>,
+    pub(crate) hosts: HashMap<FrameId, SessionId>,
 }
 
 impl Listing {
-    pub(crate) fn add_page(&mut self, tree: &FrameTree, host: &TargetId) {
+    pub(crate) fn add_page(&mut self, tree: &FrameTree, host: &SessionId) {
         self.add(tree, host);
     }
 
-    pub(crate) fn add_session(&mut self, tree: &FrameTree, host: &TargetId) {
+    pub(crate) fn add_session(&mut self, tree: &FrameTree, host: &SessionId) {
         if tree.frame.parent_id.is_some() {
             self.add(tree, host);
         }
     }
 
-    fn add(&mut self, tree: &FrameTree, host: &TargetId) {
+    fn add(&mut self, tree: &FrameTree, host: &SessionId) {
         let frame = &tree.frame;
-        if self.hosts.insert(frame.id.clone(), host.clone()).is_none() {
-            self.frames.push(FrameInfo {
-                frame: FrameKey::new(frame.id.as_str()),
-                parent: frame
-                    .parent_id
-                    .as_ref()
-                    .map(|parent| FrameKey::new(parent.as_str())),
-                url: frame.full_url(),
+        let info = FrameInfo {
+            frame: FrameKey::new(frame.id.as_str()),
+            parent: frame
+                .parent_id
+                .as_ref()
+                .map(|parent| FrameKey::new(parent.as_str())),
+            url: frame.full_url(),
+        };
+        let known = self
+            .hosts
+            .insert(frame.id.clone(), host.clone())
+            .and_then(|_| {
+                self.frames
+                    .iter_mut()
+                    .find(|known| known.frame == info.frame)
             });
+        match known {
+            Some(known) => *known = info,
+            None => self.frames.push(info),
         }
         for child in &tree.child_frames {
             self.add(child, host);
@@ -83,33 +93,29 @@ impl Listing {
 
 #[derive(Debug, Default)]
 pub(crate) struct Sessions {
-    attached: Vec<(TargetId, Arc<CdpPage>)>,
+    attached: Vec<Arc<CdpPage>>,
 }
 
 impl Sessions {
     pub(crate) fn add(&mut self, session: Arc<CdpPage>) {
-        let target = session.target().clone();
-        self.attached.retain(|(known, _)| *known != target);
-        self.attached.push((target, session));
+        self.attached
+            .retain(|known| known.session() != session.session());
+        self.attached.push(session);
     }
 
-    pub(crate) fn remove(&mut self, session: &Arc<CdpPage>) {
-        self.attached
-            .retain(|(_, known)| !Arc::ptr_eq(known, session));
+    pub(crate) fn remove(&mut self, session: &SessionId) {
+        self.attached.retain(|known| known.session() != session);
     }
 
     pub(crate) fn all(&self) -> Vec<Arc<CdpPage>> {
-        self.attached
-            .iter()
-            .map(|(_, session)| Arc::clone(session))
-            .collect()
+        self.attached.iter().map(Arc::clone).collect()
     }
 
-    pub(crate) fn get(&self, target: &TargetId) -> Option<Arc<CdpPage>> {
+    pub(crate) fn get(&self, session: &SessionId) -> Option<Arc<CdpPage>> {
         self.attached
             .iter()
-            .find(|(known, _)| known == target)
-            .map(|(_, session)| Arc::clone(session))
+            .find(|known| known.session() == session)
+            .map(Arc::clone)
     }
 }
 
@@ -162,7 +168,7 @@ pub(crate) async fn owner_objects(
 #[cfg(test)]
 mod tests {
     use betake_cdp::protocol::page::{FrameId, FrameTree};
-    use betake_cdp::protocol::target::TargetId;
+    use betake_cdp::protocol::target::SessionId;
     use betake_lab_adapter::FrameKey;
     use serde_json::json;
 
@@ -172,7 +178,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn target(id: &str) -> TargetId {
+    fn session(id: &str) -> SessionId {
         serde_json::from_value(json!(id)).unwrap()
     }
 
@@ -182,6 +188,20 @@ mod tests {
             frame["parentId"] = json!(parent);
         }
         frame
+    }
+
+    fn listed(listing: &Listing) -> Vec<(&str, Option<&str>, &str)> {
+        listing
+            .frames
+            .iter()
+            .map(|info| {
+                (
+                    info.frame.as_str(),
+                    info.parent.as_ref().map(FrameKey::as_str),
+                    info.url.as_str(),
+                )
+            })
+            .collect()
     }
 
     #[test]
@@ -194,7 +214,7 @@ mod tests {
                     {"frame": frame("same", Some("top"), "http://lab/same")},
                 ],
             })),
-            &target("top"),
+            &session("page"),
         );
         listing.add_session(
             &tree(json!({
@@ -203,24 +223,13 @@ mod tests {
                     {"frame": frame("nested", Some("remote"), "http://other/nested")},
                 ],
             })),
-            &target("remote"),
+            &session("remote"),
         );
         listing.add_session(
             &tree(json!({"frame": frame("orphan", None, "http://lost/")})),
-            &target("orphan"),
+            &session("orphan"),
         );
 
-        let listed: Vec<(&str, Option<&str>, &str)> = listing
-            .frames
-            .iter()
-            .map(|info| {
-                (
-                    info.frame.as_str(),
-                    info.parent.as_ref().map(FrameKey::as_str),
-                    info.url.as_str(),
-                )
-            })
-            .collect();
         assert_eq!(
             vec![
                 ("top", None, "http://lab/"),
@@ -228,22 +237,22 @@ mod tests {
                 ("remote", Some("same"), "http://other/"),
                 ("nested", Some("remote"), "http://other/nested"),
             ],
-            listed
+            listed(&listing)
         );
         assert_eq!(
-            Some(&target("remote")),
+            Some(&session("remote")),
             listing.hosts.get(&FrameId::new("nested"))
         );
         assert_eq!(
-            Some(&target("top")),
+            Some(&session("page")),
             listing.hosts.get(&FrameId::new("same"))
         );
     }
 
     #[test]
     fn a_world_belongs_to_its_session_and_goes_with_its_context() {
-        let page = target("page");
-        let remote = target("remote");
+        let page = session("page");
+        let remote = session("remote");
         let context = |id: i64| serde_json::from_value(json!(id)).unwrap();
         let mut worlds = Worlds::default();
         worlds.insert(
@@ -267,5 +276,53 @@ mod tests {
         assert_eq!(Some(context(3)), worlds.get(&FrameId::new("top"), &page));
         worlds.cleared(&page);
         assert_eq!(None, worlds.get(&FrameId::new("top"), &page));
+    }
+
+    #[test]
+    fn a_frame_swapped_to_a_new_process_keeps_its_new_sessions_world_and_host_when_the_old_one_goes()
+     {
+        let swapped = tree(json!({"frame": frame("remote", Some("top"), "http://other/next")}));
+        let old = session("old");
+        let new = session("new");
+        let context = |id: i64| serde_json::from_value(json!(id)).unwrap();
+        let mut listing = Listing::default();
+        listing.add_page(
+            &tree(json!({"frame": frame("top", None, "http://lab/")})),
+            &session("page"),
+        );
+        listing.add_session(
+            &tree(json!({"frame": frame("remote", Some("top"), "http://other/")})),
+            &old,
+        );
+        listing.add_session(&swapped, &new);
+        let mut worlds = Worlds::default();
+        worlds.insert(
+            FrameId::new("remote"),
+            World {
+                session: old.clone(),
+                context: context(4),
+            },
+        );
+        worlds.insert(
+            FrameId::new("remote"),
+            World {
+                session: new.clone(),
+                context: context(4),
+            },
+        );
+
+        worlds.destroyed(&old, context(4));
+        worlds.cleared(&old);
+
+        assert_eq!(
+            vec![
+                ("top", None, "http://lab/"),
+                ("remote", Some("top"), "http://other/next"),
+            ],
+            listed(&listing)
+        );
+        assert_eq!(Some(&new), listing.hosts.get(&FrameId::new("remote")));
+        assert_eq!(Some(context(4)), worlds.get(&FrameId::new("remote"), &new));
+        assert_eq!(None, worlds.get(&FrameId::new("remote"), &old));
     }
 }

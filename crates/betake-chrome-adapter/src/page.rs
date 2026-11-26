@@ -12,7 +12,7 @@ use betake_cdp::protocol::runtime::{
     self, CallArgument, ExecutionContextId, ObjectGroup, ReleaseObjectGroup,
 };
 use betake_cdp::protocol::target::{
-    self, AttachedToTarget, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry, TargetId,
+    self, AttachedToTarget, SessionId, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
 };
 use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
 use betake_lab_adapter::{
@@ -151,7 +151,7 @@ struct PageState {
     pending_documents: HashMap<RequestId, LoaderId>,
     document: Option<MainResponse>,
     isolated_worlds: Worlds,
-    hosts: HashMap<FrameId, TargetId>,
+    hosts: HashMap<FrameId, SessionId>,
     waiter: Option<NavigationWaiter>,
     next_waiter: u64,
     ready_to_emit: bool,
@@ -716,17 +716,18 @@ impl ChromePage {
 
     pub(crate) async fn frames(&self) -> Result<Vec<FrameInfo>, Failure> {
         self.until_set_up().await?;
+        self.sync_events().await;
         let tree = self
             .cdp
             .call(page::GetFrameTree {})
             .await
             .map_err(map_failure)?;
         let mut listing = Listing::default();
-        listing.add_page(&tree.frame_tree, self.cdp.target());
+        listing.add_page(&tree.frame_tree, self.cdp.session());
         let sessions = lock(&self.sessions).all();
         for session in sessions {
             if let Ok(tree) = session.call(page::GetFrameTree {}).await {
-                listing.add_session(&tree.frame_tree, session.target());
+                listing.add_session(&tree.frame_tree, session.session());
             }
         }
         lock(&self.state).hosts = listing.hosts;
@@ -736,7 +737,7 @@ impl ChromePage {
     fn host(&self, frame_id: &FrameId) -> Result<Arc<CdpPage>, Failure> {
         let host = lock(&self.state).hosts.get(frame_id).cloned();
         match host {
-            Some(host) if host != *self.cdp.target() => {
+            Some(host) if host != *self.cdp.session() => {
                 lock(&self.sessions).get(&host).ok_or(Failure::Gone)
             }
             Some(_) | None => Ok(Arc::clone(&self.cdp)),
@@ -803,7 +804,7 @@ impl ChromePage {
             Err(error) if is_context_gone(&error) => {
                 lock(&self.state)
                     .isolated_worlds
-                    .destroyed(session.target(), context);
+                    .destroyed(session.session(), context);
                 return Ok(Called::ContextGone);
             }
             Err(error) => return Err(EvaluateFailure::Failure(map_failure(error))),
@@ -826,7 +827,7 @@ impl ChromePage {
         let _creating = self.worlds.lock().await;
         if let Some(existing) = lock(&self.state)
             .isolated_worlds
-            .get(frame_id, session.target())
+            .get(frame_id, session.session())
         {
             return Ok(existing);
         }
@@ -846,7 +847,7 @@ impl ChromePage {
         lock(&self.state).isolated_worlds.insert(
             frame_id.clone(),
             World {
-                session: session.target().clone(),
+                session: session.session().clone(),
                 context: created.execution_context_id,
             },
         );
@@ -960,7 +961,7 @@ fn handle_child_event(
             adopt_child(child, attached, owner);
         }
         CdpEvent::Runtime(runtime_event) => {
-            handle_runtime_domain(runtime_event, &owner.state, child.target());
+            handle_runtime_domain(runtime_event, &owner.state, child.session());
         }
         CdpEvent::Target(_) | CdpEvent::Page(_) | CdpEvent::Unrecognized(_) => {}
     }
@@ -1014,11 +1015,11 @@ async fn child_session_loop(
 }
 
 fn end_child_session(child: &Arc<CdpPage>, owner: &Owner, requests: HashSet<RequestId>) {
-    lock(&owner.sessions).remove(child);
+    lock(&owner.sessions).remove(child.session());
     let ended: Vec<RequestId> = {
         let mut state = lock(&owner.state);
-        state.isolated_worlds.cleared(child.target());
-        state.hosts.retain(|_, host| host != child.target());
+        state.isolated_worlds.cleared(child.session());
+        state.hosts.retain(|_, host| host != child.session());
         requests
             .into_iter()
             .filter(|request| state.in_flight.remove(request))
@@ -1109,7 +1110,7 @@ async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
             handle_network_domain(owner, SessionRole::Page, network_event);
         }
         CdpEvent::Runtime(runtime_event) => {
-            handle_runtime_domain(runtime_event, &owner.state, cdp.target());
+            handle_runtime_domain(runtime_event, &owner.state, cdp.session());
         }
         CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
             adopt_child(cdp, attached, owner);
@@ -1274,7 +1275,7 @@ fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event
     }
 }
 
-fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>, session: &TargetId) {
+fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>, session: &SessionId) {
     match event {
         runtime::Event::ExecutionContextDestroyed(destroyed) => {
             lock(state)

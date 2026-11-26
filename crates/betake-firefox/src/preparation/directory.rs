@@ -191,6 +191,24 @@ impl Directory {
         Ok(false)
     }
 
+    pub(crate) fn encloses_directory(&self, candidate: &Directory) -> io::Result<bool> {
+        let opened = rustix::fs::fstat(&self.handle)?;
+        let mut current = candidate.try_clone()?;
+        let mut current_stat = rustix::fs::fstat(&current.handle)?;
+        loop {
+            if same_file(&current_stat, &opened) {
+                return Ok(true);
+            }
+            let parent = current.open_in(OsStr::new(".."))?;
+            let parent_stat = rustix::fs::fstat(&parent.handle)?;
+            if same_file(&parent_stat, &current_stat) {
+                return Ok(false);
+            }
+            current = parent;
+            current_stat = parent_stat;
+        }
+    }
+
     pub(crate) fn link(&self, target: &Path, name: &OsStr) -> io::Result<()> {
         Ok(rustix::fs::symlinkat(target, &self.handle, name)?)
     }

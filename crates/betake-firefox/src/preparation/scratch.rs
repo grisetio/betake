@@ -1,11 +1,11 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use super::directory::{Directory, PrivateDirectory};
-use super::error::{At, PrepareError, create_directory_in, ensure_directory};
+use super::error::{At, PrepareError, create_directory_in, ensure_directory, ensure_directory_in};
 use super::installation::PreparedInstallation;
 use super::media_plugins::carry_media_plugins;
 use super::paths::{absolute, parent, resolved, sibling};
@@ -85,15 +85,27 @@ impl Scratch {
         installation: PreparedInstallation,
     ) -> Result<(PreparedInstallation, Vec<&'static str>), PrepareError> {
         let profile = self.profile();
-        let inside = installation
-            .profile()
-            .directory()
-            .encloses(&resolved(&profile).at(&profile)?)
-            .at(&profile)?;
-        if inside {
-            return Err(PrepareError::PrivateProfileInsidePersistent);
-        }
-        let claimed = ensure_directory(files, &profile)?;
+        let claimed = if let Some(held) = &self.held {
+            let inside = installation
+                .profile()
+                .directory()
+                .encloses_directory(&held.directory)
+                .at(&profile)?;
+            if inside {
+                return Err(PrepareError::PrivateProfileInsidePersistent);
+            }
+            ensure_directory_in(files, &held.directory, OsStr::new(PROFILE_NAME))?
+        } else {
+            let inside = installation
+                .profile()
+                .directory()
+                .encloses(&resolved(&profile).at(&profile)?)
+                .at(&profile)?;
+            if inside {
+                return Err(PrepareError::PrivateProfileInsidePersistent);
+            }
+            ensure_directory(files, &profile)?
+        };
         let carried = carry_media_plugins(files, installation.profile().directory(), &claimed);
         Ok((installation.with_profile(claimed), carried))
     }

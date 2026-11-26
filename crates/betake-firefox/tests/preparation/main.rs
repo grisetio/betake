@@ -389,6 +389,35 @@ fn a_moved_persistent_profile_still_refuses_a_private_profile_inside_it() {
 }
 
 #[test]
+fn claiming_a_held_scratch_follows_its_open_handle_not_a_replaced_path() {
+    let outer = scratch().unwrap();
+    let persistent = outer.path().join("persistent");
+    fs::create_dir(&persistent).unwrap();
+
+    let installation = || prepare(&OwnerOnlyFiles, &persistent).unwrap();
+    let held = Scratch::create(&OwnerOnlyFiles, outer.path()).unwrap();
+    let original = held.path().to_path_buf();
+    let moved_inside = persistent.join("moved-scratch");
+    fs::rename(&original, &moved_inside).unwrap();
+    fs::create_dir(&original).unwrap();
+
+    let refused = held.claim_profile(&OwnerOnlyFiles, installation());
+    assert!(matches!(
+        refused,
+        Err(PrepareError::PrivateProfileInsidePersistent)
+    ));
+    assert!(!moved_inside.join("profile").exists());
+    assert!(!original.join("profile").exists());
+
+    let moved_outside = outer.path().join("moved-outside");
+    fs::rename(&moved_inside, &moved_outside).unwrap();
+    let (_, _) = held.claim_profile(&OwnerOnlyFiles, installation()).unwrap();
+    assert!(moved_outside.join("profile").is_dir());
+    assert!(!original.join("profile").exists());
+    outer.remove();
+}
+
+#[test]
 fn a_scratch_is_removed_from_the_directories_it_made_not_their_replacements() {
     let outer = scratch().unwrap();
     let parent = outer.path().join("parent");
@@ -441,6 +470,32 @@ fn a_retired_scratch_keeps_its_files_under_a_stopped_name() {
     assert_eq!(retired, scratch.path());
     assert!(!started.exists());
     assert_eq!("kept", fs::read_to_string(retired.join("kept")).unwrap());
+
+    scratch.remove();
+    assert!(!retired.exists());
+
+    let mut replaced = Scratch::create(&OwnerOnlyFiles, parent.path()).unwrap();
+    let replaced_path = replaced.path().to_path_buf();
+    let moved = parent.path().join("moved-before-retire");
+    fs::rename(&replaced_path, &moved).unwrap();
+    fs::create_dir(&replaced_path).unwrap();
+    fs::write(replaced_path.join("unrelated"), "unrelated").unwrap();
+
+    replaced.retire();
+    assert_eq!(replaced_path, replaced.path());
+    assert_eq!(
+        "unrelated",
+        fs::read_to_string(replaced_path.join("unrelated")).unwrap()
+    );
+    assert!(
+        !parent
+            .path()
+            .join(format!(
+                "{}.stopped",
+                replaced_path.file_name().unwrap().to_string_lossy()
+            ))
+            .exists()
+    );
     parent.remove();
 }
 

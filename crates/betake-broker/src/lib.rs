@@ -17,14 +17,14 @@ mod trace;
 mod turns;
 mod usage;
 
-use std::fs::{self, DirBuilder, Permissions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use betake_artifacts::{ArtifactStore, Captures, Downloads, Looks, Wall as StoreWall};
+use betake_installation::{DataDir, LeftoverError, remove_leftover_credentials};
 use betake_journal::JournalError;
+use betake_private_fs::{PrivateDir, PrivateFsError};
 use thiserror::Error;
 use tokio::runtime::Builder;
 use tokio::signal::unix::{SignalKind, signal};
@@ -37,17 +37,17 @@ use crate::recorder::Recorder;
 pub use crate::settings::{Settings, SettingsError};
 use crate::socket::{Listening, SocketError};
 
-const DIRECTORY_MODE: u32 = 0o700;
-
 #[derive(Debug, Error)]
 pub enum ServeError {
     #[error(transparent)]
     Socket(#[from] SocketError),
+    #[error(transparent)]
+    LeftoverCredentials(#[from] LeftoverError),
     #[error("BETAKE_DATA_DIR must hold a directory the broker can write: {}", .path.display())]
     DataDirectory {
         path: PathBuf,
         #[source]
-        source: io::Error,
+        source: PrivateFsError,
     },
     #[error(transparent)]
     Journal(#[from] JournalError),
@@ -57,36 +57,24 @@ pub enum ServeError {
     Random(getrandom::Error),
 }
 
-fn private_directory(directory: &Path) -> io::Result<()> {
-    if let Some(parent) = directory.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    match DirBuilder::new().mode(DIRECTORY_MODE).create(directory) {
-        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-        Ok(()) | Err(_) => {}
-    }
-    if !fs::symlink_metadata(directory)?.is_dir() {
-        return Err(io::Error::from(io::ErrorKind::NotADirectory));
-    }
-    fs::set_permissions(directory, Permissions::from_mode(DIRECTORY_MODE))
-}
-
-fn open_artifact_stores(data_dir: &Path, clock: &Clock) {
+fn open_artifact_stores(data_dir: &DataDir, clock: &Clock) {
     let now = StoreWall::from_micros(clock.wall().as_micros());
-    let _ = ArtifactStore::<Captures>::open(data_dir.join("capture"), now);
-    let _ = ArtifactStore::<Looks>::open(data_dir.join("looks"), now);
-    let _ = ArtifactStore::<Downloads>::open(data_dir.join("downloads"), now);
+    let _ = ArtifactStore::<Captures>::open(data_dir.capture_dir(), now);
+    let _ = ArtifactStore::<Looks>::open(data_dir.look_dir(), now);
+    let _ = ArtifactStore::<Downloads>::open(data_dir.download_dir(), now);
 }
 
 async fn serve(settings: &Settings) -> Result<(), ServeError> {
     let clock = Clock::system();
+    let data_dir = settings.data_dir.path();
+    remove_leftover_credentials(&settings.data_dir)?;
     socket::claim(&settings.socket_path)?;
-    private_directory(&settings.data_dir).map_err(|source| ServeError::DataDirectory {
-        path: settings.data_dir.clone(),
+    PrivateDir::ensure(data_dir).map_err(|source| ServeError::DataDirectory {
+        path: data_dir.to_owned(),
         source,
     })?;
     let mut recorder = Recorder::open(
-        &settings.data_dir.join("journal"),
+        &settings.data_dir.journal_dir(),
         identity::random_uuid().map_err(ServeError::Random)?,
         clock.wall(),
     )?;

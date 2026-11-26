@@ -26,6 +26,7 @@ from .cases import (
     Files,
     HangUp,
     Journal,
+    Output,
     Placed,
     Receive,
     Send,
@@ -112,7 +113,12 @@ class Places:
         return self.root / "placed"
 
 
-def environment(places: Places, *, adapter: bool = False) -> dict[str, str]:
+def environment(
+    places: Places,
+    *,
+    adapter: bool = False,
+    changes: Mapping[str, str | None] | None = None,
+) -> dict[str, str]:
     built = {
         "PATH": SEARCH_PATH,
         "HOME": str(places.home),
@@ -125,6 +131,11 @@ def environment(places: Places, *, adapter: bool = False) -> dict[str, str]:
         built[ADAPTER_VARIABLE] = json.dumps(
             [sys.executable, str(ADAPTER_LAUNCHER), str(places.adapter)]
         )
+    for name, value in (changes or {}).items():
+        if value is None:
+            built.pop(name, None)
+        else:
+            built[name] = cast("str", substituted(value, places.root))
     return built
 
 
@@ -193,7 +204,7 @@ def _runs(messages: list[dict[str, object]]) -> list[dict[str, object]]:
 
 
 def arguments(case: Case, executable: Path) -> list[str]:
-    return [str(executable), *([CLOCK_FLAG] if case.clock else [])]
+    return [str(executable), *([CLOCK_FLAG] if case.clock else []), *case.arguments]
 
 
 def substituted(value: object, root: Path) -> object:
@@ -418,6 +429,9 @@ class _Conversation:
                     return "timed out"
                 self.exited = True
                 return status
+            case Output():
+                text = self._places.log.read_bytes().decode("utf-8", "replace")
+                return text.replace(str(self._places.root), ROOT)
             case _:
                 raise AssertionError(step)
 
@@ -519,7 +533,9 @@ def run(case: Case, executable: Path) -> Outcome:
         with places.log.open("wb") as log:
             process = subprocess.Popen(
                 arguments(case, executable),
-                env=environment(places, adapter=bool(case.adapter)),
+                env=environment(
+                    places, adapter=bool(case.adapter), changes=case.environment
+                ),
                 cwd=root,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
@@ -684,6 +700,11 @@ def differences(case: Case, outcome: Outcome) -> list[str]:
             case Exit(status=status):
                 if status != seen:
                     found.append(f"{where}: expected {status}, got {seen}")
+            case Output(text=None):
+                found.append(f"{where} is not recorded yet")
+            case Output(text=text):
+                if text != seen:
+                    found.append(shown_diff(where, text, seen))
             case _:
                 raise AssertionError(step)
     found.extend(

@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::error::MachineMeasureError;
 use crate::host::{Host, LinkFailure, RunFailure};
-use crate::identity::{Area, ColourDepth, Size, font_name, language_tag};
+use crate::identity::{Area, ColourDepth, Size, font_name_str, language_tag};
 use crate::measured::{MeasuredDisplay, MeasuredMachine};
 use crate::python_text::{
     digit_run, digit_runs, is_space, rate_between, size_in, split_lines, strip, universal_newlines,
@@ -313,7 +313,7 @@ fn mac_fonts(host: &dyn Host) -> Result<Vec<String>, MachineMeasureError> {
 fn font_families(text: &str) -> Vec<String> {
     split_lines(text)
         .into_iter()
-        .filter(|name| font_name(name))
+        .filter(|name| font_name_str(name))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()

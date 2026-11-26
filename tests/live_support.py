@@ -57,6 +57,7 @@ ISOLATED_TEST_ROOT_ENV = "BETAKE_ISOLATED_TEST_ROOT"
 END_SESSION_OPERATION = "harness.end_session"
 CHECK_BROWSER_OPERATION = "harness.check_browser"
 SYSTEM_TEMPORARY_DIR = Path("/tmp")
+HARNESS_TEMPORARY_PREFIX = "betake-live-"
 BROKER_READY_SECONDS = 30.0
 BROKER_STOP_SECONDS = 60.0
 BROKER_LOG_TAIL_BYTES = 4000
@@ -1154,10 +1155,28 @@ def account_homes(environ: Mapping[str, str]) -> tuple[Path, ...]:
 
 
 def harness_temporary_dir(environ: Mapping[str, str]) -> Path:
-    temporary = Path(tempfile.gettempdir()).resolve()
-    if any(temporary.is_relative_to(home) for home in account_homes(environ)):
-        return SYSTEM_TEMPORARY_DIR.resolve()
-    return temporary
+    named = environ.get("TMPDIR")
+    if named:
+        temporary = Path(named).resolve()
+        if not any(temporary.is_relative_to(home) for home in account_homes(environ)):
+            return temporary
+    return SYSTEM_TEMPORARY_DIR.resolve()
+
+
+def harness_temporary_directory(
+    environ: Mapping[str, str],
+) -> tempfile.TemporaryDirectory[str]:
+    homes = account_homes(environ)
+    while True:
+        temporary = tempfile.TemporaryDirectory(
+            prefix=HARNESS_TEMPORARY_PREFIX, dir=harness_temporary_dir(environ)
+        )
+        root = Path(temporary.name).resolve()
+        if not any(
+            root.is_relative_to(home) or home.is_relative_to(root) for home in homes
+        ):
+            return temporary
+        temporary.cleanup()
 
 
 def isolated_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -1363,9 +1382,7 @@ class LiveHarness(LiveEngineCase):
     def _ensure_shared_root(cls) -> Path:
         root = cls.__dict__.get("_shared_root")
         if root is None:
-            temporary = tempfile.TemporaryDirectory(
-                dir=harness_temporary_dir(os.environ)
-            )
+            temporary = harness_temporary_directory(os.environ)
             cls._shared_temporary = temporary
             root = Path(temporary.name).resolve()
             cls._shared_root = root
@@ -1415,9 +1432,7 @@ class LiveHarness(LiveEngineCase):
             cls._shared_test_counter += 1
             self._shared_index = cls._shared_test_counter
         else:
-            self._temporary = tempfile.TemporaryDirectory(
-                dir=harness_temporary_dir(os.environ)
-            )
+            self._temporary = harness_temporary_directory(os.environ)
             self.root = Path(self._temporary.name).resolve()
             self.addCleanup(self._cleanup_temporary)
         self.data_dir = self.root / "broker-data"

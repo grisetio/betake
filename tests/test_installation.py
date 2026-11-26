@@ -912,6 +912,67 @@ class LiveHarnessLaunchTests(unittest.TestCase):
             self.assertEqual(harness.data_dir, paths.data_dir)
             self.assertEqual(harness.socket_path, paths.socket_path)
 
+    def test_the_harness_ignores_temp_and_tmp_without_tmpdir(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            tempfile.TemporaryDirectory() as system_directory,
+        ):
+            other = Path(directory).resolve()
+            system_tmp = Path(system_directory).resolve()
+            browser_dir = make_signed_build(other)
+
+            class SignedHarness(LiveHarness, unittest.TestCase):
+                engine = LiveEngine(
+                    live_engines.Engine.FIREFOX_SIGNED,
+                    browser_dir,
+                    live_engines.ENGINE_DRIVERS[live_engines.Engine.FIREFOX_SIGNED],
+                )
+
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "HOME": str(other / "home"),
+                        "TEMP": str(other),
+                        "TMP": str(other),
+                    },
+                ),
+                mock.patch.object(tempfile, "tempdir", None),
+                mock.patch.object(live_support, "SYSTEM_TEMPORARY_DIR", system_tmp),
+                mock.patch("betake.installation.SYSTEM_TEMPORARY_DIR", str(system_tmp)),
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
+            ):
+                os.environ.pop("TMPDIR", None)
+                harness = SignedHarness()
+                harness.setUp()
+                self.addCleanup(harness.doCleanups)
+                paths = InstallationPaths.from_environment(harness.launch_environment())
+
+            self.assertEqual(system_tmp, harness.root.parent)
+            self.assertTrue(
+                harness.root.name.startswith(live_support.HARNESS_TEMPORARY_PREFIX)
+            )
+            self.assertEqual(harness.data_dir, paths.data_dir)
+            self.assertEqual(harness.socket_path, paths.socket_path)
+
+    def test_the_harness_takes_another_root_when_one_lands_on_home(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory).resolve()
+            first = tempfile.TemporaryDirectory(dir=tmp)
+            second = tempfile.TemporaryDirectory(dir=tmp)
+            self.addCleanup(second.cleanup)
+            environ = {"TMPDIR": str(tmp), "HOME": str(Path(first.name) / "home")}
+            with (
+                mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/user")),
+                mock.patch.object(
+                    tempfile, "TemporaryDirectory", side_effect=[first, second]
+                ),
+            ):
+                chosen = live_support.harness_temporary_directory(environ)
+
+            self.assertIs(second, chosen)
+            self.assertFalse(Path(first.name).exists())
+
     def test_the_harness_keeps_tmpdir_when_home_is_only_inside_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory).resolve()
@@ -1779,9 +1840,7 @@ class HarnessRoleLaunchTests(unittest.TestCase):
         )
 
     def answer(self, isolated: bool) -> dict[str, object] | HarnessRefused:
-        with tempfile.TemporaryDirectory(
-            dir=live_support.harness_temporary_dir(os.environ)
-        ) as directory:
+        with live_support.harness_temporary_directory(os.environ) as directory:
             root = Path(directory).resolve()
             socket_path = root / "broker.sock"
             answers: list[dict[str, object] | HarnessRefused] = []

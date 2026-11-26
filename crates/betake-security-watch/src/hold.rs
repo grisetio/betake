@@ -554,3 +554,32 @@ impl SecurityHold {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{WarningReason, evaluate};
+    use crate::pydate::Instant;
+    use crate::version::{FirefoxVersion, ReleaseLine};
+
+    #[test]
+    fn a_standing_has_a_warning_only_while_an_update_is_pending() {
+        let running = FirefoxVersion::parse("140.0").unwrap();
+        let mut standing = evaluate(
+            ReleaseLine::Rapid,
+            &running,
+            None,
+            Instant::from_unix_micros(0),
+            true,
+        );
+        assert!(!standing.warning_active());
+        assert!(standing.warning().is_none());
+        for reason in [
+            WarningReason::ExploitedInTheWild,
+            WarningReason::ToleranceSpent,
+        ] {
+            standing.warning_reason = Some(reason);
+            assert!(standing.warning_active());
+            assert!(standing.warning().is_some());
+        }
+    }
+}

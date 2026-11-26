@@ -234,16 +234,28 @@ impl Browser {
             None => json!({"error": {"class": "unsupported"}}),
         };
         let mut out = frames(reply.get("send"), &id)?;
-        let response = if reply.get("silent") == Some(&Value::Bool(true)) {
-            None
+        if reply.get("silent") == Some(&Value::Bool(true)) {
+        } else if let Some(raw) = reply.get("raw_response").and_then(Value::as_str) {
+            let rendered = raw.replace(REQUEST_ID, &id.to_string());
+            out.extend(encode_message(rendered.as_bytes())?);
+        } else if let Some(depth) = reply
+            .get("deep_result")
+            .and_then(Value::as_u64)
+            .and_then(|depth| usize::try_from(depth).ok())
+        {
+            let rendered = format!(
+                r#"{{"type":"response","id":{id},"result":{{"value":{}"ok"{}}}}}"#,
+                "[".repeat(depth),
+                "]".repeat(depth),
+            );
+            out.extend(encode_message(rendered.as_bytes())?);
         } else if let Some(error) = reply.get("error") {
-            Some(json!({"type": "response", "id": id, "error": substitute(error, &id)}))
+            let response = json!({"type": "response", "id": id, "error": substitute(error, &id)});
+            out.extend(encode_message(&serde_json::to_vec(&response)?)?);
         } else {
             let mut result = substitute(reply.get("result").unwrap_or(&json!({})), &id);
             fill(&mut result, reply.get("fill"));
-            Some(json!({"type": "response", "id": id, "result": result}))
-        };
-        if let Some(response) = response {
+            let response = json!({"type": "response", "id": id, "result": result});
             out.extend(encode_message(&serde_json::to_vec(&response)?)?);
         }
         pause(&reply, "delay_ms")?;

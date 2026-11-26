@@ -217,6 +217,8 @@ pub struct VisualViewport {
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutMetrics {
+    #[serde(default)]
+    pub layout_viewport: Option<LayoutViewport>,
     pub css_layout_viewport: LayoutViewport,
     #[serde(default)]
     pub css_visual_viewport: Option<VisualViewport>,
@@ -341,10 +343,13 @@ mod tests {
             serde_json::to_value(unclipped).unwrap()
         );
         let metrics: LayoutMetrics = serde_json::from_value(serde_json::json!({
+            "layoutViewport": {"pageX": 0, "pageY": 1000, "clientWidth": 1600, "clientHeight": 1200},
             "cssLayoutViewport": {"pageX": 0, "pageY": 500, "clientWidth": 800, "clientHeight": 600},
             "cssVisualViewport": {"pageX": 1.5, "pageY": 500.5, "clientWidth": 800.0, "clientHeight": 600.0, "scale": 1.0},
         }))
         .unwrap();
+        let layout = metrics.layout_viewport.unwrap();
+        assert_eq!((layout.client_width, layout.client_height), (1600, 1200));
         let visual = metrics.css_visual_viewport.unwrap();
         assert_eq!((visual.page_x, visual.page_y), (1.5, 500.5));
     }

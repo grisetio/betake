@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::command::{PageScope, command};
 use crate::protocol::input::Point;
 use crate::protocol::page::FrameId;
-use crate::protocol::runtime::{ExecutionContextId, ObjectGroup, RemoteObject};
+use crate::protocol::runtime::{ExecutionContextId, ObjectGroup, RemoteObject, RemoteObjectId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -73,9 +73,38 @@ pub struct ResolvedNode {
 
 command!(ResolveNode => "DOM.resolveNode", PageScope, ResolvedNode);
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DescribeNode {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object_id: Option<RemoteObjectId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pierce: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Node {
+    #[serde(default)]
+    pub attributes: Vec<String>,
+    #[serde(default)]
+    pub children: Vec<Self>,
+    #[serde(default)]
+    pub shadow_roots: Vec<Self>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DescribeNodeResult {
+    pub node: Node,
+}
+
+command!(DescribeNode => "DOM.describeNode", PageScope, DescribeNodeResult);
+
 #[cfg(test)]
 mod tests {
-    use super::{BackendNodeId, ResolveNode};
+    use super::{BackendNodeId, DescribeNode, DescribeNodeResult, ResolveNode};
     use crate::protocol::runtime::{CallArgument, ObjectGroup, RemoteObjectId};
 
     #[test]
@@ -95,6 +124,34 @@ mod tests {
         assert_eq!(
             serde_json::json!({"objectId": "O1"}),
             serde_json::to_value(CallArgument::object(object)).unwrap()
+        );
+    }
+
+    #[test]
+    fn describe_node_pierces_shadow_roots_and_reads_attributes() {
+        let object: RemoteObjectId = serde_json::from_value(serde_json::json!("O2")).unwrap();
+        let request = DescribeNode {
+            object_id: Some(object),
+            depth: Some(-1),
+            pierce: Some(true),
+        };
+        assert_eq!(
+            serde_json::json!({"objectId": "O2", "depth": -1, "pierce": true}),
+            serde_json::to_value(request).unwrap()
+        );
+        let described: DescribeNodeResult = serde_json::from_value(serde_json::json!({
+            "node": {
+                "shadowRoots": [{
+                    "children": [{
+                        "attributes": ["pseudo", "-webkit-datetime-edit-day-field"]
+                    }]
+                }]
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            described.node.shadow_roots[0].children[0].attributes,
+            vec!["pseudo", "-webkit-datetime-edit-day-field"]
         );
     }
 }

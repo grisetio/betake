@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use betake_adapter_protocol::types::{
     Dialog as ProtocolDialog, DialogKind as ProtocolDialogKind, HistoryDirection,
-    PageLoad as ProtocolPageLoad, PageOpened, Tab,
+    PageLoad as ProtocolPageLoad, PageOpened, StreamEndReason, Tab,
 };
 use betake_adapter_protocol::{Event, TabId, ops};
 use betake_firefox::state::Effect;
@@ -831,6 +831,9 @@ pub async fn close_tab(
     request: Rc<Request>,
     call: ops::CloseTab,
 ) -> Result<(), Failure> {
+    adapter
+        .end_tab_streams(&call.tab_id, StreamEndReason::TabClosed)
+        .await;
     close(&adapter, &request, &call.tab_id).await
 }
 
@@ -863,6 +866,7 @@ impl Adapter {
         tab_id: &TabId,
         was_creating: bool,
     ) {
+        self.handoff.borrow_mut().forget_tab(tab_id);
         if browser == BrowserKind::Private {
             let to_close = self.private_jars.borrow_mut().forget_tab(tab_id);
             if let Some(context) = to_close {
@@ -1128,8 +1132,15 @@ impl Adapter {
                 let Some(tab_id) = self.tabs.borrow().id(browser, tab.as_str()) else {
                     return;
                 };
+                let closing = self.detach_tab_streams(&tab_id, StreamEndReason::TabClosed);
                 self.forget_bound_tab(browser, &tab_id, tab.as_str());
                 self.emit(Event::PageClosed { tab_id });
+                if !closing.is_empty() {
+                    let adapter = Rc::clone(self);
+                    tokio::task::spawn_local(async move {
+                        adapter.finish_closing_streams(closing).await;
+                    });
+                }
                 if browser == BrowserKind::Private {
                     if !self.private_running() {
                         self.retire_private_soon();
@@ -1357,13 +1368,25 @@ mod tests {
             let reader_adapter = Rc::clone(&adapter);
             tokio::task::spawn_local(async move {
                 reader
-                    .run(&reader_channel, |event| {
-                        if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
-                        {
-                            reader_adapter.extension_event(BrowserKind::Main, event);
-                        }
-                    })
+                    .run(
+                        &reader_channel,
+                        |event| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                            {
+                                reader_adapter.extension_event(BrowserKind::Main, event);
+                            }
+                        },
+                        |header, payload| {
+                            if reader_adapter
+                                .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                            {
+                                reader_adapter.extension_binary(header, payload);
+                            }
+                        },
+                    )
                     .await;
+                reader_adapter.channel_closed(&reader_channel);
             });
             let mut broker = BrokerSession::new(MINORS.to_vec()).unwrap();
             let mut hello = Vec::new();

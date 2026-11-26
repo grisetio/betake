@@ -6,6 +6,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use betake_adapter_protocol::Bytes;
 use betake_firefox::wire::command::{Command as FirefoxCommand, Request as FirefoxRequest};
 use betake_firefox::wire::error::ExtensionError;
 use betake_firefox::wire::ids::RequestId as FirefoxRequestId;
@@ -310,12 +311,22 @@ async fn write_frames(
 }
 
 impl ChannelReader {
-    pub async fn run(mut self, channel: &ExtensionChannel, mut on_event: impl FnMut(FirefoxEvent)) {
-        self.pump(channel, &mut on_event).await;
+    pub async fn run(
+        mut self,
+        channel: &ExtensionChannel,
+        mut on_event: impl FnMut(FirefoxEvent),
+        mut on_binary: impl FnMut(Bytes, Bytes),
+    ) {
+        self.pump(channel, &mut on_event, &mut on_binary).await;
         channel.close();
     }
 
-    async fn pump(&mut self, channel: &ExtensionChannel, on_event: &mut impl FnMut(FirefoxEvent)) {
+    async fn pump(
+        &mut self,
+        channel: &ExtensionChannel,
+        on_event: &mut impl FnMut(FirefoxEvent),
+        on_binary: &mut impl FnMut(Bytes, Bytes),
+    ) {
         loop {
             loop {
                 match self.decoder.next_frame() {
@@ -325,7 +336,7 @@ impl ChannelReader {
                         Ok(FromExtension::Ignored) => {}
                         Err(_) => return,
                     },
-                    Ok(Some(Frame::Binary { .. })) => {}
+                    Ok(Some(Frame::Binary { header, payload })) => on_binary(header, payload),
                     Ok(None) => break,
                     Err(_) => return,
                 }

@@ -29,7 +29,8 @@ use betake_protocol::FiniteF64;
 use tokio::sync::{Mutex, MutexGuard};
 
 use self::details::{COVERED_REF_DETAIL, FIXED_OUT_OF_VIEW_DETAIL, UNREVEALABLE_DETAIL};
-use self::reply::{content_value, python_text, rect, view, wheel_spot, whole};
+use self::reply::{content_value, python_text, rect, view, wheel_spot};
+pub(crate) use self::reply::{number, whole};
 use crate::adapter::{Adapter, admitted};
 use betake_firefox::plan::Clock as _;
 
@@ -67,7 +68,6 @@ pub struct InputTurn<'gate> {
     _held: MutexGuard<'gate, ()>,
 }
 
-#[cfg(test)]
 impl InputGate {
     pub(crate) async fn lock(&self) -> InputTurn<'_> {
         InputTurn {
@@ -92,11 +92,19 @@ pub struct InputState {
 
 impl InputState {
     #[cfg(test)]
-    fn with_draws(draws: Box<dyn Draws>) -> Self {
+    pub(crate) fn with_draws(draws: Box<dyn Draws>) -> Self {
         Self {
             draws: Some(draws),
             known: Known::default(),
         }
+    }
+
+    pub(crate) fn pointer(&self, tab_id: &TabId) -> Option<Point> {
+        self.known.pointers.get(tab_id).copied()
+    }
+
+    pub(crate) fn set_pointer(&mut self, tab_id: TabId, point: Point) {
+        self.known.pointers.insert(tab_id, point);
     }
 
     pub fn held(&self, tab_id: &TabId) -> Option<ProtocolPoint> {
@@ -162,7 +170,7 @@ fn frame_id(frame: i64) -> Result<FrameId, Failure> {
         .map_err(|_| Failure::Detached)
 }
 
-fn finite(value: f64) -> Result<Finite, Failure> {
+pub(crate) fn finite(value: f64) -> Result<Finite, Failure> {
     Finite::new(value).ok_or(Failure::Unexpected("ValueError"))
 }
 
@@ -183,7 +191,7 @@ fn rect_json(rect: &Rect) -> Json {
     )
 }
 
-fn wire_point(point: Point) -> Result<WirePoint, Failure> {
+pub(crate) fn wire_point(point: Point) -> Result<WirePoint, Failure> {
     Ok(WirePoint {
         x: finite(point.x)?,
         y: finite(point.y)?,
@@ -198,11 +206,11 @@ fn protocol_point(point: Point) -> Result<ProtocolPoint, Failure> {
     })
 }
 
-fn client_point(point: &ProtocolPoint) -> Point {
+pub(crate) fn client_point(point: &ProtocolPoint) -> Point {
     Point::new(point.x.get(), point.y.get())
 }
 
-fn step_object(step: &Step) -> Object {
+pub(crate) fn step_object(step: &Step) -> Object {
     let mut object = Object::new();
     for (name, field) in step.fields() {
         let value = match field {
@@ -297,7 +305,11 @@ impl Input {
         }
     }
 
-    fn still_bound(&self) -> bool {
+    pub(crate) fn tab(&self) -> &TabHandle {
+        &self.tab
+    }
+
+    pub(crate) fn still_bound(&self) -> bool {
         self.adapter
             .is_active_channel_for(self.browser, &self.channel)
             && self
@@ -311,7 +323,7 @@ impl Input {
                 })
     }
 
-    async fn sleep(&self, duration: Duration) -> Result<(), Failure> {
+    pub(crate) async fn sleep(&self, duration: Duration) -> Result<(), Failure> {
         self.adapter
             .bounded(&self.request, async {
                 pause(duration).await;
@@ -329,7 +341,7 @@ impl Input {
         self.adapter.clock()
     }
 
-    fn remaining_ms(&self) -> u64 {
+    pub(crate) fn remaining_ms(&self) -> u64 {
         self.request.deadline().remaining_ms()
     }
 
@@ -341,7 +353,7 @@ impl Input {
         }
     }
 
-    fn plan<T>(
+    pub(crate) fn plan<T>(
         &self,
         build: impl FnOnce(&mut dyn Draws, Option<Point>) -> T,
     ) -> Result<T, Failure> {
@@ -351,7 +363,7 @@ impl Input {
         Ok(build(draws, pointer))
     }
 
-    fn draw<T>(&self, draw: impl FnOnce(&mut dyn Draws) -> T) -> Result<T, Failure> {
+    pub(crate) fn draw<T>(&self, draw: impl FnOnce(&mut dyn Draws) -> T) -> Result<T, Failure> {
         self.plan(|draws, _| draw(draws))
     }
 
@@ -401,7 +413,7 @@ impl Input {
         ReadyGrace::begin(&self.clock(), self.remaining_ms() as f64)
     }
 
-    async fn call(&self, command: Command) -> Result<Json, Failure> {
+    pub(crate) async fn call(&self, command: Command) -> Result<Json, Failure> {
         if !self.still_bound() {
             return Err(Failure::TabNotFound);
         }
@@ -435,7 +447,7 @@ impl Input {
         }
     }
 
-    async fn read(&self, frame: i64, name: &str, args: Object) -> Result<Json, Failure> {
+    pub(crate) async fn read(&self, frame: i64, name: &str, args: Object) -> Result<Json, Failure> {
         let reply = self
             .call(Command::InputRead {
                 tab: self.tab.clone(),
@@ -472,11 +484,11 @@ impl Input {
         Ok(found)
     }
 
-    async fn view(&self) -> Result<View, Failure> {
+    pub(crate) async fn view(&self) -> Result<View, Failure> {
         view(Some(&self.read(0, "viewport", Object::new()).await?))
     }
 
-    async fn turn(&self) -> Result<InputTurn<'_>, Failure> {
+    pub(crate) async fn turn(&self) -> Result<InputTurn<'_>, Failure> {
         admitted(&self.request)?;
         let _paused = self.request.deadline().pause();
         let held = tokio::select! {
@@ -558,7 +570,7 @@ impl Input {
         Ok(done)
     }
 
-    async fn recover_pointer(&self) {
+    pub(crate) async fn recover_pointer(&self) {
         let point = self
             .cleanup(Command::InputPointer {
                 tab: self.tab.clone(),

@@ -198,10 +198,15 @@ impl Harness {
         let reader_adapter = Rc::clone(&adapter);
         tokio::task::spawn_local(async move {
             reader
-                .run(&channel, |event| {
-                    reader_adapter.extension_event(crate::private::BrowserKind::Main, event);
-                })
+                .run(
+                    &channel,
+                    |event| {
+                        reader_adapter.extension_event(crate::private::BrowserKind::Main, event);
+                    },
+                    |header, payload| reader_adapter.extension_binary(header, payload),
+                )
                 .await;
+            reader_adapter.channel_closed(&channel);
         });
         let log = Log::default();
         tokio::task::spawn_local(serve(peer, Rc::new(answer), Rc::clone(&log)));

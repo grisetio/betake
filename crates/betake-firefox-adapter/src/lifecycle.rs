@@ -10,15 +10,17 @@ use std::time::Duration;
 
 use betake_adapter_protocol::types::{
     LaunchConfiguration as ProtocolLaunchConfiguration, LaunchFailureCause, MachineReport,
+    StreamEndReason,
 };
 use betake_adapter_protocol::{Operation, ops};
 use betake_core::downloads::DOWNLOAD_MAX_BYTES;
 use betake_firefox::addon_files::read_addons;
 use betake_firefox::app_files::find_app;
 use betake_firefox::launch::{
-    Addons, Browser as LaunchBrowser, Build, LaunchConfig, LaunchError, PatchedBuild,
-    Platform as LaunchPlatform, PrefValue, Release, check_patched_build, check_startup_report,
-    launch_configuration, launch_install, plan_launch, read_release, reported_graphics,
+    Addons, Browser as LaunchBrowser, Build, FRAME_CAPTURE_GATE, LaunchConfig, LaunchError,
+    PatchedBuild, Platform as LaunchPlatform, PrefValue, Release, check_patched_build,
+    check_startup_report, launch_configuration, launch_install, plan_launch, read_release,
+    reported_graphics, stream_source,
 };
 use betake_firefox::lifecycle::{
     BrowserProfile, Child as LifecycleChild, Extension as LifecycleExtension, Launched, Lifecycle,
@@ -28,7 +30,7 @@ use betake_firefox::preparation::{
     Addon as PreparedAddon, AddonId, LaunchFiles, Platform as PreparePlatform, Policies, Pref,
     PrepareError, PreparedInstallation, ProfileLayout, experiment_path, prepare, prepare_profile,
 };
-use betake_firefox::wire::command::{Command as FirefoxCommand, DataWatch};
+use betake_firefox::wire::command::{Command as FirefoxCommand, DataWatch, FrameSource};
 use betake_firefox::wire::error::{ErrorCode as EngineErrorCode, Outcome as EngineOutcome};
 use betake_firefox::wire::json::Json as WireJson;
 use betake_private_fs::PrivateFsError;
@@ -88,7 +90,17 @@ impl Default for Browser {
 impl Browser {
     pub(crate) fn new_with_machine(config: &Config, machine: Option<SharedMachine>) -> Self {
         if config.scripted_browser.is_some() {
-            return Self::Scripted(ScriptedBrowser::default());
+            let source =
+                if config.is_patched() && config.patch_gates.get(FRAME_CAPTURE_GATE) == Some("1") {
+                    FrameSource::Compositor
+                } else {
+                    FrameSource::Snapshot
+                };
+            return Self::Scripted(ScriptedBrowser {
+                process: None,
+                channel: None,
+                stream_source: source,
+            });
         }
         Self::real_with(
             config,
@@ -135,6 +147,7 @@ impl Browser {
         Self::Real(RealBrowser {
             driver: Some(Box::new(driver)),
             channel: None,
+            stream_source: FrameSource::Snapshot,
         })
     }
 
@@ -144,21 +157,41 @@ impl Browser {
             Self::Real(browser) => browser.channel.clone(),
         }
     }
+
+    pub(crate) fn stream_source(&self) -> FrameSource {
+        match self {
+            Self::Scripted(browser) => browser.stream_source,
+            Self::Real(browser) => browser.stream_source,
+        }
+    }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct ScriptedBrowser {
     pub(crate) process: Option<Child>,
     pub(crate) channel: Option<Rc<ExtensionChannel>>,
+    pub(crate) stream_source: FrameSource,
+}
+
+impl Default for ScriptedBrowser {
+    fn default() -> Self {
+        Self {
+            process: None,
+            channel: None,
+            stream_source: FrameSource::Snapshot,
+        }
+    }
 }
 
 pub(crate) struct RealBrowser {
     driver: Option<Box<dyn RealLifecycle>>,
     channel: Option<Rc<ExtensionChannel>>,
+    stream_source: FrameSource,
 }
 
 struct StartedReal {
     channel: Rc<ExtensionChannel>,
+    stream_source: FrameSource,
     stopped_configuration: ProtocolLaunchConfiguration,
     running_configuration: ProtocolLaunchConfiguration,
     reports: Vec<MachineReport>,
@@ -523,12 +556,25 @@ where
         let reader_adapter = Rc::clone(&adapter);
         tokio::task::spawn_local(async move {
             reader
-                .run(&reader_channel, |event| {
-                    if reader_adapter.is_active_channel_for(BrowserKind::Main, &reader_channel) {
-                        reader_adapter.extension_event(BrowserKind::Main, event);
-                    }
-                })
+                .run(
+                    &reader_channel,
+                    |event| {
+                        if reader_adapter
+                            .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                        {
+                            reader_adapter.extension_event(BrowserKind::Main, event);
+                        }
+                    },
+                    |header, payload| {
+                        if reader_adapter
+                            .is_active_channel_for(BrowserKind::Main, &reader_channel)
+                        {
+                            reader_adapter.extension_binary(header, payload);
+                        }
+                    },
+                )
                 .await;
+            reader_adapter.channel_closed(&reader_channel);
         });
 
         let report =
@@ -621,8 +667,14 @@ where
                 patches: patches.as_ref(),
             },
         ));
+        let source = if self.config.is_patched() {
+            stream_source(patches.as_ref(), &self.config.patch_gates)
+        } else {
+            FrameSource::Snapshot
+        };
         self.outcome = Some(StartedReal {
             channel: Rc::clone(&channel),
+            stream_source: source,
             stopped_configuration,
             running_configuration,
             reports,
@@ -1127,7 +1179,11 @@ impl Adapter {
     fn take_scripted(&self) -> Option<ScriptedBrowser> {
         self.reset_browser_tabs(BrowserKind::Main);
         match &mut *self.browser.borrow_mut() {
-            Browser::Scripted(browser) => Some(std::mem::take(browser)),
+            Browser::Scripted(browser) => Some(ScriptedBrowser {
+                process: browser.process.take(),
+                channel: browser.channel.take(),
+                stream_source: browser.stream_source,
+            }),
             Browser::Real(_) => None,
         }
     }
@@ -1137,6 +1193,7 @@ impl Adapter {
         match &mut *self.browser.borrow_mut() {
             Browser::Real(real) => {
                 real.channel = None;
+                real.stream_source = FrameSource::Snapshot;
                 real.driver.take()
             }
             Browser::Scripted(_) => None,
@@ -1154,6 +1211,7 @@ impl Adapter {
         if let Browser::Real(real) = &mut *self.browser.borrow_mut() {
             real.driver = Some(driver);
             real.channel = Some(started.channel);
+            real.stream_source = started.stream_source;
         }
         self.emit_machine_reports(started.reports);
         self.set_launch_configurations(
@@ -1209,7 +1267,11 @@ impl Adapter {
 
     async fn end_scripted(
         &self,
-        ScriptedBrowser { process, channel }: ScriptedBrowser,
+        ScriptedBrowser {
+            process,
+            channel,
+            stream_source: _,
+        }: ScriptedBrowser,
     ) -> Result<(), Failure> {
         let exited = match process {
             None => None,
@@ -1352,12 +1414,23 @@ impl Adapter {
                 let adapter = Rc::clone(self);
                 tokio::task::spawn_local(async move {
                     reader
-                        .run(&reader_channel, |event| {
-                            if adapter.is_active_channel_for(BrowserKind::Main, &reader_channel) {
-                                adapter.extension_event(BrowserKind::Main, event);
-                            }
-                        })
+                        .run(
+                            &reader_channel,
+                            |event| {
+                                if adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
+                                {
+                                    adapter.extension_event(BrowserKind::Main, event);
+                                }
+                            },
+                            |header, payload| {
+                                if adapter.is_active_channel_for(BrowserKind::Main, &reader_channel)
+                                {
+                                    adapter.extension_binary(header, payload);
+                                }
+                            },
+                        )
                         .await;
+                    adapter.channel_closed(&reader_channel);
                 });
                 Ok(())
             }
@@ -1389,6 +1462,9 @@ pub async fn start(
 
 pub async fn stop(adapter: Rc<Adapter>, request: Rc<Request>, _: ops::Stop) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
+    adapter
+        .end_all_streams(StreamEndReason::EngineStopped)
+        .await;
     let private_adapter = Rc::clone(&adapter);
     let private_stop = tokio::task::spawn_local(async move {
         let _ = private_adapter.stop_private().await;
@@ -1409,6 +1485,9 @@ pub async fn recover(
     _: ops::Recover,
 ) -> Result<(), Failure> {
     let turn = lifecycle_turn(&adapter, &request).await?;
+    adapter
+        .end_all_streams(StreamEndReason::EngineStopped)
+        .await;
     let private_adapter = Rc::clone(&adapter);
     let private_stop = tokio::task::spawn_local(async move {
         let _ = private_adapter.stop_private().await;
@@ -1782,7 +1861,7 @@ mod tests {
                 let (channel, reader) = ExtensionChannel::establish(ours, FrameDecoder::default());
                 let reader_channel = Rc::clone(&channel);
                 tokio::task::spawn_local(async move {
-                    reader.run(&reader_channel, |_| {}).await;
+                    reader.run(&reader_channel, |_| {}, |_, _| {}).await;
                 });
 
                 let responder = tokio::task::spawn_local(async move {

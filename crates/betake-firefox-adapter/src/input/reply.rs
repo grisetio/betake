@@ -5,11 +5,11 @@ use betake_firefox::wire::json::{Json, Number, Object};
 use super::details::{LAYOUT_DETAIL, refused_input};
 use crate::failure::Failure;
 
-pub(super) fn number(value: &Json) -> Option<f64> {
+pub(crate) fn number(value: &Json) -> Option<f64> {
     value.as_number().and_then(Number::as_f64)
 }
 
-pub(super) fn whole(value: Option<&Json>) -> Option<i64> {
+pub(crate) fn whole(value: Option<&Json>) -> Option<i64> {
     value
         .and_then(Json::as_number)
         .filter(|number| number.is_integer())

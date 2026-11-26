@@ -449,7 +449,7 @@ impl MachineIdentity {
         })
     }
 
-    fn from_record(record: &Map<String, Value>) -> Result<Self, MachineIdentityError> {
+    pub fn from_record(record: &Map<String, Value>) -> Result<Self, MachineIdentityError> {
         let version = record.get("version").and_then(Value::as_f64);
         if version != Some(f64::from(MACHINE_IDENTITY_VERSION)) {
             return Err(MachineIdentityError::AnotherVersion);

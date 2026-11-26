@@ -291,6 +291,10 @@ mod tests {
         0x04, 0x0c, 0xd0, 0xfa, 0x60, 0xff, 0xd2, 0x6c, 0xf1, 0x36, 0x78, 0x9b, 0x3e, 0x39, 0x80,
         0x00,
     ];
+    const VP8L_TWO_BY_TWO: [u8; 17] = [
+        0x2f, 0x01, 0x40, 0x00, 0x00, 0x07, 0x50, 0xe4, 0x2a, 0xd4, 0xa3, 0xff, 0x81, 0x88, 0xe8,
+        0x7f, 0x00,
+    ];
 
     fn chunk(fourcc: &[u8; 4], payload: &[u8]) -> Vec<u8> {
         let mut bytes = fourcc.to_vec();
@@ -352,6 +356,22 @@ mod tests {
         ])
     }
 
+    fn two_by_two_frame(image: &[u8]) -> Vec<u8> {
+        let mut anmf = [le24(0), le24(0), le24(1), le24(1), le24(100)].concat();
+        anmf.push(0);
+        anmf.extend_from_slice(image);
+        chunk(b"ANMF", &anmf)
+    }
+
+    fn two_frames(second: &[u8]) -> Vec<u8> {
+        riff(&[
+            vp8x(VP8X_ANIMATION, 2, 2),
+            chunk(b"ANIM", &[0; 6]),
+            two_by_two_frame(&chunk(b"VP8L", &VP8L_TWO_BY_TWO)),
+            two_by_two_frame(second),
+        ])
+    }
+
     fn vp8x_header(width: u32, height: u32) -> Vec<u8> {
         let mut bytes = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0".to_vec();
         bytes.extend_from_slice(&(width - 1).to_le_bytes()[..3]);
@@ -410,6 +430,27 @@ mod tests {
             )),
             decode_rgb(&animated(1, 2)).map(|_| ())
         );
+    }
+
+    #[test]
+    fn animated_webp_with_a_broken_later_frame_fails_as_pillow_does() -> Result<(), ImageError> {
+        let rgb = decode_rgb(&two_frames(&chunk(b"VP8L", &VP8L_TWO_BY_TWO)))?;
+        assert_eq!((2, 2), (rgb.width, rgb.height));
+        assert_eq!(
+            Err(ImageError::Decode(
+                "VP8L chunk is shorter than its header".to_owned()
+            )),
+            decode_rgb(&two_frames(&chunk(b"VP8L", &[0x2f]))).map(|_| ())
+        );
+        let mut huge = VP8_TWO_BY_TWO;
+        huge[6..10].copy_from_slice(&[0xff, 0x3f, 0xff, 0x3f]);
+        assert_eq!(
+            Err(ImageError::Decode(
+                "VP8 bitstream is 16383x16383 where its header gives 2x2".to_owned()
+            )),
+            decode_rgb(&two_frames(&chunk(b"VP8 ", &huge))).map(|_| ())
+        );
+        Ok(())
     }
 
     #[test]

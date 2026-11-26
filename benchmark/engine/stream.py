@@ -106,6 +106,9 @@ class FrameReader:
         self._viewer.end()
         self._thread.join(STREAM_READER_STOP_SECONDS)
         self._viewer.close()
+        self._thread.join(STREAM_READER_STOP_SECONDS)
+        if self._thread.is_alive():
+            raise BenchmarkError("the frame reader outlived its viewer")
 
 
 def watch(link: str) -> ScriptedViewer:

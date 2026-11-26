@@ -104,7 +104,13 @@ from benchmark.engine.scoring import (
     summary,
     verdict,
 )
-from benchmark.engine.stream import STREAM_PAD, STREAM_REASON, frame_is_lit
+from benchmark.engine.stream import (
+    STREAM_PAD,
+    STREAM_REASON,
+    FrameReader,
+    frame_is_lit,
+    watch,
+)
 from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame
 from benchmark.isolation import RELEASE_LINE_ENV
 from tests.broker_client import run_cli
@@ -1187,6 +1193,54 @@ class DrivenTests(unittest.TestCase):
             [CANDIDATE],
             [entry["role"] for entry in self.recorder.results["tells_conditions"]],
         )
+
+
+class StalledPeer:
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.link = f"http://127.0.0.1:{self._listener.getsockname()[1]}/h/view/"
+        self.closes = 0
+        self.hung_up = threading.Event()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        connection, _ = self._listener.accept()
+        with connection:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
+            try:
+                while True:
+                    first, second = read_exactly(connection, 2)
+                    read_exactly(connection, 4 + (second & 0x7F))
+                    if first & 0x0F == 0x8:
+                        self.closes += 1
+            except (ConnectionError, OSError):
+                self.hung_up.set()
+
+    def close(self) -> None:
+        self._listener.close()
+        self._thread.join(5)
+
+
+class FrameReaderTests(unittest.TestCase):
+    def test_a_peer_that_ignores_the_close_frame_cannot_keep_the_reader_running(
+        self,
+    ) -> None:
+        peer = StalledPeer()
+        self.addCleanup(peer.close)
+        reader = FrameReader(watch(peer.link), (1600.0, 900.0))
+        with mock.patch("benchmark.engine.stream.STREAM_READER_STOP_SECONDS", 0.2):
+            started = time.monotonic()
+            reader.stop()
+            stopped = time.monotonic() - started
+
+        self.assertLess(stopped, 2.0)
+        self.assertTrue(peer.hung_up.wait(5))
+        self.assertEqual(1, peer.closes)
+        self.assertEqual([], reader.taken())
 
 
 class GateTests(unittest.TestCase):

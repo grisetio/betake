@@ -91,6 +91,7 @@ class ScriptedViewer:
     def __init__(self, connection: socket.socket, leftover: bytes) -> None:
         self._connection = connection
         self._buffer = leftover
+        self._ended = False
         self.close_code: int | None = None
 
     @classmethod
@@ -199,6 +200,9 @@ class ScriptedViewer:
                 return received
 
     def end(self) -> None:
+        if self._ended:
+            return
+        self._ended = True
         try:
             self._send_frame(0x8, struct.pack(">H", 1000))
         except OSError:
@@ -206,6 +210,10 @@ class ScriptedViewer:
 
     def close(self) -> None:
         self.end()
+        try:
+            self._connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         self._connection.close()
 
 

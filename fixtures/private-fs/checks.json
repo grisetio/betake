@@ -1,0 +1,1648 @@
+{
+  "umask": "0022",
+  "root": "{root}",
+  "cases": [
+    {
+      "name": "verify-directory-private",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-open-to-group",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0750"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0750"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-open-to-all",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0755"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0755"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-without-owner-search",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0600"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0600"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-closed-to-owner",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0000"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0000"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-sticky",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "1700"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "1700"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-is-a-file",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-is-a-symlink",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-missing",
+      "tree": [],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "missing"
+      },
+      "outcome": {
+        "error": "[Errno 2] No such file or directory: '{root}/missing'"
+      },
+      "after": []
+    },
+    {
+      "name": "verify-directory-missing-with-an-apostrophe",
+      "tree": [],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "it's missing"
+      },
+      "outcome": {
+        "error": "[Errno 2] No such file or directory: \"{root}/it's missing\""
+      },
+      "after": []
+    },
+    {
+      "name": "verify-directory-missing-with-both-quotes",
+      "tree": [],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "it's \"missing\""
+      },
+      "outcome": {
+        "error": "[Errno 2] No such file or directory: '{root}/it\\'s \"missing\"'"
+      },
+      "after": []
+    },
+    {
+      "name": "verify-directory-missing-with-a-backslash-and-accent",
+      "tree": [],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "manqu\u00e9\\e"
+      },
+      "outcome": {
+        "error": "[Errno 2] No such file or directory: '{root}/manqu\u00e9\\\\e'"
+      },
+      "after": []
+    },
+    {
+      "name": "verify-directory-under-a-file",
+      "tree": [
+        {
+          "path": "record",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "record/private"
+      },
+      "outcome": {
+        "error": "[Errno 20] Not a directory: '{root}/record/private'"
+      },
+      "after": [
+        {
+          "path": "record",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "verify-directory-through-a-symlinked-parent",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "real/private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "alias",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "verify_directory",
+        "path": "alias/private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "alias",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "real/private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-private",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-empty",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": ""
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": ""
+        }
+      ]
+    },
+    {
+      "name": "verify-file-open-to-all",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected file must have mode 0600: {root}/private/record.json"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-read-only",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0400",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected file must have mode 0600: {root}/private/record.json"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0400",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-write-only",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0200",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected file must have mode 0600: {root}/private/record.json"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0200",
+          "content_hex": ""
+        }
+      ]
+    },
+    {
+      "name": "verify-file-is-a-directory",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected file must have mode 0600: {root}/private/record.json"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-is-a-symlink",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/real.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "symlink",
+          "target": "real.json"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected file must have mode 0600: {root}/private/record.json"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/real.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "symlink",
+          "target": "real.json"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-is-a-dangling-symlink",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "symlink",
+          "target": "absent"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected file must have mode 0600: {root}/private/record.json"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "symlink",
+          "target": "absent"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-missing",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "[Errno 2] No such file or directory: '{root}/private/record.json'"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-in-an-open-directory",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "verify-file-in-a-symlinked-directory",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "real/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        },
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "verify_file",
+        "path": "private/record.json"
+      },
+      "outcome": {
+        "error": "protected directory must have mode 0700: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "real/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "ensure-creates-parents",
+      "tree": [],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "outer/inner/private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "outer",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "outer/inner",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "outer/inner/private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "ensure-keeps-a-private-directory",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "ensure-closes-an-open-directory",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "ensure-opens-a-directory-closed-to-owner",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0000"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "ensure-clears-the-sticky-bit",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "1700"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "ensure-leaves-existing-parents",
+      "tree": [
+        {
+          "path": "outer",
+          "kind": "directory",
+          "mode": "0755"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "outer/private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "outer",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "outer/private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "ensure-is-a-file",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "[Errno 17] File exists: '{root}/private'"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "ensure-is-a-symlink-to-a-directory",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "protected path is not a directory: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0755"
+        }
+      ]
+    },
+    {
+      "name": "ensure-is-a-symlink-to-a-file",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        },
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "[Errno 17] File exists: '{root}/private'"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "ensure-is-a-dangling-symlink",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "absent"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "private"
+      },
+      "outcome": {
+        "error": "[Errno 17] File exists: '{root}/private'"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "absent"
+        }
+      ]
+    },
+    {
+      "name": "ensure-under-a-file",
+      "tree": [
+        {
+          "path": "record",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "record/private"
+      },
+      "outcome": {
+        "error": "[Errno 20] Not a directory: '{root}/record/private'"
+      },
+      "after": [
+        {
+          "path": "record",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "ensure-through-a-symlinked-parent",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "alias",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "ensure_directory",
+        "path": "alias/inner/private"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "alias",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "real/inner",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "real/inner/private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "write-once-installs",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ],
+      "operation": {
+        "kind": "write_once",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "installed"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "write-once-installs-an-empty-file",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ],
+      "operation": {
+        "kind": "write_once",
+        "path": "private/record.json",
+        "payload_hex": ""
+      },
+      "outcome": {
+        "result": "installed"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": ""
+        }
+      ]
+    },
+    {
+      "name": "write-once-keeps-the-existing-file",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "write_once",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "kept"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "write-once-closes-an-open-directory",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "private/other.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "write_once",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "installed"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/other.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "write-once-creates-parents",
+      "tree": [],
+      "operation": {
+        "kind": "write_once",
+        "path": "outer/private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "installed"
+      },
+      "after": [
+        {
+          "path": "outer",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "outer/private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "outer/private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "write-once-keeps-a-dangling-symlink",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "symlink",
+          "target": "absent"
+        }
+      ],
+      "operation": {
+        "kind": "write_once",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "kept"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "symlink",
+          "target": "absent"
+        }
+      ]
+    },
+    {
+      "name": "write-once-keeps-a-directory",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "directory",
+          "mode": "0755"
+        }
+      ],
+      "operation": {
+        "kind": "write_once",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "kept"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "directory",
+          "mode": "0755"
+        }
+      ]
+    },
+    {
+      "name": "write-once-in-a-symlinked-directory",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "write_once",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "error": "protected path is not a directory: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    },
+    {
+      "name": "replace-installs",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ],
+      "operation": {
+        "kind": "replace",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "replace-replaces-an-open-file",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0644",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "replace",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "replace-with-an-empty-file",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "replace",
+        "path": "private/record.json",
+        "payload_hex": ""
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": ""
+        }
+      ]
+    },
+    {
+      "name": "replace-replaces-a-symlink-not-its-target",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/real.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "symlink",
+          "target": "real.json"
+        }
+      ],
+      "operation": {
+        "kind": "replace",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/real.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "replace-closes-an-open-directory",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0755"
+        }
+      ],
+      "operation": {
+        "kind": "replace",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "replace-creates-parents",
+      "tree": [],
+      "operation": {
+        "kind": "replace",
+        "path": "outer/private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "result": "ok"
+      },
+      "after": [
+        {
+          "path": "outer",
+          "kind": "directory",
+          "mode": "0755"
+        },
+        {
+          "path": "outer/private",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "outer/private/record.json",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6e657720ff002062797465730a"
+        }
+      ]
+    },
+    {
+      "name": "replace-under-a-file",
+      "tree": [
+        {
+          "path": "private",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ],
+      "operation": {
+        "kind": "replace",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "error": "[Errno 17] File exists: '{root}/private'"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "file",
+          "mode": "0600",
+          "content_hex": "6f6c640a"
+        }
+      ]
+    },
+    {
+      "name": "replace-in-a-symlinked-directory",
+      "tree": [
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        },
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        }
+      ],
+      "operation": {
+        "kind": "replace",
+        "path": "private/record.json",
+        "payload_hex": "6e657720ff002062797465730a"
+      },
+      "outcome": {
+        "error": "protected path is not a directory: {root}/private"
+      },
+      "after": [
+        {
+          "path": "private",
+          "kind": "symlink",
+          "target": "real"
+        },
+        {
+          "path": "real",
+          "kind": "directory",
+          "mode": "0700"
+        }
+      ]
+    }
+  ]
+}

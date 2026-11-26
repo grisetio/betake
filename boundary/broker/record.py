@@ -16,6 +16,7 @@ from .cases import (
     Exit,
     Files,
     Journal,
+    Output,
     Receive,
     canonical,
     case_names,
@@ -94,6 +95,10 @@ def _expectation(
             if a != b:
                 raise CaseError(f"{where} saw {a} once and {b} once")
             return {"exit": a}
+        case Output():
+            if a != b:
+                raise CaseError(f"{where} saw {a!r} once and {b!r} once")
+            return {"output": a}
         case _:
             for observed in seen:
                 if observed is not None:

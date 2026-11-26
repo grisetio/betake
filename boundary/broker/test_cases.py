@@ -18,7 +18,9 @@ from .cases import (
     Case,
     CaseError,
     Closed,
+    Exit,
     Files,
+    Output,
     Receive,
     Send,
     Step,
@@ -117,6 +119,18 @@ class EnvironmentTests(unittest.TestCase):
             built,
         )
 
+    def test_a_case_sets_and_unsets_betake_variables(self) -> None:
+        places = Places(Path("/nonexistent/scratch"))
+        built = environment(
+            places,
+            changes={
+                "BETAKE_SOCKET_PATH": None,
+                "BETAKE_BROKER_ENGINE": "<root>/engine",
+            },
+        )
+        self.assertNotIn("BETAKE_SOCKET_PATH", built)
+        self.assertEqual("/nonexistent/scratch/engine", built["BETAKE_BROKER_ENGINE"])
+
     def test_a_relative_binary_is_taken_from_where_the_runner_started(self) -> None:
         with mock.patch.dict(
             os.environ, {BINARY_VARIABLE: "target/debug/betake-broker"}
@@ -153,6 +167,11 @@ if {replace}:
     os.unlink(path)
     socket.socket(socket.AF_UNIX).bind(path)
     os.chmod(path, 0o600)
+sys.exit(1)
+"""
+REFUSER: Final = """
+import sys
+print(sys.argv[1:], file=sys.stderr)
 sys.exit(1)
 """
 STAND_IN_PAUSE_SECONDS: Final = 2.0
@@ -276,6 +295,23 @@ class StandInTests(unittest.TestCase):
         replaced = _differences_from(case, SOCKET_REPLACER.format(replace=True))
         self.assertEqual(1, len(replaced), replaced)
         self.assertIn('\n+ "run/broker.sock": "socket 0600"\n', replaced[0])
+
+    def test_the_output_step_compares_what_the_broker_printed(self) -> None:
+        def refused(printed: str) -> list[str]:
+            case = Case(
+                "refuser",
+                CASES_DIRECTORY,
+                False,
+                (),
+                {},
+                (Exit(1), Output(printed)),
+                DEFAULT_TIMEOUT_SECONDS,
+                arguments=("--help",),
+            )
+            return _differences_from(case, REFUSER)
+
+        self.assertEqual([], refused("['--help']\n"))
+        self.assertEqual(1, len(refused("[]\n")))
 
 
 class AskedTests(unittest.TestCase):

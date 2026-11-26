@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -72,4 +74,42 @@ fn python_reads_the_archive_as_it_reads_its_own() {
         "{}",
         String::from_utf8_lossy(&compared.stderr)
     );
+}
+
+fn embedded(name: &str) -> &'static str {
+    let file = extension::FILES
+        .iter()
+        .find(|file| file.name == name)
+        .unwrap_or_else(|| panic!("{name} is not embedded"));
+    std::str::from_utf8(file.content).unwrap()
+}
+
+fn calls(script: &str, function: &str) -> bool {
+    script
+        .match_indices(&format!("{function}("))
+        .any(|(at, _)| {
+            !script
+                .get(..at)
+                .unwrap_or_default()
+                .chars()
+                .next_back()
+                .is_some_and(|before| before.is_alphanumeric() || before == '_')
+        })
+}
+
+#[test]
+fn every_api_loaded_at_startup_answers_the_startup_event() {
+    let manifest: Value = serde_json::from_str(embedded("manifest.json")).unwrap();
+    let apis = manifest["experiment_apis"].as_object().unwrap();
+    let mut started = 0;
+    for (name, api) in apis {
+        let parent = &api["parent"];
+        let events = parent["events"].as_array().cloned().unwrap_or_default();
+        if events.iter().any(|event| event == "startup") {
+            started += 1;
+            let script = embedded(parent["script"].as_str().unwrap());
+            assert!(calls(script, "onStartup"), "{name}");
+        }
+    }
+    assert!(started > 0);
 }

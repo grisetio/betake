@@ -117,7 +117,3 @@ Rejected:
 
 - Google's hosted audit, because it sends the target to Google and cannot reach loopback.
 - A rewrite, because its scores would not be Lighthouse's.
-
-## The lab kind is declared with the lab work, not before (2026-11-20, orchestrator under #552)
-
-The broker core binds every tab to its engine and has the kind gate in its pipeline, but it does not declare the lab kind, because a variant nothing constructs is untested behaviour. When the lab work adds it, the compiler lists every place that decides on a kind.

@@ -145,6 +145,8 @@ catalog![
     DriverFailure,
     NavigationFailed,
     LaunchFailed,
+    MachineSetupFailed,
+    MachineReport,
     ObservationFailed,
     Unexpected,
 ];

@@ -1,5 +1,6 @@
 target	component	fate	state	note
-tests.adapter_vectors	broker-core	dropped	open	writes fixtures/adapter/v1 from the Python codec; the checked-in vectors stay as the Rust codec's contract and the generator goes with the Python codec
+tests.adapter_loopback	broker-core	dropped	open	runs the broker-free suites through the Python adapter proxy and server in one process; goes with them
+tests.adapter_vectors	broker-core	dropped	open	writes fixtures/adapter/v2 from the Python codec; the checked-in vectors stay as the Rust codec's contract and the generator goes with the Python codec
 tests.artifact_store_steps	broker-core	dropped	open	runs betake.capture_store for crates/betake-artifacts/tests/languages.rs, where Python and Rust stores each read what the other wrote on one directory (#646); goes with betake.capture_store
 tests.broker_test_support	broker-core	dropped	open	its fake driver gives way to the scripted fake adapter (#612) and its socket helpers to the frame codec the boundary runner carries (#608); goes with its last user
 tests.browser_process_fakes	firefox-adapter	dropped	open	fakes the process table for the tests ported to Rust units; goes with its last user
@@ -16,7 +17,8 @@ tests.handoff_machine_stage	broker-core	dropped	open	drives the Python broker th
 tests.interstitial_fixtures	broker-core	rust-unit	open	its fixtures move with tests.test_wording_evidence
 tests.journal_schema_support	journal	rust-unit	open	its schema helpers move with the journal tests it serves
 tests.journal_scripts	journal	dropped	open	runs the journal scripts through the Python journal for fixtures/journal/, which the Rust journal replays; goes with betake.journal, and the files stay as the record
-tests.live_engines	stays-python	stays	open	declares the live engines; needs the app layout, release and private browsing from the Firefox adapter; loses betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
+tests.live_engines	stays-python	stays	open	declares the live engines and starts the patched one as an adapter process; needs the app layout, release and private browsing from the Firefox adapter, and BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN; loses betake.adapter.process, betake.adapter.proxy, betake.browser_processes, betake.driver, betake.firefox_driver, betake.firefox_install, betake.private_browsing
+tests.live_firefox_adapter	stays-python	stays	open	serves the patched Firefox to the live cases with their settings over the adapter protocol; needs the Firefox adapter to read those settings from its --config file; loses betake.adapter.firefox, betake.adapter.server, betake.firefox_driver, betake.firefox_private, betake.machine_identity, betake.private_browsing
 tests.live_support	stays-python	stays	open	serves the live suite; needs BETAKE_BIN and BETAKE_BROKER_BIN (#614) and the journal as its SQLite file; loses betake.broker, betake.journal, betake.registry, betake.security_hold
 tests.mention_corpus	broker-core	rust-unit	open	its corpus moves with tests.test_wording_evidence
 tests.network_fingerprint_fixture	stays-python	stays	open	serves the network fingerprint cases; needs the presented identity from the Firefox adapter; loses betake.firefox_identity, betake.protected_fs
@@ -32,6 +34,13 @@ tests.test_action_changes.ReplacementTests	broker-core	broker-boundary	open
 tests.test_action_changes.ReporterTests	broker-core	broker-boundary	open	
 tests.test_action_report_rendering	cli	cli-boundary	open	
 tests.test_action_reports	broker-core	broker-boundary	open	
+tests.test_adapter_process.AdapterCrashTests	broker-core	broker-boundary	open	needs two scripted fake adapters under one broker
+tests.test_adapter_process.AdapterFailureTests	firefox-adapter	rust-unit	open	
+tests.test_adapter_process.AdapterLaunchSettingTests	broker-core	broker-boundary	open	needs BETAKE_ADAPTER_COMMAND honoured by BETAKE_BROKER_BIN
+tests.test_adapter_process.AdapterProxyTests	broker-core	rust-unit	open	
+tests.test_adapter_process.AdapterServerTests	firefox-adapter	rust-unit	open	
+tests.test_adapter_process.ReadRefsThroughAnAdapterTests	broker-core	dropped	open	runs the read contract through the Python adapter proxy; the Rust broker meets real targets only as tokens
+tests.test_adapter_process.SerialInputTests	broker-core	broker-boundary	open	needs the scripted fake adapter to hold a click open, with and without serial_input in its welcome
 tests.test_adapter_protocol	broker-core	rust-unit	open	
 tests.test_adapter_seam	broker-core	dropped	open	pins the Python SemanticDriver to schema/adapter.json and goes with it; the Rust adapter client is checked against the same schema
 tests.test_addon_support	stays-python	stays	open	tests the offline uBlock Origin copy in tests.addon_support; needs nothing from the binaries; loses betake.ublock_policy
@@ -101,7 +110,7 @@ tests.test_driver_exit_confirmation.SupervisedRecoveryTests	install-supervision	
 tests.test_element_actions	broker-core	broker-boundary	open	
 tests.test_encoded_stream.EncodedStreamTests	firefox-adapter	rust-unit	open	the stream bookkeeping of the handoff, which waits for the streams slice of #619; its stream_start and stream_control requests are in fixtures/firefox/wire/requests.json
 tests.test_encoded_stream.WireFormatTests	firefox-adapter	rust-unit	open	fixtures/firefox/wire/stream-headers.json and errors.json, replayed by crates/betake-firefox/tests/wire_vectors.rs
-tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v1
+tests.test_fake_adapter	stays-python	stays	open	the fake adapter stays Python and needs nothing from the Rust binaries; loses betake.adapter, betake.driver by checking its messages against the vectors under fixtures/adapter/v2
 tests.test_firefox_addons.FirefoxAddonTests.test_a_driver_left_under_a_former_name_is_removed	firefox-adapter	rust-unit	open	waits for profile preparation
 tests.test_firefox_addons.FirefoxAddonTests.test_a_given_phishing_list_points_uBO_at_a_copy_that_ships_it	firefox-adapter	rust-unit	open	waits for profile preparation
 tests.test_firefox_addons.FirefoxAddonTests.test_an_addon_without_a_gecko_id_or_with_a_shared_one_is_refused	firefox-adapter	dropped	open	duplicates the addons vectors under fixtures/firefox/launch, which a Rust test replays through tests.test_firefox_launch_vectors

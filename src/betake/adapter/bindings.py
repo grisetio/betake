@@ -85,6 +85,7 @@ from ..driver import (
     navigation_failure,
 )
 from ..launch_failures import LaunchCheckError, LaunchFailureCause
+from ..machine_setup import MachineSetupError
 from ..observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
@@ -95,10 +96,12 @@ from ..observation import (
     ObservationPage,
 )
 from ..page_classifier import AbckState, PageSignals
-from ..protocol.errors import ProtocolError
+from ..protocol.errors import BROWSER_UNAVAILABLE, IDENTITY_INCOMPATIBLE, ProtocolError
 from ..shown_documents import ViewerShown
 from ..uploads import UploadFile
 from .schema import EnumDef, load_schema
+
+BROWSER_UNAVAILABLE_DETAIL: Final = "the browser is unavailable; retry shortly"
 
 
 @dataclass(frozen=True)
@@ -126,7 +129,8 @@ class EnumBinding:
 
 @dataclass(frozen=True)
 class TokenBinding:
-    python_type: type[ElementTarget]
+    to_token: Callable[[object], str]
+    from_token: Callable[[str], object]
 
 
 @dataclass(frozen=True)
@@ -245,6 +249,12 @@ def _snapshot_document(fields: Mapping[str, object]) -> object:
     )
 
 
+def _element_token(value: object) -> str:
+    if not isinstance(value, ElementTarget):
+        raise TypeError(f"expected ElementTarget, got {type(value).__name__}")
+    return value.token
+
+
 def _split_crop(value: object) -> tuple[str, object]:
     if value is UNSET:
         return "keep", {}
@@ -304,6 +314,10 @@ def _split_error(error: object) -> tuple[str, object]:
     if isinstance(error, AdapterUnexpectedError):
         return "unexpected", {"detail": error.detail}
     if isinstance(error, ProtocolError):
+        if error.code == IDENTITY_INCOMPATIBLE and isinstance(
+            error.__cause__, MachineSetupError
+        ):
+            return "machine_setup_failed", {"detail": error.detail}
         if error.code in codes:
             return "failed", {"code": error.code, "detail": error.detail}
         return "unexpected", {"detail": error.code}
@@ -329,6 +343,11 @@ def _join_error(tag: str, value: object) -> object:
         return LaunchCheckError(
             cast("LaunchFailureCause", fields["cause"]), cast("str", fields["detail"])
         )
+    if tag == "machine_setup_failed":
+        detail = cast("str", fields["detail"])
+        failure = ProtocolError(IDENTITY_INCOMPATIBLE, detail)
+        failure.__cause__ = MachineSetupError(detail)
+        return failure
     if tag == "observation_failed":
         return ObservationAdapterError(
             cast("ObservationAdapterFailure", fields["failure"])
@@ -341,7 +360,10 @@ def _join_error(tag: str, value: object) -> object:
         return DeadlineExpired()
     if tag == "cancelled":
         return asyncio.CancelledError()
-    return AdapterUnexpectedError(cast("str", fields["detail"]))
+    detail = cast("str", fields["detail"])
+    if detail == BROWSER_UNAVAILABLE:
+        return ProtocolError(BROWSER_UNAVAILABLE, BROWSER_UNAVAILABLE_DETAIL)
+    return AdapterUnexpectedError(detail)
 
 
 DATACLASSES: Final[Mapping[str, type]] = MappingProxyType(
@@ -446,7 +468,7 @@ PYTHON_BINDINGS: Final[Mapping[str, Binding]] = MappingProxyType(
         "SnapshotDocument": StructBinding(
             ObservationDocument, _snapshot_entries, _snapshot_document
         ),
-        "ElementTarget": TokenBinding(ElementTarget),
+        "ElementTarget": TokenBinding(_element_token, ElementTarget),
         "CropChange": UnionBinding(_split_crop, _join_crop),
         "AdapterError": UnionBinding(_split_error, _join_error),
     }

@@ -1,0 +1,17 @@
+{
+  "type": "MachineSetupFailed",
+  "cases": [
+    {
+      "value": {
+        "detail": "text"
+      },
+      "attachments_hex": []
+    },
+    {
+      "value": {
+        "detail": "é ✓"
+      },
+      "attachments_hex": []
+    }
+  ]
+}

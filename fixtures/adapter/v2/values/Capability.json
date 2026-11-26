@@ -64,6 +64,10 @@
     {
       "value": "private_jars",
       "attachments_hex": []
+    },
+    {
+      "value": "serial_input",
+      "attachments_hex": []
     }
   ]
 }

@@ -27,8 +27,10 @@ from betake.protocol.errors import (
     PROTOCOL_VIOLATION,
     QUEUE_TIMEOUT,
     STABLE_ERROR_CODES,
+    UNEXPECTED_FAILURE_DETAIL,
     UNKNOWN_OUTCOME,
 )
+from betake.protocol.framing import FRAME_OUTPUT_TOO_LARGE_DETAIL
 from betake.protocol.requests import Request
 from betake.protocol.version import ProtocolRange, negotiate
 from betake.session import session_identity
@@ -352,17 +354,17 @@ def outcomes() -> list[dict[str, object]]:
         entry(
             "OutcomeError::FailedUnexpectedly",
             BROWSER_CRASHED,
-            broker._UNEXPECTED_REQUEST_FAILURE_DETAIL,
+            UNEXPECTED_FAILURE_DETAIL,
         ),
         entry(
             "OutcomeError::FailedAfterInput",
             UNKNOWN_OUTCOME,
-            broker._UNEXPECTED_REQUEST_FAILURE_DETAIL,
+            UNEXPECTED_FAILURE_DETAIL,
         ),
         entry(
             "OutcomeError::FrameTooLarge",
             OUTPUT_TOO_LARGE,
-            broker._FRAME_OUTPUT_TOO_LARGE_DETAIL,
+            FRAME_OUTPUT_TOO_LARGE_DETAIL,
         ),
         entry(
             "OutcomeError::RequestNotFound",

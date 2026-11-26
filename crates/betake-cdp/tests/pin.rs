@@ -1,10 +1,16 @@
+use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 use betake_cdp::{DIRECTORY_VARIABLE, Executable};
 
-const PIN: &str = include_str!("../../../engine/chrome/pin.json");
-
 const DEV_SHELL_VARIABLE: &str = "DEVENV_ROOT";
+
+fn load_pin() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/chrome/pin.json");
+    let raw = fs::read_to_string(&path)?;
+    Ok(serde_json::from_str(&raw)?)
+}
 
 fn pinned_platform(pin: &serde_json::Value) -> Option<&'static str> {
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -19,18 +25,19 @@ fn pinned_platform(pin: &serde_json::Value) -> Option<&'static str> {
 
 #[test]
 fn the_chrome_for_testing_the_directory_variable_names_is_the_pinned_version() {
-    let pin: serde_json::Value = serde_json::from_str(PIN).unwrap();
     let Some(executable) = Executable::from_environment().unwrap() else {
-        if let (Some(_), Some(platform)) =
-            (std::env::var_os(DEV_SHELL_VARIABLE), pinned_platform(&pin))
-        {
-            panic!(
-                "the dev shell sets no {DIRECTORY_VARIABLE} on {platform}, which the pin covers"
-            );
+        if std::env::var_os(DEV_SHELL_VARIABLE).is_some() {
+            let pin = load_pin().unwrap();
+            if let Some(platform) = pinned_platform(&pin) {
+                panic!(
+                    "the dev shell sets no {DIRECTORY_VARIABLE} on {platform}, which the pin covers"
+                );
+            }
         }
         eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
         return;
     };
+    let pin = load_pin().unwrap();
     let pinned = pin["version"].as_str().unwrap();
     let output = Command::new(executable.path())
         .arg("--version")

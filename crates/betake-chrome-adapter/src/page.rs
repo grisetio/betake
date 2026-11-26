@@ -1,0 +1,1207 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use betake_adapter_protocol::types::{HistoryDirection, NavigationFailureReason};
+use betake_cdp::protocol::network::{self, LoaderId, RequestId, ResourceType};
+use betake_cdp::protocol::page::{self, FrameId, FrameTree, NavigationType};
+use betake_cdp::protocol::runtime::{self, CallArgument, ExecutionContextId};
+use betake_cdp::protocol::target::{
+    self, AttachedToTarget, SetAutoAttach, SetSessionAutoAttach, TargetFilterEntry,
+};
+use betake_cdp::{Error as CdpError, Event as CdpEvent, EventStream, Page as CdpPage};
+use betake_lab_adapter::{
+    BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
+    NavigateFailure, PageKey,
+};
+use serde_json::Value;
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
+use tokio::task::{JoinHandle, JoinSet};
+
+use crate::error::{is_context_gone, map_failure, navigation_reason};
+
+const ISOLATED_WORLD_NAME: &str = "betake";
+const LOADER_RECORDS: usize = 32;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionRole {
+    Page,
+    Frame,
+}
+
+enum PageControl {
+    Barrier(oneshot::Sender<()>),
+}
+
+async fn barrier(control: &mpsc::UnboundedSender<PageControl>) {
+    let (tx, rx) = oneshot::channel();
+    if control.send(PageControl::Barrier(tx)).is_ok() {
+        drop(rx.await);
+    }
+}
+
+#[derive(Default)]
+struct FrameSessions {
+    next: u64,
+    controls: Vec<(u64, mpsc::UnboundedSender<PageControl>)>,
+}
+
+impl FrameSessions {
+    fn add(&mut self, control: mpsc::UnboundedSender<PageControl>) {
+        self.controls.retain(|(_, known)| !known.is_closed());
+        self.controls.push((self.next, control));
+        self.next = self.next.saturating_add(1);
+    }
+
+    fn after(&self, synced: Option<u64>) -> Vec<(u64, mpsc::UnboundedSender<PageControl>)> {
+        self.controls
+            .iter()
+            .filter(|(id, _)| synced.is_none_or(|synced| *id > synced))
+            .cloned()
+            .collect()
+    }
+}
+
+enum Awaited {
+    Loader(LoaderId),
+    LoadAfter(u64),
+}
+
+struct NavigationWaiter {
+    id: u64,
+    awaited: Awaited,
+    reply: oneshot::Sender<Result<(), NavigateFailure>>,
+}
+
+impl NavigationWaiter {
+    fn complete(self, result: Result<(), NavigateFailure>) {
+        drop(self.reply.send(result));
+    }
+}
+
+#[derive(Default)]
+struct LoaderRecord {
+    seen: u64,
+    status: Option<i64>,
+    dom_content_loaded: bool,
+    failed: Option<NavigationFailureReason>,
+    load_emitted: bool,
+}
+
+#[derive(Default)]
+struct Loaders {
+    next_seen: u64,
+    order: VecDeque<LoaderId>,
+    records: HashMap<LoaderId, LoaderRecord>,
+}
+
+impl Loaders {
+    fn get(&self, loader_id: &LoaderId) -> Option<&LoaderRecord> {
+        self.records.get(loader_id)
+    }
+
+    fn record(&mut self, loader_id: &LoaderId) -> &mut LoaderRecord {
+        if !self.records.contains_key(loader_id) {
+            while self.order.len() >= LOADER_RECORDS {
+                let Some(oldest) = self.order.pop_front() else {
+                    break;
+                };
+                self.records.remove(&oldest);
+            }
+            self.order.push_back(loader_id.clone());
+            let seen = self.next_seen;
+            self.next_seen = seen.saturating_add(1);
+            self.records.insert(
+                loader_id.clone(),
+                LoaderRecord {
+                    seen,
+                    ..LoaderRecord::default()
+                },
+            );
+        }
+        self.records.entry(loader_id.clone()).or_default()
+    }
+
+    fn mark(&self) -> u64 {
+        self.next_seen
+    }
+}
+
+struct PageState {
+    main_frame_id: Option<FrameId>,
+    url: String,
+    title: String,
+    loader_id: Option<LoaderId>,
+    loaders: Loaders,
+    in_flight: HashSet<RequestId>,
+    pending_documents: HashMap<RequestId, LoaderId>,
+    isolated_worlds: HashMap<FrameId, ExecutionContextId>,
+    waiter: Option<NavigationWaiter>,
+    next_waiter: u64,
+    ready_to_emit: bool,
+    unsettled: bool,
+    closed: bool,
+}
+
+enum Arrived {
+    Pending,
+    Loaded,
+    Failed(NavigationFailureReason),
+}
+
+impl PageState {
+    fn new(url: String, title: String, ready_to_emit: bool) -> Self {
+        Self {
+            main_frame_id: None,
+            url,
+            title,
+            loader_id: None,
+            loaders: Loaders::default(),
+            in_flight: HashSet::new(),
+            pending_documents: HashMap::new(),
+            isolated_worlds: HashMap::new(),
+            waiter: None,
+            next_waiter: 0,
+            ready_to_emit,
+            unsettled: false,
+            closed: false,
+        }
+    }
+
+    fn is_main_frame(&self, frame_id: &FrameId) -> bool {
+        self.main_frame_id
+            .as_ref()
+            .is_some_and(|main| main == frame_id)
+    }
+
+    fn is_main_document(&self, frame_id: Option<&FrameId>) -> bool {
+        frame_id.is_none_or(|frame| self.main_frame_id.is_none() || self.is_main_frame(frame))
+    }
+
+    fn arrival(&self, loader_id: &LoaderId) -> Arrived {
+        match self.loaders.get(loader_id) {
+            Some(LoaderRecord {
+                failed: Some(reason),
+                ..
+            }) => Arrived::Failed(*reason),
+            Some(LoaderRecord {
+                dom_content_loaded: true,
+                ..
+            }) => Arrived::Loaded,
+            Some(_) | None => Arrived::Pending,
+        }
+    }
+
+    fn arm(
+        &mut self,
+        awaited: Awaited,
+    ) -> Result<(u64, oneshot::Receiver<Result<(), NavigateFailure>>), Failure> {
+        if self.closed {
+            return Err(Failure::Gone);
+        }
+        let id = self.next_waiter;
+        self.next_waiter = id.saturating_add(1);
+        let (reply, rx) = oneshot::channel();
+        let waiter = NavigationWaiter { id, awaited, reply };
+        if let Some(previous) = self.waiter.replace(waiter) {
+            previous.complete(Err(NavigateFailure::Refused(
+                NavigationFailureReason::Aborted,
+            )));
+        }
+        Ok((id, rx))
+    }
+
+    fn arm_next_load(
+        &mut self,
+    ) -> Result<(u64, oneshot::Receiver<Result<(), NavigateFailure>>), Failure> {
+        let mark = self.loaders.mark();
+        self.arm(Awaited::LoadAfter(mark))
+    }
+
+    fn disarm(&mut self, id: u64) {
+        if self.waiter.as_ref().is_some_and(|waiter| waiter.id == id) {
+            self.waiter = None;
+        }
+    }
+
+    fn complete_for_loader(&mut self, loader_id: &LoaderId, result: Result<(), NavigateFailure>) {
+        let matches = match self.waiter.as_ref().map(|waiter| &waiter.awaited) {
+            Some(Awaited::Loader(wanted)) => wanted == loader_id,
+            Some(Awaited::LoadAfter(mark)) => self
+                .loaders
+                .get(loader_id)
+                .is_some_and(|record| record.seen >= *mark),
+            None => false,
+        };
+        if matches && let Some(waiter) = self.waiter.take() {
+            waiter.complete(result);
+        }
+    }
+
+    fn complete_next_load(&mut self, result: Result<(), NavigateFailure>) {
+        if self
+            .waiter
+            .as_ref()
+            .is_some_and(|waiter| matches!(waiter.awaited, Awaited::LoadAfter(_)))
+            && let Some(waiter) = self.waiter.take()
+        {
+            waiter.complete(result);
+        }
+    }
+
+    fn fail_waiter(&mut self, failure: Failure) {
+        if let Some(waiter) = self.waiter.take() {
+            waiter.complete(Err(failure.into()));
+        }
+    }
+
+    fn main_frame_navigated(&mut self, frame_id: FrameId, loader_id: LoaderId, url: &str) {
+        self.loaders.record(&loader_id);
+        self.main_frame_id = Some(frame_id);
+        self.loader_id = Some(loader_id);
+        self.url = url.to_owned();
+    }
+
+    fn document_requested(&mut self, request_id: &RequestId, loader_id: &LoaderId) {
+        self.loaders.record(loader_id);
+        self.pending_documents
+            .insert(request_id.clone(), loader_id.clone());
+    }
+
+    fn document_answered(
+        &mut self,
+        request_id: &RequestId,
+        loader_id: Option<LoaderId>,
+        status: i64,
+    ) {
+        if let Some(loader_id) =
+            loader_id.or_else(|| self.pending_documents.get(request_id).cloned())
+        {
+            self.loaders.record(&loader_id).status = Some(status);
+        }
+    }
+
+    fn document_failed(&mut self, request_id: &RequestId, error_text: &str) {
+        if let Some(loader_id) = self.pending_documents.remove(request_id) {
+            let reason = navigation_reason(error_text);
+            self.loaders.record(&loader_id).failed = Some(reason);
+            self.complete_for_loader(&loader_id, Err(NavigateFailure::Refused(reason)));
+        }
+    }
+
+    fn content_loaded(&mut self, loader_id: &LoaderId) {
+        self.loaders.record(loader_id).dom_content_loaded = true;
+        self.complete_for_loader(loader_id, Ok(()));
+    }
+
+    fn take_load(&mut self, loader_id: &LoaderId) -> Option<(String, Option<i64>)> {
+        if !self.ready_to_emit {
+            return None;
+        }
+        let record = self.loaders.record(loader_id);
+        if record.load_emitted {
+            return None;
+        }
+        record.load_emitted = true;
+        let status = record.status;
+        Some((self.url.clone(), status))
+    }
+}
+
+struct Armed<'a> {
+    state: &'a Mutex<PageState>,
+    id: u64,
+}
+
+impl Drop for Armed<'_> {
+    fn drop(&mut self) {
+        lock(self.state).disarm(self.id);
+    }
+}
+
+struct SetUp<'a>(&'a watch::Sender<bool>);
+
+impl Drop for SetUp<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(true);
+    }
+}
+
+struct Issued<'a> {
+    state: &'a Mutex<PageState>,
+    settled: bool,
+}
+
+impl Drop for Issued<'_> {
+    fn drop(&mut self) {
+        if !self.settled {
+            lock(self.state).unsettled = true;
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Owner {
+    page_key: PageKey,
+    state: Arc<Mutex<PageState>>,
+    events: EventSink,
+    children: Arc<Mutex<JoinSet<()>>>,
+    frames: Arc<Mutex<FrameSessions>>,
+}
+
+pub(crate) struct ChromePage {
+    page_key: PageKey,
+    cdp: Arc<CdpPage>,
+    events: EventSink,
+    state: Arc<Mutex<PageState>>,
+    children: Arc<Mutex<JoinSet<()>>>,
+    frames: Arc<Mutex<FrameSessions>>,
+    navigation: AsyncMutex<()>,
+    set_up: watch::Sender<bool>,
+    control: mpsc::UnboundedSender<PageControl>,
+    task: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl ChromePage {
+    pub(crate) fn spawn(
+        page_key: PageKey,
+        mut cdp: CdpPage,
+        events: EventSink,
+        url: String,
+        title: String,
+        ready_to_emit: bool,
+    ) -> Result<Arc<Self>, Failure> {
+        let stream = cdp.take_events().ok_or(Failure::Gone)?;
+        let cdp = Arc::new(cdp);
+        let state = Arc::new(Mutex::new(PageState::new(url, title, ready_to_emit)));
+        let (control, controls) = mpsc::unbounded_channel();
+        let children = Arc::new(Mutex::new(JoinSet::new()));
+        let frames = Arc::new(Mutex::new(FrameSessions::default()));
+        let owner = Owner {
+            page_key,
+            state: Arc::clone(&state),
+            events: events.clone(),
+            children: Arc::clone(&children),
+            frames: Arc::clone(&frames),
+        };
+        let handle = tokio::spawn(page_event_loop(Arc::clone(&cdp), stream, controls, owner));
+        Ok(Arc::new(Self {
+            page_key,
+            cdp,
+            events,
+            state,
+            children,
+            frames,
+            navigation: AsyncMutex::new(()),
+            set_up: watch::Sender::new(false),
+            control,
+            task: Mutex::new(Some(handle)),
+        }))
+    }
+
+    pub(crate) fn target_id(&self) -> &betake_cdp::protocol::target::TargetId {
+        self.cdp.target()
+    }
+
+    pub(crate) async fn enable(&self, waiting_for_debugger: bool) -> Result<(), Failure> {
+        let _set_up = SetUp(&self.set_up);
+        tokio::try_join!(
+            self.cdp.call(page::Enable {}),
+            self.cdp
+                .call(page::SetLifecycleEventsEnabled { enabled: true }),
+            self.cdp.call(network::Enable {}),
+            self.cdp.call(runtime::Enable {}),
+            self.cdp.call(attach_to_frames()),
+        )
+        .map_err(map_failure)?;
+        let tree = self
+            .cdp
+            .call(page::GetFrameTree {})
+            .await
+            .map_err(map_failure)?;
+        {
+            let mut state = lock(&self.state);
+            state.main_frame_id = Some(tree.frame_tree.frame.id);
+            state.loader_id = Some(tree.frame_tree.frame.loader_id);
+        }
+        if waiting_for_debugger {
+            self.cdp
+                .call(runtime::RunIfWaitingForDebugger {})
+                .await
+                .map_err(map_failure)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn mark_ready(&self) {
+        self.sync_events().await;
+        lock(&self.state).ready_to_emit = true;
+    }
+
+    pub(crate) fn update_title(&self, title: String) {
+        let emit = {
+            let mut state = lock(&self.state);
+            if state.title == title {
+                false
+            } else {
+                state.title.clone_from(&title);
+                state.ready_to_emit
+            }
+        };
+        if emit {
+            self.events.send(BackendEvent::Titled {
+                page: self.page_key,
+                title,
+            });
+        }
+    }
+
+    pub(crate) fn fail_pending(&self, failure: Failure) {
+        lock(&self.state).fail_waiter(failure);
+    }
+
+    pub(crate) fn shutdown(&self, failure: Failure) {
+        {
+            let mut state = lock(&self.state);
+            state.closed = true;
+            state.fail_waiter(failure);
+        }
+        self.set_up.send_replace(true);
+        if let Some(handle) = lock(&self.task).take() {
+            handle.abort();
+        }
+        lock(&self.children).abort_all();
+    }
+
+    async fn until_set_up(&self) -> Result<(), Failure> {
+        let mut set_up = self.set_up.subscribe();
+        if set_up.wait_for(|set_up| *set_up).await.is_err() || lock(&self.state).closed {
+            return Err(Failure::Gone);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn sync_events(&self) {
+        barrier(&self.control).await;
+        let mut synced = None;
+        loop {
+            let pending = lock(&self.frames).after(synced);
+            let Some((last, _)) = pending.last() else {
+                return;
+            };
+            synced = Some(*last);
+            for (_, control) in &pending {
+                barrier(control).await;
+            }
+        }
+    }
+
+    pub(crate) async fn round_trip(&self) -> Result<(), Failure> {
+        self.until_set_up().await?;
+        let history = self
+            .cdp
+            .call(page::GetNavigationHistory {})
+            .await
+            .map_err(map_failure)?;
+        self.sync_events().await;
+        if let Some(current) = history.current_entry() {
+            self.update_title(current.title.clone());
+        }
+        Ok(())
+    }
+
+    async fn issue(
+        &self,
+        navigation: impl Future<Output = Result<(), NavigateFailure>>,
+    ) -> Result<(), NavigateFailure> {
+        let mut issued = Issued {
+            state: &self.state,
+            settled: false,
+        };
+        let result = navigation.await;
+        issued.settled = true;
+        result
+    }
+
+    async fn stop_unsettled_navigation(&self) -> Result<(), NavigateFailure> {
+        if !lock(&self.state).unsettled {
+            return Ok(());
+        }
+        self.cdp
+            .call(page::StopLoading {})
+            .await
+            .map_err(map_failure)?;
+        lock(&self.state).unsettled = false;
+        Ok(())
+    }
+
+    pub(crate) async fn navigate(&self, url: &str) -> Result<(), NavigateFailure> {
+        self.until_set_up().await?;
+        let _serial = self.navigation.lock().await;
+        self.issue(async {
+            let navigated = self
+                .cdp
+                .call(page::Navigate {
+                    url: url.to_owned(),
+                })
+                .await
+                .map_err(map_failure)?;
+            if let Some(error_text) = navigated.error_text {
+                return Err(NavigateFailure::Refused(navigation_reason(&error_text)));
+            }
+            let Some(loader_id) = navigated.loader_id else {
+                return Ok(());
+            };
+            let armed = {
+                let mut state = lock(&self.state);
+                if state.closed {
+                    return Err(Failure::Gone.into());
+                }
+                match state.arrival(&loader_id) {
+                    Arrived::Failed(reason) => return Err(NavigateFailure::Refused(reason)),
+                    Arrived::Loaded => None,
+                    Arrived::Pending => Some(state.arm(Awaited::Loader(loader_id))?),
+                }
+            };
+            if let Some((id, rx)) = armed {
+                let _armed = Armed {
+                    state: &self.state,
+                    id,
+                };
+                rx.await.map_err(|_| Failure::Gone)??;
+            }
+            Ok(())
+        })
+        .await?;
+        self.finish_navigation().await
+    }
+
+    async fn load_next(
+        &self,
+        issue: impl Future<Output = Result<(), CdpError>>,
+    ) -> Result<(), NavigateFailure> {
+        self.sync_events().await;
+        self.issue(async {
+            let (id, rx) = lock(&self.state).arm_next_load()?;
+            let _armed = Armed {
+                state: &self.state,
+                id,
+            };
+            issue.await.map_err(map_failure)?;
+            rx.await.map_err(|_| Failure::Gone)??;
+            Ok(())
+        })
+        .await?;
+        self.finish_navigation().await
+    }
+
+    pub(crate) async fn reload(&self) -> Result<(), NavigateFailure> {
+        self.until_set_up().await?;
+        let _serial = self.navigation.lock().await;
+        self.stop_unsettled_navigation().await?;
+        self.load_next(async {
+            self.cdp.call(page::Reload::default()).await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub(crate) async fn traverse_history(
+        &self,
+        direction: HistoryDirection,
+    ) -> Result<(), NavigateFailure> {
+        self.until_set_up().await?;
+        let _serial = self.navigation.lock().await;
+        self.stop_unsettled_navigation().await?;
+        let history = self
+            .cdp
+            .call(page::GetNavigationHistory {})
+            .await
+            .map_err(map_failure)?;
+        let offset = match direction {
+            HistoryDirection::Back => -1,
+            HistoryDirection::Forward => 1,
+        };
+        let Some(entry) = history
+            .current_entry()
+            .and_then(|_| history.entry_at(offset))
+        else {
+            return Ok(());
+        };
+        let entry_id = entry.id;
+        self.load_next(async {
+            self.cdp
+                .call(page::NavigateToHistoryEntry { entry_id })
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn finish_navigation(&self) -> Result<(), NavigateFailure> {
+        self.sync_events().await;
+        if let Ok(history) = self.cdp.call(page::GetNavigationHistory {}).await
+            && let Some(current) = history.current_entry()
+        {
+            self.update_title(current.title.clone());
+        }
+        if let Ok(result) = self
+            .cdp
+            .call(runtime::Evaluate {
+                expression: "document.title".to_owned(),
+                context_id: None,
+                return_by_value: Some(true),
+                await_promise: Some(false),
+            })
+            .await
+            && result.exception_details.is_none()
+            && let Some(title) = result
+                .result
+                .value
+                .and_then(|v| v.as_str().map(str::to_owned))
+        {
+            self.update_title(title);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn frames(&self) -> Result<Vec<FrameInfo>, Failure> {
+        self.until_set_up().await?;
+        let result = self
+            .cdp
+            .call(page::GetFrameTree {})
+            .await
+            .map_err(map_failure)?;
+        let mut frames = Vec::new();
+        collect_frames(&result.frame_tree, &mut frames);
+        Ok(frames)
+    }
+
+    pub(crate) async fn evaluate(
+        &self,
+        frame: &FrameKey,
+        evaluation: Evaluation,
+    ) -> Result<Value, EvaluateFailure> {
+        self.until_set_up().await?;
+        let frame_id = FrameId::new(frame.as_str());
+        let context_id = self.isolated_world(&frame_id).await?;
+        let mut arguments = Vec::with_capacity(1 + evaluation.owners.len());
+        arguments.push(CallArgument::value(evaluation.argument));
+        for _ in &evaluation.owners {
+            arguments.push(CallArgument::value(Value::Null));
+        }
+        let outcome = self
+            .cdp
+            .call(runtime::CallFunctionOn {
+                function_declaration: evaluation.function,
+                execution_context_id: Some(context_id),
+                arguments: Some(arguments),
+                return_by_value: Some(true),
+                await_promise: Some(true),
+                silent: Some(false),
+            })
+            .await;
+        let reply = match outcome {
+            Ok(reply) => reply,
+            Err(error) => {
+                if is_context_gone(&error) {
+                    lock(&self.state).isolated_worlds.remove(&frame_id);
+                    return Err(EvaluateFailure::Failure(Failure::Gone));
+                }
+                return Err(EvaluateFailure::Failure(map_failure(error)));
+            }
+        };
+        if let Some(details) = reply.exception_details {
+            let message = details
+                .exception
+                .and_then(|exception| exception.description)
+                .unwrap_or(details.text);
+            return Err(EvaluateFailure::Thrown(message));
+        }
+        Ok(reply.result.value.unwrap_or(Value::Null))
+    }
+
+    async fn isolated_world(&self, frame_id: &FrameId) -> Result<ExecutionContextId, Failure> {
+        if let Some(existing) = lock(&self.state).isolated_worlds.get(frame_id).copied() {
+            return Ok(existing);
+        }
+        let created = self
+            .cdp
+            .call(page::CreateIsolatedWorld {
+                frame_id: frame_id.clone(),
+                world_name: Some(ISOLATED_WORLD_NAME.to_owned()),
+            })
+            .await
+            .map_err(|error| {
+                if is_context_gone(&error) {
+                    Failure::Gone
+                } else {
+                    map_failure(error)
+                }
+            })?;
+        lock(&self.state)
+            .isolated_worlds
+            .insert(frame_id.clone(), created.execution_context_id);
+        Ok(created.execution_context_id)
+    }
+}
+
+fn collect_frames(tree: &FrameTree, out: &mut Vec<FrameInfo>) {
+    out.push(FrameInfo {
+        frame: FrameKey::new(tree.frame.id.as_str()),
+        parent: tree
+            .frame
+            .parent_id
+            .as_ref()
+            .map(|id| FrameKey::new(id.as_str())),
+        url: tree.frame.full_url(),
+    });
+    for child in &tree.child_frames {
+        collect_frames(child, out);
+    }
+}
+
+fn attach_to_frames() -> SetSessionAutoAttach {
+    SetSessionAutoAttach(SetAutoAttach {
+        auto_attach: true,
+        wait_for_debugger_on_start: true,
+        flatten: true,
+        filter: Some(vec![
+            TargetFilterEntry::include("iframe"),
+            TargetFilterEntry::exclude_all(),
+        ]),
+    })
+}
+
+fn adopt_child(parent: &CdpPage, attached: AttachedToTarget, owner: &Owner) {
+    let Ok(child) = parent.attach_claimed(attached.target_info.target_id, attached.session_id)
+    else {
+        return;
+    };
+    let (control, controls) = mpsc::unbounded_channel();
+    lock(&owner.frames).add(control);
+    let mut children = lock(&owner.children);
+    while children.try_join_next().is_some() {}
+    children.spawn(child_session_loop(
+        child,
+        attached.waiting_for_debugger,
+        owner.clone(),
+        controls,
+    ));
+}
+
+fn handle_child_event(
+    child: &CdpPage,
+    event: CdpEvent,
+    owner: &Owner,
+    requests: &mut HashSet<RequestId>,
+) {
+    match event {
+        CdpEvent::Network(network_event) => {
+            match &network_event {
+                network::Event::RequestWillBeSent(sent) => {
+                    requests.insert(sent.request_id.clone());
+                }
+                network::Event::LoadingFinished(finished) => {
+                    requests.remove(&finished.request_id);
+                }
+                network::Event::LoadingFailed(failed) => {
+                    requests.remove(&failed.request_id);
+                }
+                network::Event::ResponseReceived(_) => {}
+            }
+            handle_network_domain(owner, SessionRole::Frame, network_event);
+        }
+        CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
+            adopt_child(child, attached, owner);
+        }
+        CdpEvent::Target(_)
+        | CdpEvent::Page(_)
+        | CdpEvent::Runtime(_)
+        | CdpEvent::Unrecognized(_) => {}
+    }
+}
+
+async fn child_session_loop(
+    mut child: CdpPage,
+    waiting_for_debugger: bool,
+    owner: Owner,
+    mut controls: mpsc::UnboundedReceiver<PageControl>,
+) {
+    let Some(mut stream) = child.take_events() else {
+        return;
+    };
+    let enabled = tokio::try_join!(
+        child.call(network::Enable {}),
+        child.call(attach_to_frames()),
+    );
+    if waiting_for_debugger && enabled.is_ok() {
+        drop(child.call(runtime::RunIfWaitingForDebugger {}).await);
+    }
+    let mut requests = HashSet::new();
+    loop {
+        tokio::select! {
+            biased;
+            control = controls.recv() => {
+                let Some(PageControl::Barrier(done)) = control else {
+                    break;
+                };
+                loop {
+                    match stream.try_next() {
+                        Ok(Some(event)) => handle_child_event(&child, event, &owner, &mut requests),
+                        Ok(None) => break,
+                        Err(_) => {
+                            end_child_requests(&owner, requests);
+                            done.send(()).ok();
+                            return;
+                        }
+                    }
+                }
+                done.send(()).ok();
+            }
+            next = stream.next() => {
+                let Ok(event) = next else {
+                    break;
+                };
+                handle_child_event(&child, event, &owner, &mut requests);
+            }
+        }
+    }
+    end_child_requests(&owner, requests);
+}
+
+fn end_child_requests(owner: &Owner, requests: HashSet<RequestId>) {
+    let ended: Vec<RequestId> = {
+        let mut state = lock(&owner.state);
+        requests
+            .into_iter()
+            .filter(|request| state.in_flight.remove(request))
+            .collect()
+    };
+    for request in ended {
+        owner.events.send(BackendEvent::RequestEnded {
+            page: owner.page_key,
+            request: request.as_str().to_owned(),
+        });
+    }
+}
+
+async fn page_event_loop(
+    cdp: Arc<CdpPage>,
+    mut stream: EventStream,
+    mut controls: mpsc::UnboundedReceiver<PageControl>,
+    owner: Owner,
+) {
+    loop {
+        tokio::select! {
+            biased;
+            control = controls.recv() => {
+                match control {
+                    Some(PageControl::Barrier(done)) => {
+                        loop {
+                            match stream.try_next() {
+                                Ok(Some(event)) => handle_page_event(&cdp, event, &owner).await,
+                                Ok(None) => break,
+                                Err(error) => {
+                                    finish_page_loop(&owner.state, error);
+                                    let _ = done.send(());
+                                    return;
+                                }
+                            }
+                        }
+                        let _ = done.send(());
+                    }
+                    None => return,
+                }
+            }
+            next = stream.next() => {
+                match next {
+                    Ok(event) => handle_page_event(&cdp, event, &owner).await,
+                    Err(error) => {
+                        finish_page_loop(&owner.state, error);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn finish_page_loop(state: &Mutex<PageState>, error: CdpError) {
+    let mut guard = lock(state);
+    guard.closed = true;
+    guard.fail_waiter(map_failure(error));
+}
+
+async fn refresh_title_from_history(cdp: &CdpPage, owner: &Owner) {
+    if let Ok(history) = cdp.call(page::GetNavigationHistory {}).await
+        && let Some(current) = history.current_entry()
+    {
+        let title = current.title.clone();
+        let emit = {
+            let mut guard = lock(&owner.state);
+            if guard.title == title {
+                false
+            } else {
+                guard.title.clone_from(&title);
+                guard.ready_to_emit
+            }
+        };
+        if emit {
+            owner.events.send(BackendEvent::Titled {
+                page: owner.page_key,
+                title,
+            });
+        }
+    }
+}
+
+async fn handle_page_event(cdp: &CdpPage, event: CdpEvent, owner: &Owner) {
+    match event {
+        CdpEvent::Page(page_event) => handle_page_domain(cdp, page_event, owner).await,
+        CdpEvent::Network(network_event) => {
+            handle_network_domain(owner, SessionRole::Page, network_event);
+        }
+        CdpEvent::Runtime(runtime_event) => handle_runtime_domain(runtime_event, &owner.state),
+        CdpEvent::Target(target::Event::AttachedToTarget(attached)) => {
+            adopt_child(cdp, attached, owner);
+        }
+        CdpEvent::Target(_) | CdpEvent::Unrecognized(_) => {}
+    }
+}
+
+async fn emit_load(cdp: &CdpPage, owner: &Owner, loaded: Option<(String, Option<i64>)>) {
+    if let Some((url, status)) = loaded {
+        refresh_title_from_history(cdp, owner).await;
+        owner.events.send(BackendEvent::Loaded {
+            page: owner.page_key,
+            url,
+            status,
+        });
+    }
+}
+
+async fn handle_page_domain(cdp: &CdpPage, event: page::Event, owner: &Owner) {
+    match event {
+        page::Event::FrameNavigated(navigated) => {
+            let url = navigated.frame.full_url();
+            let frame_id = navigated.frame.id;
+            let is_main = navigated.frame.parent_id.is_none();
+            let emit = {
+                let mut guard = lock(&owner.state);
+                guard.isolated_worlds.remove(&frame_id);
+                if is_main {
+                    guard.main_frame_navigated(frame_id, navigated.frame.loader_id, &url);
+                    if navigated.kind == Some(NavigationType::BackForwardCacheRestore) {
+                        guard.complete_next_load(Ok(()));
+                    }
+                    guard.ready_to_emit
+                } else {
+                    false
+                }
+            };
+            if emit {
+                owner.events.send(BackendEvent::Navigated {
+                    page: owner.page_key,
+                    url,
+                });
+            }
+        }
+        page::Event::NavigatedWithinDocument(navigated) => {
+            let emit = {
+                let mut guard = lock(&owner.state);
+                if guard.is_main_frame(&navigated.frame_id) {
+                    guard.url.clone_from(&navigated.url);
+                    guard.complete_next_load(Ok(()));
+                    guard.ready_to_emit
+                } else {
+                    false
+                }
+            };
+            if emit {
+                owner.events.send(BackendEvent::Navigated {
+                    page: owner.page_key,
+                    url: navigated.url,
+                });
+            }
+        }
+        page::Event::LifecycleEvent(lifecycle) => {
+            let loaded = {
+                let mut guard = lock(&owner.state);
+                if !guard.is_main_frame(&lifecycle.frame_id) {
+                    None
+                } else if lifecycle.name == "DOMContentLoaded" {
+                    guard.content_loaded(&lifecycle.loader_id);
+                    None
+                } else if lifecycle.name == "load" {
+                    guard.content_loaded(&lifecycle.loader_id);
+                    guard.take_load(&lifecycle.loader_id)
+                } else {
+                    None
+                }
+            };
+            emit_load(cdp, owner, loaded).await;
+        }
+        page::Event::LoadEventFired(_) => {
+            let loaded = {
+                let mut guard = lock(&owner.state);
+                guard
+                    .loader_id
+                    .clone()
+                    .and_then(|loader_id| guard.take_load(&loader_id))
+            };
+            emit_load(cdp, owner, loaded).await;
+        }
+        page::Event::DomContentEventFired(_) | page::Event::FrameStoppedLoading(_) => {}
+    }
+}
+
+fn handle_network_domain(owner: &Owner, role: SessionRole, event: network::Event) {
+    let page = owner.page_key;
+    let tracks_documents = role == SessionRole::Page;
+    match event {
+        network::Event::RequestWillBeSent(sent) => {
+            let emit = {
+                let mut guard = lock(&owner.state);
+                if tracks_documents
+                    && sent.kind == Some(ResourceType::Document)
+                    && guard.is_main_document(sent.frame_id.as_ref())
+                {
+                    guard.document_requested(&sent.request_id, &sent.loader_id);
+                }
+                guard.ready_to_emit && guard.in_flight.insert(sent.request_id.clone())
+            };
+            if emit {
+                owner.events.send(BackendEvent::RequestStarted {
+                    page,
+                    request: sent.request_id.as_str().to_owned(),
+                });
+            }
+        }
+        network::Event::ResponseReceived(received) => {
+            if tracks_documents && received.kind == ResourceType::Document {
+                let mut guard = lock(&owner.state);
+                if guard.is_main_document(received.frame_id.as_ref()) {
+                    guard.document_answered(
+                        &received.request_id,
+                        received.loader_id,
+                        i64::from(received.response.status),
+                    );
+                }
+            }
+        }
+        network::Event::LoadingFinished(finished) => {
+            let emit = {
+                let mut guard = lock(&owner.state);
+                guard.pending_documents.remove(&finished.request_id);
+                guard.in_flight.remove(&finished.request_id)
+            };
+            if emit {
+                owner.events.send(BackendEvent::RequestEnded {
+                    page,
+                    request: finished.request_id.as_str().to_owned(),
+                });
+            }
+        }
+        network::Event::LoadingFailed(failed) => {
+            let emit = {
+                let mut guard = lock(&owner.state);
+                if tracks_documents && failed.kind == ResourceType::Document {
+                    guard.document_failed(&failed.request_id, &failed.error_text);
+                } else {
+                    guard.pending_documents.remove(&failed.request_id);
+                }
+                guard.in_flight.remove(&failed.request_id)
+            };
+            if emit {
+                owner.events.send(BackendEvent::RequestEnded {
+                    page,
+                    request: failed.request_id.as_str().to_owned(),
+                });
+            }
+        }
+    }
+}
+
+fn handle_runtime_domain(event: runtime::Event, state: &Mutex<PageState>) {
+    match event {
+        runtime::Event::ExecutionContextDestroyed(destroyed) => {
+            lock(state)
+                .isolated_worlds
+                .retain(|_, context_id| *context_id != destroyed.execution_context_id);
+        }
+        runtime::Event::ExecutionContextsCleared(_) => {
+            lock(state).isolated_worlds.clear();
+        }
+        runtime::Event::ConsoleApiCalled(_) | runtime::Event::ExceptionThrown(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_cdp::protocol::network::{LoaderId, RequestId};
+    use betake_cdp::protocol::page::FrameId;
+
+    use super::{LOADER_RECORDS, PageState};
+
+    fn loader(index: usize) -> LoaderId {
+        serde_json::from_value(serde_json::json!(format!("L{index}"))).unwrap()
+    }
+
+    fn request(index: usize) -> RequestId {
+        serde_json::from_value(serde_json::json!(format!("R{index}"))).unwrap()
+    }
+
+    fn navigated(state: &mut PageState, index: usize) {
+        state.document_requested(&request(index), &loader(index));
+        state.document_answered(&request(index), Some(loader(index)), 200);
+        state.main_frame_navigated(FrameId::new("main"), loader(index), "http://lab/");
+        state.content_loaded(&loader(index));
+        state.take_load(&loader(index));
+        state.pending_documents.remove(&request(index));
+    }
+
+    #[test]
+    fn repeated_navigations_keep_a_bounded_number_of_loader_records() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        for index in 0..10 * LOADER_RECORDS {
+            navigated(&mut state, index);
+        }
+        assert_eq!(LOADER_RECORDS, state.loaders.records.len());
+        assert_eq!(LOADER_RECORDS, state.loaders.order.len());
+        let newest = loader(10 * LOADER_RECORDS - 1);
+        assert_eq!(Some(200), state.loaders.get(&newest).and_then(|r| r.status));
+        assert!(state.loaders.get(&loader(0)).is_none());
+        assert!(state.pending_documents.is_empty());
+    }
+
+    #[test]
+    fn a_load_waiter_ignores_documents_seen_before_it_was_armed() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        state.document_requested(&request(1), &loader(1));
+        let (_, mut rx) = state.arm_next_load().unwrap();
+
+        state.content_loaded(&loader(1));
+        assert!(rx.try_recv().is_err());
+
+        state.document_requested(&request(2), &loader(2));
+        state.content_loaded(&loader(2));
+        assert_eq!(Ok(Ok(())), rx.try_recv());
+    }
+
+    #[test]
+    fn disarming_a_finished_call_leaves_the_next_calls_waiter_in_place() {
+        let mut state = PageState::new("about:blank".to_owned(), String::new(), true);
+        let (first, _) = state.arm_next_load().unwrap();
+        state.disarm(first);
+        let (_, mut second) = state.arm_next_load().unwrap();
+
+        state.disarm(first);
+        state.document_requested(&request(1), &loader(1));
+        state.content_loaded(&loader(1));
+        assert_eq!(Ok(Ok(())), second.try_recv());
+    }
+}

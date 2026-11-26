@@ -5,10 +5,75 @@ use crate::command::{PageScope, command};
 use crate::event::events;
 use crate::protocol::Empty;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ExecutionContextId(i64);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Enable {}
 
 command!(Enable => "Runtime.enable", PageScope, Empty);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct RunIfWaitingForDebugger {}
+
+command!(
+    RunIfWaitingForDebugger => "Runtime.runIfWaitingForDebugger",
+    PageScope,
+    Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Evaluate {
+    pub expression: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_id: Option<ExecutionContextId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub return_by_value: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub await_promise: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallArgument {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+}
+
+impl CallArgument {
+    pub fn value(value: Value) -> Self {
+        Self { value: Some(value) }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallFunctionOn {
+    pub function_declaration: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_context_id: Option<ExecutionContextId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<Vec<CallArgument>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub return_by_value: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub await_promise: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub silent: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluationResult {
+    pub result: RemoteObject,
+    #[serde(default)]
+    pub exception_details: Option<ExceptionDetails>,
+}
+
+command!(Evaluate => "Runtime.evaluate", PageScope, EvaluationResult);
+command!(CallFunctionOn => "Runtime.callFunctionOn", PageScope, EvaluationResult);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,7 +139,18 @@ pub struct ExceptionThrown {
     pub exception_details: ExceptionDetails,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutionContextDestroyed {
+    pub execution_context_id: ExecutionContextId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+pub struct ExecutionContextsCleared {}
+
 events! {
     "Runtime.consoleAPICalled" => ConsoleApiCalled,
     "Runtime.exceptionThrown" => ExceptionThrown,
+    "Runtime.executionContextDestroyed" => ExecutionContextDestroyed,
+    "Runtime.executionContextsCleared" => ExecutionContextsCleared,
 }

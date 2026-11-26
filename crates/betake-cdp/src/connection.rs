@@ -214,6 +214,19 @@ impl Events {
             .fetch_sub(queued.bytes, Ordering::Relaxed);
         Some(queued.event)
     }
+
+    pub(crate) fn try_recv(&mut self) -> Result<Option<Event>, ()> {
+        match self.receiver.try_recv() {
+            Ok(queued) => {
+                self.backlog
+                    .bytes
+                    .fetch_sub(queued.bytes, Ordering::Relaxed);
+                Ok(Some(queued.event))
+            }
+            Err(mpsc::error::TryRecvError::Empty) => Ok(None),
+            Err(mpsc::error::TryRecvError::Disconnected) => Err(()),
+        }
+    }
 }
 
 impl Drop for Events {
@@ -265,26 +278,38 @@ impl State {
             Incoming::Event {
                 session: Some(session),
                 event,
-            } => self
-                .sessions
-                .get(&session)
-                .map_or(Ok(()), |events| events.send(event, bytes)),
+            } => {
+                if !self.sessions.contains_key(&session) {
+                    if let Event::Target(target::Event::DetachedFromTarget(_)) = &event {
+                        self.track_session(&event);
+                    }
+                    return Ok(());
+                }
+                self.track_session(&event);
+                self.sessions
+                    .get(&session)
+                    .map_or(Ok(()), |events| events.send(event, bytes))
+            }
             Incoming::Event {
                 session: None,
                 event,
             } => {
-                if let Event::Target(target::Event::AttachedToTarget(attached)) = &event {
-                    let (sender, receiver) = self.backlog.channel();
-                    self.sessions.insert(attached.session_id.clone(), sender);
-                    self.unclaimed.insert(attached.session_id.clone(), receiver);
-                } else if let Event::Target(target::Event::DetachedFromTarget(detached)) = &event {
-                    self.sessions.remove(&detached.session_id);
-                    self.unclaimed.remove(&detached.session_id);
-                }
+                self.track_session(&event);
                 self.browser_events
                     .as_ref()
                     .map_or(Ok(()), |events| events.send(event, bytes))
             }
+        }
+    }
+
+    fn track_session(&mut self, event: &Event) {
+        if let Event::Target(target::Event::AttachedToTarget(attached)) = event {
+            let (sender, receiver) = self.backlog.channel();
+            self.sessions.insert(attached.session_id.clone(), sender);
+            self.unclaimed.insert(attached.session_id.clone(), receiver);
+        } else if let Event::Target(target::Event::DetachedFromTarget(detached)) = event {
+            self.sessions.remove(&detached.session_id);
+            self.unclaimed.remove(&detached.session_id);
         }
     }
 }
@@ -511,6 +536,11 @@ mod tests {
         b"{\"method\":\"Page.loadEventFired\",\"sessionId\":\"S\",\"params\":{\"timestamp\":1}}\0";
     const ATTACHED: &[u8] = b"{\"method\":\"Target.attachedToTarget\",\"params\":{\"sessionId\":\"S\",\"targetInfo\":{\"targetId\":\"T\",\"type\":\"page\",\"title\":\"\",\"url\":\"\",\"attached\":true},\"waitingForDebugger\":false}}\0";
 
+    const CHILD_ATTACHED: &[u8] = b"{\"method\":\"Target.attachedToTarget\",\"sessionId\":\"S\",\"params\":{\"sessionId\":\"C\",\"targetInfo\":{\"targetId\":\"I\",\"type\":\"iframe\",\"title\":\"\",\"url\":\"\",\"attached\":true},\"waitingForDebugger\":true}}\0";
+    const CHILD_EVENT: &[u8] =
+        b"{\"method\":\"Page.loadEventFired\",\"sessionId\":\"C\",\"params\":{\"timestamp\":1}}\0";
+    const CHILD_DETACHED: &[u8] = b"{\"method\":\"Target.detachedFromTarget\",\"sessionId\":\"S\",\"params\":{\"sessionId\":\"C\"}}\0";
+
     #[derive(Debug, Default)]
     struct Fake {
         stops: usize,
@@ -648,6 +678,51 @@ mod tests {
             .bytes
             .load(Ordering::Relaxed);
         assert_eq!(0, backlog);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_target_attached_through_a_page_session_can_be_claimed_with_its_events() {
+        let mut wired = wire();
+        let mut before = ATTACHED.to_vec();
+        before.extend(CHILD_ATTACHED);
+        before.extend(CHILD_EVENT);
+        answer(&mut wired, 1, &before).await;
+        let page_session = serde_json::from_value(serde_json::json!("S")).unwrap();
+        let mut page = wired.connection.claim(&page_session).unwrap();
+        assert!(matches!(
+            page.try_recv(),
+            Ok(Some(Event::Target(target::Event::AttachedToTarget(_))))
+        ));
+
+        let child_session = serde_json::from_value(serde_json::json!("C")).unwrap();
+        let mut child = wired.connection.claim(&child_session).unwrap();
+        assert!(matches!(
+            child.try_recv(),
+            Ok(Some(Event::Page(page::Event::LoadEventFired(_))))
+        ));
+
+        answer(&mut wired, 2, CHILD_DETACHED).await;
+        assert!(
+            !lock(&wired.connection.state)
+                .sessions
+                .contains_key(&child_session)
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_child_detached_after_its_parent_page_was_dropped_frees_its_session() {
+        let mut wired = wire();
+        let mut before = ATTACHED.to_vec();
+        before.extend(CHILD_ATTACHED);
+        answer(&mut wired, 1, &before).await;
+        let page_session = serde_json::from_value(serde_json::json!("S")).unwrap();
+        let child_session = serde_json::from_value(serde_json::json!("C")).unwrap();
+        drop(wired.connection.claim(&page_session).unwrap());
+
+        answer(&mut wired, 2, CHILD_DETACHED).await;
+        let state = lock(&wired.connection.state);
+        assert!(!state.sessions.contains_key(&child_session));
+        assert!(!state.unclaimed.contains_key(&child_session));
     }
 
     #[tokio::test(flavor = "current_thread")]

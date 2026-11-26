@@ -1,0 +1,746 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use betake_adapter_protocol::types::{
+    BrowserMode, Capability, HistoryDirection, LaunchConfiguration, LaunchFailed,
+    LaunchFailureCause, LoadState, ShownDocument, ShownFile, WindowRoom, WindowSize,
+};
+use betake_cdp::protocol::browser;
+use betake_cdp::protocol::target::{
+    self, BrowserContextId, CloseTarget, CreateBrowserContext, CreateTarget, DetachFromTarget,
+    DisposeBrowserContext, SessionId, SetAutoAttach, SetDiscoverTargets, TargetFilterEntry,
+    TargetId, TargetInfo, TargetType,
+};
+use betake_cdp::{Browser, DIRECTORY_VARIABLE, Event as CdpEvent, EventStream, Executable, Page};
+use betake_lab_adapter::{
+    Backend, BackendEvent, EvaluateFailure, Evaluation, EventSink, Failure, FrameInfo, FrameKey,
+    NavigateFailure, PageKey,
+};
+use serde_json::Value;
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+use crate::error::{launch_failed, map_failure};
+use crate::page::ChromePage;
+use crate::pin::{EMPTY_IDENTITY_DIGEST, pinned_version, verify_version};
+
+const GRACEFUL_CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+enum BrowserControl {
+    Barrier(oneshot::Sender<()>),
+}
+
+struct AttachedNewPage {
+    cdp: Page,
+    waiting_for_debugger: bool,
+    url: String,
+    title: String,
+}
+
+#[derive(Default)]
+struct BrowserState {
+    pages: HashMap<PageKey, Arc<ChromePage>>,
+    targets: HashMap<TargetId, PageKey>,
+    contexts: HashMap<BrowserContextId, HashSet<TargetId>>,
+    target_contexts: HashMap<TargetId, BrowserContextId>,
+    pending_opens: HashMap<BrowserContextId, oneshot::Sender<AttachedNewPage>>,
+    closing: HashMap<TargetId, Vec<oneshot::Sender<()>>>,
+}
+
+struct Forgotten {
+    page: Option<(PageKey, Arc<ChromePage>)>,
+    dispose: Option<BrowserContextId>,
+    closers: Vec<oneshot::Sender<()>>,
+}
+
+impl BrowserState {
+    fn clear(&mut self) -> Vec<Arc<ChromePage>> {
+        self.pending_opens.clear();
+        self.closing.clear();
+        self.targets.clear();
+        self.contexts.clear();
+        self.target_contexts.clear();
+        self.pages.drain().map(|(_, page)| page).collect()
+    }
+
+    fn track(&mut self, info: &TargetInfo) {
+        if info.kind != TargetType::Page {
+            return;
+        }
+        if let Some(context_id) = &info.browser_context_id
+            && let Some(members) = self.contexts.get_mut(context_id)
+        {
+            members.insert(info.target_id.clone());
+            self.target_contexts
+                .insert(info.target_id.clone(), context_id.clone());
+        }
+    }
+
+    fn forget(&mut self, target_id: &TargetId) -> Forgotten {
+        let page = self
+            .targets
+            .remove(target_id)
+            .and_then(|key| self.pages.remove(&key).map(|page| (key, page)));
+        let closers = self.closing.remove(target_id).unwrap_or_default();
+        let dispose = self.target_contexts.remove(target_id).filter(|context_id| {
+            let emptied = self.contexts.get_mut(context_id).is_some_and(|members| {
+                members.remove(target_id);
+                members.is_empty()
+            });
+            emptied && !self.pending_opens.contains_key(context_id)
+        });
+        if let Some(context_id) = &dispose {
+            self.contexts.remove(context_id);
+        }
+        Forgotten {
+            page,
+            dispose,
+            closers,
+        }
+    }
+
+    fn abandon(&mut self, context_id: &BrowserContextId) {
+        self.pending_opens.remove(context_id);
+        for target_id in self.contexts.remove(context_id).unwrap_or_default() {
+            self.target_contexts.remove(&target_id);
+        }
+    }
+}
+
+struct Running {
+    browser: Arc<Browser>,
+    events: EventSink,
+    state: Arc<Mutex<BrowserState>>,
+    control: mpsc::UnboundedSender<BrowserControl>,
+    task: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Running {
+    fn page(&self, page_key: PageKey) -> Result<Arc<ChromePage>, Failure> {
+        lock(&self.state)
+            .pages
+            .get(&page_key)
+            .cloned()
+            .ok_or(Failure::Gone)
+    }
+
+    async fn sync_browser_events(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.control.send(BrowserControl::Barrier(tx)).is_ok() {
+            drop(rx.await);
+        }
+    }
+
+    async fn shutdown(&self) {
+        if let Some(handle) = lock(&self.task).take() {
+            handle.abort();
+        }
+        let pages = lock(&self.state).clear();
+        for page in pages {
+            page.shutdown(Failure::Stopped);
+        }
+        drop(
+            tokio::time::timeout(GRACEFUL_CLOSE_TIMEOUT, self.browser.call(browser::Close {}))
+                .await,
+        );
+        self.browser.shutdown().await;
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct ChromeBackend {
+    executable: Option<Executable>,
+    lifecycle: Arc<AsyncMutex<()>>,
+    running: Arc<Mutex<Option<Arc<Running>>>>,
+}
+
+impl ChromeBackend {
+    pub fn from_environment() -> Self {
+        Self::default()
+    }
+
+    pub fn with_executable(executable: Executable) -> Self {
+        Self {
+            executable: Some(executable),
+            lifecycle: Arc::new(AsyncMutex::new(())),
+            running: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn resolve_executable(&self) -> Result<Executable, LaunchFailed> {
+        if let Some(executable) = &self.executable {
+            return Ok(executable.clone());
+        }
+        match Executable::from_environment() {
+            Ok(Some(executable)) => Ok(executable),
+            Ok(None) => Err(LaunchFailed {
+                cause: LaunchFailureCause::FileMissing,
+                detail: format!("{DIRECTORY_VARIABLE} is not set"),
+            }),
+            Err(error) => Err(launch_failed(error)),
+        }
+    }
+
+    fn current(&self) -> Result<Arc<Running>, Failure> {
+        lock(&self.running).clone().ok_or(Failure::Stopped)
+    }
+
+    async fn stop_running(&self) {
+        let existing = lock(&self.running).take();
+        if let Some(running) = existing {
+            running.shutdown().await;
+        }
+    }
+}
+
+struct PendingOpenGuard {
+    state: Arc<Mutex<BrowserState>>,
+    browser: Arc<Browser>,
+    context_id: Option<BrowserContextId>,
+}
+
+impl PendingOpenGuard {
+    fn disarm(&mut self) {
+        self.context_id = None;
+    }
+}
+
+impl Drop for PendingOpenGuard {
+    fn drop(&mut self) {
+        let Some(context_id) = self.context_id.take() else {
+            return;
+        };
+        lock(&self.state).abandon(&context_id);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let browser = Arc::clone(&self.browser);
+            handle.spawn(async move {
+                drop(
+                    browser
+                        .call(DisposeBrowserContext {
+                            browser_context_id: context_id,
+                        })
+                        .await,
+                );
+            });
+        }
+    }
+}
+
+async fn browser_event_loop(
+    browser: Arc<Browser>,
+    mut stream: EventStream,
+    mut controls: mpsc::UnboundedReceiver<BrowserControl>,
+    state: Arc<Mutex<BrowserState>>,
+    events: EventSink,
+    running_slot: Arc<Mutex<Option<Arc<Running>>>>,
+) {
+    loop {
+        tokio::select! {
+            biased;
+            control = controls.recv() => {
+                match control {
+                    Some(BrowserControl::Barrier(done)) => {
+                        loop {
+                            match stream.try_next() {
+                                Ok(Some(event)) => handle_browser_event(&browser, event, &state, &events),
+                                Ok(None) => break,
+                                Err(_) => {
+                                    handle_browser_disconnect(&browser, &state, &events, &running_slot);
+                                    let _ = done.send(());
+                                    return;
+                                }
+                            }
+                        }
+                        let _ = done.send(());
+                    }
+                    None => return,
+                }
+            }
+            next = stream.next() => {
+                match next {
+                    Ok(event) => handle_browser_event(&browser, event, &state, &events),
+                    Err(_) => {
+                        handle_browser_disconnect(&browser, &state, &events, &running_slot);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn handle_browser_disconnect(
+    browser: &Arc<Browser>,
+    state: &Mutex<BrowserState>,
+    events: &EventSink,
+    running_slot: &Mutex<Option<Arc<Running>>>,
+) {
+    let was_current = {
+        let mut slot = lock(running_slot);
+        if slot
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(&current.browser, browser))
+        {
+            slot.take();
+            true
+        } else {
+            false
+        }
+    };
+    let pages = lock(state).clear();
+    for page in pages {
+        page.shutdown(Failure::Stopped);
+    }
+    if was_current {
+        events.send(BackendEvent::Stopped);
+    }
+}
+
+fn detach(browser: &Arc<Browser>, session_id: SessionId) {
+    browser.discard_session(&session_id);
+    let browser = Arc::clone(browser);
+    tokio::spawn(async move {
+        drop(
+            browser
+                .call(DetachFromTarget {
+                    session_id: Some(session_id),
+                })
+                .await,
+        );
+    });
+}
+
+fn dispose_then_release(
+    browser: &Arc<Browser>,
+    dispose: Option<BrowserContextId>,
+    closers: Vec<oneshot::Sender<()>>,
+) {
+    let release = move || {
+        for closer in closers {
+            closer.send(()).ok();
+        }
+    };
+    let Some(browser_context_id) = dispose else {
+        release();
+        return;
+    };
+    let browser = Arc::clone(browser);
+    tokio::spawn(async move {
+        drop(
+            browser
+                .call(DisposeBrowserContext { browser_context_id })
+                .await,
+        );
+        release();
+    });
+}
+
+fn handle_browser_event(
+    browser: &Arc<Browser>,
+    event: CdpEvent,
+    state: &Mutex<BrowserState>,
+    events: &EventSink,
+) {
+    let CdpEvent::Target(target_event) = event else {
+        return;
+    };
+    match target_event {
+        target::Event::AttachedToTarget(attached) => {
+            if attached.target_info.kind != TargetType::Page {
+                detach(browser, attached.session_id);
+                return;
+            }
+            let context_id = attached.target_info.browser_context_id.clone();
+            let pending = {
+                let mut guard = lock(state);
+                guard.track(&attached.target_info);
+                context_id
+                    .as_ref()
+                    .and_then(|ctx| guard.pending_opens.remove(ctx))
+            };
+            if let Some(reply) = pending {
+                if let Ok(cdp) =
+                    browser.attach_claimed(attached.target_info.target_id, attached.session_id)
+                {
+                    drop(reply.send(AttachedNewPage {
+                        cdp,
+                        waiting_for_debugger: attached.waiting_for_debugger,
+                        url: attached.target_info.url,
+                        title: attached.target_info.title,
+                    }));
+                }
+                return;
+            }
+            let opener = {
+                let guard = lock(state);
+                let opener_page = attached
+                    .target_info
+                    .opener_id
+                    .as_ref()
+                    .and_then(|id| guard.targets.get(id).copied());
+                let known_context = context_id
+                    .as_ref()
+                    .is_some_and(|ctx| guard.contexts.contains_key(ctx));
+                if opener_page.is_some() || known_context {
+                    Some(opener_page)
+                } else {
+                    None
+                }
+            };
+            let Some(opener_page) = opener else {
+                detach(browser, attached.session_id);
+                return;
+            };
+            let Ok(cdp) =
+                browser.attach_claimed(attached.target_info.target_id.clone(), attached.session_id)
+            else {
+                return;
+            };
+            let popup_key = events.new_page();
+            let initial_url = if attached.target_info.url.is_empty() {
+                "about:blank".to_owned()
+            } else {
+                attached.target_info.url
+            };
+            let initial_title = attached.target_info.title;
+            let Ok(popup_page) = ChromePage::spawn(
+                popup_key,
+                cdp,
+                events.clone(),
+                initial_url.clone(),
+                initial_title.clone(),
+                true,
+            ) else {
+                return;
+            };
+            {
+                let mut guard = lock(state);
+                guard.pages.insert(popup_key, Arc::clone(&popup_page));
+                guard
+                    .targets
+                    .insert(attached.target_info.target_id, popup_key);
+            }
+            events.send(BackendEvent::PageOpened {
+                page: popup_key,
+                opener: opener_page,
+                url: initial_url,
+                title: initial_title,
+            });
+            let waiting_for_debugger = attached.waiting_for_debugger;
+            tokio::spawn(async move {
+                drop(popup_page.enable(waiting_for_debugger).await);
+            });
+        }
+        target::Event::TargetInfoChanged(changed) => {
+            let page = {
+                let guard = lock(state);
+                guard
+                    .targets
+                    .get(&changed.target_info.target_id)
+                    .and_then(|key| guard.pages.get(key))
+                    .cloned()
+            };
+            if let Some(page) = page {
+                page.update_title(changed.target_info.title);
+            }
+        }
+        target::Event::TargetCreated(created) => lock(state).track(&created.target_info),
+        target::Event::TargetDestroyed(destroyed) => {
+            let forgotten = lock(state).forget(&destroyed.target_id);
+            if let Some((page_key, page)) = forgotten.page {
+                page.shutdown(Failure::Gone);
+                events.send(BackendEvent::PageClosed { page: page_key });
+            }
+            dispose_then_release(browser, forgotten.dispose, forgotten.closers);
+        }
+        target::Event::TargetCrashed(crashed) => {
+            let page = {
+                let guard = lock(state);
+                guard
+                    .targets
+                    .get(&crashed.target_id)
+                    .and_then(|key| guard.pages.get(key))
+                    .cloned()
+            };
+            if let Some(page) = page {
+                page.fail_pending(Failure::Gone);
+            }
+        }
+        target::Event::DetachedFromTarget(_) => {}
+    }
+}
+
+impl Backend for ChromeBackend {
+    const ENGINE: &'static str = "chrome";
+    const CAPABILITIES: &'static [Capability] = &[Capability::Core];
+
+    fn version(&self) -> String {
+        pinned_version().to_owned()
+    }
+
+    async fn start(&self, events: EventSink) -> Result<LaunchConfiguration, LaunchFailed> {
+        let _guard = self.lifecycle.lock().await;
+        self.stop_running().await;
+        let executable = self.resolve_executable()?;
+        let mut browser = Browser::launch(&executable).await.map_err(launch_failed)?;
+        let pinned = match verify_version(browser.version()) {
+            Ok(pinned) => pinned,
+            Err(mismatch) => {
+                browser.close().await;
+                return Err(mismatch);
+            }
+        };
+        let setup = async {
+            browser.call(SetDiscoverTargets { discover: true }).await?;
+            browser
+                .call(SetAutoAttach {
+                    auto_attach: true,
+                    wait_for_debugger_on_start: true,
+                    flatten: true,
+                    filter: Some(vec![
+                        TargetFilterEntry::include("page"),
+                        TargetFilterEntry::exclude_all(),
+                    ]),
+                })
+                .await
+        }
+        .await;
+        if let Err(error) = setup {
+            browser.close().await;
+            return Err(launch_failed(error));
+        }
+        let Some(stream) = browser.take_events() else {
+            browser.close().await;
+            return Err(LaunchFailed {
+                cause: LaunchFailureCause::Unclassified,
+                detail: "browser event stream was already taken".to_owned(),
+            });
+        };
+        let browser = Arc::new(browser);
+        let state = Arc::new(Mutex::new(BrowserState::default()));
+        let (control, controls) = mpsc::unbounded_channel();
+        let handle = tokio::spawn(browser_event_loop(
+            Arc::clone(&browser),
+            stream,
+            controls,
+            Arc::clone(&state),
+            events.clone(),
+            Arc::clone(&self.running),
+        ));
+        let running = Arc::new(Running {
+            browser,
+            events,
+            state,
+            control,
+            task: Mutex::new(Some(handle)),
+        });
+        *lock(&self.running) = Some(running);
+        Ok(LaunchConfiguration {
+            browser_mode: BrowserMode::Headless,
+            browser_build: format!("chrome-for-testing-{pinned}"),
+            addons: Vec::new(),
+            identity_digest: EMPTY_IDENTITY_DIGEST.to_owned(),
+        })
+    }
+
+    async fn stop(&self) {
+        let _guard = self.lifecycle.lock().await;
+        self.stop_running().await;
+    }
+
+    async fn round_trip(&self) -> Result<(), Failure> {
+        let running = self.current()?;
+        running
+            .browser
+            .call(browser::GetVersion {})
+            .await
+            .map_err(map_failure)?;
+        running.sync_browser_events().await;
+        let pages: Vec<Arc<ChromePage>> = lock(&running.state).pages.values().cloned().collect();
+        for page in pages {
+            match page.round_trip().await {
+                Ok(()) | Err(Failure::Gone) => {}
+                Err(error @ (Failure::Stopped | Failure::Engine(_))) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    async fn open_page(&self, page_key: PageKey) -> Result<(), Failure> {
+        let running = self.current()?;
+        let context_id = running
+            .browser
+            .call(CreateBrowserContext {
+                dispose_on_detach: Some(true),
+            })
+            .await
+            .map_err(map_failure)?
+            .browser_context_id;
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut state = lock(&running.state);
+            state.pending_opens.insert(context_id.clone(), tx);
+            state.contexts.insert(context_id.clone(), HashSet::new());
+        }
+        let mut guard = PendingOpenGuard {
+            state: Arc::clone(&running.state),
+            browser: Arc::clone(&running.browser),
+            context_id: Some(context_id.clone()),
+        };
+        running
+            .browser
+            .call(CreateTarget::blank_in_context(context_id.clone()))
+            .await
+            .map_err(map_failure)?;
+        let attached = rx.await.map_err(|_| Failure::Stopped)?;
+        let target_id = attached.cdp.target().clone();
+        let page = ChromePage::spawn(
+            page_key,
+            attached.cdp,
+            running.events.clone(),
+            if attached.url.is_empty() {
+                "about:blank".to_owned()
+            } else {
+                attached.url
+            },
+            attached.title,
+            false,
+        )?;
+        {
+            let mut state = lock(&running.state);
+            if !state.target_contexts.contains_key(&target_id) {
+                drop(state);
+                page.shutdown(Failure::Gone);
+                return Err(Failure::Gone);
+            }
+            state.pages.insert(page_key, Arc::clone(&page));
+            state.targets.insert(target_id, page_key);
+        }
+        guard.disarm();
+        if let Err(error) = page.enable(attached.waiting_for_debugger).await {
+            drop(self.close_page(page_key).await);
+            return Err(error);
+        }
+        page.mark_ready().await;
+        Ok(())
+    }
+
+    async fn close_page(&self, page_key: PageKey) -> Result<(), Failure> {
+        let running = self.current()?;
+        let (target_id, mut closed) = {
+            let mut state = lock(&running.state);
+            let target_id = state
+                .pages
+                .get(&page_key)
+                .ok_or(Failure::Gone)?
+                .target_id()
+                .clone();
+            let (closer, closed) = oneshot::channel();
+            let closers = state.closing.entry(target_id.clone()).or_default();
+            closers.retain(|sender| !sender.is_closed());
+            closers.push(closer);
+            (target_id, closed)
+        };
+        if let Err(error) = running.browser.call(CloseTarget { target_id }).await {
+            running.sync_browser_events().await;
+            return closed.try_recv().map_err(|_| map_failure(error));
+        }
+        closed.await.map_err(|_| Failure::Stopped)
+    }
+
+    async fn navigate(
+        &self,
+        page_key: PageKey,
+        url: &str,
+        _: LoadState,
+    ) -> Result<(), NavigateFailure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        page.navigate(url).await?;
+        running.sync_browser_events().await;
+        Ok(())
+    }
+
+    async fn reload(&self, page_key: PageKey, _: LoadState) -> Result<(), NavigateFailure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        page.reload().await?;
+        running.sync_browser_events().await;
+        Ok(())
+    }
+
+    async fn traverse_history(
+        &self,
+        page_key: PageKey,
+        direction: HistoryDirection,
+        _: LoadState,
+    ) -> Result<(), NavigateFailure> {
+        let running = self.current()?;
+        let page = running.page(page_key)?;
+        page.traverse_history(direction).await?;
+        running.sync_browser_events().await;
+        Ok(())
+    }
+
+    async fn frames(&self, page_key: PageKey) -> Result<Vec<FrameInfo>, Failure> {
+        let running = self.current()?;
+        running.page(page_key)?.frames().await
+    }
+
+    async fn evaluate(
+        &self,
+        page_key: PageKey,
+        frame: &FrameKey,
+        evaluation: Evaluation,
+    ) -> Result<Value, EvaluateFailure> {
+        let running = self.current()?;
+        running.page(page_key)?.evaluate(frame, evaluation).await
+    }
+
+    async fn shown_document(&self, _: PageKey) -> Result<ShownDocument, Failure> {
+        Err(Failure::Engine(
+            "observe capability is not declared".to_owned(),
+        ))
+    }
+
+    async fn shown_file(&self, _: PageKey) -> Result<Option<ShownFile>, Failure> {
+        Err(Failure::Engine(
+            "observe capability is not declared".to_owned(),
+        ))
+    }
+
+    async fn answer_dialog(&self, _: PageKey, _: bool, _: Option<String>) -> Result<(), Failure> {
+        Err(Failure::Engine(
+            "dialogs capability is not declared".to_owned(),
+        ))
+    }
+
+    async fn start_frames(&self, _: PageKey) -> Result<(), Failure> {
+        Err(Failure::Engine(
+            "frame_stream capability is not declared".to_owned(),
+        ))
+    }
+
+    async fn stop_frames(&self, _: PageKey) -> Result<(), Failure> {
+        Err(Failure::Engine(
+            "frame_stream capability is not declared".to_owned(),
+        ))
+    }
+
+    async fn window_room(&self, _: PageKey) -> Result<Option<WindowRoom>, Failure> {
+        Err(Failure::Engine(
+            "window capability is not declared".to_owned(),
+        ))
+    }
+
+    async fn size_window(&self, _: PageKey, _: Option<WindowSize>) -> Result<(), Failure> {
+        Err(Failure::Engine(
+            "window capability is not declared".to_owned(),
+        ))
+    }
+}

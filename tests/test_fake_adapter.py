@@ -233,7 +233,9 @@ class FakeAdapterTests(unittest.TestCase):
             Request(2, "get_title", None, {"tab_id": "tab-1"}),
             Request(3, "sync", None, {}),
         ]
-        finished, _ = run(script, Hello((0,)), *requests[:2], Cancel(2), requests[2])
+        finished, _ = run(
+            script, Hello((0,), MAJOR), *requests[:2], Cancel(2), requests[2]
+        )
 
         received = decode(
             finished.stdout,

@@ -172,6 +172,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-lab-adapter"
+version = "0.1.0"
+dependencies = [
+ "betake-adapter-protocol",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "betake-machine"
 version = "0.1.0"
 dependencies = [

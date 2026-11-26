@@ -48,6 +48,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.lock
       ../crates
       ../fixtures/firefox/scripts
+      ../fixtures/lab-adapter/scripts
       (lib.fileset.difference ../src/betake/firefox_experiment ../src/betake/firefox_experiment/AGENTS.md)
     ];
   };

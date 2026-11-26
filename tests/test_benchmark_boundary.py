@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import cast
 
 from benchmark import binaries, handoff_viewer, isolation, trace
-from benchmark.engine import builds, stream
-from benchmark.engine.scoring import BASELINE, CANDIDATE, RESULTS_SCHEMA
+from benchmark.engine import builds, live, stream
+from benchmark.engine.scoring import BASELINE, CANDIDATE, REFERENCE, RESULTS_SCHEMA
 from benchmark.handoff_viewer import ScriptedViewer
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY_RECORD
 from betake import firefox_driver, installation
@@ -37,13 +37,7 @@ IMPORTERS = frozenset({"__import__", "import_module"})
 WRITE_VARIABLE = "BETAKE_WRITE_ENGINE_LAUNCH"
 EME_PREF = "media.eme.enabled"
 TEST_SUPPORT = {
-    "benchmark/engine/live.py": {
-        "tests.firefox_build_support",
-        "tests.firefox_lines",
-        "tests.live_engines",
-        "tests.live_gate",
-    },
-    "benchmark/engine/stream.py": {"tests.firefox_build_support"},
+    "benchmark/engine/live.py": {"tests.live_gate", "tests.outside_requests"},
 }
 BETAKE_FREE_HARNESSES = ("benchmark", "benchmark.engine", "benchmark.viewbench")
 WITHOUT_BETAKE = (
@@ -51,6 +45,22 @@ WITHOUT_BETAKE = (
     "sys.modules['betake'] = None\n"
     "sys.argv = sys.argv[1:]\n"
     "runpy.run_module(sys.argv[0], run_name='__main__')\n"
+)
+BETAKE_BLOCKED = (
+    "import importlib.abc, json, sys\n"
+    "class Blocked(importlib.abc.MetaPathFinder):\n"
+    "    def find_spec(self, name, path=None, target=None):\n"
+    "        if name.split('.', 1)[0] == 'betake':\n"
+    "            raise ModuleNotFoundError(f'{name} is blocked', name=name)\n"
+    "sys.meta_path.insert(0, Blocked())\n"
+    "import benchmark.engine.live as live\n"
+    "def invoked(builds, out, argv, **options):\n"
+    "    print(json.dumps({role: build.engine.value for role, build in builds.items()}))\n"
+    "    print(json.dumps(sorted(m for m in sys.modules if m.startswith(('betake', 'tests.live')))))\n"
+    "    return {}\n"
+    "live.run = invoked\n"
+    "from benchmark.engine.__main__ import main\n"
+    "sys.exit(main(sys.argv[1:]))\n"
 )
 
 
@@ -127,6 +137,16 @@ def without_betake(*argv: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def fake_build(directory: Path, manifest: object | None) -> Path:
+    app = directory / "Nightly.app"
+    (app / builds.EXECUTABLE_IN_APP).parent.mkdir(parents=True)
+    (app / builds.EXECUTABLE_IN_APP).write_text("")
+    if manifest is not None:
+        (app / builds.PATCH_MANIFEST_IN_APP).parent.mkdir(parents=True, exist_ok=True)
+        (app / builds.PATCH_MANIFEST_IN_APP).write_text(json.dumps(manifest))
+    return directory
+
+
 class SentMessages:
     def __init__(self) -> None:
         self.sent: list[dict[str, object]] = []
@@ -148,6 +168,53 @@ class IsolationTests(unittest.TestCase):
                 started = without_betake(harness, "--help")
                 self.assertEqual(0, started.returncode, started.stderr)
                 self.assertIn(f"python -m {harness}", started.stdout)
+
+    def test_the_engine_benchmark_reaches_a_live_run_with_betake_blocked(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            candidate = fake_build(root / "patched", {"format": 1, "patches": []})
+            baseline = fake_build(root / "signed", None)
+            started = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    BETAKE_BLOCKED,
+                    "run",
+                    "--build",
+                    str(candidate),
+                    "--baseline",
+                    str(baseline),
+                    "--out",
+                    str(root / "run.json"),
+                ],
+                cwd=REPOSITORY,
+                env={
+                    name: value
+                    for name, value in os.environ.items()
+                    if not name.startswith("BETAKE_")
+                },
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        self.assertEqual(0, started.returncode, started.stderr)
+        self.assertEqual(
+            [
+                f"results: {root / 'run.json'}",
+                json.dumps(
+                    {
+                        CANDIDATE: builds.Engine.FIREFOX_PATCHED.value,
+                        BASELINE: builds.Engine.FIREFOX_SIGNED.value,
+                        REFERENCE: builds.Engine.FIREFOX_SIGNED.value,
+                    }
+                ),
+                "[]",
+            ],
+            started.stdout.splitlines(),
+        )
 
     def test_the_engine_benchmark_scores_a_recorded_run_without_betake(self) -> None:
         records = [
@@ -227,6 +294,7 @@ class ParityTests(unittest.TestCase):
             {engine.name: engine.value for engine in live_engines.Engine},
             {engine.name: engine.value for engine in builds.Engine},
         )
+        self.assertEqual(live_engines.LIVE_PATTERN, live.LIVE_PATTERN)
 
     def test_a_stream_click_is_the_input_the_in_process_benchmark_sent(
         self,

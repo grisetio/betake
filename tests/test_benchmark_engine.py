@@ -67,6 +67,11 @@ from benchmark.engine.extract import (
     tells,
     without,
 )
+from benchmark.engine.firefox_launch import (
+    QUIET_SERVICE_PREFS,
+    FixtureServer,
+    loopback_only_prefs,
+)
 from benchmark.engine.live import (
     Recorder,
     Runner,
@@ -102,8 +107,7 @@ from benchmark.engine.stream import STREAM_PAD, STREAM_REASON, frame_is_lit, str
 from benchmark.handoff_viewer import FRAME_HEADER, StreamedFrame
 from tests.broker_client import run_cli
 from tests.fake_binaries import RECORD_ENV, issued, launched, write_fake_binaries
-from tests.firefox_build_support import FixtureServer
-from tests.live_engines import QUIET_SERVICE_PREFS, loopback_only_prefs
+from tests.outside_requests import outside_requests
 
 PERIOD_MS = 1000 / 120
 SAME_CADENCE = {
@@ -991,7 +995,14 @@ class DrivenTests(unittest.TestCase):
         self.assertEqual("1", variables["BETAKE_REFUSE_NONLOCAL_CONNECTIONS"])
         self.assertEqual(BENCHMARK_IDENTITY, launch["files"]["BETAKE_MACHINE_IDENTITY"])
         self.assertEqual(
-            json.loads(json.dumps({**QUIET_SERVICE_PREFS, **loopback_only_prefs()})),
+            json.loads(
+                json.dumps(
+                    {
+                        **QUIET_SERVICE_PREFS,
+                        **loopback_only_prefs(outside_requests().port),
+                    }
+                )
+            ),
             launch["files"]["BETAKE_FIREFOX_PREFS"],
         )
         self.assertEqual(

@@ -5,15 +5,12 @@ import configparser
 import itertools
 import json
 import os
-import re
 import shutil
 import statistics
-import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +18,21 @@ from benchmark.efficiency.metrics import MIB
 from benchmark.efficiency.pages import LoopbackSite
 from benchmark.efficiency.usage import (
     MacUsageReader,
-    ProcessRecord,
     browser_pids,
     cpu_percent,
-    descendants,
     process_records,
+)
+from benchmark.engine.host import (
+    IDLE_WINDOW_SECONDS,
+    LOAD_SETTLE_SECONDS,
+    MEMORY_AFTER_SECONDS,
+    MEMORY_INTERVAL_SECONDS,
+    MEMORY_SAMPLES,
+    QUIET_LIMIT_SECONDS,
+    READY_PAGE,
+    READY_REPORT,
+    conditions,
+    interleaved,
 )
 from benchmark.engine.report_paths import (
     stable_differences,
@@ -36,7 +43,6 @@ from betake.firefox_driver import PATCH_GATES
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     RunningBrowser,
-    read_displays_asleep,
     run_browser,
 )
 
@@ -59,21 +65,6 @@ IDENTITY_VARIABLES = {
     "MOZ_HEADLESS_REFRESH_RATE": "120",
 }
 IDENTITY_PREFS: dict[str, object | None] = {"layout.css.devPixelsPerPx": "2.0"}
-LOAD_SETTLE_SECONDS = 5.0
-MEMORY_AFTER_SECONDS = 10.0
-MEMORY_SAMPLES = 3
-MEMORY_INTERVAL_SECONDS = 1.0
-IDLE_WINDOW_SECONDS = 10.0
-READY_PAGE = "ready.html"
-READY_REPORT = "ready"
-CONDITION_PATTERN = "Nightly|camoufox|firefox"
-SHARED_APPS = ("T3 Code", "Zen", "/.local/share/betake/profile")
-BROWSER_EXECUTABLE = re.compile(
-    r"\.app/Contents/MacOS/(firefox|camoufox|plugin-container)$"
-)
-QUIET_CLEAR_SECONDS = 30.0
-QUIET_POLL_SECONDS = 5.0
-QUIET_LIMIT_SECONDS = 1800.0
 DETECTION_FIXTURES: dict[str, tuple[str, ...]] = {
     "detect.html": ("detect",),
     "tells.html": ("default-static", "default-dynamic"),
@@ -118,60 +109,6 @@ def summary(values: Sequence[float]) -> dict[str, float | int]:
         "min": round(min(values), 3),
         "max": round(max(values), 3),
         "n": len(values),
-    }
-
-
-def interleaved(names: Sequence[str], rounds: int) -> Iterator[tuple[int, str]]:
-    for round_index in range(rounds):
-        offset = round_index % len(names)
-        for name in (*names[offset:], *names[:offset]):
-            yield round_index, name
-
-
-def other_browsers(
-    records: Sequence[ProcessRecord], own_pid: int, own_markers: Sequence[str]
-) -> list[str]:
-    excluded = {own_pid} | descendants(records, own_pid)
-    for record in records:
-        if any(marker in record.command for marker in SHARED_APPS):
-            excluded |= {record.pid} | descendants(records, record.pid)
-    return [
-        f"{record.pid} {record.command}"
-        for record in records
-        if record.pid not in excluded
-        and BROWSER_EXECUTABLE.search(record.command.split(" -", 1)[0].strip())
-        and not any(marker in record.command for marker in own_markers)
-    ]
-
-
-def output(*command: str) -> str:
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
-    return completed.stdout.strip()
-
-
-def wait_for_quiet(limit: float) -> float:
-    own = (str(Path.cwd()),)
-    started = time.monotonic()
-    clear_since: float | None = None
-    while time.monotonic() - started < limit:
-        if other_browsers(process_records(), os.getpid(), own):
-            clear_since = None
-        elif clear_since is None:
-            clear_since = time.monotonic()
-        elif time.monotonic() - clear_since >= QUIET_CLEAR_SECONDS:
-            break
-        time.sleep(QUIET_POLL_SECONDS)
-    return round(time.monotonic() - started, 1)
-
-
-def conditions(quiet_limit: float = QUIET_LIMIT_SECONDS) -> dict[str, object]:
-    waited = wait_for_quiet(quiet_limit)
-    return {
-        "waited_seconds": waited,
-        "at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "uptime": output("/usr/bin/uptime"),
-        "browsers": output("/usr/bin/pgrep", "-fl", CONDITION_PATTERN).splitlines(),
-        "displays_asleep": read_displays_asleep(),
     }
 
 

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from benchmark.efficiency.usage import ProcessRecord
-from benchmark.engine import report_paths
+from benchmark.engine import host, report_paths
 from tests import firefox_lines
 
 
@@ -128,7 +128,7 @@ class ProfileTests(unittest.TestCase):
 class RunPlanTests(unittest.TestCase):
     def test_rounds_rotate_which_build_goes_first(self) -> None:
         self.assertEqual(
-            list(firefox_lines.interleaved(["esr", "rapid"], 3)),
+            list(host.interleaved(["esr", "rapid"], 3)),
             [
                 (0, "esr"),
                 (0, "rapid"),
@@ -166,7 +166,7 @@ class RunPlanTests(unittest.TestCase):
         ]
 
         self.assertEqual(
-            firefox_lines.other_browsers(records, 40, ["/work/mine"]),
+            host.other_browsers(records, 40, ["/work/mine"]),
             [
                 "990 /work/other/Nightly.app/Contents/MacOS/firefox",
                 f"991 {container}",

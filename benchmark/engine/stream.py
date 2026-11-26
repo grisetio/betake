@@ -19,9 +19,9 @@ from benchmark.engine.extract import (
     frames_per_second,
     page_frame_rate,
 )
+from benchmark.engine.firefox_launch import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 from benchmark.engine.scoring import percentile
 from benchmark.handoff_viewer import ScriptedViewer, StreamedFrame
-from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 
 STREAM_PAGE: Final = "stream.html"
 STREAM_REASON: Final = "watch the stream benchmark page"

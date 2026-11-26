@@ -12,7 +12,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from benchmark.binaries import Binaries, binaries
 from benchmark.broker import IsolatedBroker
@@ -47,27 +47,22 @@ from benchmark.engine.extract import (
     cadence_metrics,
     tells,
 )
-from benchmark.engine.metrics import DEFAULT_QUIET_LIMIT_SECONDS, Metric
-from benchmark.engine.plan import mouse_plan
-from benchmark.engine.scoring import (
-    BASELINE,
-    CANDIDATE,
-    REFERENCE,
-    RESULTS_SCHEMA,
-)
-from benchmark.engine.stream import receiver_seconds, streamed
-from tests.firefox_build_support import (
+from benchmark.engine.firefox_launch import (
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
+    QUIET_SERVICE_PREFS,
     FixtureServer,
     RunningBrowser,
+    kill_browsers_launched_under,
     launch_environment,
     launch_prefs,
+    loopback_only_prefs,
     pref_line,
+    release_tree_acls,
     run_browser,
     stop_process_group,
 )
-from tests.firefox_lines import (
+from benchmark.engine.host import (
     IDLE_WINDOW_SECONDS,
     LOAD_SETTLE_SECONDS,
     MEMORY_AFTER_SECONDS,
@@ -78,14 +73,19 @@ from tests.firefox_lines import (
     conditions,
     interleaved,
 )
-from tests.live_engines import (
-    LIVE_PATTERN,
-    QUIET_SERVICE_PREFS,
-    kill_browsers_launched_under,
-    loopback_only_prefs,
-    release_tree_acls,
+from benchmark.engine.metrics import DEFAULT_QUIET_LIMIT_SECONDS, Metric
+from benchmark.engine.plan import mouse_plan
+from benchmark.engine.scoring import (
+    BASELINE,
+    CANDIDATE,
+    REFERENCE,
+    RESULTS_SCHEMA,
 )
-from tests.live_gate import gate_engine
+from benchmark.engine.stream import receiver_seconds, streamed
+from tests.outside_requests import outside_requests
+
+if TYPE_CHECKING:
+    from tests.live_gate import EngineResult
 
 TAB_COUNTS: Final = (1, 20)
 TABS_POLL_SECONDS: Final = 0.1
@@ -109,6 +109,7 @@ TELLS_SETTLE_SECONDS: Final = 2.5
 TYPED_TELLS_TEXT: Final = "tells"
 SCROLL_PIXELS: Final = "600"
 IDENTITY_TESTS: Final = "test_live_machine_identity.py"
+LIVE_PATTERN: Final = "test_live_*.py"
 ORIGIN_PLACEHOLDER: Final = "ORIGIN"
 
 
@@ -507,7 +508,10 @@ class Runner:
             machine_identity=BENCHMARK_IDENTITY,
             disable_addons=True,
             refuse_nonlocal_connections=True,
-            firefox_prefs={**QUIET_SERVICE_PREFS, **loopback_only_prefs()},
+            firefox_prefs={
+                **QUIET_SERVICE_PREFS,
+                **loopback_only_prefs(outside_requests().port),
+            },
             release_line=build.release_line,
         )
 
@@ -665,6 +669,12 @@ class Runner:
             "problems": [entry.test for entry in result.problems],
         }
         self.recorder.save()
+
+
+def gate_engine(engine: str, pattern: str, environ: Mapping[str, str]) -> EngineResult:
+    from tests.live_gate import gate_engine as live_gate
+
+    return live_gate(engine, pattern, environ)
 
 
 def driven(build: Build) -> bool:

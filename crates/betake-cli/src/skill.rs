@@ -1,3 +1,5 @@
+use betake_registry::{Engine, Installed, Operation};
+
 use crate::help::render_overview;
 
 pub const SKILL_NAME: &str = "betake";
@@ -46,9 +48,60 @@ pub const GUIDANCE: &str = "betake is a real browser in the background, signed i
     browser pop-ups. Put its link in your reply and end your turn; run takeback only \
     after they reply.";
 
-pub fn render_skill() -> String {
-    let help = render_overview();
+const QUALIFIED: &[(Operation, &str)] = &[
+    (Operation::PageData, "run data"),
+    (Operation::PageSave, "save its ref"),
+    (Operation::TabHandoff, "run handoff once, unasked"),
+    (Operation::TabTakeBack, "run takeback only after they reply"),
+];
+
+fn either(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => (*only).to_owned(),
+        [first, second] => format!("{first} or {second}"),
+        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+    }
+}
+
+fn unsupported_engines(operation: Operation, installed: Installed) -> Vec<&'static str> {
+    let runs_on = operation.runs_on();
+    if !runs_on.available(installed) {
+        return Vec::new();
+    }
+    installed
+        .engines()
+        .filter(|engine| !runs_on.runs_on(*engine))
+        .map(Engine::name)
+        .collect()
+}
+
+fn guidance(installed: Installed) -> String {
+    if !installed.has_lab_engine() {
+        return GUIDANCE.to_owned();
+    }
+    let mut guidance = GUIDANCE.to_owned();
+    for (operation, phrase) in QUALIFIED {
+        let unsupported = unsupported_engines(*operation, installed);
+        if !unsupported.is_empty() {
+            guidance = guidance.replacen(
+                phrase,
+                &format!("{phrase} (not on a {} tab)", either(&unsupported)),
+                1,
+            );
+        }
+    }
+    let lab_open = Operation::LabOpen.command().path.join(" ");
+    guidance.push_str(&format!(
+        "\n\nLab tabs, from {lab_open}, are not signed in."
+    ));
+    guidance
+}
+
+pub fn render_skill(installed: Installed) -> String {
+    let help = render_overview(installed);
+    let guidance = guidance(installed);
     format!(
-        "---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n# Betake\n\n{GUIDANCE}\n\n```text\n{help}```\n"
+        "---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n# Betake\n\n{guidance}\n\n```text\n{help}```\n"
     )
 }

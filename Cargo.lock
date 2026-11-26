@@ -102,12 +102,29 @@ dependencies = [
 name = "betake-firefox"
 version = "0.1.0"
 dependencies = [
+ "betake-adapter-protocol",
+ "betake-core",
+ "betake-observation",
+ "betake-page",
  "betake-protocol",
  "rand",
  "rustix",
  "serde_json",
  "sha2",
  "thiserror",
+]
+
+[[package]]
+name = "betake-firefox-adapter"
+version = "0.1.0"
+dependencies = [
+ "betake-adapter-protocol",
+ "betake-firefox",
+ "betake-protocol",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -171,6 +188,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "betake-page"
+version = "0.1.0"
+dependencies = [
+ "betake-observation",
+]
+
+[[package]]
 name = "betake-page-data"
 version = "0.1.0"
 dependencies = [
@@ -200,6 +224,7 @@ dependencies = [
 name = "betake-registry"
 version = "0.1.0"
 dependencies = [
+ "betake-adapter-protocol",
  "betake-protocol",
  "thiserror",
 ]

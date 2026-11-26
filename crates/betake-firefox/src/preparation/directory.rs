@@ -179,6 +179,18 @@ impl Directory {
         }
     }
 
+    pub(crate) fn encloses(&self, path: &Path) -> io::Result<bool> {
+        let opened = rustix::fs::fstat(&self.handle)?;
+        for ancestor in path.ancestors() {
+            match rustix::fs::stat(ancestor) {
+                Ok(found) if same_file(&found, &opened) => return Ok(true),
+                Ok(_) | Err(Errno::NOENT | Errno::NOTDIR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(false)
+    }
+
     pub(crate) fn link(&self, target: &Path, name: &OsStr) -> io::Result<()> {
         Ok(rustix::fs::symlinkat(target, &self.handle, name)?)
     }

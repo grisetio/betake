@@ -85,9 +85,12 @@ impl Scratch {
         installation: PreparedInstallation,
     ) -> Result<(PreparedInstallation, Vec<&'static str>), PrepareError> {
         let profile = self.profile();
-        let persistent = installation.profile().path();
-        let persistent = resolved(persistent).at(persistent)?;
-        if resolved(&profile).at(&profile)?.starts_with(&persistent) {
+        let inside = installation
+            .profile()
+            .directory()
+            .encloses(&resolved(&profile).at(&profile)?)
+            .at(&profile)?;
+        if inside {
             return Err(PrepareError::PrivateProfileInsidePersistent);
         }
         let claimed = ensure_directory(files, &profile)?;

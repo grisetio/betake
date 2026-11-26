@@ -369,6 +369,26 @@ fn a_private_profile_inside_the_persistent_one_is_refused() {
 }
 
 #[test]
+fn a_moved_persistent_profile_still_refuses_a_private_profile_inside_it() {
+    let parent = scratch().unwrap();
+    let persistent = parent.path().join("persistent");
+    fs::create_dir(&persistent).unwrap();
+    let installation = prepare(&OwnerOnlyFiles, &persistent).unwrap();
+    let moved = parent.path().join("moved");
+    fs::rename(&persistent, &moved).unwrap();
+    fs::create_dir(&persistent).unwrap();
+
+    let refused = Scratch::at(moved.join("scratch")).claim_profile(&OwnerOnlyFiles, installation);
+
+    assert!(matches!(
+        refused,
+        Err(PrepareError::PrivateProfileInsidePersistent)
+    ));
+    assert!(!moved.join("scratch").exists());
+    parent.remove();
+}
+
+#[test]
 fn a_scratch_is_removed_from_the_directories_it_made_not_their_replacements() {
     let outer = scratch().unwrap();
     let parent = outer.path().join("parent");

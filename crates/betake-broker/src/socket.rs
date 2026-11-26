@@ -96,53 +96,88 @@ fn staging_name(bytes: usize) -> io::Result<String> {
     Ok(name)
 }
 
+fn existing(directory: &Path) -> &Path {
+    if directory.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        directory
+    }
+}
+
+fn anchors(parent: &Path) -> Vec<PathBuf> {
+    parent
+        .ancestors()
+        .map(Path::to_owned)
+        .chain([std::env::temp_dir()])
+        .collect()
+}
+
 struct Staging {
-    directory: Option<PathBuf>,
+    directory: PathBuf,
     socket: PathBuf,
 }
 
 impl Staging {
     fn bind(beside: &Path) -> io::Result<(Self, UnixListener)> {
         let parent = beside.parent().unwrap_or_else(|| Path::new(""));
-        let room = room(parent);
+        Self::bind_among(beside, anchors(parent), staging_name)
+    }
+
+    fn bind_among(
+        beside: &Path,
+        anchors: impl IntoIterator<Item = PathBuf>,
+        mut name: impl FnMut(usize) -> io::Result<String>,
+    ) -> io::Result<(Self, UnixListener)> {
+        let parent = beside.parent().unwrap_or_else(|| Path::new(""));
+        let device = fs::metadata(existing(parent))?.dev();
+        let mut refused = None;
+        for anchor in anchors {
+            let Some(bytes) = room(&anchor)
+                .checked_sub(STAGED_NAME.len() + 1)
+                .filter(|&bytes| bytes > 0)
+            else {
+                continue;
+            };
+            let on_device = fs::metadata(existing(&anchor))
+                .is_ok_and(|metadata| metadata.is_dir() && metadata.dev() == device);
+            if !on_device {
+                continue;
+            }
+            match Self::create_directory(&anchor, bytes.min(STAGING_DIRECTORY_BYTES), &mut name) {
+                Ok(directory) => return Self::bind_inside(directory),
+                Err(error) => refused = Some(error),
+            }
+        }
+        Err(refused.unwrap_or_else(|| {
+            io::Error::other(
+                "no directory on the socket's filesystem can hold a private staging directory",
+            )
+        }))
+    }
+
+    fn create_directory(
+        anchor: &Path,
+        bytes: usize,
+        name: &mut impl FnMut(usize) -> io::Result<String>,
+    ) -> io::Result<PathBuf> {
         let mut attempts = 1;
         loop {
-            match Self::bind_once(parent, room, beside) {
+            let directory = anchor.join(name(bytes)?);
+            match DirBuilder::new().mode(DIRECTORY_MODE).create(&directory) {
                 Err(error)
-                    if attempts < STAGING_ATTEMPTS
-                        && [ErrorKind::AlreadyExists, ErrorKind::AddrInUse]
-                            .contains(&error.kind()) =>
+                    if attempts < STAGING_ATTEMPTS && error.kind() == ErrorKind::AlreadyExists =>
                 {
                     attempts += 1;
                 }
-                bound => return bound,
+                created => return created.map(|()| directory),
             }
         }
     }
 
-    fn bind_once(parent: &Path, room: usize, beside: &Path) -> io::Result<(Self, UnixListener)> {
-        let Some(directory_bytes) = room
-            .checked_sub(STAGED_NAME.len() + 1)
-            .filter(|&bytes| bytes > 0)
-        else {
-            let socket = parent.join(staging_name(room)?);
-            if socket == beside {
-                return Err(io::Error::from(ErrorKind::AlreadyExists));
-            }
-            let listener = UnixListener::bind(&socket)?;
-            return Ok((
-                Self {
-                    directory: None,
-                    socket,
-                },
-                listener,
-            ));
-        };
-        let directory = parent.join(staging_name(directory_bytes.min(STAGING_DIRECTORY_BYTES))?);
-        DirBuilder::new().mode(DIRECTORY_MODE).create(&directory)?;
+    fn bind_inside(directory: PathBuf) -> io::Result<(Self, UnixListener)> {
         let staging = Self {
             socket: directory.join(STAGED_NAME),
-            directory: Some(directory),
+            directory,
         };
         let listener = UnixListener::bind(&staging.socket)?;
         Ok((staging, listener))
@@ -152,9 +187,7 @@ impl Staging {
 impl Drop for Staging {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.socket);
-        if let Some(directory) = &self.directory {
-            let _ = fs::remove_dir(directory);
-        }
+        let _ = fs::remove_dir(&self.directory);
     }
 }
 
@@ -232,7 +265,10 @@ mod tests {
 
     use tokio::runtime::Builder;
 
-    use super::{Listening, STAGED_NAME, STAGING_DIRECTORY_BYTES, SocketError, claim, room};
+    use super::{
+        Listening, STAGED_NAME, STAGING_DIRECTORY_BYTES, SocketError, Staging, claim, room,
+        staging_name,
+    };
 
     fn scratch(name: &str) -> PathBuf {
         let directory =
@@ -379,6 +415,7 @@ mod tests {
                 .block_on(async { Listening::bind(&path) })
                 .expect("bound")
                 .split();
+            assert_eq!(vec![parent.clone()], entries(&directory));
             assert_eq!(vec![path.clone()], entries(&parent));
             assert_eq!(0o600, mode(&path));
             UnixStream::connect(&path).expect("connected");
@@ -387,6 +424,33 @@ mod tests {
             assert!(entries(&parent).is_empty());
             fs::remove_dir(&parent).expect("parent removed");
         }
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[test]
+    fn no_writable_directory_on_the_socket_filesystem_leaves_nothing_made() {
+        let directory = scratch("locked");
+        let locked = directory.join("locked");
+        fs::create_dir(&locked).expect("locked");
+        let parent = locked.join("d".repeat(room(&locked) - 1 - "ab".len()));
+        fs::create_dir(&parent).expect("parent");
+        let path = parent.join("ab");
+        fs::set_permissions(&locked, Permissions::from_mode(0o500)).expect("locked mode");
+        let writable = fs::create_dir(locked.join("probe")).is_ok();
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        let staged = runtime.block_on(async {
+            Staging::bind_among(&path, [parent.clone(), locked.clone()], staging_name)
+        });
+        if !writable {
+            assert!(staged.is_err());
+            assert!(entries(&parent).is_empty());
+            assert_eq!(vec![parent.clone()], entries(&locked));
+        }
+        drop(staged);
+        fs::set_permissions(&locked, Permissions::from_mode(0o700)).expect("unlocked mode");
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }
 }

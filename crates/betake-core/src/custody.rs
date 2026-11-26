@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::handoff_refusal::HandoffError;
+use crate::handoff_refusal::{HandoffError, RequestedTab};
 use crate::ids::TabId;
 use crate::session::SessionId;
 use crate::time::Wall;
@@ -143,10 +143,14 @@ impl Custody {
                 Ok(TakeBack::AwaitRevocation)
             }
             Self::Returning { .. } => Ok(TakeBack::AwaitRevocation),
-            Self::Agent { ended, .. } => ended
-                .take()
-                .map(TakeBack::Ended)
-                .ok_or(HandoffError::NothingToTakeBack { tab }),
+            Self::Agent { ended, .. } => {
+                ended
+                    .take()
+                    .map(TakeBack::Ended)
+                    .ok_or_else(|| HandoffError::NothingToTakeBack {
+                        tab: tab.map(RequestedTab::Tab),
+                    })
+            }
         }
     }
 
@@ -291,12 +295,15 @@ impl Custodies {
         owner: SessionId,
         tab: Option<TabId>,
     ) -> Result<TakeBack, HandoffError> {
-        let refused = HandoffError::NothingToTakeBack { tab };
         let Some(id) = tab else {
-            return Err(refused);
+            return Err(HandoffError::NothingToTakeBack { tab: None });
         };
         self.change(owner, id, |custody| custody.take_back(tab))
-            .unwrap_or(Err(refused))
+            .unwrap_or_else(|| {
+                Err(HandoffError::NothingToTakeBack {
+                    tab: Some(RequestedTab::Tab(id)),
+                })
+            })
     }
 
     pub fn require_look(&self, owner: SessionId, tab: TabId) -> Result<(), HandoffError> {
@@ -343,7 +350,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use super::{Custodies, Custody, EndedHandoff, Handoff, HandoffOutcome, PageSeen, TakeBack};
-    use crate::handoff_refusal::HandoffError;
+    use crate::handoff_refusal::{HandoffError, RequestedTab};
     use crate::ids::TabId;
     use crate::session::{SessionId, SessionValue};
     use crate::time::Wall;
@@ -439,7 +446,9 @@ mod tests {
             custodies.take_back(ONE, Some(tab(1)))
         );
         assert_eq!(
-            Err(HandoffError::NothingToTakeBack { tab: Some(tab(1)) }),
+            Err(HandoffError::NothingToTakeBack {
+                tab: Some(RequestedTab::Tab(tab(1))),
+            }),
             custodies.take_back(ONE, Some(tab(1)))
         );
     }
@@ -481,7 +490,9 @@ mod tests {
             custodies.take_back(ONE, None)
         );
         assert_eq!(
-            Err(HandoffError::NothingToTakeBack { tab: Some(tab(1)) }),
+            Err(HandoffError::NothingToTakeBack {
+                tab: Some(RequestedTab::Tab(tab(1))),
+            }),
             custodies.take_back(ONE, Some(tab(1)))
         );
     }
@@ -549,7 +560,9 @@ mod tests {
             custodies.require_look(ONE, tab(1))
         );
         assert_eq!(
-            Err(HandoffError::NothingToTakeBack { tab: Some(tab(1)) }),
+            Err(HandoffError::NothingToTakeBack {
+                tab: Some(RequestedTab::Tab(tab(1))),
+            }),
             custodies.take_back(ONE, Some(tab(1)))
         );
         custodies.looked(ONE, tab(1));
@@ -573,7 +586,9 @@ mod tests {
         );
         assert_eq!(None, custodies.target(ONE, None));
         assert_eq!(
-            Err(HandoffError::NothingToTakeBack { tab: Some(tab(1)) }),
+            Err(HandoffError::NothingToTakeBack {
+                tab: Some(RequestedTab::Tab(tab(1))),
+            }),
             custodies.take_back(ONE, Some(tab(1)))
         );
         assert!(custodies.awaits_look(ONE, tab(1)));

@@ -415,11 +415,15 @@ impl<H: Host> Page<'_, H> {
         observed.resize_with(frames.len(), || None);
         let mut retrying = false;
         loop {
+            let round_start = self.host.now_ms();
             for (slot, frame) in observed.iter_mut().zip(frames) {
                 if slot.is_some() {
                     continue;
                 }
-                if retrying && self.host.now_ms() >= deadline {
+                if retrying
+                    && (self.host.now_ms() > deadline
+                        || (self.host.now_ms() == deadline && round_start < deadline))
+                {
                     break;
                 }
                 match self.observe_once(tree, *frame, lookup).await {

@@ -398,9 +398,8 @@ impl<H: Host> Page<'_, H> {
         }
         let mut boxes = Vec::with_capacity(marks.len());
         for mark in marks {
-            boxes.push(self.uncovered_box(mark, area).await);
+            boxes.push(self.uncovered_box(mark, area).await?);
         }
-        let mut boxes = boxes.into_iter().collect::<Step<Vec<_>>>()?;
         let candidates: Vec<usize> = marks
             .iter()
             .zip(&boxes)

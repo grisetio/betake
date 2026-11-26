@@ -22,9 +22,13 @@ use tokio::time::Instant;
 
 use crate::support::{AdapterProcess, assert_no_browser_running, running_for_adapter};
 
+const FLOOD_REQUESTS: usize = 2_000;
+const FLOODED_ENOUGH: usize = 500;
+
 struct FixtureServer {
     origin: String,
     reloads: Arc<AtomicUsize>,
+    flooded: Arc<AtomicUsize>,
     held_arrived: Arc<Notify>,
     held_release: Arc<Semaphore>,
 }
@@ -36,6 +40,8 @@ impl FixtureServer {
         let cross_site = format!("http://localhost:{}", listener.local_addr().unwrap().port());
         let reloads = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&reloads);
+        let flooded = Arc::new(AtomicUsize::new(0));
+        let flood_counter = Arc::clone(&flooded);
         let held_arrived = Arc::new(Notify::new());
         let held_release = Arc::new(Semaphore::new(0));
         let arrived = Arc::clone(&held_arrived);
@@ -46,6 +52,7 @@ impl FixtureServer {
                     return;
                 };
                 let counter = Arc::clone(&counter);
+                let flood_counter = Arc::clone(&flood_counter);
                 let arrived = Arc::clone(&arrived);
                 let release = Arc::clone(&release);
                 let cross_site = cross_site.clone();
@@ -155,6 +162,18 @@ impl FixtureServer {
                             "text/html",
                             "<!doctype html><html><head><title>Cross Site Child</title></head><body><script>fetch('/held');</script></body></html>".to_owned(),
                         ),
+                        "/flood" => (
+                            "200 OK",
+                            "",
+                            "text/html",
+                            format!(
+                                "<!doctype html><html><head><title>Flood</title></head><body><script>for (let i = 0; i < {FLOOD_REQUESTS}; i++) fetch('/flooded?' + i);</script></body></html>"
+                            ),
+                        ),
+                        "/flooded" => {
+                            flood_counter.fetch_add(1, Ordering::Relaxed);
+                            ("200 OK", "", "text/plain", "flooded".to_owned())
+                        }
                         "/held" => {
                             arrived.notify_one();
                             release.acquire().await.unwrap().forget();
@@ -183,6 +202,7 @@ impl FixtureServer {
         Self {
             origin,
             reloads,
+            flooded,
             held_arrived,
             held_release,
         }
@@ -718,5 +738,51 @@ async fn a_request_inside_a_cross_site_frame_reaches_network_events_and_holds_se
     assert!(began.elapsed() < Duration::from_secs(4));
 
     assert!(adapter.wait_exit().await.success());
+    assert_no_browser_running(adapter_pid).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn closing_input_while_output_is_full_and_unread_stops_chrome() {
+    let Some(chrome_dir) = chrome_dir_from_env() else {
+        eprintln!("skipped: {DIRECTORY_VARIABLE} names no Chrome for Testing");
+        return;
+    };
+    let site = FixtureServer::start().await;
+    let mut adapter = AdapterProcess::spawn(Some(&chrome_dir));
+    let adapter_pid = adapter.pid;
+    adapter.connect().await;
+    adapter.next().await;
+    assert_eq!(adapter.call(ops::Start {}).await.1, Ok(()));
+    let tab = TabId::new("tab-1");
+    adapter
+        .call(ops::CreateTab {
+            url: None,
+            tab_id: Some(tab.clone()),
+            jar: None,
+        })
+        .await
+        .1
+        .unwrap();
+
+    let _navigating = adapter.send(
+        ops::Navigate {
+            tab_id: tab,
+            url: site.url("/flood"),
+            wait_until: LoadState::Domcontentloaded,
+        },
+        30_000,
+    );
+    adapter.flush().await;
+    for _ in 0..300 {
+        if site.flooded.load(Ordering::Relaxed) >= FLOODED_ENOUGH {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(site.flooded.load(Ordering::Relaxed) >= FLOODED_ENOUGH);
+    assert!(!running_for_adapter(adapter_pid).await.is_empty());
+
+    let status = adapter.wait_exit().await;
+    assert!(status.success(), "{status:?}");
     assert_no_browser_running(adapter_pid).await;
 }

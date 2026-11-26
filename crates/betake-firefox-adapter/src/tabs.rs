@@ -164,21 +164,26 @@ async fn navigate_tab(
     tab_call(adapter, request, tab_id, "navigate", params).await
 }
 
+fn forget_closed(adapter: &Adapter, pending: &Pending, tab_id: &TabId, handle: &str) {
+    let same_browser = adapter
+        .channel()
+        .is_ok_and(|channel| Rc::ptr_eq(&channel, pending.channel()));
+    if same_browser {
+        adapter.tabs.borrow_mut().forget_bound(tab_id, handle);
+    }
+}
+
 async fn forget_when_closed(
     adapter: Rc<Adapter>,
     tab_id: TabId,
     handle: String,
     mut pending: Pending,
 ) {
-    let closed = matches!(
+    if matches!(
         pending.reply().await,
         Ok(Ok(_) | Err(ExtensionError::NoTab))
-    );
-    let same_browser = adapter
-        .channel()
-        .is_ok_and(|channel| Rc::ptr_eq(&channel, pending.channel()));
-    if closed && same_browser {
-        adapter.tabs.borrow_mut().forget_bound(&tab_id, &handle);
+    ) {
+        forget_closed(&adapter, &pending, &tab_id, &handle);
     }
 }
 
@@ -198,7 +203,7 @@ async fn close(adapter: &Rc<Adapter>, request: &Request, tab_id: &TabId) -> Resu
         }
     };
     if matches!(closed, Ok(_) | Err(Failure::TabNotFound)) {
-        adapter.tabs.borrow_mut().forget(tab_id);
+        forget_closed(adapter, &pending, tab_id, &handle);
     }
     closed.map(|_| ())
 }

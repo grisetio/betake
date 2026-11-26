@@ -177,7 +177,11 @@ impl Browser {
             self.deferred.extend(out);
             return Ok(None);
         }
-        let mut written = std::mem::take(&mut self.deferred);
+        let mut written = if reply.get("keep_deferred") == Some(&Value::Bool(true)) {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.deferred)
+        };
         written.extend(out);
         self.channel.write_all(&written)?;
         Ok(reply

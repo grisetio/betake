@@ -3,7 +3,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use betake_adapter_protocol::{
-    BrokerSession, Call, DeadlineMs, Event, FromAdapter, MINORS, Outcome, Ticket,
+    BrokerSession, Call, Completion, DeadlineMs, Event, FromAdapter, MINORS, Outcome, Ticket,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -16,6 +16,7 @@ pub struct AdapterProcess {
     stdin: Option<ChildStdin>,
     stdout: ChildStdout,
     session: BrokerSession,
+    stray: Vec<Completion>,
 }
 
 impl AdapterProcess {
@@ -45,6 +46,7 @@ impl AdapterProcess {
             stdin,
             stdout,
             session,
+            stray: Vec::new(),
         }
     }
 
@@ -94,16 +96,30 @@ impl AdapterProcess {
         ticket: &Ticket<C>,
     ) -> (Vec<Event>, Outcome<C::Output>) {
         self.flush().await;
+        let mut kept = Vec::new();
+        let mut claimed = None;
+        for completion in std::mem::take(&mut self.stray) {
+            if claimed.is_some() {
+                kept.push(completion);
+                continue;
+            }
+            match ticket.claim(completion) {
+                Ok(outcome) => claimed = Some(outcome),
+                Err(other) => kept.push(other),
+            }
+        }
+        self.stray = kept;
+        if let Some(outcome) = claimed {
+            return (Vec::new(), outcome);
+        }
         let mut events = Vec::new();
         loop {
             match self.next().await {
                 FromAdapter::Event(event) => events.push(event),
-                FromAdapter::Completed(completion) => {
-                    let outcome = ticket
-                        .claim(completion)
-                        .unwrap_or_else(|other| panic!("unexpected reply {}", other.id()));
-                    return (events, outcome);
-                }
+                FromAdapter::Completed(completion) => match ticket.claim(completion) {
+                    Ok(outcome) => return (events, outcome),
+                    Err(other) => self.stray.push(other),
+                },
                 other @ (FromAdapter::Welcomed(_)
                 | FromAdapter::Refused(_)
                 | FromAdapter::Violation(_)) => panic!("unexpected message: {other:?}"),

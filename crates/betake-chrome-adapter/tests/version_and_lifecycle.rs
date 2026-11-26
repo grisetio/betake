@@ -4,6 +4,7 @@ mod support;
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use betake_adapter_protocol::types::{
     AdapterError, BrowserMode, Capabilities, Capability, LaunchConfiguration, LaunchFailureCause,
@@ -15,6 +16,8 @@ use betake_chrome_adapter::{EMPTY_IDENTITY_DIGEST, pinned_version};
 
 use crate::support::{AdapterProcess, assert_no_browser_running, processes};
 
+static FAKES: AtomicU64 = AtomicU64::new(0);
+
 struct FakeChromeDir {
     root: PathBuf,
 }
@@ -22,8 +25,9 @@ struct FakeChromeDir {
 impl FakeChromeDir {
     fn new(name: &str, body: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
-            "betake-chrome-adapter-fake-{}-{name}",
-            std::process::id()
+            "betake-chrome-adapter-fake-{}-{}-{name}",
+            std::process::id(),
+            FAKES.fetch_add(1, Ordering::Relaxed)
         ));
         let executable = root.join(EXECUTABLE_IN_DIRECTORY);
         if let Some(parent) = executable.parent() {
@@ -114,36 +118,8 @@ async fn start_fails_clearly_when_chrome_directory_variable_is_unset() {
 #[tokio::test(flavor = "current_thread")]
 async fn closing_adapter_input_stops_the_running_fake_browser() {
     let pinned = pinned_version();
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".into());
-    let fake = FakeChromeDir::new(
-        "matching-version",
-        &format!(
-            r#"printf '%s %s\n' "$$" "$HOME" > "$FAKE/started"
-'{python}' -c '
-import json, os
-r = os.fdopen(3, "rb", 0)
-w = os.fdopen(4, "wb", 0)
-buf = bytearray()
-while True:
-    chunk = r.read(4096)
-    if not chunk:
-        break
-    buf.extend(chunk)
-    while b"\0" in buf:
-        idx = buf.index(0)
-        msg = json.loads(buf[:idx].decode())
-        del buf[:idx+1]
-        method = msg.get("method")
-        if method == "Browser.getVersion":
-            res = {{"protocolVersion":"1.3","product":"Chrome/{pinned}","revision":"abc","userAgent":"","jsVersion":""}}
-        else:
-            res = {{}}
-        w.write(json.dumps({{"id": msg["id"], "result": res}}).encode() + b"\0")
-' &
-exec sleep 1000
-"#
-        ),
-    );
+    let scripted = Scripted::new("lingers");
+    let fake = &scripted.fake;
     let mut adapter = AdapterProcess::spawn(Some(&fake.root));
     let adapter_pid = adapter.pid;
     adapter.connect().await;
@@ -192,15 +168,12 @@ struct Scripted {
 
 impl Scripted {
     fn new(scenario: &str) -> Self {
-        let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".into());
-        let script = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/support/scripted_chrome.py"
-        );
         let fake = FakeChromeDir::new(
             scenario,
             &format!(
-                "exec '{python}' '{script}' '{}' '{scenario}' \"$FAKE/log\"\n",
+                "printf '%s %s\\n' \"$$\" \"$HOME\" > \"$FAKE/started\"\n\
+                 exec '{}' '{}' '{scenario}' \"$FAKE/log\" <&3 >&4 3<&- 4>&-\n",
+                env!("CARGO_BIN_EXE_betake-scripted-chrome"),
                 pinned_version()
             ),
         );
@@ -345,7 +318,7 @@ async fn overlapping_reloads(scenario: &str) -> (Outcome<Tab>, Outcome<Tab>) {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_reload_issued_during_another_completes_on_its_own_document() {
-    let (first, second) = overlapping_reloads("both-reloads-load").await;
+    let (first, second) = overlapping_reloads("plain").await;
     assert_eq!(first.unwrap().title, "Reload 1");
     assert_eq!(second.unwrap().title, "Reload 2");
 }

@@ -15,6 +15,8 @@ use betake_adapter_protocol::{
     BrokerSession, Bytes, Call, DeadlineMs, ElementTarget, Event, FromAdapter, MAJOR,
     MAX_FRAME_BYTES, MINORS, Outcome, TabId, Ticket, ops,
 };
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
@@ -119,14 +121,9 @@ impl Scene {
         let record = self.record();
         let mut browsers = record.iter().filter_map(|line| line.get("connected"));
         browsers.all(|browser| {
-            let pid = browser["pid"].as_u64().unwrap();
-            !Command::new("ps")
-                .args(["-p", &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .unwrap()
-                .success()
+            let pid = i32::try_from(browser["pid"].as_u64().unwrap()).unwrap();
+            let pid = Pid::from_raw(pid).unwrap();
+            matches!(test_kill_process(pid), Err(Errno::SRCH))
         })
     }
 }
@@ -624,11 +621,8 @@ fn a_termination_signal_stops_the_browser_and_writes_no_result() {
     leaves_no_browser_behind(
         "terminated",
         |adapter| {
-            let signalled = Command::new("kill")
-                .args(["-TERM", &adapter.child.id().to_string()])
-                .status()
-                .unwrap();
-            assert!(signalled.success());
+            let pid = Pid::from_raw(i32::try_from(adapter.child.id()).unwrap()).unwrap();
+            kill_process(pid, Signal::TERM).unwrap();
         },
         &["close_tab", "quit"],
     );

@@ -40,6 +40,8 @@ PAGES: Final = {
 @serial_live(reason="opens a windowed pop-up under a 10 s load timeout")
 @engine_neutral
 class PopUpSiteLockTests(InProcessLiveHarness, unittest.TestCase):
+    in_process_driver = True
+
     def fixture_url(self, name: str) -> str:
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 

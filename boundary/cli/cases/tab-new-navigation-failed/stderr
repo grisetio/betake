@@ -1,0 +1,3 @@
+navigation_failed: navigation failed: name_not_resolved
+Try:
+  betake get url

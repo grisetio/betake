@@ -1,0 +1,74 @@
+{
+  "args": [
+    "click",
+    "@e1",
+    "--json"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.click",
+          "arguments": {
+            "ref": "@e1",
+            "timeout_ms": 10000,
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "failed",
+            "error": {
+              "code": "stale_ref",
+              "detail": "the referenced element no longer exists after the page changed"
+            },
+            "warnings": [
+              {
+                "code": "browser_restarted",
+                "detail": "the browser restarted at 2026-10-25T12:00:00Z; this session's earlier refs are gone; its tabs reopen at their last URL when used: tab-1, tab-2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 1
+}

@@ -1,0 +1,8 @@
+{
+  "args": [
+    "detection",
+    "report",
+    "--debug"
+  ],
+  "exit": 2
+}

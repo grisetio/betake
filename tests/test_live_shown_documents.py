@@ -28,7 +28,7 @@ from tests.paper_site import (
 class ShownDocumentHarness(LiveHarness):
     @contextmanager
     def browsing(self) -> Iterator[tuple[PaperSite, str]]:
-        with PaperSite() as site, self.running_broker():
+        with PaperSite() as site, self.broker():
             yield site, self.session_name()
 
     def assert_paper_kept(self, saved: dict[str, object], final_url: str) -> None:
@@ -43,7 +43,7 @@ class ShownDocumentHarness(LiveHarness):
             },
             saved,
         )
-        self.assertEqual(self.root / "downloads", path.parent)
+        self.assertEqual(self.data_dir / "downloads", path.parent)
         self.assertEqual(PAPER, path.read_bytes())
         self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
 
@@ -105,7 +105,7 @@ class LiveShownDocumentTests(ShownDocumentHarness, unittest.TestCase):
             self.assertIn("the tab shows a web page", str(error["detail"]))
             self.assertIn("such as a PDF", str(error["detail"]))
             self.assertIn("save @REF keeps an image", str(error["detail"]))
-            self.assertEqual([], list((self.root / "downloads").iterdir()))
+            self.assertEqual([], list((self.data_dir / "downloads").iterdir()))
 
     def test_open_tab_new_and_tab_list_name_the_file_a_tab_shows(self) -> None:
         with self.browsing() as (site, session):

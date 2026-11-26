@@ -21,10 +21,12 @@ from betake.adapter import (
     Result,
     Welcome,
 )
+from betake.adapter.schema import load_schema
 from betake.driver import PAGE_ORIGIN, DriverBox, DriverPageLoad, DriverTab, DriverView
 
 FAKE_ADAPTER = Path(__file__).resolve().parents[1] / "boundary" / "fake_adapter.py"
 CODEC = AdapterCodec()
+MAJOR = load_schema().major
 PNG = bytes.fromhex("89504e470d0a1a0a")
 SCRIPT: dict[str, Any] = {
     "welcome": {
@@ -128,7 +130,7 @@ class FakeAdapterTests(unittest.TestCase):
             Request(3, "stream_frames_open", 30000, {"tab_id": "tab-1"}),
             Request(4, "get_title", 30000, {"tab_id": "tab-1"}),
         ]
-        finished, record = run(SCRIPT, Hello((0,)), *requests, Cancel(3))
+        finished, record = run(SCRIPT, Hello((0,), MAJOR), *requests, Cancel(3))
 
         received = decode(
             finished.stdout,
@@ -138,7 +140,7 @@ class FakeAdapterTests(unittest.TestCase):
         self.assertEqual(
             received[:6],
             [
-                Welcome(0, "fake", "1", ("core", "view", "frame_stream")),
+                Welcome(0, "fake", "1", ("core", "view", "frame_stream"), MAJOR),
                 Event("launch_configuration", {"configuration": None}),
                 Event(
                     "page_loaded",
@@ -208,7 +210,7 @@ class FakeAdapterTests(unittest.TestCase):
             500,
             {"tab_id": "tab-1", "target": ElementTarget("e4"), "point": None},
         )
-        finished, record = run(script, Hello((0,)), click)
+        finished, record = run(script, Hello((0,), MAJOR), click)
 
         self.assertEqual(finished.returncode, 3)
         self.assertEqual(
@@ -216,3 +218,36 @@ class FakeAdapterTests(unittest.TestCase):
             [Event("input_visible", {"request_id": 9})],
         )
         self.assertEqual(record[-1]["received"]["deadline_ms"], 500)
+
+    def test_an_await_sync_reply_waits_for_the_next_sync_unless_it_is_cancelled(
+        self,
+    ) -> None:
+        script = {
+            "replies": [
+                {"operation": "get_url", "result": "about:blank", "await_sync": True},
+                {"operation": "get_title", "result": "Held", "await_sync": True},
+            ]
+        }
+        requests = [
+            Request(1, "get_url", None, {"tab_id": "tab-1"}),
+            Request(2, "get_title", None, {"tab_id": "tab-1"}),
+            Request(3, "sync", None, {}),
+        ]
+        finished, _ = run(
+            script, Hello((0,), MAJOR), *requests[:2], Cancel(2), requests[2]
+        )
+
+        received = decode(
+            finished.stdout,
+            {request.request_id: request.operation for request in requests},
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        cancelled = received[1]
+        assert isinstance(cancelled, Result)
+        self.assertEqual(
+            (cancelled.request_id, type(cancelled.error)), (2, asyncio.CancelledError)
+        )
+        self.assertEqual(
+            received[2:],
+            [Result(1, "get_url", "about:blank"), Result(3, "sync")],
+        )

@@ -1,0 +1,3 @@
+not_found: no matches: --name must match the whole name, ignoring case; closest names: "Save draft", "Saved"
+Try:
+  betake snapshot -i

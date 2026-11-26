@@ -41,7 +41,7 @@ A port does not copy shapes that exist only because of Python: locks and bookkee
 
 ## The Rust binaries carry no hooks for tests (2026-11-20, orchestrator under #552)
 
-Python's constructors take hooks that let a test reach inside, and such tests cannot follow a rewrite. In Rust the only seams are the fake adapter, the [clock role](testing.md) and the files on disk.
+Python's constructors take hooks that let a test reach inside, and such tests cannot follow a rewrite. In Rust the only seams are the fake adapter, the [clock role](testing.md), the [harness role](testing.md) of a broker in an isolated test root, and the files on disk.
 
 A journal failure is therefore provoked from outside, by making the journal's directory unwritable or filling a small filesystem. Rejected: a fault flag in either binary. If the outside method proves unreliable on one platform, the fallback is a launch flag beside the clock's, which the installation refuses in the same test.
 

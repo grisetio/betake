@@ -1,0 +1,73 @@
+{
+  "args": [
+    "data",
+    "m1",
+    "--path",
+    "citation_pdf_url",
+    "--full",
+    "--tab",
+    "tab-2"
+  ],
+  "connections": [
+    [
+      {
+        "receive": {
+          "type": "hello",
+          "protocol": {
+            "major": 1,
+            "minors": [
+              0
+            ]
+          },
+          "role": "command",
+          "client": "betake",
+          "skill_hash": "<skill-hash>",
+          "stderr_discarded": false
+        },
+        "send": [
+          {
+            "type": "welcome",
+            "protocol": {
+              "major": 1,
+              "minor": 0
+            },
+            "broker_instance_id": "broker-1",
+            "principal": "agent",
+            "session": {
+              "id": "session-1"
+            }
+          }
+        ]
+      },
+      {
+        "receive": {
+          "type": "request",
+          "request_id": "<request-id>",
+          "operation": "page.data",
+          "arguments": {
+            "source": "m1",
+            "path": "citation_pdf_url",
+            "full": true,
+            "tab_id": "tab-2",
+            "queue_timeout_ms": 120000
+          }
+        },
+        "send": [
+          {
+            "type": "accepted",
+            "request_id": "<request-id>"
+          },
+          {
+            "type": "result",
+            "request_id": "<request-id>",
+            "status": "succeeded",
+            "result": {
+              "content": "\"https://a.example/paper.pdf\""
+            }
+          }
+        ]
+      }
+    ]
+  ],
+  "exit": 0
+}

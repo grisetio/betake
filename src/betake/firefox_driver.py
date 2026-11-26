@@ -677,6 +677,14 @@ class FirefoxDriver(
         self._discards = set()
         self._download_session = 0
         self._download_started_handler = None
+        self._report_handler: Callable[[], None] | None = None
+
+    def set_report_handler(self, handler: Callable[[], None] | None) -> None:
+        self._report_handler = handler
+
+    def _report(self) -> None:
+        if self._report_handler is not None:
+            self._report_handler()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self._page_opened_handler = handler
@@ -883,6 +891,13 @@ class FirefoxDriver(
                 BROWSER_CRASHED, "the browser failed its liveness probe"
             ) from error
 
+    async def round_trip(self) -> None:
+        running = self._running
+        if running is None or not running.channel.is_open:
+            return
+        with contextlib.suppress(Exception):
+            await running.channel.call("ping", timeout=engine_timeout_ms() / 1000)
+
     async def _watch_responses(self, channel: FirefoxChannel) -> None:
         await channel.call(
             "data_watch", data_watch_request(), timeout=REQUEST_TIMEOUT_SECONDS
@@ -1043,6 +1058,12 @@ class FirefoxDriver(
             self._handles.pop(handle, None)
 
     def _on_event(self, message: Mapping[str, object]) -> None:
+        try:
+            self._dispatch_event(message)
+        finally:
+            self._report()
+
+    def _dispatch_event(self, message: Mapping[str, object]) -> None:
         handle = message.get("tab")
         if not isinstance(handle, str):
             return

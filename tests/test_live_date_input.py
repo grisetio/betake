@@ -5,8 +5,7 @@ import unittest
 from typing import NamedTuple, cast
 
 from betake.date_keys import SEGMENT_PARTS, SEGMENTED_TYPES, segment_keys
-from tests.broker_test_support import (
-    RunningBroker,
+from tests.broker_client import (
     open_command_request,
     receive_message,
 )
@@ -90,8 +89,7 @@ class DateInputTests(LiveHarness, unittest.TestCase):
 
     @quarantined(521, Platform.DARWIN)
     def test_type_and_fill_key_each_segment_and_report_the_value(self) -> None:
-        with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             url = self.pages.actions_url.removesuffix("actions.html") + DATES_PAGE
             tab_id = str(self.session_result(session, "tab", "new", url)["tab_id"])
@@ -178,7 +176,7 @@ class DateInputTests(LiveHarness, unittest.TestCase):
         self, session: str, operation: str, arguments: dict[str, object]
     ) -> dict[str, object]:
         with open_command_request(
-            self.root / "broker.sock",
+            self.socket_path,
             session=session,
             request_id=f"{operation}-{time.monotonic_ns()}",
             operation=operation,

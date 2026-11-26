@@ -1,0 +1,1 @@
+betake: error: No tailnet helper is configured, so the live view cannot open and handoff gives no link. Set BETAKE_TAILNET_HELPER to betake's tailnet helper in this installation, then run betake setup again.

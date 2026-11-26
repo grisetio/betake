@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Final
 from unicodedata import ucd_3_2_0
 from unittest import mock
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 import publicsuffixlist
 
@@ -472,6 +472,55 @@ EDGE_URLS: Final[tuple[str, ...]] = (
     "http://example.com:8080:9090/",
 )
 
+FRAGMENT: Final = "part"
+FRAGMENT_EDGE_URLS: Final[tuple[str, ...]] = (
+    "#",
+    "#part",
+    "a#b#c",
+    "http://example.com#",
+    "http://example.com/#top",
+    "http://example.com?#top",
+    "http://example.com/p;x?q=1#top",
+    "http://example.com/a;x/b;y?q#top",
+    "http://example.com/a/b;#top",
+    "https://example.com;x#top",
+    "HTTP://Example.com/;p#top",
+    "tel:+1;ext=2#top",
+    "mailto:a@example.com#top",
+    "news:comp.lang#top",
+    "foo:bar;x#top",
+    "foo://h/p;x#top",
+    "file:///tmp/x#top",
+    "file:/tmp/x#top",
+    "svn+ssh://h/p;x#top",
+    "git:p#top",
+    "http:#top",
+    "http:/p#top",
+    "http:///p#top",
+    "http:////p#top",
+    "//example.com/p#top",
+    "////p#top",
+    "/p;x#top",
+    "p;x/q#top",
+    "  http://example.com/#top",
+    "\x00http://example.com/#top",
+    "\thttp://exa\nmple.com/#top",
+    "http://exa\rmple.com/#t\top",
+    "http://[::1]/#top",
+    "http://[::1/#top",
+    "http://::1]/#top",
+    "http://[::1]x/#top",
+    "http://ex\u2100.com/#top",
+    "http://ex\uff03.com/#top",
+    "http://user@ex\u2100.com/#top",
+    "1http://example.com/#top",
+    ":http://example.com/#top",
+    "http+x://example.com/p;x#top",
+    "rtsp://h/p;x#top",
+    "sip:u@h;x#top",
+    "ws://h/p;x#top",
+)
+
 IDNA_ALPHABET: Final = (
     "a",
     "Z",
@@ -734,10 +783,31 @@ def canonical_forms(values: Iterable[str]) -> Iterator[str]:
             continue
 
 
-def sites_vectors(recorded: dict[str, None]) -> list[dict[str, str | None]]:
+def site_urls(recorded: dict[str, None]) -> dict[str, None]:
     fuzzed = fuzzed_addresses()
-    urls = dict.fromkeys((*recorded, *fuzzed, *canonical_forms(fuzzed), *EDGE_URLS))
-    return [{"url": url, "site": page_classifier.registrable_site(url)} for url in urls]
+    return dict.fromkeys((*recorded, *fuzzed, *canonical_forms(fuzzed), *EDGE_URLS))
+
+
+def sites_vectors(recorded: dict[str, None]) -> list[dict[str, str | None]]:
+    return [
+        {"url": url, "site": page_classifier.registrable_site(url)}
+        for url in site_urls(recorded)
+    ]
+
+
+def document_key(url: str) -> str | None:
+    try:
+        return urldefrag(url).url
+    except ValueError:
+        return None
+
+
+def keys_vectors(recorded: dict[str, None]) -> list[dict[str, str | None]]:
+    urls = site_urls(recorded)
+    with_fragments = dict.fromkeys(
+        (*urls, *(f"{url}#{FRAGMENT}" for url in urls), *FRAGMENT_EDGE_URLS)
+    )
+    return [{"url": url, "key": document_key(url)} for url in with_fragments]
 
 
 def idna(text: str) -> dict[str, object]:
@@ -968,6 +1038,7 @@ def rendered_files() -> dict[Path, bytes]:
         VECTORS / "registry.json": rendered_json(registry()).encode(),
         VECTORS / "pages.json": rendered_json(pages_vectors(pages)).encode(),
         VECTORS / "sites.json": rendered_json({"sites": sites_vectors(urls)}).encode(),
+        VECTORS / "keys.json": rendered_json({"keys": keys_vectors(urls)}).encode(),
         VECTORS / "unicode.json": rendered_json(unicode_vectors()).encode(),
         CRATE_DATA / "python-unicode.txt": (
             "\n".join(unicode_data_lines()) + "\n"

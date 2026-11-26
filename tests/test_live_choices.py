@@ -7,7 +7,10 @@ from collections import Counter
 from typing import cast
 
 from tests.live_engines import Platform, engine_neutral, parallel_live, quarantined
-from tests.live_support import LiveHarness, snapshot_ref
+from tests.live_support import (
+    LiveHarness,
+    snapshot_ref,
+)
 
 SWATCH = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40'"
@@ -174,8 +177,7 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
 
     def test_visually_hidden_native_choices_get_exact_targets(self) -> None:
         url = self.fixture_url("choices.html", STYLED_CHOICES)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "wait", "--text", "choices ready")
@@ -250,13 +252,12 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "trim=lr")
             refused = self.session_error(session, "uncheck", f"@{refs['trim-lr']}")
             self.assertEqual("invalid_target", refused["code"])
-            self.stop_browser()
+            self.stop_broker()
 
     @quarantined(573, Platform.LINUX)
     def test_select_reaches_the_named_option_whatever_label_it_shares(self) -> None:
         url = self.fixture_url("booking.html", BOOKING)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             room, current, changes = "", None, 0
             starts = [(None, goal) for goal in DOUBLES] + [
@@ -294,12 +295,11 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
                     self.session_result(session, "get", "value", floor),
                 )
             self.session_result(session, "wait", "--text", f"floor events: {'ic' * 4}.")
-            self.stop_browser()
+            self.stop_broker()
 
     def test_label_presses_never_follow_a_link_inside_the_label(self) -> None:
         url = self.fixture_url("terms.html", LINKED_TERMS)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "wait", "--text", "followed 0 times")
@@ -325,12 +325,11 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
             self.assertEqual("0", followed.group(1), outcomes)
             self.assertEqual({"url": url}, self.session_result(session, "get", "url"))
             self.assertEqual(Counter(succeeded=LABEL_PRESSES), outcomes)
-            self.stop_browser()
+            self.stop_broker()
 
     def test_radios_named_by_their_content_keep_the_browser_name(self) -> None:
         url = self.fixture_url("configurator.html", CONFIGURATOR)
-        with self.running_broker():
-            self.start_browser()
+        with self.broker():
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "wait", "--text", "configurator ready")
@@ -406,7 +405,7 @@ class LiveChoiceTests(LiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "chose select")
             self.session_result(session, "click", f"@{white}")
             self.session_result(session, "wait", "--text", "chose white")
-            self.stop_browser()
+            self.stop_broker()
 
 
 if __name__ == "__main__":

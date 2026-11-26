@@ -115,6 +115,14 @@ impl PageLoadLog {
         self.arrived.extend(tab, [load]);
     }
 
+    pub fn tab_closed(&mut self, tab: TabId) {
+        self.arrived.take(tab);
+    }
+
+    pub fn browser_restarted(&mut self) {
+        self.arrived.0.clear();
+    }
+
     pub fn landed(&mut self, tab: TabId) -> Option<PageLoad> {
         self.landings.remove(&tab);
         let arrived = self.arrived.take(tab);
@@ -243,5 +251,44 @@ impl PageLoadLog {
 
     pub(super) fn note_site(&mut self, tab: TabId, site: String) {
         self.sites.insert(tab, site);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use super::{PageLoad, PageLoadLog};
+    use crate::ids::TabId;
+
+    fn tab(number: u64) -> TabId {
+        TabId::numbered(NonZeroU64::new(number).unwrap_or(NonZeroU64::MIN))
+    }
+
+    fn load(url: &str) -> PageLoad {
+        PageLoad {
+            url: url.to_owned(),
+            status: Some(200),
+        }
+    }
+
+    #[test]
+    fn a_closed_tab_drops_its_arrived_loads_and_keeps_the_others() {
+        let mut log = PageLoadLog::new();
+        log.arrived(tab(1), load("https://one.example/"));
+        log.arrived(tab(2), load("https://two.example/"));
+        log.tab_closed(tab(1));
+        assert_eq!(log.landed(tab(1)), None);
+        assert_eq!(log.landed(tab(2)), Some(load("https://two.example/")));
+    }
+
+    #[test]
+    fn a_restarted_browser_drops_every_arrived_load() {
+        let mut log = PageLoadLog::new();
+        log.arrived(tab(1), load("https://one.example/"));
+        log.arrived(tab(2), load("https://two.example/"));
+        log.browser_restarted();
+        assert_eq!(log.landed(tab(1)), None);
+        assert_eq!(log.landed(tab(2)), None);
     }
 }

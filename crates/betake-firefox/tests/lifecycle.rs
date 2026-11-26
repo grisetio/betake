@@ -29,6 +29,7 @@ mod sequences {
     const OWNER: u32 = 100;
     const LEFTOVER_TREE: [i64; 3] = [400, 401, 402];
     const TERMINATE_AND_KILL: [Signal; 2] = [Signal::Terminate, Signal::Kill];
+    const ROOT_ATTEMPTS: usize = 100;
 
     static NEXT_ROOT: AtomicUsize = AtomicUsize::new(0);
 
@@ -338,6 +339,25 @@ mod sequences {
         }
     }
 
+    fn private_root() -> io::Result<PathBuf> {
+        for _ in 0..ROOT_ATTEMPTS {
+            let candidate = std::env::temp_dir().join(format!(
+                "betake-firefox-lifecycle-{}-{}",
+                std::process::id(),
+                NEXT_ROOT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match DirBuilder::new().mode(0o700).create(&candidate) {
+                Ok(()) => return fs::canonicalize(candidate),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "every temporary root name was taken",
+        ))
+    }
+
     struct Fixture {
         root: PathBuf,
         profile_dir: PathBuf,
@@ -349,16 +369,7 @@ mod sequences {
 
     impl Fixture {
         fn new() -> Self {
-            let root = loop {
-                let candidate = std::env::temp_dir().join(format!(
-                    "betake-firefox-lifecycle-{}-{}",
-                    std::process::id(),
-                    NEXT_ROOT.fetch_add(1, Ordering::Relaxed)
-                ));
-                if DirBuilder::new().mode(0o700).create(&candidate).is_ok() {
-                    break fs::canonicalize(candidate).unwrap();
-                }
-            };
+            let root = private_root().unwrap();
             Self {
                 profile_dir: root.join("profile"),
                 authority_path: root.join("runtime").join("profile-authority.json"),

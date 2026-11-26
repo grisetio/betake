@@ -225,6 +225,22 @@ fn a_linked_plugin_file_is_not_followed() {
 }
 
 #[test]
+fn a_linked_prefs_file_or_plugin_directory_in_the_main_profile_is_not_followed() {
+    let profiles = Profiles::new().unwrap();
+    for (index, linked) in ["prefs.js", OPENH264, OPENH264_DIR].iter().enumerate() {
+        let main = profiles.main.join(format!("main-{index}"));
+        install_openh264(&main, OPENH264_VERSION_LINE).unwrap();
+        let moved = profiles.scratch.path().join(format!("moved-{index}"));
+        fs::rename(main.join(linked), &moved).unwrap();
+        symlink(&moved, main.join(linked)).unwrap();
+
+        assert!(profiles.carry_from(&main).unwrap().is_empty(), "{linked}");
+    }
+    assert_eq!(0, profiles.private_entries().unwrap());
+    profiles.scratch.remove();
+}
+
+#[test]
 fn a_version_that_leaves_the_plugin_directory_is_refused() {
     let profiles = Profiles::new().unwrap();
     for (index, version) in ["../../outside", "..", "2.6/../..", ""].iter().enumerate() {

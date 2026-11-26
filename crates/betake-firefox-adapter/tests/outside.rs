@@ -1175,3 +1175,212 @@ fn events_for_a_closed_tab_are_ignored_and_a_lost_browser_fails_the_answer() {
     assert!(sent(&scene, "dialog_answer").is_empty());
     assert!(adapter.close().success());
 }
+
+fn dialog_events(events: &[Event]) -> Vec<Event> {
+    events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                Event::DialogOpened { .. } | Event::DialogClosed { .. } | Event::PageClosed { .. }
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+fn navigating_with_dialogs(outcome: Value) -> Value {
+    let mut reply = json!({"method": "navigate", "send": [
+        dialog_opened("d1", "alert", "Hi", ""),
+        dialog_opened("d2", "confirm", "Sure?", ""),
+    ]});
+    for (name, value) in outcome.as_object().unwrap() {
+        reply[name] = value.clone();
+    }
+    reply
+}
+
+fn creating(url: &str) -> ops::CreateTab {
+    ops::CreateTab {
+        url: Some(url.to_owned()),
+        tab_id: Some(tab("tab-1")),
+        jar: None,
+    }
+}
+
+#[test]
+fn dialogs_of_a_tab_being_created_wait_for_it_and_vanish_with_a_failed_one() {
+    let scene = Scene::new("creating-failed");
+    let mut adapter = Driven::start(
+        &scene,
+        &script(vec![navigating_with_dialogs(json!({"error": {
+            "class": "navigation_failed", "status": "NS_ERROR_CONNECTION_REFUSED"}}))]),
+    );
+    hold(&mut adapter);
+    assert!(adapter.call(creating("http://127.0.0.1/refused")).is_err());
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(dialog_events(&adapter.events), []);
+    scene.await_requests("dialog_answer", 1);
+    assert_eq!(
+        sent(&scene, "dialog_answer"),
+        [json!({"dialog": "d1", "accept": false})]
+    );
+    assert!(adapter.close().success());
+
+    let scene = Scene::new("creating");
+    let mut adapter = Driven::start(
+        &scene,
+        &script(vec![navigating_with_dialogs(
+            json!({"result": {"url": "http://127.0.0.1/page", "title": "page"}}),
+        )]),
+    );
+    hold(&mut adapter);
+    assert!(adapter.call(creating("http://127.0.0.1/page")).is_ok());
+    assert_eq!(
+        dialog_events(&adapter.events),
+        [
+            Event::DialogOpened {
+                tab_id: tab("tab-1"),
+                dialog: shown(DialogKind::Alert, "Hi", ""),
+                held: false,
+            },
+            Event::DialogOpened {
+                tab_id: tab("tab-1"),
+                dialog: shown(DialogKind::Confirm, "Sure?", ""),
+                held: true,
+            },
+        ]
+    );
+    assert_eq!(
+        adapter.call(ops::AnswerDialog {
+            tab_id: tab("tab-1"),
+            accept: true,
+            text: None,
+        }),
+        Ok(())
+    );
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn a_tab_that_closes_or_is_forgotten_closes_its_held_dialog_first() {
+    let opened_and_closed = [
+        Event::DialogOpened {
+            tab_id: tab("tab-1"),
+            dialog: shown(DialogKind::Confirm, "Sure?", ""),
+            held: true,
+        },
+        Event::DialogClosed {
+            tab_id: tab("tab-1"),
+        },
+    ];
+    let scene = Scene::new("closing");
+    let mut adapter = Driven::start(
+        &scene,
+        &script(vec![
+            ping(vec![dialog_opened("d1", "confirm", "Sure?", "")]),
+            ping(vec![event(json!({"name": "tab_closed"}))]),
+        ]),
+    );
+    opened(&mut adapter);
+    hold(&mut adapter);
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    let mut expected = opened_and_closed.to_vec();
+    expected.push(Event::PageClosed {
+        tab_id: tab("tab-1"),
+    });
+    assert_eq!(dialog_events(&adapter.events), expected);
+    assert!(adapter.close().success());
+
+    let scene = Scene::new("forgotten");
+    let mut adapter = Driven::start(
+        &scene,
+        &script(vec![
+            ping(vec![dialog_opened("d1", "confirm", "Sure?", "")]),
+            json!({"method": "describe_tab", "error": {"class": "no_tab"}}),
+        ]),
+    );
+    opened(&mut adapter);
+    hold(&mut adapter);
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert!(
+        adapter
+            .call(ops::GetUrl {
+                tab_id: tab("tab-1")
+            })
+            .is_err()
+    );
+    assert_eq!(dialog_events(&adapter.events), opened_and_closed);
+    assert_eq!(
+        adapter.call(ops::AnswerDialog {
+            tab_id: tab("tab-1"),
+            accept: true,
+            text: None,
+        }),
+        Err(not_found("tab was not found"))
+    );
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn a_ninth_pending_download_is_discarded_unannounced() {
+    let scene = Scene::new("ninth");
+    let handles = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    let mut adapter = Driven::start(
+        &scene,
+        &script(vec![ping(
+            handles
+                .iter()
+                .map(|handle| download_started(handle, "file.bin", ""))
+                .collect(),
+        )]),
+    );
+    opened(&mut adapter);
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    assert_eq!(
+        adapter.events,
+        vec![
+            Event::DownloadStarted {
+                tab_id: tab("tab-1")
+            };
+            8
+        ]
+    );
+    scene.await_requests("download_discard", 1);
+    assert_eq!(sent(&scene, "download_discard"), [json!({"download": "i"})]);
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn a_discard_cut_off_by_the_deadline_keeps_the_file_already_read() {
+    let scene = Scene::new("discard-deadline");
+    let folder = downloads_folder(&scene);
+    std::fs::write(folder.join("kept.txt"), b"kept").unwrap();
+    let kept = folder.join("kept.txt").display().to_string();
+    let mut adapter = Driven::start(
+        &scene,
+        &script(vec![
+            ping(vec![
+                download_started("a", "kept.txt", ""),
+                download_finished("a", Some(&kept), None),
+            ]),
+            json!({"method": "download_discard", "silent": true}),
+        ]),
+    );
+    opened(&mut adapter);
+    assert_eq!(adapter.call(ops::Sync {}), Ok(()));
+    let taking = adapter.send_within(
+        ops::TakeDownloads {
+            tab_id: tab("tab-1"),
+            timeout_ms: 1_000,
+        },
+        400,
+    );
+    assert_eq!(
+        adapter.result(&taking),
+        Ok(vec![file("kept.txt", "text/plain", b"kept", None)])
+    );
+    assert_eq!(sent(&scene, "download_discard"), [json!({"download": "a"})]);
+    assert!(adapter.close().success());
+}

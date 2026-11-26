@@ -925,15 +925,15 @@ class Broker:
 
     def _document_changed(self, tab_id: str) -> None:
         self._observations.invalidate_tab_id(tab_id)
-        self._forget_look_frames(tab_id)
+        self._forget_look_frames(lambda key: key[1] == tab_id)
         self._modals.forget_tab(tab_id)
 
-    def _forget_look_frames(self, tab_id: str) -> None:
-        for key in [key for key in self._look_frames if key[1] == tab_id]:
+    def _forget_look_frames(self, matches: Callable[[tuple[str, str]], bool]) -> None:
+        for key in [key for key in self._look_frames if matches(key)]:
             del self._look_frames[key]
-        for key in [key for key in self._look_history if key[1] == tab_id]:
+        for key in [key for key in self._look_history if matches(key)]:
             del self._look_history[key]
-        for key in [key for key in self._unchecked_holds if key[1] == tab_id]:
+        for key in [key for key in self._unchecked_holds if matches(key)]:
             del self._unchecked_holds[key]
 
     def _page_closed(self, tab_id: str) -> None:
@@ -954,7 +954,7 @@ class Broker:
         if task is None:
             return
         self._observations.invalidate_tab_id(tab_id)
-        self._forget_look_frames(tab_id)
+        self._forget_look_frames(lambda key: key[1] == tab_id)
         self._modals.forget_tab(tab_id)
         self._forget_dialog_baselines(lambda key: key[1] == tab_id)
         self._page_close_tasks.add(task)
@@ -1824,6 +1824,8 @@ class Broker:
         self._workspace_warnings.pop(session_id, None)
         self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
+        self._forget_look_frames(lambda key: key[0] == session_id)
+        self._reader.forget(session_id)
         self._usage.forget(session_id)
         self._modals.forget_workspace(session_id)
         self._handed_back_tabs = {
@@ -3171,7 +3173,6 @@ class Broker:
             raise ProtocolError(NOT_RUNNING, _BROWSER_STOPPED_DETAIL)
         async with self._tab_reclamation_turn(session_id):
             await self._tabs.forget(session_id)
-            self._reader.forget(session_id)
             self._drop_session_state(session_id)
 
     async def _handle_connection(
@@ -4405,7 +4406,7 @@ class Broker:
 
     def _return_handed_over_tab(self, key: WorkspaceTabKey) -> None:
         self._observations.invalidate_tab(key.workspace_id, key.tab_id)
-        self._forget_look_frames(key.tab_id)
+        self._forget_look_frames(lambda look: look[1] == key.tab_id)
         self._modals.forget_tab(key.tab_id)
         self._forget_dialog_baselines(lambda baseline: baseline[1] == key.tab_id)
         self._reader.forget(key.workspace_id)

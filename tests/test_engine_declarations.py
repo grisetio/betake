@@ -1561,10 +1561,14 @@ class LaneDeclarationTests(unittest.TestCase):
     ) -> None:
         from tests import live_support
         from tests.broker_test_support import FakeDriver
+        from tests.test_look import blank_png
 
         fake_driver = FakeDriver()
+        fake_driver.view_png = blank_png(320, 200)
+        fake_driver.view_size = (320, 200)
         serving, processes = self.serving_brokers(fake_driver)
         urls_after_tests: list[list[str]] = []
+        looks_after_tests: list[tuple[int, int]] = []
 
         class RealBrokerSharedCase(live_support.LiveHarness, unittest.TestCase):
             shared_broker = True
@@ -1577,12 +1581,17 @@ class LaneDeclarationTests(unittest.TestCase):
                 urls_after_tests.append(
                     sorted(tab.url for tab in fake_driver.tabs.values())
                 )
+                broker = processes[0].broker
+                looks_after_tests.append(
+                    (len(broker._look_frames), len(broker._look_history))
+                )
 
             def test_1_opens_tabs(self) -> None:
                 with self.broker():
                     session = self.session_name()
                     self.session_result(session, "tab", "new", self.pages.index_url)
                     self.session_result(session, "tab", "new", self.pages.next_url)
+                    self.session_result(session, "look")
 
             def test_2_opens_a_tab_after_the_reset(self) -> None:
                 with self.broker():
@@ -1593,6 +1602,7 @@ class LaneDeclarationTests(unittest.TestCase):
 
         self.assertTrue(result.wasSuccessful(), (result.errors, result.failures))
         self.assertEqual([[], []], urls_after_tests)
+        self.assertEqual([(0, 0), (0, 0)], looks_after_tests)
         self.assertEqual(1, len(processes))
 
     def test_shared_live_harness_discards_broker_whose_browser_fails_its_probe(

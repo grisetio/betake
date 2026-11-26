@@ -389,8 +389,9 @@ impl Backend for FakeBackend {
     }
 
     async fn stop(&self) {
+        self.state().calls.push("stop".to_owned());
+        self.pass("stop").await;
         let mut state = self.state();
-        state.calls.push("stop".to_owned());
         state.events = None;
         state.pages.clear();
         state.streaming.clear();

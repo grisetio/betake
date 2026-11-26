@@ -66,6 +66,7 @@ pub(crate) struct Shared<B> {
     pub(crate) backend: B,
     pub(crate) mirror: Arc<Mirror>,
     pub(crate) streaming: Mutex<()>,
+    pub(crate) lifecycle: Mutex<()>,
     cleanups: std::sync::Mutex<JoinSet<()>>,
 }
 
@@ -91,13 +92,13 @@ impl<B: Backend> Shared<B> {
         cleanups.spawn_on(work, &runtime);
     }
 
-    pub(crate) async fn run_to_end(&self, work: impl Future<Output = ()> + Send + 'static) {
+    pub(crate) async fn run_to_end<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Option<T> {
         let (done, finished) = oneshot::channel();
-        self.clean_up(async move {
-            work.await;
-            done.send(()).unwrap_or_default();
-        });
-        finished.await.unwrap_or_default();
+        self.clean_up(async move { drop(done.send(work.await)) });
+        finished.await.ok()
     }
 
     fn take_cleanups(&self) -> JoinSet<()> {
@@ -673,6 +674,7 @@ pub async fn serve<B: Backend>(
         backend,
         mirror: Arc::new(Mirror::new(timeline)),
         streaming: Mutex::new(()),
+        lifecycle: Mutex::new(()),
         cleanups: std::sync::Mutex::new(JoinSet::new()),
     });
     let mut server = Server {

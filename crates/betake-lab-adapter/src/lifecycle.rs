@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,21 +36,44 @@ async fn halt<B: Backend>(core: &Shared<B>) {
     core.mirror.stopped();
 }
 
+async fn in_lifecycle<B, F>(
+    core: &Arc<Shared<B>>,
+    step: impl FnOnce(Arc<Shared<B>>) -> F + Send + 'static,
+) -> Result<(), Refusal>
+where
+    B: Backend,
+    F: Future<Output = Result<(), Refusal>> + Send,
+{
+    let stepping = Arc::clone(core);
+    core.run_to_end(async move {
+        let _lifecycle = stepping.lifecycle.lock().await;
+        step(Arc::clone(&stepping)).await
+    })
+    .await
+    .unwrap_or(Err(Refusal::Stopped))
+}
+
 pub(crate) async fn start<B: Backend>(core: Arc<Shared<B>>, _: ops::Start) -> Result<(), Refusal> {
-    launch(&core).await
+    in_lifecycle(&core, |core| async move { launch(&core).await }).await
 }
 
 pub(crate) async fn stop<B: Backend>(core: Arc<Shared<B>>, _: ops::Stop) -> Result<(), Refusal> {
-    halt(&core).await;
-    Ok(())
+    in_lifecycle(&core, |core| async move {
+        halt(&core).await;
+        Ok(())
+    })
+    .await
 }
 
 pub(crate) async fn recover<B: Backend>(
     core: Arc<Shared<B>>,
     _: ops::Recover,
 ) -> Result<(), Refusal> {
-    halt(&core).await;
-    launch(&core).await
+    in_lifecycle(&core, |core| async move {
+        halt(&core).await;
+        launch(&core).await
+    })
+    .await
 }
 
 pub(crate) async fn check_health<B: Backend>(

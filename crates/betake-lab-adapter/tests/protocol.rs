@@ -1063,6 +1063,107 @@ async fn a_stream_close_cancelled_while_its_frames_stop_still_stops_them() {
     assert!(!lab.backend.capturing());
 }
 
+fn engine_stopped(stream: StreamId) -> Vec<Event> {
+    vec![
+        Event::StreamEnded {
+            stream,
+            reason: StreamEndReason::EngineStopped,
+        },
+        Event::PageClosed { tab_id: tab() },
+        Event::LaunchConfiguration {
+            configuration: None,
+        },
+    ]
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_cancelled_while_the_engine_stops_still_ends_its_streams_and_tabs() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let gate = lab.backend.gate("stop");
+
+    let stop = lab.send(ops::Stop {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&stop).unwrap());
+    assert_eq!(
+        lab.finish(&stop).await,
+        (Vec::new(), Err(AdapterError::Cancelled))
+    );
+    gate.open();
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    assert_eq!(
+        lab.call(ops::Sync {}).await,
+        (
+            engine_stopped(stream),
+            Err(failed(
+                ErrorCode::BrowserCrashed,
+                "the browser is not running"
+            ))
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_after_a_cancelled_stop_launches_once_the_engine_has_stopped() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let gate = lab.backend.gate("stop");
+
+    let stop = lab.send(ops::Stop {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&stop).unwrap());
+    assert_eq!(lab.finish(&stop).await.1, Err(AdapterError::Cancelled));
+    let start = lab.send(ops::Start {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    gate.open();
+
+    let (events, started) = lab.finish(&start).await;
+    assert_eq!(started, Ok(()));
+    assert_eq!(events[..3], engine_stopped(stream));
+    assert!(
+        matches!(
+            &events[3..],
+            [Event::LaunchConfiguration {
+                configuration: Some(_)
+            }]
+        ),
+        "{events:?}"
+    );
+    assert_eq!(lab.call(ops::Sync {}).await, (Vec::new(), Ok(())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_recover_cancelled_while_the_engine_stops_still_relaunches_it() {
+    let mut lab = Lab::started().await;
+    let stream = streaming(&mut lab).await;
+    let gate = lab.backend.gate("stop");
+
+    let recover = lab.send(ops::Recover {}, 30_000);
+    lab.flush().await;
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert!(lab.session.cancel(&recover).unwrap());
+    assert_eq!(lab.finish(&recover).await.1, Err(AdapterError::Cancelled));
+    gate.open();
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    let (events, synced) = lab.call(ops::Sync {}).await;
+    assert_eq!(synced, Ok(()));
+    assert_eq!(events[..3], engine_stopped(stream));
+    assert!(
+        matches!(
+            &events[3..],
+            [Event::LaunchConfiguration {
+                configuration: Some(_)
+            }]
+        ),
+        "{events:?}"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_stream_opened_as_a_cancelled_close_ends_starts_its_frames_once() {
     let mut lab = Lab::started().await;

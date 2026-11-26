@@ -1,9 +1,9 @@
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read};
 use std::ops::Deref;
 use std::os::fd::AsFd;
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use betake_core::MonotonicSource;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use super::error::{ConnectError, LinkEnd, report_broken_protocol};
+use super::error::{ConnectError, LinkEnd, Unreaped, report_broken_protocol, report_unreaped};
 use super::link::{EngineEvents, EngineLink, Shared};
 
 const READ_BYTES: usize = 1 << 16;
@@ -141,11 +141,35 @@ pub async fn connect(
     }
 }
 
-async fn stop(child: &mut Child, within: Duration) {
-    if tokio::time::timeout(within, child.wait()).await.is_err() {
-        let _ = child.start_kill();
-        let _ = child.wait().await;
+trait Process {
+    fn start_kill(&mut self) -> io::Result<()>;
+    async fn wait(&mut self) -> io::Result<ExitStatus>;
+}
+
+impl Process for Child {
+    fn start_kill(&mut self) -> io::Result<()> {
+        Self::start_kill(self)
     }
+
+    async fn wait(&mut self) -> io::Result<ExitStatus> {
+        Self::wait(self).await
+    }
+}
+
+async fn stop(child: &mut impl Process, within: Duration) {
+    if tokio::time::timeout(within, child.wait()).await.is_err()
+        && let Err(unreaped) = kill(child, within).await
+    {
+        report_unreaped(&unreaped);
+    }
+}
+
+async fn kill(child: &mut impl Process, within: Duration) -> Result<(), Unreaped> {
+    child.start_kill().map_err(Unreaped::Kill)?;
+    tokio::time::timeout(within, child.wait())
+        .await
+        .map(drop)
+        .map_err(|_| Unreaped::Stuck)
 }
 
 async fn greet(
@@ -198,7 +222,7 @@ enum Wake {
 }
 
 impl EngineDriver {
-    pub async fn run(self) -> LinkEnd {
+    pub async fn run(self) -> Result<LinkEnd, Unreaped> {
         let Self {
             shared,
             mut child,
@@ -222,8 +246,8 @@ impl EngineDriver {
         }
         shared.report_lost_streams();
         drop(stdin);
-        reap(&shared, &mut child, &mut stdout, &mut chunk, waits.exit).await;
-        shared.ended().unwrap_or(LinkEnd::Lost)
+        reap(&shared, &mut child, &mut stdout, &mut chunk, waits.exit).await?;
+        Ok(shared.ended().unwrap_or(LinkEnd::Lost))
     }
 }
 
@@ -310,25 +334,92 @@ async fn reap(
     stdout: &mut ChildStdout,
     chunk: &mut [u8],
     within: Duration,
-) {
+) -> Result<(), Unreaped> {
     let given_up = tokio::time::Instant::now() + within;
-    let mut killed = false;
     let mut open = true;
-    loop {
-        if shared.kill_asked() && !killed {
-            let _ = child.start_kill();
-            killed = true;
-        }
+    while !shared.kill_asked() {
         tokio::select! {
-            _ = child.wait() => return,
+            _ = child.wait() => return Ok(()),
             () = shared.asked() => {}
-            () = tokio::time::sleep_until(given_up), if !killed => {
-                let _ = child.start_kill();
-                killed = true;
-            }
+            () = tokio::time::sleep_until(given_up) => break,
             read = stdout.read(chunk), if open => {
                 open = matches!(read, Ok(read) if read > 0);
             }
         }
+    }
+    kill(child, within).await
+}
+
+#[cfg(test)]
+mod tests {
+    use betake_core::ErrorCode;
+
+    use super::*;
+
+    const SHORT: Duration = Duration::from_millis(50);
+    const WATCHDOG: Duration = Duration::from_secs(10);
+
+    struct Unkillable {
+        refusal: Option<ErrorKind>,
+        kills: usize,
+    }
+
+    impl Process for Unkillable {
+        fn start_kill(&mut self) -> io::Result<()> {
+            self.kills += 1;
+            self.refusal.map_or(Ok(()), |kind| Err(kind.into()))
+        }
+
+        async fn wait(&mut self) -> io::Result<ExitStatus> {
+            std::future::pending().await
+        }
+    }
+
+    fn run<F: Future>(scenario: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(async { tokio::time::timeout(WATCHDOG, scenario).await })
+            .expect("the teardown did not finish")
+    }
+
+    #[test]
+    fn a_child_that_outlives_its_kill_is_given_up_once_the_wait_passes() {
+        let mut child = Unkillable {
+            refusal: None,
+            kills: 0,
+        };
+
+        let unreaped = run(kill(&mut child, SHORT)).err();
+        run(stop(&mut child, SHORT));
+
+        assert_eq!(
+            unreaped.map(|unreaped| (unreaped.to_string(), unreaped.code())),
+            Some((
+                "the browser adapter did not exit after it was killed".into(),
+                ErrorCode::BrowserCrashed
+            ))
+        );
+        assert_eq!(child.kills, 2);
+    }
+
+    #[test]
+    fn a_kill_that_fails_is_returned_without_waiting_for_the_child() {
+        let mut child = Unkillable {
+            refusal: Some(ErrorKind::PermissionDenied),
+            kills: 0,
+        };
+
+        let unreaped = run(kill(&mut child, 2 * WATCHDOG)).err();
+
+        assert_eq!(
+            unreaped.map(|unreaped| (unreaped.to_string(), unreaped.code())),
+            Some((
+                "the browser adapter could not be killed: permission denied".into(),
+                ErrorCode::BrowserCrashed
+            ))
+        );
+        assert_eq!(child.kills, 1);
     }
 }

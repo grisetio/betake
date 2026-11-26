@@ -70,6 +70,26 @@ impl ConnectError {
     }
 }
 
+#[derive(Debug, Error)]
+pub enum Unreaped {
+    #[error("the browser adapter could not be killed: {0}")]
+    Kill(#[source] io::Error),
+    #[error("the browser adapter did not exit after it was killed")]
+    Stuck,
+}
+
+impl Unreaped {
+    pub const fn code(&self) -> ErrorCode {
+        match self {
+            Self::Kill(_) | Self::Stuck => ErrorCode::BrowserCrashed,
+        }
+    }
+}
+
 pub(super) fn report_broken_protocol(detail: &str) {
     let _ = writeln!(io::stderr(), "betake: {BrokeProtocol}: {detail}");
+}
+
+pub(super) fn report_unreaped(unreaped: &Unreaped) {
+    let _ = writeln!(io::stderr(), "betake: {unreaped}");
 }

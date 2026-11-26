@@ -127,7 +127,7 @@ impl Engine {
     async fn connect(command: &AdapterCommand) -> Result<Self, ConnectError> {
         let (engine, driver) = Self::unstarted(command).await?;
         Ok(Self {
-            driver: tokio::task::spawn_local(driver.run()),
+            driver: tokio::task::spawn_local(async { driver.run().await.unwrap() }),
             ..engine
         })
     }

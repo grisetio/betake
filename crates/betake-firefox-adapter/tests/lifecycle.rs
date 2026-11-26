@@ -39,9 +39,10 @@ impl RealScene {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
         let directory =
-            std::env::temp_dir().join(format!("betake-real-{name}-{}-{id}", std::process::id()));
+            PathBuf::from("/tmp").join(format!("bt-{name}-{}-{id}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
         let scene = Self {
             directory,
             engine: "firefox-patched".into(),
@@ -125,7 +126,6 @@ impl RealScene {
         config.insert("phishing_list".into(), Value::Null);
         config.insert("engine".into(), json!(self.engine));
         config.insert("release_line".into(), json!(self.release_line));
-        config.insert("channel_parent".into(), json!(self.directory));
         config.insert("machine_identity".into(), sample_identity_json());
         config.insert(
             "shutdown_policy".into(),
@@ -186,10 +186,7 @@ impl RealScene {
     }
 
     fn all_browsers_gone(&self) -> bool {
-        self.started_pids().into_iter().all(|pid| {
-            let pid = Pid::from_raw(pid).unwrap();
-            matches!(test_kill_process(pid), Err(Errno::SRCH))
-        })
+        self.started_pids().into_iter().all(process_is_gone)
     }
 
     fn wait_all_browsers_gone(&self, limit: Duration) -> bool {
@@ -278,13 +275,17 @@ impl Driven {
         }
     }
 
-    fn send<C: Call>(&mut self, call: C) -> Ticket<C> {
+    fn send_within<C: Call>(&mut self, call: C, deadline_ms: i64) -> Ticket<C> {
         let ticket = self
             .session
-            .send(call, Some(DeadlineMs::new(30_000).unwrap()))
+            .send(call, Some(DeadlineMs::new(deadline_ms).unwrap()))
             .unwrap();
         self.flush();
         ticket
+    }
+
+    fn send<C: Call>(&mut self, call: C) -> Ticket<C> {
+        self.send_within(call, 30_000)
     }
 
     fn result<C: Call>(&mut self, ticket: &Ticket<C>) -> Outcome<C::Output> {
@@ -370,6 +371,36 @@ fn healthy_script() -> Value {
     })
 }
 
+fn process_is_gone(pid: i32) -> bool {
+    let Some(raw) = Pid::from_raw(pid) else {
+        return true;
+    };
+    if matches!(test_kill_process(raw), Err(Errno::SRCH)) {
+        return true;
+    }
+    if cfg!(target_os = "linux") {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return true;
+        };
+        return stat
+            .rsplit_once(") ")
+            .and_then(|(_, rest)| rest.chars().next())
+            .is_none_or(|state| state == 'Z');
+    }
+    match Command::new("/bin/ps")
+        .args(["-p", &pid.to_string(), "-o", "stat="])
+        .output()
+    {
+        Ok(output) if output.status.success() => {
+            let stat = String::from_utf8_lossy(&output.stdout);
+            let trimmed = stat.trim();
+            trimmed.is_empty() || trimmed.starts_with('Z')
+        }
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
 fn failed(code: ErrorCode, detail: &str) -> AdapterError {
     AdapterError::Failed(PlainFailure {
         code,
@@ -380,12 +411,24 @@ fn failed(code: ErrorCode, detail: &str) -> AdapterError {
 #[test]
 fn real_lifecycle_start_health_stop_emits_launch_configuration_and_cleans_authority() {
     let scene = RealScene::new("happy");
-    let mut adapter = Driven::start(&scene, &healthy_script());
+    let mut script = healthy_script();
+    script["after_welcome"] = json!([
+        {"event": {"name": "tab_opened", "tab": "early", "url": "https://early.test/", "title": "Early"}}
+    ]);
+    let mut adapter = Driven::start(&scene, &script);
     assert_eq!(adapter.engine_version, VERSION);
 
     assert_eq!(adapter.call(ops::Start {}), Ok(()));
     assert!(scene.authority_path().is_file());
     assert_eq!(adapter.call(ops::CheckHealth {}), Ok(()));
+    assert!(
+        !adapter
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::PageOpened { .. })),
+        "extension events during launch must be dropped: {:?}",
+        adapter.events
+    );
 
     let launch_configs: Vec<_> = adapter
         .events
@@ -444,6 +487,7 @@ fn killed_browser_enters_lost_and_recover_replaces_it() {
     let mut adapter = Driven::start(&scene, &healthy_script());
     assert_eq!(adapter.call(ops::Start {}), Ok(()));
 
+    adapter.events.clear();
     let first_pid = *scene.started_pids().last().unwrap();
     kill_process(Pid::from_raw(first_pid).unwrap(), Signal::KILL).unwrap();
 
@@ -469,6 +513,11 @@ fn killed_browser_enters_lost_and_recover_replaces_it() {
     assert!(
         crashed,
         "check_health never reported browser_crashed after SIGKILL"
+    );
+    assert!(
+        adapter.events.is_empty(),
+        "browser crash must not emit an extra launch_configuration event: {:?}",
+        adapter.events
     );
 
     assert_eq!(adapter.call(ops::Recover {}), Ok(()));
@@ -706,7 +755,7 @@ fn every_failed_startup_report_check_sends_quit_and_returns_its_launch_cause() {
         ),
         (
             "signed-with-patches",
-            "firefox",
+            "firefox-signed",
             valid_startup_report(),
             LaunchFailureCause::PatchManifestMismatch,
         ),
@@ -733,10 +782,12 @@ fn every_failed_startup_report_check_sends_quit_and_returns_its_launch_cause() {
     for (name, engine, report, expected_cause) in cases {
         let mut scene = RealScene::new(name);
         scene.engine = (*engine).to_owned();
-        if *engine == "firefox" {
+        if *engine == "firefox-signed" {
             scene.set_config("machine_identity", Value::Null);
+            scene.set_config("isolated_test_root", json!(scene.directory));
         }
         let script = json!({
+            "trap_sigterm": "exit",
             "replies": [
                 {"method": "startup_report", "result": report},
             ],
@@ -760,6 +811,14 @@ fn every_failed_startup_report_check_sends_quit_and_returns_its_launch_cause() {
             methods,
             ["startup_report", "quit"],
             "{name}: connected check failure must send quit before failing"
+        );
+        assert!(
+            !scene
+                .record()
+                .iter()
+                .any(|entry| entry.get("signal") == Some(&json!("SIGTERM"))),
+            "{name}: connected check failure should quit cleanly without SIGTERM; record={:?}",
+            scene.record()
         );
         assert!(!scene.authority_path().exists(), "{name}: authority kept");
         assert!(scene.all_browsers_gone(), "{name}: browser still running");
@@ -787,13 +846,28 @@ fn disk_manifest_and_expected_release_mismatches_refuse_start() {
         json!({"version": "159.0", "build_id": BUILD_ID}),
     );
     let mut adapter = Driven::start(&wrong_expected, &healthy_script());
-    assert!(matches!(
+    assert_eq!(
         adapter.call(ops::Start {}),
         Err(AdapterError::LaunchFailed(LaunchFailed {
             cause: LaunchFailureCause::BrowserVersionMismatch,
-            ..
+            detail: format!(
+                "the browser on disk is Firefox {VERSION} build {BUILD_ID}, \
+                 not the 159.0 build {BUILD_ID} the broker started with; restart the broker"
+            ),
         }))
-    ));
+    );
+    assert!(adapter.close().success());
+
+    let missing_dir = RealScene::new("missing-browser-dir");
+    std::fs::remove_dir_all(missing_dir.path("browser")).unwrap();
+    let mut adapter = Driven::start(&missing_dir, &healthy_script());
+    assert_eq!(
+        adapter.call(ops::Start {}),
+        Err(AdapterError::LaunchFailed(LaunchFailed {
+            cause: LaunchFailureCause::FileMissing,
+            detail: "request failed unexpectedly".into(),
+        }))
+    );
     assert!(adapter.close().success());
 }
 
@@ -936,6 +1010,14 @@ fn cancelling_a_launch_finishes_teardown_and_allows_the_next_start() {
     assert!(adapter.session.cancel(&ticket).unwrap());
     adapter.flush();
     assert_eq!(adapter.result(&ticket), Err(AdapterError::Cancelled));
+    assert!(
+        !scene.authority_path().exists(),
+        "authority file must already be gone when cancelled start returns"
+    );
+    assert!(
+        scene.all_browsers_gone(),
+        "browser process must already be gone when cancelled start returns"
+    );
 
     scene.write_script(&healthy_script());
     assert_eq!(adapter.call(ops::Start {}), Ok(()));
@@ -943,5 +1025,30 @@ fn cancelling_a_launch_finishes_teardown_and_allows_the_next_start() {
     assert_eq!(adapter.call(ops::Stop {}), Ok(()));
     assert!(!scene.authority_path().exists());
     assert!(scene.all_browsers_gone());
+    assert!(adapter.close().success());
+}
+
+#[test]
+fn hung_browser_fails_check_health_with_browser_crashed() {
+    let scene = RealScene::new("hung-health");
+    let script = json!({
+        "replies": [
+            {"method": "startup_report", "result": valid_startup_report()},
+            {"method": "download_limit", "result": {}},
+            {"method": "data_watch", "result": {}},
+            {"method": "ping", "silent": true},
+        ],
+    });
+    let mut adapter = Driven::start(&scene, &script);
+    assert_eq!(adapter.call(ops::Start {}), Ok(()));
+    let ticket = adapter.send_within(ops::CheckHealth {}, 150);
+    assert_eq!(
+        adapter.result(&ticket),
+        Err(failed(
+            ErrorCode::BrowserCrashed,
+            "the browser failed its liveness probe"
+        ))
+    );
+    assert_eq!(adapter.call(ops::Stop {}), Ok(()));
     assert!(adapter.close().success());
 }
